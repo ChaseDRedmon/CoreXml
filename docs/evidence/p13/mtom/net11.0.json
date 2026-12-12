@@ -1,0 +1,1826 @@
+{
+  "generated-mtom-1048576-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:3107849e-bac8-4601-a3af-e63e4c173a30",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1050727,
+    "entityBytes": 1050727,
+    "sha256": "729c58ab9c4b052490369b03dfb2deec685a1ef53b4f160694f93566b27f9689",
+    "root": "root@example.invalid",
+    "rootSha256": "10372ec457ef68b055ab0d4bd4941f769d4b78dc5efd3e15ba43e54cf96a8602",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1728,
+        "sha256": "10372ec457ef68b055ab0d4bd4941f769d4b78dc5efd3e15ba43e54cf96a8602"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:34557/generated</a:To><a:MessageID>urn:uuid:3107849e-bac8-4601-a3af-e63e4c173a30</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-1048576-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:3107849e-bac8-4601-a3af-e63e4c173a30",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=54\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 724,
+    "entityBytes": 724,
+    "sha256": "79fbb7dbcb024aab0043f4d9bb202380020243ba50a3471bae60b1eb1a4f2290",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "3d0f5bb00e4a9654a0deb22dfaec48d34dfe73729f734d16a3ab6ba319bf6c14",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 468,
+        "sha256": "3d0f5bb00e4a9654a0deb22dfaec48d34dfe73729f734d16a3ab6ba319bf6c14"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:3107849e-bac8-4601-a3af-e63e4c173a30</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "generated-mtom-1048576-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:abe5416e-8f8c-41d8-855e-788255d868c9",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1087,
+    "entityBytes": 1087,
+    "sha256": "75b415a4d3f5d1a9183153c86b2c333538763a094169bebe822e798730196b37",
+    "root": "root@example.invalid",
+    "rootSha256": "3e85f585b693280cf836b7f416f86deee5642896694e5247213e8310be1ccc88",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 835,
+        "sha256": "3e85f585b693280cf836b7f416f86deee5642896694e5247213e8310be1ccc88"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:34557/generated</a:To><a:MessageID>urn:uuid:abe5416e-8f8c-41d8-855e-788255d868c9</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-1048576-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:abe5416e-8f8c-41d8-855e-788255d868c9",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=51\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1049987,
+    "entityBytes": 1049987,
+    "sha256": "c36fc52779ee61cae2b85cc6ed99777b4251df092e0426f1b218190451b5e35b",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "de7be2faf545f5c77dca991145c98aa2e0d1af1400a21aa31118c1a0b9f0600f",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 970,
+        "sha256": "de7be2faf545f5c77dca991145c98aa2e0d1af1400a21aa31118c1a0b9f0600f"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308682351527",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308682351527",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:abe5416e-8f8c-41d8-855e-788255d868c9</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308682351527\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "generated-mtom-64-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:ea6d8b71-be80-4c21-adfc-6a5a27c888a3",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1962,
+    "entityBytes": 1962,
+    "sha256": "e483c5f9eebded5051bd7975c1b2d64736a9a0312cab9632963b9711cf91d9a6",
+    "root": "root@example.invalid",
+    "rootSha256": "e3dea6257f626c9a4dd852cae51d3427dde4eb45848f85d9f87441f088321376",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1710,
+        "sha256": "e3dea6257f626c9a4dd852cae51d3427dde4eb45848f85d9f87441f088321376"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 64,
+        "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:39961/generated</a:To><a:MessageID>urn:uuid:ea6d8b71-be80-4c21-adfc-6a5a27c888a3</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\">AB8+XXybutn4FzZVdJOy0fAPLk1si6rJ6AcmRWSDosHg/x49XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYlRGOCoQ==</Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-64-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:ea6d8b71-be80-4c21-adfc-6a5a27c888a3",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=66\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 724,
+    "entityBytes": 724,
+    "sha256": "718f0a2f835de121d8439f9f1ed2763dbc4d05156aa0ae0ef4ffeb236e7b2644",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "bac239a64ee937179a2403b69dc8cc83f0cb76565b0cea646a91a9cfd08aadd9",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 468,
+        "sha256": "bac239a64ee937179a2403b69dc8cc83f0cb76565b0cea646a91a9cfd08aadd9"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:ea6d8b71-be80-4c21-adfc-6a5a27c888a3</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "generated-mtom-64-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:f296ca8e-6916-441e-bde9-b0c7ff5a8188",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1087,
+    "entityBytes": 1087,
+    "sha256": "d3075686d01b1d19b91ffc6b8622e4b60cb2a626f5994f1d67ed61220e944853",
+    "root": "root@example.invalid",
+    "rootSha256": "a75bffcb13d387a4c8c0bbb243ae14d0399ecf7de69dc9f26ea73dffe5760509",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 835,
+        "sha256": "a75bffcb13d387a4c8c0bbb243ae14d0399ecf7de69dc9f26ea73dffe5760509"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:39961/generated</a:To><a:MessageID>urn:uuid:f296ca8e-6916-441e-bde9-b0c7ff5a8188</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-64-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:f296ca8e-6916-441e-bde9-b0c7ff5a8188",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=63\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1199,
+    "entityBytes": 1199,
+    "sha256": "8f3e7c78aae0b11c5e871d2ef7fadfcf47c2bb954d5634d2266325acaaf9ca30",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "b443891cd2a2711d5b3f301f593433aa3bff9552f2b20ef26c0010b1a92c37ec",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 943,
+        "sha256": "b443891cd2a2711d5b3f301f593433aa3bff9552f2b20ef26c0010b1a92c37ec"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 64,
+        "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:f296ca8e-6916-441e-bde9-b0c7ff5a8188</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document>AB8+XXybutn4FzZVdJOy0fAPLk1si6rJ6AcmRWSDosHg/x49XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYlRGOCoQ==</Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:ff649d09-1136-4586-aa19-24367bab4132",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 67687,
+    "entityBytes": 67687,
+    "sha256": "a9983ef09894fd619a99a9437b6fe2daf4a552d3e86b12218f5f14c514fb488a",
+    "root": "root@example.invalid",
+    "rootSha256": "505cb5045a47be5986c5338c18043f252f76afa01866b72ffc0a72b8d55a65ad",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1728,
+        "sha256": "505cb5045a47be5986c5338c18043f252f76afa01866b72ffc0a72b8d55a65ad"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:41819/generated</a:To><a:MessageID>urn:uuid:ff649d09-1136-4586-aa19-24367bab4132</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:ff649d09-1136-4586-aa19-24367bab4132",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=60\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 724,
+    "entityBytes": 724,
+    "sha256": "551ccc260cdeb94f67eca62e24527e31b087df949be3937197c2bd5ce5252e34",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "56f25b668fe72f69bddc65684b30ef589f9e1c75323d272a0bfe3fbf68bcc3fa",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 468,
+        "sha256": "56f25b668fe72f69bddc65684b30ef589f9e1c75323d272a0bfe3fbf68bcc3fa"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:ff649d09-1136-4586-aa19-24367bab4132</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:b8acb6cc-32da-4a5a-b8c3-442bb6fbc9f3",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1087,
+    "entityBytes": 1087,
+    "sha256": "359dda7f96411bff875687dba1d88310203c3706d74f3e51b5ba45acf9937873",
+    "root": "root@example.invalid",
+    "rootSha256": "1d486ece3805d161523ce3ba0ba546969a4df8f40b67527533ad689d3721a1aa",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 835,
+        "sha256": "1d486ece3805d161523ce3ba0ba546969a4df8f40b67527533ad689d3721a1aa"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:41819/generated</a:To><a:MessageID>urn:uuid:b8acb6cc-32da-4a5a-b8c3-442bb6fbc9f3</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:b8acb6cc-32da-4a5a-b8c3-442bb6fbc9f3",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=57\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 66947,
+    "entityBytes": 66947,
+    "sha256": "822022e5a3a1873b6b78a84cca039c9819c9080328c03cf836f8791440fce4a0",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "674a129f095d6b0831fd32fceb3773d68324b043ad38fe28f4bdd16027979ec9",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 970,
+        "sha256": "674a129f095d6b0831fd32fceb3773d68324b043ad38fe28f4bdd16027979ec9"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308682630058",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308682630058",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:b8acb6cc-32da-4a5a-b8c3-442bb6fbc9f3</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308682630058\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-2-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:44e5d40a-cc8f-4f9b-a036-d9e9a14f889a",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "chunked",
+    "contentLength": null,
+    "entityBytes": 134129,
+    "sha256": "ba3eb2df0cac105480629c7adc3623710e4b59184e850997a4eaa0891c5b7aaf",
+    "root": "root@example.invalid",
+    "rootSha256": "d6983e0ccb4ab0b68be61e377ab6834e0b0c8c2be1241d6407c846f22fc82303",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 2463,
+        "sha256": "d6983e0ccb4ab0b68be61e377ab6834e0b0c8c2be1241d6407c846f22fc82303"
+      },
+      {
+        "Id": "Document002@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "id": "Document002",
+        "cid": "Document002@example.invalid",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:43995/generated</a:To><a:MessageID>urn:uuid:44e5d40a-cc8f-4f9b-a036-d9e9a14f889a</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><ExtrinsicObject id=\"Document002\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument002\" registryObject=\"Document002\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.2\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association><Association id=\"memberDocument002\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document002\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document><Document id=\"Document002\"><xop:Include href=\"cid:Document002%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-2-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:44e5d40a-cc8f-4f9b-a036-d9e9a14f889a",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=72\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 724,
+    "entityBytes": 724,
+    "sha256": "71cfd2d4503355a132a2008b36dec204f2b6d1aaeb26daaebe4a7d62c947e6e9",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "b59c31af703b186b9290735961650f1625f7c5676ead849591098c4e65e17745",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 468,
+        "sha256": "b59c31af703b186b9290735961650f1625f7c5676ead849591098c4e65e17745"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:44e5d40a-cc8f-4f9b-a036-d9e9a14f889a</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-2-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:b1e96c60-1558-439b-8801-7ed740064f67",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "chunked",
+    "contentLength": null,
+    "entityBytes": 1328,
+    "sha256": "dda30a1b1abd421d52559a163f0a35711752ba17343ab051647ff15687b7b0cb",
+    "root": "root@example.invalid",
+    "rootSha256": "5e462a9960629109be324c180ab8e10369898e781d562707f321739e9d464abe",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1076,
+        "sha256": "5e462a9960629109be324c180ab8e10369898e781d562707f321739e9d464abe"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:43995/generated</a:To><a:MessageID>urn:uuid:b1e96c60-1558-439b-8801-7ed740064f67</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.2</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "generated-mtom-65536-2-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:b1e96c60-1558-439b-8801-7ed740064f67",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=69\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 133092,
+    "entityBytes": 133092,
+    "sha256": "a6895d642395d6896819e0a69c613af6adf5eddcb4074cc2eaa373026c5d9830",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "e010626c1c0a045147b9b4f1d792a30be9db7d819c48e20dcdc757f2edb9675c",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1394,
+        "sha256": "e010626c1c0a045147b9b4f1d792a30be9db7d819c48e20dcdc757f2edb9675c"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308682731769",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "Id": "http://tempuri.org/2/639326308682731884",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308682731769",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "id": "Document002",
+        "cid": "http://tempuri.org/2/639326308682731884",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:b1e96c60-1558-439b-8801-7ed740064f67</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308682731769\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.2</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/2/639326308682731884\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "generated-text-1048576-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:e49668f7-3aad-40f1-917d-df9a7a4b40f3",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 1399726,
+    "entityBytes": 1399726,
+    "sha256": "21261726ee2124cb6eb8e92bd5234bd836c5987141f1d25a50578aae7f11ce2b",
+    "root": "root",
+    "rootSha256": "21261726ee2124cb6eb8e92bd5234bd836c5987141f1d25a50578aae7f11ce2b",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ]
+  },
+  "generated-text-1048576-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:e49668f7-3aad-40f1-917d-df9a7a4b40f3",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 468,
+    "entityBytes": 468,
+    "sha256": "b64dde930fb41f898caf1c326c2b42bf492143d32a8bb4de38a621b8db4a8413",
+    "root": "root",
+    "rootSha256": "b64dde930fb41f898caf1c326c2b42bf492143d32a8bb4de38a621b8db4a8413",
+    "parts": [],
+    "documents": []
+  },
+  "generated-text-1048576-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:f0e574a4-41fb-404e-82b5-5e77f934727c",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 835,
+    "entityBytes": 835,
+    "sha256": "6577bbd9e7d6e2901789256b057f0f58da461796848025f1fb8db069f8037b35",
+    "root": "root",
+    "rootSha256": "6577bbd9e7d6e2901789256b057f0f58da461796848025f1fb8db069f8037b35",
+    "parts": [],
+    "documents": []
+  },
+  "generated-text-1048576-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:f0e574a4-41fb-404e-82b5-5e77f934727c",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 1398959,
+    "entityBytes": 1398959,
+    "sha256": "2f201f237d7b5b5e797b3014a309d48b28ddf6ca0290578b116fe37e17aea156",
+    "root": "root",
+    "rootSha256": "2f201f237d7b5b5e797b3014a309d48b28ddf6ca0290578b116fe37e17aea156",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ]
+  },
+  "generated-text-65536-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:0d1e01b2-88fc-41e4-97d6-1fd2493a0af5",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 89006,
+    "entityBytes": 89006,
+    "sha256": "4d69038b0cb11ff7b4b54d6a9e15c5efa35c1494276c4d9b63a5a07bd11d49d4",
+    "root": "root",
+    "rootSha256": "4d69038b0cb11ff7b4b54d6a9e15c5efa35c1494276c4d9b63a5a07bd11d49d4",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ]
+  },
+  "generated-text-65536-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:0d1e01b2-88fc-41e4-97d6-1fd2493a0af5",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 468,
+    "entityBytes": 468,
+    "sha256": "34c970b48879bf1e82fe81a26610676c0d40a5a8463525949ded5bada20f1aae",
+    "root": "root",
+    "rootSha256": "34c970b48879bf1e82fe81a26610676c0d40a5a8463525949ded5bada20f1aae",
+    "parts": [],
+    "documents": []
+  },
+  "generated-text-65536-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:a95a6e9b-c1ae-4cd8-9cd8-ed89ce465590",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 835,
+    "entityBytes": 835,
+    "sha256": "7aa952ea22b04a1d43369a61febd6ccd9e77e6b4719c0a78f0af858a3305aa89",
+    "root": "root",
+    "rootSha256": "7aa952ea22b04a1d43369a61febd6ccd9e77e6b4719c0a78f0af858a3305aa89",
+    "parts": [],
+    "documents": []
+  },
+  "generated-text-65536-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:a95a6e9b-c1ae-4cd8-9cd8-ed89ce465590",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 88239,
+    "entityBytes": 88239,
+    "sha256": "e182ad24d0b3b098b8cb1d4f03b081708a4f883e05929e71a21c7e283e302bd1",
+    "root": "root",
+    "rootSha256": "e182ad24d0b3b098b8cb1d4f03b081708a4f883e05929e71a21c7e283e302bd1",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ]
+  },
+  "reflection-mtom-1048576-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:5ba7dfd4-6232-4e4c-b734-ce7d129279ee",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1050728,
+    "entityBytes": 1050728,
+    "sha256": "4f71762ef1a6270e39b230367ab081e0033707920111f9f0946be136fc5adecd",
+    "root": "root@example.invalid",
+    "rootSha256": "47479f9ca8caf79deec2963ca04a43bca2d4a4dbd2088c9ed304bf884e4b6168",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1729,
+        "sha256": "47479f9ca8caf79deec2963ca04a43bca2d4a4dbd2088c9ed304bf884e4b6168"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:45307/reflection</a:To><a:MessageID>urn:uuid:5ba7dfd4-6232-4e4c-b734-ce7d129279ee</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-1048576-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:5ba7dfd4-6232-4e4c-b734-ce7d129279ee",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=30\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 831,
+    "entityBytes": 831,
+    "sha256": "3680af7320d35d7216c70ecd2c9b5a05cb06cf0b1cf1aec2469cb6052c5618ab",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "0128cc02b4ee72fca80ccb046a1470f93add03df25df0e083a366d4fc49c50f8",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 575,
+        "sha256": "0128cc02b4ee72fca80ccb046a1470f93add03df25df0e083a366d4fc49c50f8"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:5ba7dfd4-6232-4e4c-b734-ce7d129279ee</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-1048576-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:e97a03c6-3f5f-49ca-bba7-585759b3b4af",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1088,
+    "entityBytes": 1088,
+    "sha256": "09b36bbfd09c0a559181b8a928e6baa29d37bb84da0d5acfa0aafca5ab8a2a4d",
+    "root": "root@example.invalid",
+    "rootSha256": "5f014b762146cbbce018fc889de52aa7a9850ec9a7b950cc54ecda542aeee1bf",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 836,
+        "sha256": "5f014b762146cbbce018fc889de52aa7a9850ec9a7b950cc54ecda542aeee1bf"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:45307/reflection</a:To><a:MessageID>urn:uuid:e97a03c6-3f5f-49ca-bba7-585759b3b4af</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-1048576-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:e97a03c6-3f5f-49ca-bba7-585759b3b4af",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=27\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1050094,
+    "entityBytes": 1050094,
+    "sha256": "b1e9faf30da2aaf0b9035991fa683f4060a43e963b96a400f271d1f06a3515aa",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "8e18a744934f2e1e024f9b0d20acccb029abb5c2458da2cd329ad9bd79cea6b3",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1077,
+        "sha256": "8e18a744934f2e1e024f9b0d20acccb029abb5c2458da2cd329ad9bd79cea6b3"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308681123615",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308681123615",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:e97a03c6-3f5f-49ca-bba7-585759b3b4af</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308681123615\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-64-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:9dcb8210-8888-4743-bc78-792270b83582",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1963,
+    "entityBytes": 1963,
+    "sha256": "18811cc5b39c9bedfa99f6166d571fa08bd829bb429e49291a2b6ea5394d5424",
+    "root": "root@example.invalid",
+    "rootSha256": "189afa27a595c46bf7e301c7ff3e3633f45bd2fd2039d0b7132d48d05b048fd0",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1711,
+        "sha256": "189afa27a595c46bf7e301c7ff3e3633f45bd2fd2039d0b7132d48d05b048fd0"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 64,
+        "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:39983/reflection</a:To><a:MessageID>urn:uuid:9dcb8210-8888-4743-bc78-792270b83582</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\">AB8+XXybutn4FzZVdJOy0fAPLk1si6rJ6AcmRWSDosHg/x49XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYlRGOCoQ==</Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-64-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:9dcb8210-8888-4743-bc78-792270b83582",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=42\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 831,
+    "entityBytes": 831,
+    "sha256": "64f453dbdd388fe800574fa04dd259a425dba1eaae5af4eb99ac91d6e4fbe7e5",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "f0ec769bead2cde637f0efa7586b3f39ba0c56c77843e6e750eb46e9c37a0c80",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 575,
+        "sha256": "f0ec769bead2cde637f0efa7586b3f39ba0c56c77843e6e750eb46e9c37a0c80"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:9dcb8210-8888-4743-bc78-792270b83582</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-64-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:17343d04-a4c5-44a6-9be5-d125e032b241",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1088,
+    "entityBytes": 1088,
+    "sha256": "4fcf812fb5afc53a29d7248702c0b4202c5d6798798bb3d7d95f682137013329",
+    "root": "root@example.invalid",
+    "rootSha256": "29bd88959c73989f215e41abdc9c4a530a653ff8ee6652ddeb1c0ee8caece4e8",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 836,
+        "sha256": "29bd88959c73989f215e41abdc9c4a530a653ff8ee6652ddeb1c0ee8caece4e8"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:39983/reflection</a:To><a:MessageID>urn:uuid:17343d04-a4c5-44a6-9be5-d125e032b241</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-64-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:17343d04-a4c5-44a6-9be5-d125e032b241",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=39\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1306,
+    "entityBytes": 1306,
+    "sha256": "e59d526ffbec3ae533590ee3c0f956a10f6df022477673c56181903f0ff33ca9",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "a2ef11f1f7e648e1d51143ad4e7f98f770e7960f50ce0858088056dfac0d461d",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1050,
+        "sha256": "a2ef11f1f7e648e1d51143ad4e7f98f770e7960f50ce0858088056dfac0d461d"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 64,
+        "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:17343d04-a4c5-44a6-9be5-d125e032b241</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document>AB8+XXybutn4FzZVdJOy0fAPLk1si6rJ6AcmRWSDosHg/x49XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYlRGOCoQ==</Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:9eaf220f-d184-441b-8148-6e55ed093b8c",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 67688,
+    "entityBytes": 67688,
+    "sha256": "2ca9cb5b1b240e18b4dc82fda1d8b3c91b0471c0ecfc7551ea695cf4549880fe",
+    "root": "root@example.invalid",
+    "rootSha256": "95753d2b2a093ed9964d0643252f93f3a14fbf44131f722a391e48891aa379ba",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1729,
+        "sha256": "95753d2b2a093ed9964d0643252f93f3a14fbf44131f722a391e48891aa379ba"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:32899/reflection</a:To><a:MessageID>urn:uuid:9eaf220f-d184-441b-8148-6e55ed093b8c</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:9eaf220f-d184-441b-8148-6e55ed093b8c",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=36\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 831,
+    "entityBytes": 831,
+    "sha256": "547035091ab07496b9863deb1f8368a3a684705c5856fd199790ca055b329727",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "bd7ab8fcbe7cdd06175e960efb579463f84629bbf1f993de982a4dbe7c8f6aa7",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 575,
+        "sha256": "bd7ab8fcbe7cdd06175e960efb579463f84629bbf1f993de982a4dbe7c8f6aa7"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:9eaf220f-d184-441b-8148-6e55ed093b8c</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:40b13fc3-9a66-4991-b779-143ebe073105",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1088,
+    "entityBytes": 1088,
+    "sha256": "c52c202fd17b45ebd597b4e78c2794e101f4a7dcdbeb93aa2d6686d4826b59e4",
+    "root": "root@example.invalid",
+    "rootSha256": "01a883e82f0cee6160f7650092653fb629331d945e2113603379e3e34ff435f5",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 836,
+        "sha256": "01a883e82f0cee6160f7650092653fb629331d945e2113603379e3e34ff435f5"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:32899/reflection</a:To><a:MessageID>urn:uuid:40b13fc3-9a66-4991-b779-143ebe073105</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:40b13fc3-9a66-4991-b779-143ebe073105",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=33\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 67054,
+    "entityBytes": 67054,
+    "sha256": "9d9141f6de99b3981083b027ebf08811427ffd5b33f5b478e5bcbc8ad3a6aa3f",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "f6828de008c1820977c100ff24c9ca7d95d5f461ff608b5b61ec6bd6f44414eb",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1077,
+        "sha256": "f6828de008c1820977c100ff24c9ca7d95d5f461ff608b5b61ec6bd6f44414eb"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308681438450",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308681438450",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:40b13fc3-9a66-4991-b779-143ebe073105</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308681438450\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-2-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:87164c81-efd9-4408-9d2e-bede2b2bf7a9",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "chunked",
+    "contentLength": null,
+    "entityBytes": 134130,
+    "sha256": "ae19de30f015de8ade13d3180a9a4ee2a39818d8886a5b3b471cbccb96bb61ea",
+    "root": "root@example.invalid",
+    "rootSha256": "e25647e140cca2202df1e523781518c455d8457482dfbcba96f9ce8146c7b44b",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 2464,
+        "sha256": "e25647e140cca2202df1e523781518c455d8457482dfbcba96f9ce8146c7b44b"
+      },
+      {
+        "Id": "Document002@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "id": "Document002",
+        "cid": "Document002@example.invalid",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:46309/reflection</a:To><a:MessageID>urn:uuid:87164c81-efd9-4408-9d2e-bede2b2bf7a9</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><ExtrinsicObject id=\"Document002\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument002\" registryObject=\"Document002\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.2\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association><Association id=\"memberDocument002\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document002\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document><Document id=\"Document002\"><xop:Include href=\"cid:Document002%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-2-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:87164c81-efd9-4408-9d2e-bede2b2bf7a9",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=48\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 831,
+    "entityBytes": 831,
+    "sha256": "aa89c033fd19273b9085ea021e19a28a52af1bb11ae64d4797ceb7d4437fd15d",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "6edf4cd1e0375d0ac4468ff1ef625d0d956395cfeedbefffd9944f77a72d3be4",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 575,
+        "sha256": "6edf4cd1e0375d0ac4468ff1ef625d0d956395cfeedbefffd9944f77a72d3be4"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:87164c81-efd9-4408-9d2e-bede2b2bf7a9</a:RelatesTo></s:Header><s:Body><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-2-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:6d760d1a-ab17-4545-ace1-647833ab012b",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "chunked",
+    "contentLength": null,
+    "entityBytes": 1329,
+    "sha256": "af7226f5faf8085f281288f413c92725b40cffacb4fbd19d960468d2e1107ba6",
+    "root": "root@example.invalid",
+    "rootSha256": "001845149d09b4277d08147d4df787d04ec89152c347f98e4df9e79969a946c3",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1077,
+        "sha256": "001845149d09b4277d08147d4df787d04ec89152c347f98e4df9e79969a946c3"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:46309/reflection</a:To><a:MessageID>urn:uuid:6d760d1a-ab17-4545-ace1-647833ab012b</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.2</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "reflection-mtom-65536-2-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:6d760d1a-ab17-4545-ace1-647833ab012b",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=45\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 133199,
+    "entityBytes": 133199,
+    "sha256": "7584510ff6ec7b515ffa288e406bcde1819a73dce2d06cc0491134dbfdf2ca3f",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "16a861f67e82477df64a22a73a2439ad5bf9c80b3d85cf95c133b6ca9a3dbf7e",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1501,
+        "sha256": "16a861f67e82477df64a22a73a2439ad5bf9c80b3d85cf95c133b6ca9a3dbf7e"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308681598735",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "Id": "http://tempuri.org/2/639326308681598848",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308681598735",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "id": "Document002",
+        "cid": "http://tempuri.org/2/639326308681598848",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:6d760d1a-ab17-4545-ace1-647833ab012b</a:RelatesTo></s:Header><s:Body><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"><RegistryErrorList xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></RegistryResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308681598735\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.2</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/2/639326308681598848\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "reflection-text-1048576-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:a5a15654-f758-49df-9f5b-06aa63f502b0",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 1399727,
+    "entityBytes": 1399727,
+    "sha256": "b195c4aec9de47cd5ff94e9a37ed5ca7fce6fee0c4f2bba77c960face153bb31",
+    "root": "root",
+    "rootSha256": "b195c4aec9de47cd5ff94e9a37ed5ca7fce6fee0c4f2bba77c960face153bb31",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ]
+  },
+  "reflection-text-1048576-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:a5a15654-f758-49df-9f5b-06aa63f502b0",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 575,
+    "entityBytes": 575,
+    "sha256": "e82bcb16377db4630723c6afca3f83ba8abb7f0b23b3285f85ad80f2d095faf0",
+    "root": "root",
+    "rootSha256": "e82bcb16377db4630723c6afca3f83ba8abb7f0b23b3285f85ad80f2d095faf0",
+    "parts": [],
+    "documents": []
+  },
+  "reflection-text-1048576-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:0b22e393-9662-48dc-aee9-525739981356",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 836,
+    "entityBytes": 836,
+    "sha256": "44e50bd27e2d26706d66665b46fd4022ced1a09382aec9d300654eeacb5dd955",
+    "root": "root",
+    "rootSha256": "44e50bd27e2d26706d66665b46fd4022ced1a09382aec9d300654eeacb5dd955",
+    "parts": [],
+    "documents": []
+  },
+  "reflection-text-1048576-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:0b22e393-9662-48dc-aee9-525739981356",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 1399066,
+    "entityBytes": 1399066,
+    "sha256": "046537feb6692e6bf1075db8119f41b2390ca5c53a0b45b9e0eef4278c40c73c",
+    "root": "root",
+    "rootSha256": "046537feb6692e6bf1075db8119f41b2390ca5c53a0b45b9e0eef4278c40c73c",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ]
+  },
+  "reflection-text-65536-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:b5ac0dec-6fe9-4cdb-a4c5-3442826dbf7f",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 89007,
+    "entityBytes": 89007,
+    "sha256": "84d30354f00dfd6866c4fc7dbbe2971d382db40386752fdf920f23c89249140f",
+    "root": "root",
+    "rootSha256": "84d30354f00dfd6866c4fc7dbbe2971d382db40386752fdf920f23c89249140f",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ]
+  },
+  "reflection-text-65536-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:b5ac0dec-6fe9-4cdb-a4c5-3442826dbf7f",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 575,
+    "entityBytes": 575,
+    "sha256": "aa3e36287bada922b6ae9addcbf491664729261cfcda0d7c5beedf28fa2aeb41",
+    "root": "root",
+    "rootSha256": "aa3e36287bada922b6ae9addcbf491664729261cfcda0d7c5beedf28fa2aeb41",
+    "parts": [],
+    "documents": []
+  },
+  "reflection-text-65536-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:e7c116b5-4f4a-4f21-9642-4b93a1692169",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 836,
+    "entityBytes": 836,
+    "sha256": "28a5c637196c69f36b85770b8c003694bcb17b6124cf03ec9c49d93732c5bacc",
+    "root": "root",
+    "rootSha256": "28a5c637196c69f36b85770b8c003694bcb17b6124cf03ec9c49d93732c5bacc",
+    "parts": [],
+    "documents": []
+  },
+  "reflection-text-65536-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:e7c116b5-4f4a-4f21-9642-4b93a1692169",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 88346,
+    "entityBytes": 88346,
+    "sha256": "02d6d50b55fbca08d865c67bbf050c1b1f2c325473cc125b081676c84afbc6c9",
+    "root": "root",
+    "rootSha256": "02d6d50b55fbca08d865c67bbf050c1b1f2c325473cc125b081676c84afbc6c9",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ]
+  },
+  "stock-mtom-1048576-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:db94fb21-dfc9-4850-a3a4-dbd2e72fc8f6",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1050723,
+    "entityBytes": 1050723,
+    "sha256": "b0b8a6e407fe0abfafcf318af4437855c2cd8caa9f94b87c8d1e4a3bf07d0b5e",
+    "root": "root@example.invalid",
+    "rootSha256": "c7c852021d5a8205710074579fd6c50d57a075d91e4c1f479471efee0f037fd1",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1724,
+        "sha256": "c7c852021d5a8205710074579fd6c50d57a075d91e4c1f479471efee0f037fd1"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:42941/stock</a:To><a:MessageID>urn:uuid:db94fb21-dfc9-4850-a3a4-dbd2e72fc8f6</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-1048576-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:db94fb21-dfc9-4850-a3a4-dbd2e72fc8f6",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=6\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 821,
+    "entityBytes": 821,
+    "sha256": "6a1325525d20fade93414c0e46422fb86ebbba9e37e29185445388911aa5f439",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "cca474c530655107d1850b7300cc2989ec77ade5e467d803f11e9051d3deb2dc",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 567,
+        "sha256": "cca474c530655107d1850b7300cc2989ec77ade5e467d803f11e9051d3deb2dc"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:db94fb21-dfc9-4850-a3a4-dbd2e72fc8f6</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "stock-mtom-1048576-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:f81931ea-edaa-401a-b5f6-63d4ca492726",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1083,
+    "entityBytes": 1083,
+    "sha256": "44bcbf63cec2005088adeebc20ef128800429c2af0b4e8696526216dd8d9e93d",
+    "root": "root@example.invalid",
+    "rootSha256": "180cd48a9030725fce5142beab6598235d3c817661d49f2dcff374c25b4bf176",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 831,
+        "sha256": "180cd48a9030725fce5142beab6598235d3c817661d49f2dcff374c25b4bf176"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:42941/stock</a:To><a:MessageID>urn:uuid:f81931ea-edaa-401a-b5f6-63d4ca492726</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-1048576-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:f81931ea-edaa-401a-b5f6-63d4ca492726",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=3\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1050083,
+    "entityBytes": 1050083,
+    "sha256": "c1408554b6cb36c85d7d0e22390f1fef311dff0ac075b77b7b115747d575d486",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "6774cc93639cb621c38983fd95c5d1a13a9e11ff5ff71422667504148462d55a",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1069,
+        "sha256": "6774cc93639cb621c38983fd95c5d1a13a9e11ff5ff71422667504148462d55a"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308678323443",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308678323443",
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:f81931ea-edaa-401a-b5f6-63d4ca492726</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308678323443\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "stock-mtom-64-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:2ff2126b-e503-4633-b77e-f277b9b43b81",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1958,
+    "entityBytes": 1958,
+    "sha256": "bb9442f3e5fbfbf7999fc61dc30fcb15e16a6d817a92b6e9f0a4c9f5622765a1",
+    "root": "root@example.invalid",
+    "rootSha256": "5eabb8183ac98fb9a12dc2f3185b3a998c600ea8369315b67647ba073b5fc0b3",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1706,
+        "sha256": "5eabb8183ac98fb9a12dc2f3185b3a998c600ea8369315b67647ba073b5fc0b3"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 64,
+        "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:35727/stock</a:To><a:MessageID>urn:uuid:2ff2126b-e503-4633-b77e-f277b9b43b81</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\">AB8+XXybutn4FzZVdJOy0fAPLk1si6rJ6AcmRWSDosHg/x49XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYlRGOCoQ==</Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-64-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:2ff2126b-e503-4633-b77e-f277b9b43b81",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=18\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 823,
+    "entityBytes": 823,
+    "sha256": "f8e74080a11fdddd5e3033adfcecc43484c8aa04eab1e3e10182327362865bb3",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "1d8b43059fa7b071b6beb48bc676630b536f9952085b18b08ca3bb902cd0acbf",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 567,
+        "sha256": "1d8b43059fa7b071b6beb48bc676630b536f9952085b18b08ca3bb902cd0acbf"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:2ff2126b-e503-4633-b77e-f277b9b43b81</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "stock-mtom-64-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:8c79fdfd-c122-402b-9d8b-c3dd063ccef6",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1083,
+    "entityBytes": 1083,
+    "sha256": "bf5bd5f4855e6a2c4811194e03296a52983a2343740cd9af334dca60f7ba027c",
+    "root": "root@example.invalid",
+    "rootSha256": "fbe7a085d1a194243fddc8e4df880347df3e439fecc99e1a8668198c71a0275f",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 831,
+        "sha256": "fbe7a085d1a194243fddc8e4df880347df3e439fecc99e1a8668198c71a0275f"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:35727/stock</a:To><a:MessageID>urn:uuid:8c79fdfd-c122-402b-9d8b-c3dd063ccef6</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-64-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:8c79fdfd-c122-402b-9d8b-c3dd063ccef6",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=15\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1298,
+    "entityBytes": 1298,
+    "sha256": "baf11b62e900591b73cb66687bbbaf66233b76bf9af115184a6ea8cf743090da",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "aca20afaf0e82226701aaea65c80a4988875a0ba51bdce8bc8637246f112635d",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1042,
+        "sha256": "aca20afaf0e82226701aaea65c80a4988875a0ba51bdce8bc8637246f112635d"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 64,
+        "sha256": "a08f82c23e6c13629d8e33d0d2a13005fb104363eb793b5e8842044951d27764"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:8c79fdfd-c122-402b-9d8b-c3dd063ccef6</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document>AB8+XXybutn4FzZVdJOy0fAPLk1si6rJ6AcmRWSDosHg/x49XHuaudj3FjVUc5Kx0O8OLUxriqnI5wYlRGOCoQ==</Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:e585f5ae-1189-4e46-a3b4-223acaaa3c4f",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 67683,
+    "entityBytes": 67683,
+    "sha256": "ba6d69bf2a69da177185e3a69eb30a7f37cd344e3c8c5afb1499590c7ddc9e94",
+    "root": "root@example.invalid",
+    "rootSha256": "644bb21303d0b4874da73059ff6385ce93956011c1677475505129566b4a24cc",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1724,
+        "sha256": "644bb21303d0b4874da73059ff6385ce93956011c1677475505129566b4a24cc"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:32991/stock</a:To><a:MessageID>urn:uuid:e585f5ae-1189-4e46-a3b4-223acaaa3c4f</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:e585f5ae-1189-4e46-a3b4-223acaaa3c4f",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=12\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 823,
+    "entityBytes": 823,
+    "sha256": "95f47b11adce8c542dd430cf442e9472cc6d84c60a768ac059e69f6175c280df",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "9aad3c9fa229f276c4d52636e040f8b80c0bc40d65312f0e9382980f3aa4ec41",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 567,
+        "sha256": "9aad3c9fa229f276c4d52636e040f8b80c0bc40d65312f0e9382980f3aa4ec41"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:e585f5ae-1189-4e46-a3b4-223acaaa3c4f</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:8941c22b-4b3c-445f-8662-b74dc6a8c8d6",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 1083,
+    "entityBytes": 1083,
+    "sha256": "095b23927c12d637fc4b7ef46443e2808a09e8ac8a1d1188eceb5dfb01b3262c",
+    "root": "root@example.invalid",
+    "rootSha256": "5b4091a5d4007d031783ee658554e301d5b31745dc2142484951650797dd290a",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 831,
+        "sha256": "5b4091a5d4007d031783ee658554e301d5b31745dc2142484951650797dd290a"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:32991/stock</a:To><a:MessageID>urn:uuid:8941c22b-4b3c-445f-8662-b74dc6a8c8d6</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:8941c22b-4b3c-445f-8662-b74dc6a8c8d6",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=9\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 67043,
+    "entityBytes": 67043,
+    "sha256": "aa305dba0175060e908b95ee1c4488892cd811849131a35d86f0dfe247a7b0ea",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "227806658a96f250ead0f1acb5ecc345c930468c62c34f0d627c9e71f0c77705",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1069,
+        "sha256": "227806658a96f250ead0f1acb5ecc345c930468c62c34f0d627c9e71f0c77705"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308679378203",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308679378203",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:8941c22b-4b3c-445f-8662-b74dc6a8c8d6</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308679378203\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-2-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:ac60a429-e542-468d-8872-1bb75a5842c9",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "chunked",
+    "contentLength": null,
+    "entityBytes": 134125,
+    "sha256": "bf199904c36f7e8cee61167c4e058c3d1fb530408daf2934f114f10476c320c0",
+    "root": "root@example.invalid",
+    "rootSha256": "622da0f76ff0c56a11c383d9bde9ae20a8ced34a8f4977ad0169932f69854ba5",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 2459,
+        "sha256": "622da0f76ff0c56a11c383d9bde9ae20a8ced34a8f4977ad0169932f69854ba5"
+      },
+      {
+        "Id": "Document002@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      },
+      {
+        "Id": "Document001@example.invalid",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "Document001@example.invalid",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "id": "Document002",
+        "cid": "Document002@example.invalid",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:38327/stock</a:To><a:MessageID>urn:uuid:ac60a429-e542-468d-8872-1bb75a5842c9</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><ProvideAndRegisterDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><SubmitObjectsRequest xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:lcm:3.0\"><RegistryObjectList xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"><ExtrinsicObject id=\"Document001\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument001\" registryObject=\"Document001\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.1\" /></ExtrinsicObject><ExtrinsicObject id=\"Document002\" mimeType=\"application/octet-stream\" objectType=\"urn:uuid:7edca82f-054d-47f2-a032-9b2a5b5186c1\"><ExternalIdentifier id=\"uidDocument002\" registryObject=\"Document002\" identificationScheme=\"urn:uuid:2e82c1f6-a085-4c72-9da3-8640a32e42ab\" value=\"2.16.840.1.113883.3.99999.42.2\" /></ExtrinsicObject><RegistryPackage id=\"Submission\"><Classification id=\"class\" classifiedObject=\"Submission\" classificationNode=\"urn:uuid:a54d6aa5-d40d-43f9-88c5-b4633d873bdd\" /></RegistryPackage><Association id=\"memberDocument001\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document001\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association><Association id=\"memberDocument002\" associationType=\"urn:oasis:names:tc:ebxml-regrep:AssociationType:HasMember\" sourceObject=\"Submission\" targetObject=\"Document002\"><Slot name=\"SubmissionSetStatus\"><ValueList><Value>Original</Value></ValueList></Slot></Association></RegistryObjectList></SubmitObjectsRequest><Document id=\"Document001\"><xop:Include href=\"cid:Document001%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document><Document id=\"Document002\"><xop:Include href=\"cid:Document002%40example.invalid\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" /></Document></ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-2-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:ac60a429-e542-468d-8872-1bb75a5842c9",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=24\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 823,
+    "entityBytes": 823,
+    "sha256": "192ef02e8a340a83b19393011063d0b2008cc4d65d1ad7bf01c43fce333b75e5",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "c283c8c84f04b2541d4cf7f26758dccb5fcce6b66baafd548c99d6f9fcd909ce",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 567,
+        "sha256": "c283c8c84f04b2541d4cf7f26758dccb5fcce6b66baafd548c99d6f9fcd909ce"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse</a:Action><a:RelatesTo>urn:uuid:ac60a429-e542-468d-8872-1bb75a5842c9</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-2-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:9dd94def-7409-457e-ba01-4e47ea6a25b3",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.invalid>\"; boundary=\"xds-test-06efb53b-6aac-44ad-9758-c371a6e72d34\"; start-info=\"application/soap+xml\"",
+    "transfer": "chunked",
+    "contentLength": null,
+    "entityBytes": 1324,
+    "sha256": "e617e8ca53b6e977c6ed46797b2e86c4dbd8d10bbb8701442d6306f59f3f3454",
+    "root": "root@example.invalid",
+    "rootSha256": "32330ae639ab2920bab30c0b3b35a7f6d0d05986e22b267e542a8120ba564207",
+    "parts": [
+      {
+        "Id": "root@example.invalid",
+        "Type": "application/xop+xml; charset=utf-8; type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1072,
+        "sha256": "32330ae639ab2920bab30c0b3b35a7f6d0d05986e22b267e542a8120ba564207"
+      }
+    ],
+    "documents": [],
+    "rootXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSet</a:Action><a:To s:mustUnderstand=\"1\">http://127.0.0.1:38327/stock</a:To><a:MessageID>urn:uuid:9dd94def-7409-457e-ba01-4e47ea6a25b3</a:MessageID><a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo></s:Header><s:Body><RetrieveDocumentSetRequest xmlns=\"urn:ihe:iti:xds-b:2007\"><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId></DocumentRequest><DocumentRequest><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.2</DocumentUniqueId></DocumentRequest></RetrieveDocumentSetRequest></s:Body></s:Envelope>"
+  },
+  "stock-mtom-65536-2-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:9dd94def-7409-457e-ba01-4e47ea6a25b3",
+    "contentType": "multipart/related; type=\"application/xop+xml\"; start=\"<http://tempuri.org/0>\"; boundary=\"uuid:530bb0b0-c0e3-43ce-86d6-dfff925c842a+id=21\"; start-info=\"application/soap+xml\"",
+    "transfer": "length",
+    "contentLength": 133191,
+    "entityBytes": 133191,
+    "sha256": "a668a1b130f865597cbe2af1454d78361a5379b08b0c70c1a262f2b172d9205a",
+    "root": "http://tempuri.org/0",
+    "rootSha256": "5f8acaf7e642ac723d4f4fee5dbf6c0aefd08ff0cec373438b8bba2dadf7cf84",
+    "parts": [
+      {
+        "Id": "http://tempuri.org/0",
+        "Type": "application/xop+xml;charset=utf-8;type=\"application/soap+xml\"",
+        "Transfer": "8bit",
+        "Length": 1493,
+        "sha256": "5f8acaf7e642ac723d4f4fee5dbf6c0aefd08ff0cec373438b8bba2dadf7cf84"
+      },
+      {
+        "Id": "http://tempuri.org/1/639326308679566971",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "Id": "http://tempuri.org/2/639326308679567362",
+        "Type": "application/octet-stream",
+        "Transfer": "binary",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": "http://tempuri.org/1/639326308679566971",
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      },
+      {
+        "id": "Document002",
+        "cid": "http://tempuri.org/2/639326308679567362",
+        "Length": 65536,
+        "sha256": "6e868a0359f2be9251cfd1e313c67e2f0a1224e8d1ab6ae72aed51510da17d5c"
+      }
+    ],
+    "rootXml": "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\"><s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:RetrieveDocumentSetResponse</a:Action><a:RelatesTo>urn:uuid:9dd94def-7409-457e-ba01-4e47ea6a25b3</a:RelatesTo></s:Header><s:Body xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\"><RetrieveDocumentSetResponse xmlns=\"urn:ihe:iti:xds-b:2007\"><RegistryResponse status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\" xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0\"/><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.1</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/1/639326308679566971\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse><DocumentResponse><HomeCommunityId>urn:oid:2.16.840.1.113883.3.99999.1</HomeCommunityId><RepositoryUniqueId>2.16.840.1.113883.3.99999.42</RepositoryUniqueId><DocumentUniqueId>2.16.840.1.113883.3.99999.42.2</DocumentUniqueId><mimeType>application/octet-stream</mimeType><Document><xop:Include href=\"cid:http://tempuri.org/2/639326308679567362\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\"/></Document></DocumentResponse></RetrieveDocumentSetResponse></s:Body></s:Envelope>"
+  },
+  "stock-text-1048576-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:d2f88e69-6b8b-4eab-8555-f3a427d50132",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 1399722,
+    "entityBytes": 1399722,
+    "sha256": "6c83b1f102badbc143b6dd7d31f82c1eefb093d085b86c766629c20afb72442b",
+    "root": "root",
+    "rootSha256": "6c83b1f102badbc143b6dd7d31f82c1eefb093d085b86c766629c20afb72442b",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ]
+  },
+  "stock-text-1048576-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:d2f88e69-6b8b-4eab-8555-f3a427d50132",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 567,
+    "entityBytes": 567,
+    "sha256": "3396a5660b28d2ac5596691351e02b3459ce96eaadbad3b64e689c46530b9fe1",
+    "root": "root",
+    "rootSha256": "3396a5660b28d2ac5596691351e02b3459ce96eaadbad3b64e689c46530b9fe1",
+    "parts": [],
+    "documents": []
+  },
+  "stock-text-1048576-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:8a172c22-dce6-4104-abc6-4024dc50ce87",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 831,
+    "entityBytes": 831,
+    "sha256": "e8af95d638a6166a4af261ec45c811a18db3b701e174e30d5dbf74ebc461a55f",
+    "root": "root",
+    "rootSha256": "e8af95d638a6166a4af261ec45c811a18db3b701e174e30d5dbf74ebc461a55f",
+    "parts": [],
+    "documents": []
+  },
+  "stock-text-1048576-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:8a172c22-dce6-4104-abc6-4024dc50ce87",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 1399058,
+    "entityBytes": 1399058,
+    "sha256": "9abf0ecf85a3221cd00eb3e5784ee5df4b1c2a91ebcb24f8860687afb29ab10b",
+    "root": "root",
+    "rootSha256": "9abf0ecf85a3221cd00eb3e5784ee5df4b1c2a91ebcb24f8860687afb29ab10b",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 1048576,
+        "sha256": "89a87127801b71bcc35f1e37e9da47a9de646d8579b61a00fe9f89cae6ae2e01"
+      }
+    ]
+  },
+  "stock-text-65536-1-iti41-request": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b",
+    "Id": "urn:uuid:18d5fa04-ae3d-445d-816a-481b2d36fc4d",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 89002,
+    "entityBytes": 89002,
+    "sha256": "bf415d0f53e4dc9820ade5b5a0717f07808109ce8f7a997423039ae1c2b58594",
+    "root": "root",
+    "rootSha256": "bf415d0f53e4dc9820ade5b5a0717f07808109ce8f7a997423039ae1c2b58594",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ]
+  },
+  "stock-text-65536-1-iti41-response": {
+    "action": "urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-bResponse",
+    "Id": "urn:uuid:18d5fa04-ae3d-445d-816a-481b2d36fc4d",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 567,
+    "entityBytes": 567,
+    "sha256": "b0b1a9cb3ed1d410be134649e708a63714a2e568134cc887ffb8814764ca6d1a",
+    "root": "root",
+    "rootSha256": "b0b1a9cb3ed1d410be134649e708a63714a2e568134cc887ffb8814764ca6d1a",
+    "parts": [],
+    "documents": []
+  },
+  "stock-text-65536-1-iti43-request": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSet",
+    "Id": "urn:uuid:323e8f57-0bb8-4f41-9647-297d39a20783",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 831,
+    "entityBytes": 831,
+    "sha256": "7a46b09014cfee42c9d13597f3327b406dbb7139dbe6953be74cf4c5fb751e3f",
+    "root": "root",
+    "rootSha256": "7a46b09014cfee42c9d13597f3327b406dbb7139dbe6953be74cf4c5fb751e3f",
+    "parts": [],
+    "documents": []
+  },
+  "stock-text-65536-1-iti43-response": {
+    "action": "urn:ihe:iti:2007:RetrieveDocumentSetResponse",
+    "Id": "urn:uuid:323e8f57-0bb8-4f41-9647-297d39a20783",
+    "contentType": "application/soap+xml; charset=utf-8",
+    "transfer": "length",
+    "contentLength": 88338,
+    "entityBytes": 88338,
+    "sha256": "107a63ea7e4aa1780984da8b0ddbcea71b4549bde7da6cbd5e489158b46383a1",
+    "root": "root",
+    "rootSha256": "107a63ea7e4aa1780984da8b0ddbcea71b4549bde7da6cbd5e489158b46383a1",
+    "parts": [],
+    "documents": [
+      {
+        "id": "Document001",
+        "cid": null,
+        "Length": 65536,
+        "sha256": "770a3fed0cb7c0bcb28885e86bc05abc3afb1aa4ddb0bea5b5c6472beb3f4a6f"
+      }
+    ]
+  }
+}

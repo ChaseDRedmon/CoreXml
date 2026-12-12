@@ -1,0 +1,2306 @@
+{
+  "net10.0-65536-iti41-text-stock": {
+    "events": 371,
+    "base64Strings": 120,
+    "mtomCopies": 0,
+    "documentArrays": 38,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.String.Ctor/System.Xml.XmlBufferReader.GetString": {
+        "exampleSize": 174800,
+        "count": 120,
+        "frames": [
+          "System.String.Ctor",
+          "System.Xml.XmlBufferReader.GetString",
+          "System.Xml.ValueHandle.GetString",
+          "System.Xml.XmlBaseReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize"
+        ]
+      },
+      "documentArrays/System.Convert.FromBase64CharPtr/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 37,
+        "frames": [
+          "System.Convert.FromBase64CharPtr",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti41-mtom-stock": {
+    "events": 651,
+    "base64Strings": 120,
+    "mtomCopies": 0,
+    "documentArrays": 110,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.Text.StringBuilder.ToString/CoreWCF.Xml.XmlMtomReader.ReadContentAsString": {
+        "exampleSize": 174800,
+        "count": 120,
+        "frames": [
+          "System.Text.StringBuilder.ToString",
+          "CoreWCF.Xml.XmlMtomReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Convert.FromBase64CharPtr/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 109,
+        "frames": [
+          "System.Convert.FromBase64CharPtr",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti41-text-reflection": {
+    "events": 134,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 46,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 65560,
+        "count": 40,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti41-mtom-reflection": {
+    "events": 175,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 54,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 4,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 65560,
+        "count": 49,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti41-text-generated": {
+    "events": 113,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 48,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 4,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 43,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti41-mtom-generated": {
+    "events": 152,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 34,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 4,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 29,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti43-text-stock": {
+    "events": 66,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti43-mtom-stock": {
+    "events": 157,
+    "base64Strings": 0,
+    "mtomCopies": 17,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 65560,
+        "count": 17,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write7_Iti39DocumentResponse",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write8_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write23_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer1.Serialize",
+          "System.Xml.Serialization.XmlSerializer.Serialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.SerializeBody"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti43-text-reflection": {
+    "events": 50,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti43-mtom-reflection": {
+    "events": 134,
+    "base64Strings": 0,
+    "mtomCopies": 24,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 65560,
+        "count": 24,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "dynamicClass.StxCW_Iti39DocumentResponse",
+          "dynamicClass.StxCW_Iti39RetrieveDocumentSetResponse",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteObjectToCoreWriter",
+          "System.Text.Xml.Internal.ReflectionFastWrite.TrySerializeToCoreWriter",
+          "System.Text.Xml.XmlSerializer.Serialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WriteNonScalarPart"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti43-text-generated": {
+    "events": 44,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net10.0-65536-iti43-mtom-generated": {
+    "events": 128,
+    "base64Strings": 0,
+    "mtomCopies": 31,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 65560,
+        "count": 31,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39DocumentResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39RetrieveDocumentSetResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TrySerialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WriteNonScalarPart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WritePart"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti41-text-stock": {
+    "events": 316,
+    "base64Strings": 56,
+    "mtomCopies": 0,
+    "documentArrays": 57,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.String.Ctor/System.Xml.XmlBufferReader.GetString": {
+        "exampleSize": 2796240,
+        "count": 56,
+        "frames": [
+          "System.String.Ctor",
+          "System.Xml.XmlBufferReader.GetString",
+          "System.Xml.ValueHandle.GetString",
+          "System.Xml.XmlBaseReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize"
+        ]
+      },
+      "documentArrays/System.Convert.FromBase64CharPtr/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 1048632,
+        "count": 56,
+        "frames": [
+          "System.Convert.FromBase64CharPtr",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti41-mtom-stock": {
+    "events": 3303,
+    "base64Strings": 56,
+    "mtomCopies": 0,
+    "documentArrays": 57,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.Text.StringBuilder.ToString/CoreWCF.Xml.XmlMtomReader.ReadContentAsString": {
+        "exampleSize": 2796240,
+        "count": 56,
+        "frames": [
+          "System.Text.StringBuilder.ToString",
+          "CoreWCF.Xml.XmlMtomReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Convert.FromBase64CharPtr/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 1048632,
+        "count": 56,
+        "frames": [
+          "System.Convert.FromBase64CharPtr",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti41-text-reflection": {
+    "events": 227,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048608,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 1048632,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti41-mtom-reflection": {
+    "events": 231,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048608,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti41-text-generated": {
+    "events": 208,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048632,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti41-mtom-generated": {
+    "events": 213,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048608,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti43-text-stock": {
+    "events": 139,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti43-mtom-stock": {
+    "events": 194,
+    "base64Strings": 0,
+    "mtomCopies": 56,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write7_Iti39DocumentResponse",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write8_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write23_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer1.Serialize",
+          "System.Xml.Serialization.XmlSerializer.Serialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.SerializeBody"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti43-text-reflection": {
+    "events": 126,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti43-mtom-reflection": {
+    "events": 181,
+    "base64Strings": 0,
+    "mtomCopies": 56,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteScalarElementToCoreWriter",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteBodyToCoreWriterInterpreted",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteCollectionToCoreWriter",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteBodyToCoreWriterInterpreted",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteObjectToCoreWriter"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti43-text-generated": {
+    "events": 120,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net10.0-1048576-iti43-mtom-generated": {
+    "events": 175,
+    "base64Strings": 0,
+    "mtomCopies": 56,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39DocumentResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39RetrieveDocumentSetResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TrySerialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WriteNonScalarPart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WritePart"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti41-text-stock": {
+    "events": 376,
+    "base64Strings": 120,
+    "mtomCopies": 0,
+    "documentArrays": 35,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.String.Ctor/System.Xml.XmlBufferReader.GetString": {
+        "exampleSize": 174800,
+        "count": 120,
+        "frames": [
+          "System.String.Ctor",
+          "System.Xml.XmlBufferReader.GetString",
+          "System.Xml.ValueHandle.GetString",
+          "System.Xml.XmlBaseReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize"
+        ]
+      },
+      "documentArrays/System.Buffers.Text.Base64.DecodeFromChars/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 34,
+        "frames": [
+          "System.Buffers.Text.Base64.DecodeFromChars",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti41-mtom-stock": {
+    "events": 649,
+    "base64Strings": 120,
+    "mtomCopies": 0,
+    "documentArrays": 117,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.Text.StringBuilder.ToString/CoreWCF.Xml.XmlMtomReader.ReadContentAsString": {
+        "exampleSize": 174800,
+        "count": 120,
+        "frames": [
+          "System.Text.StringBuilder.ToString",
+          "CoreWCF.Xml.XmlMtomReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Buffers.Text.Base64.DecodeFromChars/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 116,
+        "frames": [
+          "System.Buffers.Text.Base64.DecodeFromChars",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti41-text-reflection": {
+    "events": 132,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 47,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 65560,
+        "count": 43,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 3,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti41-mtom-reflection": {
+    "events": 174,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 39,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 65560,
+        "count": 33,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti41-text-generated": {
+    "events": 111,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 46,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 2,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 43,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti41-mtom-generated": {
+    "events": 153,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 38,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 65560,
+        "count": 34,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 65560,
+        "count": 3,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti43-text-stock": {
+    "events": 67,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 1,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti43-mtom-stock": {
+    "events": 157,
+    "base64Strings": 0,
+    "mtomCopies": 30,
+    "documentArrays": 1,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 65560,
+        "count": 30,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write7_Iti39DocumentResponse",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write8_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write23_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer1.Serialize",
+          "System.Xml.Serialization.XmlSerializer.Serialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.SerializeBody"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti43-text-reflection": {
+    "events": 50,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 1,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti43-mtom-reflection": {
+    "events": 134,
+    "base64Strings": 0,
+    "mtomCopies": 28,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 65560,
+        "count": 28,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "dynamicClass.StxCW_Iti39DocumentResponse",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteNestedListToCoreWriterHelper",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteObjectToCoreWriter",
+          "System.Text.Xml.Internal.ReflectionFastWrite.TrySerializeToCoreWriter",
+          "System.Text.Xml.XmlSerializer.Serialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WriteNonScalarPart"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti43-text-generated": {
+    "events": 43,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net11.0-65536-iti43-mtom-generated": {
+    "events": 127,
+    "base64Strings": 0,
+    "mtomCopies": 27,
+    "documentArrays": 1,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 65560,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 65560,
+        "count": 27,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39DocumentResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39RetrieveDocumentSetResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TrySerialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WriteNonScalarPart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WritePart"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti41-text-stock": {
+    "events": 323,
+    "base64Strings": 56,
+    "mtomCopies": 0,
+    "documentArrays": 57,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.String.Ctor/System.Xml.XmlBufferReader.GetString": {
+        "exampleSize": 2796240,
+        "count": 56,
+        "frames": [
+          "System.String.Ctor",
+          "System.Xml.XmlBufferReader.GetString",
+          "System.Xml.ValueHandle.GetString",
+          "System.Xml.XmlBaseReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize"
+        ]
+      },
+      "documentArrays/System.Buffers.Text.Base64.DecodeFromChars/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 1048632,
+        "count": 56,
+        "frames": [
+          "System.Buffers.Text.Base64.DecodeFromChars",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti41-mtom-stock": {
+    "events": 3292,
+    "base64Strings": 56,
+    "mtomCopies": 0,
+    "documentArrays": 57,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "base64Strings/System.Text.StringBuilder.ToString/CoreWCF.Xml.XmlMtomReader.ReadContentAsString": {
+        "exampleSize": 2796240,
+        "count": 56,
+        "frames": [
+          "System.Text.StringBuilder.ToString",
+          "CoreWCF.Xml.XmlMtomReader.ReadContentAsString",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Buffers.Text.Base64.DecodeFromChars/Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload": {
+        "exampleSize": 1048632,
+        "count": 56,
+        "frames": [
+          "System.Buffers.Text.Base64.DecodeFromChars",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read20_Iti80DocumentPayload",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read21_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationReaderIStockRepository.Read24_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer2.Deserialize",
+          "System.Xml.Serialization.XmlSerializer.Deserialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti41-text-reflection": {
+    "events": 228,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048608,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 1048632,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti41-mtom-reflection": {
+    "events": 229,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048608,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadUnwrappedItemFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.ReadObjectFromCoreReader",
+          "System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeFromCoreReader",
+          "System.Text.Xml.XmlSerializer.Deserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti41-text-generated": {
+    "events": 207,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048632,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti41-mtom-generated": {
+    "events": 212,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 62,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0/System.Buffers.SharedArrayPool`1[System.Byte].Rent": {
+        "exampleSize": 1048608,
+        "count": 5,
+        "frames": [
+          "System.GC.<AllocateUninitializedArray>g__AllocateNewArrayWorker|77_0",
+          "System.Buffers.SharedArrayPool`1[System.Byte].Rent",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody"
+        ]
+      },
+      "documentArrays/System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64/System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80DocumentPayload",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__ReadCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti80ProvideAndRegisterDocumentSetRequest",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TryDeserialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializePart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.DeserializeBody",
+          "System.Text.Xml.CoreWCF.StxOperationFormatter.DeserializeBody",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeBodyContents",
+          "CoreWCF.Dispatcher.OperationFormatter.DeserializeRequest"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti43-text-stock": {
+    "events": 139,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti43-mtom-stock": {
+    "events": 194,
+    "base64Strings": 0,
+    "mtomCopies": 56,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Xml.Serialization.XmlSerializationWriter.WriteElementStringRaw",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write7_Iti39DocumentResponse",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write8_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.XmlSerializationWriterIStockRepository.Write23_Item",
+          "Microsoft.Xml.Serialization.GeneratedAssembly.ArrayOfObjectSerializer1.Serialize",
+          "System.Xml.Serialization.XmlSerializer.Serialize",
+          "CoreWCF.Dispatcher.XmlSerializerOperationFormatter.SerializeBody"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti43-text-reflection": {
+    "events": 126,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti43-mtom-reflection": {
+    "events": 180,
+    "base64Strings": 0,
+    "mtomCopies": 56,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteScalarElementToCoreWriter",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteBodyToCoreWriterInterpreted",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteCollectionToCoreWriter",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteBodyToCoreWriterInterpreted",
+          "System.Text.Xml.Internal.ReflectionFastWrite.WriteObjectToCoreWriter"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti43-text-generated": {
+    "events": 119,
+    "base64Strings": 0,
+    "mtomCopies": 0,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "System.Xml.XmlStreamNodeWriter.FlushBuffer",
+          "System.Xml.XmlUTF8NodeWriter.InternalWriteBase64Text",
+          "System.Xml.XmlBaseWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64"
+        ]
+      }
+    }
+  },
+  "net11.0-1048576-iti43-mtom-generated": {
+    "events": 174,
+    "base64Strings": 0,
+    "mtomCopies": 56,
+    "documentArrays": 2,
+    "stacks": {
+      "documentArrays/System.Text.Xml.DocumentBenchmarks.Documents.Create/System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "System.Text.Xml.DocumentBenchmarks.Documents.Create",
+          "System.Text.Xml.DocumentBenchmarks.Documents+<>c__DisplayClass0_0.<.ctor>b__0",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].Fill",
+          "System.Linq.Enumerable+RangeSelectIterator`2[System.Int32,System.__Canon].ToArray",
+          "System.Text.Xml.DocumentBenchmarks.Documents..ctor",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<ExerciseAsync>d__2.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start",
+          "System.Text.Xml.DocumentBenchmarks.TransportCost+<RunAsync>d__1.MoveNext",
+          "System.Runtime.CompilerServices.AsyncMethodBuilderCore.Start"
+        ]
+      },
+      "mtomCopies/CoreWCF.Xml.MtomBinaryData..ctor/CoreWCF.Xml.XmlMtomWriter.WriteBase64": {
+        "exampleSize": 1048608,
+        "count": 56,
+        "frames": [
+          "CoreWCF.Xml.MtomBinaryData..ctor",
+          "CoreWCF.Xml.XmlMtomWriter.WriteBase64",
+          "System.Text.Xml.CoreWCF.XmlDictionaryCoreXmlWriter.WriteBase64",
+          "System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39DocumentResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.__WriteCore_global_003A_003ASystem_002EText_002EXml_002EHealthcare_002EContracts_002ETefca_002EIti39RetrieveDocumentSetResponse",
+          "System.Text.Xml.Healthcare.Contracts.Tefca.TefcaXmlContext.TrySerialize",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WriteNonScalarPart",
+          "System.Text.Xml.CoreWCF.StxXmlSerializer.WritePart"
+        ]
+      },
+      "documentArrays/CoreWCF.Runtime.Fx.AllocateByteArray/CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer": {
+        "exampleSize": 1048608,
+        "count": 1,
+        "frames": [
+          "CoreWCF.Runtime.Fx.AllocateByteArray",
+          "CoreWCF.Runtime.InternalBufferManager+PooledBufferManager.TakeBuffer",
+          "CoreWCF.Runtime.BufferedOutputStream.AllocNextChunk",
+          "CoreWCF.Runtime.BufferedOutputStream.WriteCore",
+          "CoreWCF.Runtime.BufferedOutputStream.Write",
+          "CoreWCF.Xml.XmlMtomWriter.WriteXOPBinaryParts",
+          "CoreWCF.Xml.XmlMtomWriter.WriteEndElement",
+          "CoreWCF.Channels.Message.WriteMessagePostamble",
+          "CoreWCF.Channels.Message.OnWriteMessage"
+        ]
+      }
+    }
+  }
+}
