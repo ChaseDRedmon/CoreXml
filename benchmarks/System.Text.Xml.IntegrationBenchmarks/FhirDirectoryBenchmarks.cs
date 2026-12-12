@@ -58,7 +58,7 @@ internal static class FhirDirectoryBenchmarks
         byte[] b5000 = XmlSerializer.SerializeToUtf8Bytes(FhirDirectoryFixtures.CreateDirectoryBundle(5_000), FhirDirectoryXmlContext.Default);
 
         if (b5000.Length < 7_500_000)
-            throw new InvalidOperationException($"Expected ~10 MiB 5,000-entry FHIR Bundle, got {b5000.Length:N0} B.");
+            throw new InvalidOperationException($"Expected at least 7,500,000 bytes for the 5,000-entry FHIR Bundle, got {b5000.Length:N0} B.");
 
         foreach (string mode in s_modes)
         {

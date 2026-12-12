@@ -240,7 +240,11 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 **Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`, `MaxRequestBodySize = 64 MiB`) and CoreWCF SOAP 1.2 (`CustomBinding` `Soap12WSAddressing10`, `MaxReceivedMessageSize = 32 MiB`).
 
 **Reproducible harness & preflight gate:**
-- Preflight correctness gate (TEFCA + Carequality + Sequoia FHIR R4 Directory):
+- The TEFCA, Carequality and FHIR Directory preflight checks serialization,
+  transport and selected values on synthetic data. BCL parity alone establishes
+  no schema, clinical or network conformance. See the [separate Directory
+  validation](evidence/p15/directory/README.md) for the pinned external checks.
+
   ```bash
   dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --e2e-verify --suite healthcare
   ```
@@ -307,7 +311,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 **Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`) and CoreWCF `BasicHttpBinding` (`MaxReceivedMessageSize = 64 MiB`).
 
 **Reproducible harness & preflight gate:**
-- Preflight correctness gate (runs in CI via `corewcf-adapter`):
+- CI runs the synthetic CoreWCF transport and serializer preflight via `corewcf-adapter`.
   ```bash
   dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --e2e-verify
   ```
