@@ -1,0 +1,86 @@
+{
+  "commit": "380a80fa458084bff91aaa9e65cc3de0d8fd01ba",
+  "inputs": {
+    "PipeMemory/PipeMemory.csproj": "32d078a42e3374470277afb96389d5d0237b69182dcb377d6dac90e5f5fa1a48",
+    "PipeMemory/Program.cs": "7965ccfa109bab93834b3b8026aeccdf3d4e70fd11496de41060055822589c52",
+    "observations.csv": "8250924393677183e5ce7165d53c5fdb9ca139bcd469191c81ac6f192a01e393",
+    "pairs.csv": "3ec7a3e49205cb1a34d095d287f2f0d0c64bae9d6396dcf8c3a07ed932500c77"
+  },
+  "compiler": {
+    "assemblies": {
+      "PipeMemory.dll": "07a664b0bbe8213bedc32f0bccbbfa4622e1f52e1e72c49904c890e215008f34",
+      "System.Text.Xml.Compression.dll": "2180e7a002de1745ee25b1711b7ee0a5be0c6b5b1b39d1a1e708fea0e339a80a",
+      "System.Text.Xml.dll": "70b1fbed8f867fc563f4b3066978caef9b7a8d8c09aa1d408ada1220f23a7502"
+    },
+    "nettrace": "7f658c1af70946f9be340ce106b772116b60c9b1f79a315f2d216e7d62dc949d",
+    "totals": [
+      "Total 369 lost 0",
+      "Allocation ticks 54"
+    ],
+    "selectedSamples": [
+      {
+        "size": 32,
+        "site": "CountingPool.Rent",
+        "samples": 18
+      },
+      {
+        "size": 64,
+        "site": "Program+<>c__DisplayClass0_1.<<Main>$>g__Send|4",
+        "samples": 14
+      },
+      {
+        "size": 96,
+        "site": "ObservedReader.ReadAsync",
+        "samples": 13
+      }
+    ]
+  },
+  "smoke": {
+    "trim": "jit,11.0.1,graph,2,1,2097175,16384,49152,0,59367424,4335312.0,0,0,0,3.794",
+    "aot": "aot,11.0.1,graph,2,1,2097175,16384,49152,0,44224512,4339736.0,0,0,0,4.062"
+  },
+  "runtime": {
+    "assemblies": {
+      "PipeMemory.dll": "07a664b0bbe8213bedc32f0bccbbfa4622e1f52e1e72c49904c890e215008f34",
+      "System.Text.Xml.Compression.dll": "25f9b89ee1ed4f0d73777299b702aaa6aeb1ed3077710e5a4cfcc3ef383bca8d",
+      "System.Text.Xml.dll": "70b1fbed8f867fc563f4b3066978caef9b7a8d8c09aa1d408ada1220f23a7502"
+    },
+    "nettrace": "fb11e70bbf71cce2655d152ec42ef7012d36c61da694cff0bea7cddee88d4317",
+    "totals": [
+      "Total 423 lost 0",
+      "Allocation ticks 109"
+    ],
+    "selectedSamples": [
+      {
+        "size": 32,
+        "site": "CountingPool.Rent",
+        "samples": 7
+      },
+      {
+        "size": 32,
+        "site": "System.IO.Pipelines.Pipe.AllocateWriteHeadSynchronized",
+        "samples": 1
+      },
+      {
+        "size": 64,
+        "site": "Program+<>c__DisplayClass0_1.<<Main>$>g__Send|4",
+        "samples": 14
+      },
+      {
+        "size": 96,
+        "site": "ObservedReader.ReadAsync",
+        "samples": 13
+      },
+      {
+        "size": 112,
+        "site": "System.Text.Xml.Compression.ZstandardPipeWriter.TransferAsync",
+        "samples": 21
+      },
+      {
+        "size": 200,
+        "site": "System.Text.Xml.Compression.ZstandardPipeReader.ReadAsync",
+        "samples": 44
+      }
+    ]
+  }
+}
