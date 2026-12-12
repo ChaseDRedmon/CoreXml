@@ -1,0 +1,17 @@
+batch,severity,code,identifier,count
+input,information,code-invalid,Terminology_TX_NoValid_15,1248
+input,information,code-invalid,Terminology_TX_NoValid_3_CC,1260
+input,warning,business-rule,DEPRECATED_CONCEPT_FOUND,384
+input,warning,code-invalid,Terminology_TX_NoValid_13,120
+input,warning,code-invalid,Terminology_TX_NoValid_2_CC,1884
+input,warning,invariant,http://hl7.org/fhir/StructureDefinition/DomainResource#dom-6,1212
+participants,information,code-invalid,Terminology_TX_NoValid_15,24
+participants,information,code-invalid,Terminology_TX_NoValid_3_CC,24
+participants,information,informational,Details_for__matching_against_Profile_,12
+participants,warning,business-rule,DEPRECATED_CONCEPT_FOUND,12
+participants,warning,code-invalid,Terminology_TX_NoValid_2_CC,36
+endpoints,information,code-invalid,Terminology_TX_NoValid_15,120
+endpoints,information,code-invalid,Terminology_TX_NoValid_3_CC,60
+endpoints,warning,business-rule,DEPRECATED_CONCEPT_FOUND,36
+endpoints,warning,code-invalid,Terminology_TX_NoValid_2_CC,60
+endpoints,warning,invariant,http://hl7.org/fhir/StructureDefinition/DomainResource#dom-6,60
