@@ -390,29 +390,7 @@ public static partial class XmlSerializer
                             _base64.AppendUtf8(seg.Span);
                     }
                 }
-                else
-                {
-                    int rawLen = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
-                    if (rawLen > 0)
-                    {
-                        byte[] rented = ArrayPool<byte>.Shared.Rent(rawLen);
-                        try
-                        {
-                            InReaderPhase = true;
-                            bool copied = reader.TryCopyValueTo(rented.AsSpan(0, rawLen), out int written);
-                            string? fallbackStr = copied ? null : reader.GetString();
-                            InReaderPhase = false;
-                            if (copied)
-                                _base64.AppendUtf8(rented.AsSpan(0, written));
-                            else
-                                _base64.AppendUtf8(Encoding.UTF8.GetBytes(fallbackStr!));
-                        }
-                        finally
-                        {
-                            ArrayPool<byte>.Shared.Return(rented);
-                        }
-                    }
-                }
+                else AppendNormalized(ref reader, base64: true);
                 return;
             }
 
@@ -423,10 +401,15 @@ public static partial class XmlSerializer
                 // tag is already the final string. All other chunks go directly
                 // into the reusable frame buffer without an intermediate string.
                 if (!top.HasTextChunk && buffer.IsSingleSegment &&
+                    (!reader.ValueIsEscaped || reader.ValueSpan.Length <= 512) &&
                     buffer.FirstSpan[(int)reader.BytesConsumed..].StartsWith("</"u8))
                     top.SingleText = reader.GetString();
+                else if (reader.ValueIsEscaped)
+                    AppendNormalized(ref reader, base64: false);
+                else if (reader.HasValueSequence)
+                    _textBuffer.AppendSequence(reader.ValueSequence);
                 else
-                    _textBuffer.Append(ref reader);
+                    _textBuffer.AppendUtf8(reader.ValueSpan);
                 top.HasTextChunk = true;
                 InReaderPhase = false;
                 return;

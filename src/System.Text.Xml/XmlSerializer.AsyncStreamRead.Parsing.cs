@@ -45,8 +45,12 @@ public static partial class XmlSerializer
                     if (consumed > 0)
                     {
                         _outLen += written;
-                        if (span[consumed - 1] == (byte)'=')
-                            _sawPadding = true;
+                        // The decoder can consume XML whitespace after padding.
+                        // A later segment must not resume a completed value.
+                        int end = consumed;
+                        while (end > 0 && span[end - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                            end--;
+                        _sawPadding = end > 0 && span[end - 1] == (byte)'=';
                         span = span[consumed..];
                     }
                     if (status == OperationStatus.Done && span.IsEmpty)

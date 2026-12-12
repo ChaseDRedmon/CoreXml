@@ -1,0 +1,115 @@
+using System.IO.Pipelines;
+using System.Text;
+using System.Text.Xml;
+using Xunit;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.Tests;
+
+public sealed partial class MemoryBackedStreamsTests
+{
+    private static PipeReader SegmentedTextPipe(string xml, params int[] sizes) =>
+        PipeReader.Create(BuildSegmentedSequence(Encoding.UTF8.GetBytes(xml), sizes,
+            includeEmptySegments: true, slicePrefix: 2, sliceSuffix: 3));
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(4095, 2)]
+    [InlineData(4095 + 32768, 37)]
+    [InlineData(1_048_576, 997)]
+    public async Task Segmented_utf8_keeps_scalars_across_segments_and_character_pages(int prefix, int chunk)
+    {
+        string expected = new string('a', prefix) + "𐐀ä漢😀🌊é";
+        string xml = $"<StreamReadEnvelope><Label>{expected}</Label><Active>true</Active></StreamReadEnvelope>";
+        foreach (bool generated in new[] { false, true })
+        {
+            var pipe = SegmentedTextPipe(xml, chunk, 1, 3);
+            try
+            {
+                var result = generated
+                    ? await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, StreamingReadContext.Default)
+                    : await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe);
+                Assert.NotNull(result);
+                Assert.Equal(expected, result.Label);
+                Assert.True(result.Active);
+            }
+            finally { await pipe.CompleteAsync(); }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(17)]
+    [InlineData(65536)]
+    public async Task Normalization_boundaries_keep_references_crlf_and_cdata_distinct(int chunk)
+    {
+        string reference = "&#x" + new string('0', 57) + "1F600;";
+        foreach (int offset in new[] { 1, 2, 3, 4, 5, 32, 65, 66 })
+        {
+            string prefix = new('a', 2048 - offset);
+            string raw = prefix + reference + "\r\n&amp;é𐐀&#13;漢";
+            string cdata = prefix + "\r\n&amp;😀";
+            string end = prefix + "😀&lt;";
+            string xml = $"<StreamReadEnvelope><Label>{raw}<![CDATA[{cdata}]]>{end}</Label></StreamReadEnvelope>";
+            string expected = prefix + "😀\n&é𐐀\r漢" + prefix + "\n&amp;😀" + prefix + "😀<";
+            // Keep an initial separate segment even for the contiguous-token case.
+            var pipe = SegmentedTextPipe(xml, 25, chunk, chunk);
+            try
+            {
+                var value = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, StreamingReadContext.Default);
+                Assert.Equal(expected, value!.Label);
+            }
+            finally { await pipe.CompleteAsync(); }
+        }
+    }
+
+    [Theory]
+    [InlineData("TQ==", "M")]
+    [InlineData("TWE=", "Ma")]
+    public async Task Normalization_preserves_base64_padding_before_trailing_space(string tail, string text)
+    {
+        string body = new string('A', 2040) + tail + "\r   ";
+        var valid = SegmentedTextPipe($"<StreamBinaryHolder><Raw>{body}\n\t </Raw></StreamBinaryHolder>", 19);
+        try
+        {
+            var result = await Serializer.DeserializeAsync<StreamBinaryHolder>(valid);
+            byte[] expected = [.. new byte[1530], .. Encoding.ASCII.GetBytes(text)];
+            Assert.Equal(expected, result!.Raw);
+        }
+        finally { await valid.CompleteAsync(); }
+
+        var malformed = SegmentedTextPipe($"<StreamBinaryHolder><Raw>{body}TQ==</Raw></StreamBinaryHolder>", 19);
+        try
+        {
+            await Assert.ThrowsAsync<FormatException>(() =>
+                Serializer.DeserializeAsync<StreamBinaryHolder>(malformed).AsTask());
+        }
+        finally { await malformed.CompleteAsync(); }
+    }
+
+    [Theory]
+    [InlineData(2047)]
+    [InlineData(2045)]
+    [InlineData(4094)]
+    public async Task Normalized_binary_text_preserves_carry_and_padding(int split)
+    {
+        byte[] data = new byte[4099];
+        for (int i = 0; i < data.Length; i++) data[i] = (byte)(13 * i);
+        string value = Convert.ToBase64String(data).Insert(split, "&#xA;\r\n");
+        var pipe = SegmentedTextPipe($"<StreamBinaryHolder><Raw>{value}</Raw></StreamBinaryHolder>", 9, 37);
+        try
+        {
+            var result = await Serializer.DeserializeAsync<StreamBinaryHolder>(pipe);
+            Assert.Equal(data, result!.Raw);
+        }
+        finally { await pipe.CompleteAsync(); }
+
+        var malformed = SegmentedTextPipe($"<StreamBinaryHolder><Raw>{value}&#65;</Raw></StreamBinaryHolder>", 3);
+        try
+        {
+            await Assert.ThrowsAsync<FormatException>(() =>
+                Serializer.DeserializeAsync<StreamBinaryHolder>(malformed).AsTask());
+        }
+        finally { await malformed.CompleteAsync(); }
+    }
+}

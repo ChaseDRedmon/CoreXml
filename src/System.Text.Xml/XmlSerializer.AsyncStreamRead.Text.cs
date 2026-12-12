@@ -8,6 +8,57 @@ public static partial class XmlSerializer
 {
     private sealed partial class StreamingDeserializer
     {
+        // The reader validates UTF-8 and caps entity bodies at 64 bytes. Normalize
+        // bounded blocks, keeping a split reference, CRLF or scalar together.
+        private void AppendNormalized(ref Utf8XmlReader reader, bool base64)
+        {
+            const int BlockSize = 2048;
+            var cursor = reader.HasValueSequence ? new SequenceReader<byte>(reader.ValueSequence) : default;
+            ReadOnlySpan<byte> bytes = reader.ValueSpan;
+            long remaining = reader.HasValueSequence ? cursor.Remaining : bytes.Length;
+            int capacity = (int)Math.Min(remaining, BlockSize);
+            Span<byte> output = stackalloc byte[capacity];
+            Span<byte> scratch = reader.HasValueSequence ? stackalloc byte[capacity] : default;
+            while (remaining != 0)
+            {
+                int count = (int)Math.Min(remaining, BlockSize);
+                scoped ReadOnlySpan<byte> raw;
+                if (reader.HasValueSequence)
+                {
+                    if (!cursor.TryCopyTo(scratch[..count]))
+                        ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    raw = scratch[..count];
+                }
+                else raw = bytes[..count];
+
+                if (count < remaining)
+                {
+                    if (raw[^1] == (byte)'\r') count--;
+                    else if (raw[^1] >= 0x80) count = LastScalarStart(raw);
+                    else if (reader.TokenType == XmlTokenType.Text)
+                    {
+                        int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
+                        if (marker >= 0 && raw[marker] == (byte)'&') count = marker;
+                    }
+                    if (count == 0) ThrowHelper.ThrowFormatException("Invalid XML text.");
+                }
+
+                int written = Utf8XmlReader.UnescapeToUtf8(raw[..count], reader.TokenType, output);
+                if (base64) _base64.AppendUtf8(output[..written]);
+                else _textBuffer.AppendUtf8(output[..written]);
+                if (reader.HasValueSequence) cursor.Advance(count);
+                else bytes = bytes[count..];
+                remaining -= count;
+            }
+        }
+
+        private static int LastScalarStart(ReadOnlySpan<byte> bytes)
+        {
+            int start = bytes.Length - 1;
+            while (start > 0 && (bytes[start] & 0xC0) == 0x80) start--;
+            return start;
+        }
+
         // Text may cross pipe reads, entity and CDATA boundaries, or nested
         // object frames. Store only unfinished values. A frame owns the suffix
         // starting at its TextStart, and releases it when its element closes.
@@ -20,31 +71,36 @@ public static partial class XmlSerializer
             private int _count;
             public int Length { get; private set; }
 
-            public void Append(ref Utf8XmlReader reader)
+            public void AppendSequence(in ReadOnlySequence<byte> value)
             {
-                if (!reader.HasValueSequence && !reader.ValueIsEscaped)
+                var cursor = new SequenceReader<byte>(value);
+                Span<byte> scalar = stackalloc byte[4];
+                while (!cursor.End)
                 {
-                    AppendUtf8(reader.ValueSpan);
-                    return;
-                }
+                    ReadOnlySpan<byte> span = cursor.UnreadSpan;
+                    if (span[^1] < 0x80 || Rune.DecodeLastFromUtf8(span, out _, out _) == OperationStatus.Done)
+                    {
+                        AppendUtf8(span);
+                        cursor.Advance(span.Length);
+                        continue;
+                    }
 
-                int length = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
-                byte[]? rented = null;
-                Span<byte> bytes = length <= 512 ? stackalloc byte[length] :
-                    (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
-                try
-                {
-                    if (!reader.TryCopyValueTo(bytes, out int written))
+                    // At most one scalar straddles the end of this segment. Its
+                    // trailing bytes may each reside in a different segment.
+                    int start = LastScalarStart(span);
+                    AppendUtf8(span[..start]);
+                    cursor.Advance(start);
+                    Span<byte> prefix = scalar[..(int)Math.Min(cursor.Remaining, scalar.Length)];
+                    if (!cursor.TryCopyTo(prefix))
                         ThrowHelper.ThrowFormatException("Invalid XML text.");
-                    AppendUtf8(bytes[..written]);
-                }
-                finally
-                {
-                    if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    if (Rune.DecodeFromUtf8(prefix, out _, out int used) != OperationStatus.Done)
+                        ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    AppendUtf8(prefix[..used]);
+                    cursor.Advance(used);
                 }
             }
 
-            private void AppendUtf8(ReadOnlySpan<byte> bytes)
+            public void AppendUtf8(ReadOnlySpan<byte> bytes)
             {
                 while (!bytes.IsEmpty)
                 {
