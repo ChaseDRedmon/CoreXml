@@ -13,6 +13,37 @@ namespace SystemTextXml.Tests;
 public sealed class StreamingDeserializeAsyncTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StreamingDeserializer_explicit_root_metadata_stays_out_of_shared_plans(bool explicitFirst)
+    {
+        var options = new XmlSerializerOptions();
+        object? shared = null;
+        for (int i = 0; i < 6; i++)
+        {
+            if ((i % 2 == 0) == explicitFirst)
+            {
+                var expected = new StreamReadItem { Sku = i + 7 };
+                var info = new XmlTypeInfo(typeof(StreamReadItem), "Alternate", () => expected, []);
+                using var input = new ChunkedReadStream("<Alternate/>"u8.ToArray(), 2);
+                Assert.Same(expected, await S.DeserializeAsync(input, options, info));
+                if (shared is null)
+                    Assert.False(options.StreamingReadPlans.ContainsKey(typeof(StreamReadItem)));
+            }
+            else
+            {
+                using var input = new ChunkedReadStream("<StreamReadItem><Sku>42</Sku></StreamReadItem>"u8.ToArray(), 3);
+                var value = await S.DeserializeAsync<StreamReadItem>(input, options);
+                Assert.Equal(42, value?.Sku);
+                shared ??= options.StreamingReadPlans[typeof(StreamReadItem)];
+            }
+
+            if (shared is not null)
+                Assert.Same(shared, options.StreamingReadPlans[typeof(StreamReadItem)]);
+        }
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(32)]
     [InlineData(16 * 1024)]

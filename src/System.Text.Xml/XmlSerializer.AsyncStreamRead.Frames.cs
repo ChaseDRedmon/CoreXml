@@ -176,12 +176,16 @@ public static partial class XmlSerializer
             {
                 plan = cachedPlan;
             }
-            else if (rootInfo is not null && rootInfo.Type == type)
+            else if (_explicitRootInfo is not null && rootInfo is not null && rootInfo.Type == type)
             {
+                // Explicit metadata may differ on every call, even with the same
+                // CLR type and options. It stays local to this document.
                 plan = _explicitRootPlan ??= BuildPlan(type, rootInfo.PolymorphicBase ?? rootInfo);
             }
             else
             {
+                // Ordinary roots resolve through the same frozen options as
+                // child elements. Reuse their member and collection plans too.
                 plan = GetOrBuildPlan(type);
                 if (parentProps is not null && parentPropSlot >= 0)
                 {
