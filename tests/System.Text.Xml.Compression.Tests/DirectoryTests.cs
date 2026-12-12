@@ -114,6 +114,32 @@ public sealed class DirectoryTests
         Assert.Equal(0, sink.Total);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Small_entries_do_not_reserve_a_full_flush_batch(bool dictionary)
+    {
+        byte[] sample = "<Entry>an individual item</Entry>"u8.ToArray();
+        using var builder = new ZstdXmlDirectoryBuilder<int>("<Directory>"u8, "</Directory>"u8,
+            dictionary ? ZstdXmlDictionary.ForHttp(sample) : null);
+        for (int i = 0; i < 9000; ++i) builder.Add(i, sample);
+        using var store = builder.Build(1);
+
+        var decoded = new Counter();
+        await store.WriteDecompressedAsync(decoded);
+        Assert.Equal(store.XmlBytes, decoded.Total);
+        Assert.InRange(decoded.MaxHint, 1, sample.Length);
+
+        var compressed = new Counter();
+        await store.WriteConcatenatedFramesAsync(compressed);
+        Assert.Equal(store.CompressedBytes, compressed.Total);
+        Assert.InRange(compressed.MaxHint, 0, 1024);
+
+        var filtered = new Counter();
+        await store.WriteDecompressedAsync(filtered, new int[] { 1, 2 });
+        Assert.InRange(filtered.MaxHint, 1, sample.Length);
+    }
+
     [Fact]
     public async Task Large_frames_flush_in_bounded_chunks_and_decode_exactly()
     {
@@ -152,6 +178,23 @@ public sealed class DirectoryTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await store.WriteDecompressedAsync(sink));
         sink.Result = new FlushResult(isCanceled: false, isCompleted: true);
         await Assert.ThrowsAsync<IOException>(async () => await store.WriteDecompressedAsync(sink));
+        Assert.Equal("<Directory><Entry>one</Entry></Directory>", Encoding.UTF8.GetString(await Capture(store, null, true)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Incomplete_flush_must_be_awaited_and_checked(bool decode)
+    {
+        using var builder = Builder(s_raw);
+        builder.Add(1, "<Entry>one</Entry>"u8);
+        using var store = builder.Build(1);
+        var gate = new TaskCompletionSource<FlushResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new Counter { Gate = gate };
+        ValueTask writing = decode ? store.WriteDecompressedAsync(sink) : store.WriteConcatenatedFramesAsync(sink);
+        Assert.False(writing.IsCompleted);
+        gate.SetResult(new FlushResult(isCanceled: false, isCompleted: true));
+        await Assert.ThrowsAsync<IOException>(async () => await writing.AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal("<Directory><Entry>one</Entry></Directory>", Encoding.UTF8.GetString(await Capture(store, null, true)));
     }
 
@@ -335,6 +378,8 @@ public sealed class DirectoryTests
         private readonly byte[] _buffer = new byte[64 * 1024];
         private int _pending;
         internal int MaxBatch { get; private set; }
+        internal TaskCompletionSource<FlushResult>? Gate { get; init; }
+        internal int MaxHint { get; private set; }
         internal long Total { get; private set; }
         internal FlushResult Result { get; set; }
         public override void Advance(int bytes)
@@ -349,10 +394,14 @@ public sealed class DirectoryTests
         {
             MaxBatch = Math.Max(MaxBatch, _pending);
             _pending = 0;
-            return ValueTask.FromResult(Result);
+            return Gate is null ? ValueTask.FromResult(Result) : new ValueTask<FlushResult>(Gate.Task);
         }
-        public override Memory<byte> GetMemory(int sizeHint = 0) => _buffer;
-        public override Span<byte> GetSpan(int sizeHint = 0) => _buffer;
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            MaxHint = Math.Max(MaxHint, sizeHint);
+            return _buffer;
+        }
+        public override Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
     }
 }
 

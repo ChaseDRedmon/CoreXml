@@ -23,6 +23,35 @@ The retained P8 and P9 `sync-50` CSVs used a separately serialized fixture lengt
 
 Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.py` after a Release build of the integration benchmark project to check suite selection and invalid arguments. Add `--check-fhir-csv` to exercise the timed FHIR reporter locally. This check validates field availability and distinct response sizes without setting a latency threshold.
 
+## P10 directory compression over Kestrel (#533)
+
+For a 50,000-entry synthetic FHIR directory (86,524,865 XML bytes), reusing standalone compressed frames saved **88% of managed allocation per GET**, cut median peak RSS by 48%, used 86% less process CPU time per request and served 6.1 times as many requests per second as live generated serialization. The client drained response bytes on loopback. The streamed compressor sent the smallest body (1,353,878 bytes), so a constrained link could favor streaming. The server-side decode fallback used more CPU and allocations than live serialization at this size.
+
+Medians of three independent processes per row, .NET 11.0.1 Release, workstation GC, four logical CPUs, one concurrent GET, revision `5bd3658`. Process metrics include client and server, and peak includes setup. Collection totals span the three timed windows. Counts and totals depend on the number of responses in those windows.
+
+| Entries | Mode | B/GET | GET/s | CPU ms/GET | Peak MiB | Logical MiB/s | Wire MiB/s | XML/wire | Gen0/1/2 |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 500 | live | 11,660 | 389.87 | 6.477 | 100.2 | 320.44 | 320.44 | 1.00 | 0/0/0 |
+| 500 | stream | 9,640 | 433.93 | 5.737 | 111.6 | 356.66 | 6.77 | 52.69 | 0/0/0 |
+| 500 | frames | 6,659 | 3,106.39 | 0.720 | 98.3 | 2,553.21 | 1,028.81 | 2.48 | 6/0/0 |
+| 500 | dcz | 5,545 | 6,758.26 | 0.307 | 107.8 | 5,554.75 | 378.07 | 14.69 | 12/0/0 |
+| 500 | trained | 5,140 | 6,601.98 | 0.306 | 113.9 | 5,426.30 | 345.76 | 15.69 | 12/0/0 |
+| 500 | identity | 12,978 | 464.28 | 4.335 | 94.3 | 381.60 | 381.60 | 1.00 | 0/0/0 |
+| 5,000 | live | 60,439 | 67.43 | 42.124 | 112.8 | 555.03 | 555.03 | 1.00 | 0/0/0 |
+| 5,000 | stream | 58,485 | 51.83 | 51.098 | 129.7 | 426.64 | 7.05 | 60.55 | 0/0/0 |
+| 5,000 | frames | 13,418 | 513.62 | 5.012 | 101.7 | 4,227.77 | 1,699.78 | 2.49 | 0/0/0 |
+| 5,000 | dcz | 9,180 | 1,698.96 | 1.372 | 106.6 | 13,984.71 | 956.74 | 14.62 | 3/0/0 |
+| 5,000 | trained | 8,296 | 1,761.34 | 1.271 | 114.1 | 14,498.10 | 932.46 | 15.55 | 3/0/0 |
+| 5,000 | identity | 58,145 | 50.32 | 42.792 | 94.7 | 414.17 | 414.17 | 1.00 | 0/0/0 |
+| 50,000 | live | 487,618 | 9.99 | 317.341 | 247.8 | 824.25 | 824.25 | 1.00 | 0/0/0 |
+| 50,000 | stream | 478,260 | 8.43 | 363.020 | 262.4 | 695.63 | 10.88 | 63.91 | 0/0/0 |
+| 50,000 | frames | 57,188 | 60.87 | 45.598 | 129.8 | 5,022.39 | 2,013.11 | 2.49 | 0/0/0 |
+| 50,000 | dcz | 24,283 | 260.79 | 10.451 | 115.6 | 21,519.35 | 1,294.44 | 16.62 | 0/0/0 |
+| 50,000 | trained | 24,381 | 250.47 | 10.704 | 121.1 | 20,668.16 | 1,210.51 | 17.07 | 0/0/0 |
+| 50,000 | identity | 1,140,099 | 5.06 | 392.053 | 135.9 | 417.46 | 417.46 | 1.00 | 0/0/0 |
+
+The raw HTTP dictionary (`dcz`) and privately prearranged trained dictionary (`trained`) both require a prepared peer. The `identity` path reconstructs uncompressed bytes from the snapshot. Snapshot construction and network delivery of a dictionary are outside the timing window. The [reproduction guide](evidence/p10/directory/README.md) covers verification, wire digests, the [selected 135,011 requests](evidence/p10-directory.csv) and three alternative builds including the higher-allocation outcomes.
+
 ## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
 
 **Pinned upstream `.NET 11.0.0` GA types (SDK `11.0.100`, runtime `11.0.0`):**

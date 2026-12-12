@@ -147,6 +147,8 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         Decoder? decoder = decompress ? Rent() : null;
         try
         {
+            // Keep segment hints local to the frame. A full 64 KiB hint raised
+            // per-request allocations in the Kestrel directory benchmark.
             int pending = 0;
             if (!decompress && Dictionary is { } dictionary && !dictionary.Header.IsEmpty)
             {
@@ -194,13 +196,14 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                     pending += written;
                     if (pending == FlushSize)
                     {
-                        await FlushAsync(output, cancellationToken).ConfigureAwait(false);
+                        CheckFlush(await output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
                         pending = 0;
                     }
                 }
                 while (!complete);
             }
-            if (pending != 0) await FlushAsync(output, cancellationToken).ConfigureAwait(false);
+            if (pending != 0)
+                CheckFlush(await output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
         }
         finally
         {
@@ -208,9 +211,8 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         }
     }
 
-    private static async ValueTask FlushAsync(PipeWriter output, CancellationToken cancellationToken)
+    private static void CheckFlush(FlushResult result, CancellationToken cancellationToken)
     {
-        FlushResult result = await output.FlushAsync(cancellationToken).ConfigureAwait(false);
         if (result.IsCanceled) throw new OperationCanceledException(cancellationToken);
         if (result.IsCompleted) throw new IOException("The response body stopped accepting bytes.");
     }
