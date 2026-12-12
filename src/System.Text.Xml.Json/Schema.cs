@@ -27,6 +27,7 @@ internal sealed class Field(string localName, string ns, string jsonName, WireKi
     internal string? Declaration { get; set; }
     internal Shape? Shape { get; set; }
     internal ScalarElement? Simple { get; set; }
+    internal ScalarElement? RepeatedObject { get; set; }
 
     internal void CheckName(string local, string ns)
     {
@@ -70,6 +71,10 @@ internal sealed class SeenMembers
         _first = 0;
         if (_extra is not null) Array.Clear(_extra);
     }
+
+    // Called once on a freshly opened object after consuming the declaration-order
+    // prefix. A later out-of-order member must still observe every earlier match.
+    internal void MarkPrefix(int count) => _first = count == 64 ? ulong.MaxValue : (1UL << count) - 1;
 
     internal void Add(Field field)
     {
@@ -143,10 +148,13 @@ internal sealed class Schema
             bool unwrapped = property?.IsUnwrappedCollection == true;
             string itemName = unwrapped ? name : property?.CollectionItemName ?? (_useMemberName && property is not null ? name : "Item");
             string itemNs = unwrapped ? ns : property?.CollectionItemNamespace ?? (_useMemberName && property is not null ? ns : "");
+            Field item = Build(itemType, itemName, itemNs, key, null, null);
+            if (item.Kind == WireKind.Object && itemNs.Length == 0 && itemName.Length <= 4096)
+                item.RepeatedObject = new ScalarElement(itemName);
             return new Field(name, ns, key, WireKind.Array, nullable)
             {
                 Unwrapped = unwrapped,
-                Item = Build(itemType, itemName, itemNs, key, null, null),
+                Item = item,
             };
         }
 

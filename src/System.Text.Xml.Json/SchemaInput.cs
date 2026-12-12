@@ -53,17 +53,32 @@ internal sealed class SchemaInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpti
     internal void ReadSimpleMembers(ref Utf8XmlReader reader)
     {
         Level level = _levels[_depth - 1];
-        if (level.Field.Shape is not { Text: null } shape) return;
-        foreach (Field field in shape.Members)
+        if (level.Field.Shape is not { Text: null } shape || shape.Members.Length is 0 or > 64) return;
+        // Only entered immediately after starting a plain object in an empty namespace
+        // scope. Match a prefix of distinct scalar members in declaration order.
+        Field[] members = shape.Members;
+        int matched;
+        do
         {
-            if (field.Simple is not { } simple || !reader.TryReadScalarElement(simple, out var raw, out bool escaped))
+            matched = 0;
+            foreach (Field field in members)
+            {
+                if (field.Simple is not { } simple || !reader.TryReadScalarElement(simple, out var raw, out bool escaped))
+                    break;
+                CheckToken(raw.Length);
+                Output.WritePropertyName(field.EncodedKey);
+                Scalar.Write(Output, field.Kind, escaped ? DecodeText(raw) : raw);
+                ++matched;
+            }
+            if (matched != members.Length || level.Field.RepeatedObject is not { } item || !reader.TryMoveToSibling(item))
                 break;
-            CheckToken(raw.Length);
-            level.HasChildren = true;
-            level.Seen.Add(field);
-            Output.WritePropertyName(field.EncodedKey);
-            Scalar.Write(Output, field.Kind, escaped ? DecodeText(raw) : raw);
-        }
+            // Every member, including every required one, was present exactly once.
+            // The parent keeps its array open. Reuse this clean level for the next item.
+            Output.WriteEndObject();
+            Output.WriteStartObject();
+        } while (true);
+        level.HasChildren = matched != 0;
+        level.Seen.MarkPrefix(matched);
     }
 
     private Field Child(Level parent, Tag tag)

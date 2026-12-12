@@ -21,6 +21,19 @@ public ref partial struct Utf8XmlReader
 {
     internal readonly bool InElementContent => _phase == Utf8XmlReaderState.ReaderPhase.Content && _depth != 0;
 
+    // Adjacent non-root siblings with identical, attribute-free opening tags have
+    // the same stack and phase at both positions. Leave a split boundary untouched.
+    internal bool TryMoveToSibling(ScalarElement element)
+    {
+        if (_fourthEdition || !_isSingleSegment || !InElementContent || _depth < 2 ||
+            !_elementStack.TopEquals(element.Name.EncodedUtf8Bytes)) return false;
+        ReadOnlySpan<byte> source = _buffer[_consumed..];
+        if (!source.StartsWith(element.End) || !source[element.End.Length..].StartsWith(element.Start))
+            return false;
+        _consumed += element.End.Length + element.Start.Length;
+        return true;
+    }
+
     // Consume a complete text-only child. At a fragment, different spelling or more complex
     // content the normal token loop resumes at the opening '<', with all state untouched.
     internal bool TryReadScalarElement(ScalarElement element, out ReadOnlySpan<byte> raw, out bool escaped)

@@ -170,6 +170,71 @@ public sealed class StreamingTests
         await Assert.ThrowsAsync<InvalidDataException>(() => limited.JsonToXmlAsync(json, output));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Adjacent_records_match_the_token_path_and_every_split(bool wrapped)
+    {
+        var map = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default);
+        const string Rows = "<R><Id>1</Id><Name>A &amp; B</Name><Cost>0.125</Cost></R>" +
+            "<R><Id>2</Id><Name>Tea</Name><Cost>2.00</Cost></R>" +
+            "<R><Name>é&lt;&amp;</Name><Id>3</Id><Cost>4</Cost></R>";
+        string xml = "<Report>" + (wrapped ? "<Records>" + Rows + "</Records>" : Rows) + "</Report>";
+        string json = Wire.ToJson(map, xml);
+        string slow = xml.Replace("<Report>", "<Report xmlns:x='urn:unused'>", StringComparison.Ordinal);
+        Assert.Equal(Wire.ToJson(map, slow), json);
+        Assert.Equal(xml, Wire.ToXml(map, json));
+        byte[] input = Encoding.UTF8.GetBytes(xml);
+        byte[] encoded = Encoding.UTF8.GetBytes(json);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        for (int split = 1; split < input.Length; split++)
+            Assert.Equal(encoded, await Transcode(map, input, split, true, timeout.Token));
+        for (int split = 1; split < encoded.Length; split++)
+            Assert.Equal(input, await Transcode(map, encoded, split, false, timeout.Token));
+    }
+
+    [Theory]
+    [InlineData("<R><Name>missing</Name></R>")]
+    [InlineData("<R><Id>2</Id><Id>3</Id></R>")]
+    [InlineData("<R><Id>2</Id><Name>x</Name><Cost>3</Cost><Name>duplicate</Name></R>")]
+    [InlineData("<R xmlns='urn:unrelated'><Id>2</Id></R>")]
+    [InlineData("<R><Id>2</Id></Wrong>")]
+    [InlineData("<R><Id>2</Id><Cost>bad</Cost></R>")]
+    public void Later_records_still_require_unique_valid_members(string bad)
+    {
+        var map = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default);
+        const string Start = "<Report><R><Id>1</Id><Name>ok</Name><Cost>0.1</Cost></R>";
+        var error = Xunit.Record.Exception(() => Wire.ToJson(map, Start + bad + "</Report>"));
+        Assert.True(error is InvalidDataException or FormatException, error?.ToString());
+    }
+
+    [Fact]
+    public void Ordered_JSON_members_keep_type_duplicate_and_escaping_checks()
+    {
+        var map = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default);
+        const string Json = """{"Report":{"R":[{"Id":1,"Name":"A\u0026B","Cost":1.25e2},{"Id":2,"Name":"a\rb","Cost":-2.5}]}}""";
+        Assert.Equal("<Report><R><Id>1</Id><Name>A&amp;B</Name><Cost>125</Cost></R>" +
+            "<R><Id>2</Id><Name>a&#xD;b</Name><Cost>-2.5</Cost></R></Report>", Wire.ToXml(map, Json));
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, """{"Report":{"R":[{"Id":1,"Id":2}]}}"""));
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, """{"Report":{"R":[{"Id":1,"Name":true}]}}"""));
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map,
+            """{"Report":{"R":[{"Id":1,"Name":"ok","Cost":79228162514264337593543950336}]}}"""));
+        var shortToken = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default, new() { MaxTokenBytes = 6 });
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(shortToken, """{"Report":{"R":[{"Id":1,"Name":"1234567"}]}}"""));
+    }
+
+    [Fact]
+    public async Task Invalid_string_bytes_are_rejected_consistently_after_a_split()
+    {
+        var map = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default);
+        byte[] json = """{"Record":{"Code":"x"}}"""u8.ToArray();
+        json[Array.IndexOf(json, (byte)'x')] = 0xff;
+        Assert.Throws<InvalidDataException>(() => map.JsonToXml(json, new ArrayBufferWriter<byte>()));
+        await using var source = new FragmentStream(json);
+        await using var sink = new MemoryStream();
+        await Assert.ThrowsAsync<InvalidDataException>(() => map.JsonToXmlAsync(source, sink));
+    }
+
     private static async Task<byte[]> Transcode(XmlJsonTranscoder map, byte[] bytes, int split, bool fromXml,
         CancellationToken cancellationToken)
     {
@@ -218,5 +283,23 @@ public sealed class SimpleRow
     public bool Flag { get; set; }
 }
 
+public sealed class Report
+{
+    [XmlElement("R", IsUnwrapped = true)]
+    public List<ReportRow> Rows { get; set; } = [];
+    [XmlArrayItem("R")]
+    public List<ReportRow> Records { get; set; } = [];
+}
+
+public sealed class ReportRow
+{
+    [XmlRequired]
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public decimal Cost { get; set; }
+}
+
+[XmlSerializable(typeof(Report))]
+[XmlSerializable(typeof(ReportRow))]
 [XmlSerializable(typeof(SimpleRow))]
 public sealed partial class SimpleContext : XmlSerializerContext;

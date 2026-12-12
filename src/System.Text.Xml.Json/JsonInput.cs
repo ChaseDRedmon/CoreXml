@@ -5,13 +5,18 @@ using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml.Json;
 
-internal abstract class JsonSource : TranscodeSession
+internal sealed class JsonInput : TranscodeSession
 {
     private JsonReaderState _state;
     private readonly ByteStore _decoded;
+    private readonly Field? _root;
+    private readonly List<Level> _levels = [];
+    private int _depth;
+    private bool _finished;
 
-    protected JsonSource(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options) : base(options)
+    internal JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options, Field? root) : base(options)
     {
+        _root = root;
         _state = new JsonReaderState(new JsonReaderOptions { MaxDepth = options.JsonDepth });
         _decoded = new ByteStore(options.MaxTokenBytes);
         Output = new Utf8XmlWriter(sink, new XmlWriterOptions
@@ -24,9 +29,7 @@ internal abstract class JsonSource : TranscodeSession
         });
     }
 
-    protected Utf8XmlWriter Output { get; }
-    protected abstract void Token(JsonTokenType type, ReadOnlySpan<byte> value);
-    protected abstract void EndDocument();
+    private Utf8XmlWriter Output { get; }
 
     protected override bool CanFinishToken(ReadOnlySpan<byte> pending, int copied) =>
         pending.Length > 0 && pending[0] == (byte)'"'
@@ -40,16 +43,35 @@ internal abstract class JsonSource : TranscodeSession
         {
             ReadOnlySpan<byte> value = reader.ValueSpan;
             CheckToken(value.Length);
-            if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
+            if (reader.TokenType == JsonTokenType.PropertyName && !reader.ValueIsEscaped && _depth > 0)
             {
-                if (reader.ValueIsEscaped)
+                Level parent = _levels[_depth - 1];
+                // Compiled keys are valid UTF-8. An exact byte match also validates
+                // this input name. Keep the selection across a split before its value.
+                if (parent.Container == Container.Object && parent.Namespace.Length == 0 &&
+                    parent.Field?.Shape is { } shape && parent.Count < shape.Members.Length)
                 {
-                    _decoded.Reset();
-                    _decoded.Advance(reader.CopyString(_decoded.GetSpan(value.Length)));
-                    value = _decoded.Written;
+                    Field field = shape.Members[parent.Count];
+                    if (field.Simple is { } simple && value.SequenceEqual(field.KeyBytes))
+                    {
+                        parent.Seen.Add(field);
+                        parent.Select(field, field.Name, field.MemberKind);
+                        if (!reader.Read()) break;
+                        value = reader.ValueSpan;
+                        CheckToken(value.Length);
+                        if (reader.TokenType is JsonTokenType.String or JsonTokenType.Number or JsonTokenType.True or JsonTokenType.False)
+                        {
+                            parent.Content = true;
+                            if (reader.TokenType == JsonTokenType.String)
+                                value = ReadString(ref reader);
+                            WriteSimple(field, simple, reader.TokenType, value);
+                            continue;
+                        }
+                    }
                 }
-                else if (!Utf8.IsValid(value)) throw new InvalidDataException("Invalid UTF-8 in JSON.");
             }
+            if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
+                value = ReadString(ref reader);
             Token(reader.TokenType, value);
         }
         if (final)
@@ -61,6 +83,18 @@ internal abstract class JsonSource : TranscodeSession
         return checked((int)reader.BytesConsumed);
     }
 
+    private ReadOnlySpan<byte> ReadString(scoped ref Utf8JsonReader reader)
+    {
+        if (!reader.ValueIsEscaped)
+        {
+            if (!Utf8.IsValid(reader.ValueSpan)) throw new InvalidDataException("Invalid UTF-8 in JSON.");
+            return reader.ValueSpan;
+        }
+        _decoded.Reset();
+        _decoded.Advance(reader.CopyString(_decoded.GetSpan(reader.ValueSpan.Length)));
+        return _decoded.Written;
+    }
+
     protected override void Flush() { }
 
     public override void Dispose()
@@ -68,22 +102,14 @@ internal abstract class JsonSource : TranscodeSession
         _decoded.Dispose();
         Output.Dispose();
     }
-}
 
-internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options, Field? root)
-    : JsonSource(sink, options)
-{
-    private readonly List<Level> _levels = [];
-    private int _depth;
-    private bool _finished;
-
-    protected override void Token(JsonTokenType type, ReadOnlySpan<byte> value)
+    private void Token(JsonTokenType type, ReadOnlySpan<byte> value)
     {
         if (_depth == 0)
         {
             if (_finished || type != JsonTokenType.StartObject)
                 throw new InvalidDataException("Expected one JSON object containing a named XML root.");
-            Push(Container.Envelope, root, "", "");
+            Push(Container.Envelope, _root, "", "");
             return;
         }
 
@@ -189,17 +215,7 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
         if (field?.Simple is { } simple && parent.Namespace.Length == 0 &&
             type is not (JsonTokenType.StartObject or JsonTokenType.Null))
         {
-            if (field.Kind == WireKind.Decimal && type == JsonTokenType.Number)
-            {
-                Span<byte> formatted = stackalloc byte[48];
-                int length = Scalar.FormatDecimal(value, formatted);
-                Output.WriteScalarElement(simple, formatted[..length]);
-            }
-            else
-            {
-                Scalar.Validate(field.Kind, type, value);
-                Output.WriteScalarElement(simple, value);
-            }
+            WriteSimple(field, simple, type, value);
             return;
         }
 
@@ -223,6 +239,26 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
             Value(field, type, value);
         }
         Output.EndElement();
+    }
+
+    private void WriteSimple(Field field, ScalarElement element, JsonTokenType type, ReadOnlySpan<byte> value)
+    {
+        if (field.Kind == WireKind.Decimal && type == JsonTokenType.Number)
+        {
+            // Utf8JsonReader has checked the number grammar. Positive fixed-point
+            // values with at most 28 digits already fit decimal and the XML grammar.
+            if (value.Length <= 28 && value[0] != (byte)'-' && value.IndexOfAny((byte)'e', (byte)'E') < 0)
+            {
+                Output.WriteScalarElement(element, value);
+                return;
+            }
+            Span<byte> formatted = stackalloc byte[48];
+            int length = Scalar.FormatDecimal(value, formatted);
+            Output.WriteScalarElement(element, formatted[..length]);
+            return;
+        }
+        Scalar.Validate(field.Kind, type, value);
+        Output.WriteScalarElement(element, value);
     }
 
     private void Value(Field? field, JsonTokenType type, ReadOnlySpan<byte> bytes, string? attribute = null)
@@ -259,7 +295,8 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
             Output.StartElement("xml:" + name);
             return inherited;
         }
-        Output.StartElement(name);
+        if (field?.RepeatedObject is { } item) Output.StartElement(item.Name);
+        else Output.StartElement(name);
         if (field is null) return inherited;
         if (!string.Equals(inherited, field.Namespace, StringComparison.Ordinal))
             Output.Attribute("xmlns", field.Namespace);
@@ -293,7 +330,7 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
         _finished = --_depth == 0;
     }
 
-    protected override void EndDocument()
+    private void EndDocument()
     {
         if (!_finished) throw new InvalidDataException("Expected a complete JSON document.");
     }
