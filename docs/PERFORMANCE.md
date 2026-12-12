@@ -760,3 +760,14 @@ These noisy samples do not establish a speedup or prove absence of a regression.
 - Closed/delivered foundation & verified baselines: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` & `#450` (PR `#451`) generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, `#284` & PR `#452` (`XmlByteReader` span reflection reader), PR `#453` (streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` + `XmlSerializerContext.Options` caching), PR `#454` (`#285` generalized reflection/metadata write optimization), and the `0fb3f61` full `DefaultJob` (`N >= 12`) 187-case steady-state baseline ([p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv)).
 - Open long-term infrastructure (`#160` / `#5`): automated dedicated-hardware `DefaultJob` CI runner integration.
 - Coordinated with deferred **P7 (`#130`/`#138`)**: `.NET 11` runtime-async evaluations, true physical async transport/backpressure benchmarks, and NativeAOT publish-and-run throughput baselines.
+
+## Reflection writing of required attributes
+
+The [three-stage study for #648](evidence/p7/reflection-writer/README.md) holds the
+corrected 5,000-entry FHIR Directory fixture constant. On .NET 11.0.1 the median
+reflection GET used 11,240,373 B/request originally, 3,176,114 after #635 and
+378,442 after adding required-attribute support to eligible write plans. Throughput
+was 4.5, 4.6 and 15.5 requests/s respectively. Source generation remained lower at
+138,346 B/request and higher at 43.5 requests/s. These are six trials at concurrency
+one with an in-process client. The same study includes .NET 10.0.8, POST,
+direct writer controls, per-process ranges and allocation traces.

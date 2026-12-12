@@ -1,0 +1,2 @@
+trx-Debug 2 {'total': 244, 'passed': 244, 'failed': 0, 'notExecuted': 0}
+trx-Release 2 {'total': 244, 'passed': 244, 'failed': 0, 'notExecuted': 0}
