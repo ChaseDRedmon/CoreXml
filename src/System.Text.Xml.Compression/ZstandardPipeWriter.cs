@@ -110,7 +110,21 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
     }
 
     /// <inheritdoc/>
-    public override async ValueTask<FlushResult> WriteAsync(ReadOnlyMemory<byte> source, CancellationToken cancellationToken = default)
+    public override ValueTask<FlushResult> WriteAsync(ReadOnlyMemory<byte> source, CancellationToken cancellationToken = default) =>
+        TransferAsync(source, Transfer.Write, cancellationToken);
+
+    /// <inheritdoc/>
+    public override ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default) =>
+        TransferAsync(default, Transfer.Flush, cancellationToken);
+
+    /// <inheritdoc/>
+    public override void CancelPendingFlush() => _cancellation.Cancel();
+
+    private enum Transfer { Write, Flush, Trailer }
+
+    // One suspension at the transport boundary. A stack of awaiting write,
+    // flush and publish helpers allocated three continuations per stalled chunk.
+    private async ValueTask<FlushResult> TransferAsync(ReadOnlyMemory<byte> source, Transfer operation, CancellationToken cancellationToken)
     {
         CheckActive();
         cancellationToken.ThrowIfCancellationRequested();
@@ -118,11 +132,39 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         {
             while (true)
             {
-                int count = Math.Min(source.Length, _flushThreshold);
-                if (count != 0)
+                if (!source.IsEmpty)
+                {
+                    int count = Math.Min(source.Length, _flushThreshold);
                     Encode(source.Span[..count], final: false);
-                source = source[count..];
-                FlushResult result = await FlushAsync(cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    source = source[count..];
+                }
+                if (operation != Transfer.Trailer && UnflushedBytes != 0)
+                    FlushEncoder(_destination);
+
+                FlushResult result;
+                if (_cancellation.Consume())
+                {
+                    result = new FlushResult(isCanceled: true, isCompleted: false);
+                }
+                else
+                {
+                    try
+                    {
+                        result = await _destination.FlushAsync(_cancellation.TokenFor(cancellationToken)).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (_cancellation.Consume())
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        result = new FlushResult(isCanceled: true, isCompleted: false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw new OperationCanceledException(cancellationToken);
+                    }
+                }
+                _closedByReader = result.IsCompleted;
+                if (!result.IsCanceled) _flushed = _written;
                 if (source.IsEmpty) return result;
                 if (result.IsCanceled || result.IsCompleted)
                 {
@@ -139,60 +181,22 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         }
         catch (Exception ex)
         {
-            await EndAsync(ex, default).ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    /// <inheritdoc/>
-    public override async ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default)
-    {
-        CheckActive();
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            if (UnflushedBytes != 0)
-            {
-                while (true)
-                {
-                    OperationStatus status = _encoder.Flush(_destination.GetSpan(OutputBlock), out int written);
-                    _destination.Advance(written);
-                    if (status == OperationStatus.Done) break;
-                    if (status != OperationStatus.DestinationTooSmall || written == 0)
-                        throw new InvalidDataException("Failed to flush the Zstandard frame.");
-                }
-            }
-
-            FlushResult result = await PublishAsync(_destination, cancellationToken).ConfigureAwait(false);
-            _closedByReader = result.IsCompleted;
-            if (!result.IsCanceled) _flushed = _written;
-            return result;
-        }
-        catch (Exception ex)
-        {
             _failure = ex;
+            if (operation == Transfer.Write)
+                await EndAsync(ex, default).ConfigureAwait(false);
             throw;
         }
     }
 
-    /// <inheritdoc/>
-    public override void CancelPendingFlush() => _cancellation.Cancel();
-
-    private async ValueTask<FlushResult> PublishAsync(PipeWriter destination, CancellationToken cancellationToken)
+    private void FlushEncoder(PipeWriter destination)
     {
-        if (_cancellation.Consume()) return new FlushResult(isCanceled: true, isCompleted: false);
-        try
+        while (true)
         {
-            return await destination.FlushAsync(_cancellation.TokenFor(cancellationToken)).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (_cancellation.Consume())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return new FlushResult(isCanceled: true, isCompleted: false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(cancellationToken);
+            OperationStatus status = _encoder.Flush(destination.GetSpan(OutputBlock), out int written);
+            destination.Advance(written);
+            if (status == OperationStatus.Done) return;
+            if (status != OperationStatus.DestinationTooSmall || written == 0)
+                throw new InvalidDataException("Failed to flush the Zstandard frame.");
         }
     }
 
@@ -267,7 +271,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_closedByReader) throw new IOException("The destination stopped reading before the frame was complete.");
                 Encode([], final: true);
-                FlushResult result = await PublishAsync(destination, cancellationToken).ConfigureAwait(false);
+                FlushResult result = await TransferAsync(default, Transfer.Trailer, cancellationToken).ConfigureAwait(false);
                 if (result.IsCanceled) throw new OperationCanceledException(cancellationToken);
             }
         }

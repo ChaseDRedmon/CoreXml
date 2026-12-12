@@ -208,6 +208,38 @@ public sealed class ZstandardPipeTests
         await pipe.Reader.CompleteAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Caller_cancellation_during_backpressure_preserves_token_and_never_writes_a_trailer(bool manual)
+    {
+        var wire = new Pipe(new PipeOptions(pauseWriterThreshold: 64, resumeWriterThreshold: 32));
+        await using var writer = new ZstandardPipeWriter(wire.Writer);
+        using var source = new CancellationTokenSource();
+        byte[] bytes = Bytes(4096);
+        if (manual) writer.Write(bytes);
+        Task<FlushResult> pending = (manual ? writer.FlushAsync(source.Token) : writer.WriteAsync(bytes, source.Token)).AsTask();
+        Assert.False(pending.IsCompleted);
+        source.Cancel();
+        var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(Timeout));
+        Assert.Equal(source.Token, canceled.CancellationToken);
+        Assert.Throws<InvalidOperationException>(() => writer.GetMemory());
+        await writer.CompleteAsync();
+        await wire.Writer.CompleteAsync();
+        byte[] incomplete = await DrainAsync(wire.Reader);
+        Assert.NotEmpty(incomplete);
+        Assert.Throws<InvalidDataException>(() => Decompress(incomplete));
+        await wire.Reader.CompleteAsync();
+
+        var fresh = new Pipe();
+        writer.Reset(fresh.Writer);
+        await writer.WriteAsync(bytes);
+        await writer.CompleteAsync();
+        await fresh.Writer.CompleteAsync();
+        Assert.Equal(bytes, Decompress(await DrainAsync(fresh.Reader)));
+        await fresh.Reader.CompleteAsync();
+    }
+
     [Fact]
     public async Task Writer_cancellation_does_not_complete_the_borrowed_pipe()
     {
