@@ -118,7 +118,13 @@ public sealed class DirectoryTests
         using var body = JsonDocument.Parse(json);
         JsonElement root = body.RootElement;
         Assert.Equal("Bundle", root.GetProperty("resourceType").GetString());
-        Assert.Equal(size, root.GetProperty("total").GetInt32());
+        // Derive the fixture generation from the source XML, independently of the
+        // bridge. The original workload counted every entry. The R4 workload
+        // distinguishes Organization matches from included Endpoint records.
+        XNamespace fhir = "http://hl7.org/fhir";
+        bool search = XElement.Parse(Encoding.UTF8.GetString(xml)).Elements(fhir + "entry")
+            .First().Element(fhir + "search") is not null;
+        Assert.Equal(search ? size / 2 : size, root.GetProperty("total").GetInt32());
         JsonElement entries = root.GetProperty("entry");
         Assert.Equal(size, entries.GetArrayLength());
         JsonElement org = entries[0].GetProperty("resource");
@@ -127,11 +133,98 @@ public sealed class DirectoryTests
         Assert.Equal("Location", org.GetProperty("contained")[0].GetProperty("resourceType").GetString());
         JsonElement extension = org.GetProperty("extension")[0];
         Assert.Equal(FhirNamespaces.SequoiaDomainsExt, extension.GetProperty("url").GetString());
+        if (search)
+        {
+            Assert.Equal("RCE", extension.GetProperty("valueCoding").GetProperty("code").GetString());
+            Assert.Equal(3, org.GetProperty("identifier").GetArrayLength());
+            Assert.False(org.GetProperty("meta").TryGetProperty("profile", out _));
+            Assert.Equal("2026-04-01T12:00:00Z", root.GetProperty("timestamp").GetString());
+            for (int i = 0; i < size; i++)
+                Assert.Equal((i & 1) == 0 ? "match" : "include",
+                    entries[i].GetProperty("search").GetProperty("mode").GetString());
+        }
+        else
+        {
+            CheckLegacyExtension(extension);
+            Assert.Equal(2, org.GetProperty("identifier").GetArrayLength());
+            Assert.Equal(JsonValueKind.Array, org.GetProperty("meta").GetProperty("profile").ValueKind);
+        }
+        Equivalent(xml, await ThroughPipesAsync(map, json, fromXml: false));
+    }
+
+    private static void CheckLegacyExtension(JsonElement extension)
+    {
         Assert.Equal("RCE", extension.GetProperty("extension")[0].GetProperty("valueCode").GetString());
         Assert.True(extension.GetProperty("extension")[1].GetProperty("valueBoolean").GetBoolean());
-        Assert.Equal(2, org.GetProperty("identifier").GetArrayLength());
-        Assert.Equal(JsonValueKind.Array, org.GetProperty("meta").GetProperty("profile").ValueKind);
-        Equivalent(xml, await ThroughPipesAsync(map, json, fromXml: false));
+    }
+
+    [Fact]
+    public void Nested_extension_and_profile_array_survive_independently_of_search_fixtures()
+    {
+        byte[] xml = """
+            <Organization xmlns="http://hl7.org/fhir">
+              <meta><profile value="https://example.invalid/Organization"/></meta>
+              <extension url="https://example.invalid/nested">
+                <extension url="domain"><valueCode value="RCE"/></extension>
+                <extension url="enabled"><valueBoolean value="true"/></extension>
+              </extension>
+            </Organization>
+            """u8.ToArray();
+        byte[] json = Map(xml, fromXml: true);
+        using var doc = JsonDocument.Parse(json);
+        CheckLegacyExtension(doc.RootElement.GetProperty("extension")[0]);
+        Assert.Equal("https://example.invalid/Organization", doc.RootElement.GetProperty("meta").GetProperty("profile")[0].GetString());
+        Equivalent(xml, Map(json, fromXml: false));
+    }
+
+    [Fact]
+    public async Task Search_metadata_and_both_contact_shapes_survive_byte_splits()
+    {
+        byte[] xml = """
+            <Bundle xmlns="http://hl7.org/fhir">
+              <type value="searchset"/><total value="1"/>
+              <entry>
+                <resource><Organization>
+                  <contact>
+                    <purpose><coding><code value="ADMIN"/></coding></purpose>
+                    <name>
+                      <use value="official"/><text value="Alex Example"/><family value="Example"/>
+                      <given value="Alex"/><given value="Jo"/><prefix value="Dr"/><suffix value="Jr"/>
+                      <period><start value="2026-01-01"/></period>
+                    </name>
+                    <telecom><system value="phone"/><value value="202-555-0101"/></telecom>
+                    <telecom><system value="email"/><value value="alex@example.invalid"/></telecom>
+                    <address><text value="1 Example Lane"/><line value="1 Example Lane"/></address>
+                  </contact>
+                </Organization></resource>
+                <search><mode value="match"/><score value="1.000"/></search>
+              </entry>
+              <entry>
+                <resource><Endpoint>
+                  <contact><system value="email"/><value value="help@example.invalid"/></contact>
+                  <period><start value="2026-01-01"/><end value="2027-01-01"/></period>
+                  <payloadType><text value="XML"/></payloadType>
+                  <header value="X-Example: synthetic"/>
+                </Endpoint></resource>
+                <search><mode value="include"/></search>
+              </entry>
+            </Bundle>
+            """u8.ToArray();
+        byte[] json = await ThroughPipesAsync(s_map, xml, fromXml: true, split: true);
+        using var doc = JsonDocument.Parse(json);
+        JsonElement entries = doc.RootElement.GetProperty("entry");
+        JsonElement search = entries[0].GetProperty("search");
+        Assert.Equal("match", search.GetProperty("mode").GetString());
+        Assert.Equal("1.000", search.GetProperty("score").GetRawText());
+        Assert.Equal("include", entries[1].GetProperty("search").GetProperty("mode").GetString());
+        JsonElement contact = entries[0].GetProperty("resource").GetProperty("contact")[0];
+        Assert.Equal("Jo", contact.GetProperty("name").GetProperty("given")[1].GetString());
+        Assert.Equal("alex@example.invalid", contact.GetProperty("telecom")[1].GetProperty("value").GetString());
+        JsonElement endpoint = entries[1].GetProperty("resource");
+        Assert.Equal("help@example.invalid", endpoint.GetProperty("contact")[0].GetProperty("value").GetString());
+        Assert.Equal("2027-01-01", endpoint.GetProperty("period").GetProperty("end").GetString());
+        Assert.Equal("X-Example: synthetic", endpoint.GetProperty("header")[0].GetString());
+        Equivalent(xml, await ThroughPipesAsync(s_map, json, fromXml: false, split: true));
     }
 
     [Fact]
@@ -225,6 +318,11 @@ public sealed class DirectoryTests
     }
 
     [Theory]
+    [InlineData("""{"resourceType":"Organization","contact":[{"system":"email"}]}""")]
+    [InlineData("""{"resourceType":"Endpoint","contact":[{"name":{"text":"Alex"}}]}""")]
+    [InlineData("""{"resourceType":"Organization","contact":[{"name":{"given":"Alex"}}]}""")]
+    [InlineData("""{"resourceType":"Bundle","entry":[{"search":{"score":"1.000"}}]}""")]
+    [InlineData("""{"resourceType":"Bundle","entry":[{"search":[{"mode":"match"}]}]}""")]
     [InlineData("""{"resourceType":"Organization","name":true}""")]
     [InlineData("""{"resourceType":"Organization","active":"false"}""")]
     [InlineData("""{"resourceType":"Organization","active":0}""")]

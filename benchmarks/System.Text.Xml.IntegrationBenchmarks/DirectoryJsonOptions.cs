@@ -51,12 +51,17 @@ internal static class DirectoryJsonOptions
         typeInfo.Properties.Insert(0, kind);
     }
 
-    private sealed class TextValue<T>(Func<T, string> get, Func<string, T> create) : JsonConverter<T> where T : class
+    // The paired search sets use populated primitives. Refuse to silently
+    // replace an absent value with an empty string, false or zero in the control.
+    private static T Required<T>(T? value) where T : struct =>
+        value ?? throw new JsonException("The benchmark requires a primitive value.");
+
+    private sealed class TextValue<T>(Func<T, string?> get, Func<string, T> create) : JsonConverter<T> where T : class
     {
         public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
             create(reader.GetString()!);
         public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
-            writer.WriteStringValue(get(value));
+            writer.WriteStringValue(get(value) ?? throw new JsonException("The benchmark requires a primitive value."));
     }
 
     private sealed class BooleanValue : JsonConverter<FhirBoolean>
@@ -64,7 +69,7 @@ internal static class DirectoryJsonOptions
         public override FhirBoolean Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
             new() { Value = reader.GetBoolean() };
         public override void Write(Utf8JsonWriter writer, FhirBoolean value, JsonSerializerOptions options) =>
-            writer.WriteBooleanValue(value.Value);
+            writer.WriteBooleanValue(Required<bool>(value.Value));
     }
 
     private sealed class DecimalValue : JsonConverter<FhirDecimal>
@@ -72,7 +77,7 @@ internal static class DirectoryJsonOptions
         public override FhirDecimal Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
             new() { Value = reader.GetDecimal() };
         public override void Write(Utf8JsonWriter writer, FhirDecimal value, JsonSerializerOptions options) =>
-            writer.WriteNumberValue(value.Value);
+            writer.WriteNumberValue(Required<decimal>(value.Value));
     }
 
     private sealed class UnsignedValue : JsonConverter<FhirUnsignedInt>
@@ -80,7 +85,7 @@ internal static class DirectoryJsonOptions
         public override FhirUnsignedInt Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
             new() { Value = reader.GetInt32() };
         public override void Write(Utf8JsonWriter writer, FhirUnsignedInt value, JsonSerializerOptions options) =>
-            writer.WriteNumberValue(value.Value);
+            writer.WriteNumberValue(Required<int>(value.Value));
     }
 
     private static bool IsFirstResource(Utf8JsonReader copy, ReadOnlySpan<byte> first)

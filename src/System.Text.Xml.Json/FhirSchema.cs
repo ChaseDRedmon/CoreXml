@@ -8,6 +8,7 @@ internal enum FhirKind
     String, Boolean, Decimal, Unsigned, Integer,
     Attribute, Resource, Bundle, Organization, Endpoint, Location, Entry, Link, Meta,
     Narrative, Xhtml, Identifier, Contact, Address, Reference, Concept, Coding, Position, Extension, PrimitiveInfo,
+    Search, OrganizationContact, HumanName, Period,
 }
 
 internal sealed class FhirField(string name, FhirKind kind = FhirKind.String, bool repeats = false)
@@ -42,20 +43,32 @@ internal static class FhirSchema
             new("identifier", FhirKind.Identifier), new("type"), new("timestamp"), new("total", FhirKind.Unsigned),
             new("link", FhirKind.Link, true), new("entry", FhirKind.Entry, true),
         ],
-        [FhirKind.Entry] = [s_id, s_extension, new("link", FhirKind.Link, true), new("fullUrl"), new("resource", FhirKind.Resource)],
+        [FhirKind.Entry] =
+        [
+            s_id, s_extension, new("link", FhirKind.Link, true), new("fullUrl"),
+            new("resource", FhirKind.Resource), new("search", FhirKind.Search),
+        ],
+        [FhirKind.Search] = [s_id, s_extension, new("mode"), new("score", FhirKind.Decimal)],
         [FhirKind.Link] = [s_id, s_extension, new("relation"), new("url")],
         [FhirKind.Organization] =
         [
             ..s_domain, new("identifier", FhirKind.Identifier, true), new("active", FhirKind.Boolean),
             new("type", FhirKind.Concept, true), new("name"), new("alias", repeats: true),
             new("telecom", FhirKind.Contact, true), new("address", FhirKind.Address, true),
-            new("partOf", FhirKind.Reference), new("endpoint", FhirKind.Reference, true),
+            new("partOf", FhirKind.Reference), new("contact", FhirKind.OrganizationContact, true),
+            new("endpoint", FhirKind.Reference, true),
+        ],
+        [FhirKind.OrganizationContact] =
+        [
+            s_id, s_extension, new("purpose", FhirKind.Concept), new("name", FhirKind.HumanName),
+            new("telecom", FhirKind.Contact, true), new("address", FhirKind.Address),
         ],
         [FhirKind.Endpoint] =
         [
             ..s_domain, new("identifier", FhirKind.Identifier, true), new("status"), new("connectionType", FhirKind.Coding),
             new("name"), new("managingOrganization", FhirKind.Reference), new("contact", FhirKind.Contact, true),
-            new("payloadType", FhirKind.Concept, true), new("payloadMimeType", repeats: true),
+            new("period", FhirKind.Period), new("payloadType", FhirKind.Concept, true),
+            new("payloadMimeType", repeats: true),
             new("address"), new("header", repeats: true),
         ],
         [FhirKind.Location] =
@@ -75,6 +88,12 @@ internal static class FhirSchema
         [FhirKind.Identifier] =
         [
             s_id, s_extension, new("use"), new("type", FhirKind.Concept), new("system"), new("value"), new("assigner", FhirKind.Reference),
+        ],
+        [FhirKind.Period] = [s_id, s_extension, new("start"), new("end")],
+        [FhirKind.HumanName] =
+        [
+            s_id, s_extension, new("use"), new("text"), new("family"), new("given", repeats: true),
+            new("prefix", repeats: true), new("suffix", repeats: true), new("period", FhirKind.Period),
         ],
         [FhirKind.Contact] = [s_id, s_extension, new("system"), new("value"), new("use"), new("rank", FhirKind.Unsigned)],
         [FhirKind.Address] =
