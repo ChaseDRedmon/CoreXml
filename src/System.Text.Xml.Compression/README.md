@@ -2,6 +2,10 @@
 
 An opt-in .NET 11 package for streaming [Zstandard frames](https://www.rfc-editor.org/rfc/rfc8878.html#section-3) over pipes. It uses the in-box [encoder](https://learn.microsoft.com/dotnet/api/system.io.compression.zstandardencoder?view=net-11.0) and [decoder](https://learn.microsoft.com/dotnet/api/system.io.compression.zstandarddecoder?view=net-11.0). Its only package dependency is System.Text.Xml. The adapters do not reference System.Xml directly. The serializer keeps its existing XML backend and contract limitations.
 
+## Async configuration
+
+This package defaults to compiler-generated state machines. The reader and writer can then use pooled builders at the transport boundary. With SDK 11.0.101 and .NET 11.0.1 the runtime-async variant still allocated a continuation at each suspension. See [dotnet/runtime #129004](https://github.com/dotnet/runtime/issues/129004) and the [measurements](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p10/pipes). Pass `-p:UseRuntimeAsync=true` to compare. The core serializer keeps its own runtime-async default.
+
 ## One document per response
 
 ```csharp
