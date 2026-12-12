@@ -32,6 +32,8 @@ internal sealed class XmlNamespaces
     private readonly List<(int Depth, string Prefix, string Uri)> _scope = [];
     private readonly HashSet<(string Local, string Uri)> _expanded = [];
 
+    internal bool Empty => _scope.Count == 0;
+
     internal void Resolve(Tag tag, int depth)
     {
         foreach (TagAttribute a in tag.Attributes)
@@ -148,6 +150,13 @@ internal abstract class XmlInput : TranscodeSession
         return qname;
     }
 
+    protected ReadOnlySpan<byte> DecodeText(ReadOnlySpan<byte> raw)
+    {
+        _decoded.Reset();
+        _decoded.Advance(Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Text, _decoded.GetSpan(raw.Length)));
+        return _decoded.Written;
+    }
+
     protected override int Read(ReadOnlySpan<byte> bytes, bool final)
     {
         var reader = new Utf8XmlReader(bytes, final, _state);
@@ -187,7 +196,16 @@ internal abstract class XmlInput : TranscodeSession
                     }
                     if (++_depth > Options.MaxDepth) throw new InvalidDataException("Too many XML levels.");
                     _tag.Start(Name(reader.NameSpan));
-                    _pending = true;
+                    if (this is SchemaInput schema && reader.InElementContent && _namespaces.Empty &&
+                        _tag.Name.Prefix.Length == 0)
+                    {
+                        // No attributes follow this start tag. The empty scope also excludes
+                        // an inherited default namespace or an undeclared prefix.
+                        _tag.Namespace = "";
+                        Open(_tag);
+                        schema.ReadSimpleMembers(ref reader);
+                    }
+                    else _pending = true;
                     break;
                 case XmlTokenType.Attribute:
                     _tag.Add(Name(reader.NameSpan), value);

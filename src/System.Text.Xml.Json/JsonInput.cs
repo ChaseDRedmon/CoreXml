@@ -186,6 +186,23 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
     private void Element(Level parent, Field? field, string name, JsonTokenType type, ReadOnlySpan<byte> value)
     {
         if (type == JsonTokenType.StartArray) throw new InvalidDataException("An item cannot be an unnamed array.");
+        if (field?.Simple is { } simple && parent.Namespace.Length == 0 &&
+            type is not (JsonTokenType.StartObject or JsonTokenType.Null))
+        {
+            if (field.Kind == WireKind.Decimal && type == JsonTokenType.Number)
+            {
+                Span<byte> formatted = stackalloc byte[48];
+                int length = Scalar.FormatDecimal(value, formatted);
+                Output.WriteScalarElement(simple, formatted[..length]);
+            }
+            else
+            {
+                Scalar.Validate(field.Kind, type, value);
+                Output.WriteScalarElement(simple, value);
+            }
+            return;
+        }
+
         string ns = Start(name, field, parent.Namespace);
         if (type == JsonTokenType.StartObject)
         {

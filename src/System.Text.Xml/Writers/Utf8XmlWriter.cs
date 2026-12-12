@@ -946,6 +946,53 @@ public sealed class Utf8XmlWriter : IDisposable
         TextValidatedAscii(buf[..written]);
     }
 
+    // A known unprefixed child with the inherited default namespace needs no
+    // temporary namespace or element stack entry. Preserve normal sink and quota checks.
+    internal void WriteScalarElement(ScalarElement element, ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0 || _flatChildLayout is not null || _fourthEdition ||
+                element.Name.Utf16Length > _maxNameLength || element.Start.Length + 1 > _maxPendingTagBytes)
+            {
+                StartElement(element.Name);
+                TextUtf8(value);
+                EndElement();
+                return;
+            }
+            if (_elements.Count == _maxDepth) ThrowHelper.ThrowElementDepthQuotaExceeded();
+            ValidateUtf8XmlCharacters(value);
+            CloseStart();
+            long length = (long)element.Start.Length + value.Length + element.End.Length;
+            if (length > _maxDocumentBytes - _bytesWritten)
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            if (length > 1024 || value.ContainsAny(s_textEscapeBytes))
+            {
+                WriteUtf8Direct(element.Start);
+                WriteEscapedUtf8(value, attribute: false);
+                WriteUtf8Direct(element.End);
+                return;
+            }
+
+            _inSinkCallback = true;
+            try
+            {
+                Span<byte> destination = _sink.GetSpan((int)length);
+                if (destination.Length < length)
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                element.Start.CopyTo(destination);
+                value.CopyTo(destination[element.Start.Length..]);
+                element.End.CopyTo(destination[(element.Start.Length + value.Length)..]);
+                _sink.Advance((int)length);
+                _bytesWritten += length;
+                _bracketSuffix = 0;
+            }
+            finally { _inSinkCallback = false; }
+        }
+        catch { _faulted = true; throw; }
+    }
+
     /// <summary>Writes strict UTF-8 as escaped XML element text, without requiring lexical mode.</summary>
     /// <remarks>
     /// Input must remain stable throughout the call, including sink callbacks, and disjoint from

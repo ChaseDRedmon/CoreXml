@@ -26,6 +26,7 @@ internal sealed class Field(string localName, string ns, string jsonName, WireKi
     internal string? QualifiedAttribute { get; set; }
     internal string? Declaration { get; set; }
     internal Shape? Shape { get; set; }
+    internal ScalarElement? Simple { get; set; }
 
     internal void CheckName(string local, string ns)
     {
@@ -151,7 +152,12 @@ internal sealed class Schema
 
         WireKind kind = Classify(actual);
         var field = new Field(name, ns, key, kind, nullable);
-        if (kind != WireKind.Object) return field;
+        if (kind != WireKind.Object)
+        {
+            if (property is { Kind: XmlMemberKind.Element } && ns.Length == 0 && name.Length <= 4096)
+                field.Simple = new ScalarElement(name);
+            return field;
+        }
         if (_shapes.TryGetValue(actual, out Shape? cached))
         {
             field.Shape = cached;

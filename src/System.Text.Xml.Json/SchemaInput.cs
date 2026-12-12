@@ -50,6 +50,22 @@ internal sealed class SchemaInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpti
         }
     }
 
+    internal void ReadSimpleMembers(ref Utf8XmlReader reader)
+    {
+        Level level = _levels[_depth - 1];
+        if (level.Field.Shape is not { Text: null } shape) return;
+        foreach (Field field in shape.Members)
+        {
+            if (field.Simple is not { } simple || !reader.TryReadScalarElement(simple, out var raw, out bool escaped))
+                break;
+            CheckToken(raw.Length);
+            level.HasChildren = true;
+            level.Seen.Add(field);
+            Output.WritePropertyName(field.EncodedKey);
+            Scalar.Write(Output, field.Kind, escaped ? DecodeText(raw) : raw);
+        }
+    }
+
     private Field Child(Level parent, Tag tag)
     {
         if (parent.Nil) throw new InvalidDataException("A nil element must be empty.");
