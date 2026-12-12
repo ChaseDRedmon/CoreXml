@@ -14,6 +14,31 @@ public sealed partial class MemoryBackedStreamsTests
             includeEmptySegments: true, slicePrefix: 2, sliceSuffix: 3));
 
     [Theory]
+    [InlineData(16)]
+    [InlineData(32)]
+    [InlineData(64)]
+    [InlineData(511)]
+    public async Task Multilingual_text_across_vector_tails_counts_supplementary_scalars_twice(int width)
+    {
+        for (int split = 0; split < 4; split++)
+        {
+            string prefix = new('a', width - split);
+            string run = prefix + "𐀀é漢\U0010FFFD";
+            string text = string.Concat(Enumerable.Repeat(run, 17));
+            string expected = text + "\n&🌊";
+            string xml = $"<StreamReadEnvelope><Label>{text}\r\n&amp;&#x1F30A;</Label></StreamReadEnvelope>";
+            var pipe = SegmentedTextPipe(xml, width);
+            try
+            {
+                var options = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length };
+                var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, options);
+                Assert.Equal(expected, result!.Label);
+            }
+            finally { await pipe.CompleteAsync(); }
+        }
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]

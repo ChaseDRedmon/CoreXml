@@ -69,7 +69,7 @@ public static partial class XmlSerializer
                 var copy = this;
                 int count = 0;
                 while (copy.TryRead(out var bytes))
-                    count = checked(count + Encoding.UTF8.GetCharCount(bytes));
+                    count = checked(count + (int)CountUtf16CharsInUtf8(bytes));
                 return count;
             }
 
@@ -144,7 +144,7 @@ public static partial class XmlSerializer
                 return _output[..written];
             }
 
-            internal static int LastScalarStart(ReadOnlySpan<byte> span)
+            private static int LastScalarStart(ReadOnlySpan<byte> span)
             {
                 int start = span.Length - 1;
                 while (start > 0 && (span[start] & 0xC0) == 0x80) start--;
