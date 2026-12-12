@@ -1,0 +1,3 @@
+System.InvalidOperationException: Expected runtime 11.0.0
+   at SystemTextXml.PublishSmoke.AotGateProgram.Require(Boolean condition, String message) in <work>/p15-mvc/tests/System.Text.Xml.PublishSmoke/Cases/aot-gate.cs:line 486
+   at SystemTextXml.PublishSmoke.AotGateProgram.Main(String[] args) in <work>/p15-mvc/tests/System.Text.Xml.PublishSmoke/Cases/aot-gate.cs:line 36

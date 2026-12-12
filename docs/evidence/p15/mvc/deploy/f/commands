@@ -1,0 +1,6 @@
+dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj -f net10.0 -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true -p:TrimMode=full -m:2 --artifacts-path <work>/mvc-deploy-f/deploy-jit-10-artifacts -o <work>/mvc-deploy-f/deploy-jit-10-run
+<work>/mvc-deploy-f/deploy-jit-10-run/AotGate jit
+dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj -f net10.0 -c Release -r linux-x64 --self-contained true -p:PublishAot=true -m:2 --artifacts-path <work>/mvc-deploy-f/deploy-aot-10-artifacts -o <work>/mvc-deploy-f/deploy-aot-10-run
+<work>/mvc-deploy-f/deploy-aot-10-run/AotGate aot
+dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj -f net11.0 -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true -p:TrimMode=full -p:RuntimeFrameworkVersion=11.0.1 -m:2 --artifacts-path <work>/mvc-deploy-f/deploy-jit-11-artifacts -o <work>/mvc-deploy-f/deploy-jit-11-run
+<work>/mvc-deploy-f/deploy-jit-11-run/AotGate jit

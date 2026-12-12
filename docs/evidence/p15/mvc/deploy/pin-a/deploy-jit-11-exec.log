@@ -1,0 +1,6 @@
+RUNTIME 11.0.1 jit
+  OK core sync + async PipeReader/PipeWriter round-trips
+  OK polymorphism + custom XmlConverter<T>
+  OK System.Net.Http.Xml context overloads
+  OK System.Text.Xml.AspNetCore context formatters
+PASS aot-gate
