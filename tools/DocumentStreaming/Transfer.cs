@@ -8,7 +8,7 @@ namespace DocumentStreaming;
 internal enum Slot
 {
     WarmServerDone, Warmed, Armed, Finished, ServerDone, First, Prefix, Acknowledged, Produced, Consumed,
-    Paused, Before, After, Cancel, RequestAborted, SourceDisposed, SinkDisposed,
+    Paused, AtPause, Before, After, Cancel, RequestAborted, SourceDisposed, SinkDisposed,
 }
 
 internal sealed class Control : IDisposable
@@ -190,6 +190,15 @@ internal sealed class Trial(Case spec, Control control, bool server)
             ClosedAfterRead, memory, signals = Signals.Snapshot() };
     }
 
+    internal void BeforeRead(int position)
+    {
+        if (Measuring && Spec.Experiment == "prefix" && position == Case.Prefix && Signals[Slot.Prefix] == 0)
+        {
+            Signals[Slot.Prefix] = 1;
+            Signals[Slot.Acknowledged] = Signals.Wait(Slot.First, 3000) ? 1 : -1;
+        }
+    }
+
     internal void Produced(int total)
     {
         if (!Measuring) return;
@@ -205,6 +214,7 @@ internal sealed class Trial(Case spec, Control control, bool server)
         if (before == 0) Signals[Slot.First] = total;
         if (Spec.Experiment is "pause" or "cancel" && before < Case.Prefix && total >= Case.Prefix)
         {
+            Signals[Slot.AtPause] = total;
             Signals[Slot.Before] = Signals[Slot.Produced];
             Signals[Slot.Paused] = 1;
             if (Spec.Cancel)
@@ -268,12 +278,7 @@ internal sealed class PatternSource(Trial trial) : Stream
     public override int Read(Span<byte> destination)
     {
         ObjectDisposedException.ThrowIf(Closed, this);
-        if (trial.Measuring && trial.Spec.Experiment == "prefix" && _position == Case.Prefix &&
-            trial.Signals[Slot.Prefix] == 0)
-        {
-            trial.Signals[Slot.Prefix] = 1;
-            trial.Signals[Slot.Acknowledged] = trial.Signals.Wait(Slot.First, 3000) ? 1 : -1;
-        }
+        trial.BeforeRead(_position);
         int n = Math.Min(Math.Min(destination.Length, Case.Block), trial.Length - _position);
         if (_position < Case.Prefix) n = Math.Min(n, Case.Prefix - _position);
         if (n == 0) return 0;

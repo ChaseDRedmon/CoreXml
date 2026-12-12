@@ -1,5 +1,10 @@
 """Exercise one warmed transfer per isolated CoreWCF host and WCF client."""
 import argparse
+from base64 import b64decode
+from email.message import Message
+from email.parser import BytesHeaderParser
+from urllib.parse import unquote
+import xml.etree.ElementTree as ET
 from hashlib import sha256
 from itertools import product
 import json
@@ -23,9 +28,94 @@ def digest(mib):
     return h.hexdigest()
 
 
+def wire(path, folder, shape, direction, size, expected):
+    # Parse the synthetic entity independently of both WCF encoders. Split
+    # on CRLF-delimited boundaries without normalizing binary line endings.
+    raw = (path / "entity.bin").read_bytes()
+    media = (path / "media.txt").read_text()
+    (folder / "content-type.txt").write_text(media)
+    (folder / "prefix.bin").write_bytes(raw[:8192])
+    soap = "{http://www.w3.org/2003/05/soap-envelope}" if shape == "document" else \
+        "{http://schemas.xmlsoap.org/soap/envelope/}"
+    kind = "application/soap+xml" if shape == "document" else "text/xml"
+    header = Message()
+    header["Content-Type"] = media
+    parts = {}
+    if shape == "text":
+        require(header.get_content_type() == kind, "Unexpected SOAP type")
+        xml = raw
+    else:
+        require(header.get_content_type() == "multipart/related" and
+                header.get_param("type") == "application/xop+xml" and
+                header.get_param("start-info") == kind, "Wrong multipart type")
+        boundary = header.get_boundary()
+        require(boundary, "Missing boundary")
+        segments = (b"\r\n" + raw).split(b"\r\n--" + boundary.encode("ascii"))
+        require(len(segments) >= 3 and segments[-1] in (b"--", b"--\r\n"), "Unterminated package")
+        for segment in segments[1:-1]:
+            require(segment.startswith(b"\r\n"), "Invalid boundary delimiter")
+            headers, separator, payload = segment[2:].partition(b"\r\n\r\n")
+            part = BytesHeaderParser().parsebytes(headers + b"\r\n\r\n")
+            cid = part["Content-ID"]
+            require(separator and cid and cid.startswith("<") and cid.endswith(">") and cid not in parts,
+                    "Invalid MIME identity")
+            parts[cid] = (part, payload)
+        start = header.get_param("start", next(iter(parts)))
+        require(start in parts, "No start part")
+        root, xml = parts.pop(start)
+        require(root.get_content_type() == "application/xop+xml" and root.get_param("type") == kind and
+                root["Content-Transfer-Encoding"] in ("8bit", "binary"), "Invalid root part")
+
+    env = ET.fromstring(xml)
+    bodies = env.findall(soap + "Body")
+    require(env.tag == soap + "Envelope" and len(bodies) == 1 and len(bodies[0]) == 1, "Wrong envelope")
+    operation = bodies[0][0]
+    if shape == "document":
+        xds = "{urn:ihe:iti:xds-b:2007}"
+        submit = direction == "upload"
+        require(operation.tag == xds + ("ProvideAndRegisterDocumentSetRequest" if submit else
+                                        "RetrieveDocumentSetResponse"), "Wrong XDS operation")
+        documents = operation.findall(xds + "Document" if submit else xds + "DocumentResponse/" + xds + "Document")
+    else:
+        ns = "{urn:example:document-stream}"
+        require(operation.tag == ns + ("Upload" if direction == "upload" else "DownloadResponse"),
+                "Wrong stream operation")
+        documents = list(operation)
+    require(len(documents) == 1, "Missing or duplicate document")
+    document = documents[0]
+    if len(document):
+        include = document[0]
+        href = include.get("href", "")
+        require(len(document) == 1 and include.tag == "{http://www.w3.org/2004/08/xop/include}Include" and
+                href.startswith("cid:") and not (document.text or "").strip() and not (include.tail or "").strip(),
+                "Invalid inclusion")
+        reference = "<" + unquote(href[4:]) + ">"
+        require(reference in parts, "Unresolved content ID")
+        binary, content = parts.pop(reference)
+        require(binary.get_content_type() == "application/octet-stream" and
+                binary["Content-Transfer-Encoding"] == "binary", "Invalid binary part")
+        (folder / "root.xml").write_bytes(xml)
+        representation = "xop"
+    else:
+        content = b64decode("".join((document.text or "").split()), validate=True)
+        representation = "inline"
+    require(not parts and len(content) == size and sha256(content).hexdigest() == expected, "Wire mismatch")
+    return dict(media=media, representation=representation, entityBytes=len(raw), entityHash=sha256(raw).hexdigest(),
+                envelopeBytes=len(xml), contentBytes=len(content), contentHash=sha256(content).hexdigest())
+
+
 def check(rows, n, test, direction, expected):
     client, server = rows
     source, sink = (client, server) if direction == "upload" else (server, client)
+    require(client["TransferMode"] == server["TransferMode"] == "Streamed" and
+            client["Encoder"] == server["Encoder"] == ("Text" if server["Shape"] == "text" else "Mtom"),
+            "Unexpected binding")
+    if test != "quota":
+        formatter = "CoreWCF.Dispatcher.XmlSerializerOperationFormatter" if server["Mode"] == "stock" else \
+            "System.Text.Xml.CoreWCF.StxOperationFormatter"
+        stream = "CoreWCF.Dispatcher.MessageBodyStream" if direction == "upload" else \
+            "System.ServiceModel.Dispatcher.StreamFormatter+MessageBodyStream"
+        require(server["Formatter"] == formatter and sink["StreamType"] == stream, "Unexpected formatter")
     produced = source["signals"]["Produced"]
     consumed = sink["signals"]["Consumed"]
     require(server["signals"]["ServerDone"] == 1, "Server did not finish")
@@ -78,9 +168,10 @@ def execute(dll, output, shape, mode, direction, test, size, expected):
                 server.kill()
                 server.wait(timeout=10)
             server.stdout.close()
+        capture = wire(Path(tmp), folder, shape, direction, size * 1024 * 1024, expected) if test == "wire" else None
     rows = [json.loads(client.stdout), json.loads(stdout)]
     check(rows, size * 1024 * 1024, test, direction, expected)
-    return dict(case=name, expected=expected, client=rows[0], server=rows[1])
+    return dict(case=name, expected=expected, client=rows[0], server=rows[1], wire=capture)
 
 
 def main():
@@ -89,9 +180,9 @@ def main():
     parser.add_argument("--dll", type=Path, default=Path(__file__).parent / "bin/Release/net11.0/DocumentStreaming.dll")
     parser.add_argument("--sizes", nargs="+", type=int, choices=[1, 64], default=[1])
     parser.add_argument("--shapes", nargs="+", choices=["text", "mtom"], default=["text", "mtom"])
-    parser.add_argument("--modes", nargs="+", choices=["stock"], default=["stock"])
-    parser.add_argument("--tests", nargs="+", choices=["flow", "prefix", "pause", "quota", "cancel"],
-                        default=["flow", "prefix", "pause", "quota", "cancel"])
+    parser.add_argument("--modes", nargs="+", choices=["stock", "reflection", "generated"], default=["stock"])
+    parser.add_argument("--tests", nargs="+", choices=["wire", "flow", "prefix", "pause", "quota", "cancel"],
+                        default=["wire", "flow", "prefix", "pause", "quota", "cancel"])
     args = parser.parse_args()
     args.output.mkdir()
     require(args.dll.is_file(), "Build the tool first")

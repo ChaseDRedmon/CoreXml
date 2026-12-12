@@ -1,8 +1,8 @@
 using System.Text.Json;
 using DocumentStreaming;
 
-if (args is not ["server" or "client", _, "text" or "mtom", "stock", "upload" or "download",
-    "flow" or "prefix" or "pause" or "cancel" or "quota", "1" or "64", ..])
+if (args is not ["server" or "client", _, "text" or "mtom", "stock" or "reflection" or "generated", "upload" or "download",
+    "wire" or "flow" or "prefix" or "pause" or "cancel" or "quota", "1" or "64", ..])
     throw new ArgumentException("Expected role, shared directory, shape, mode, direction, test and size in MiB.");
 
 bool server = args[0] == "server";

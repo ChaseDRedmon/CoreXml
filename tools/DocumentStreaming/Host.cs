@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Xml.CoreWCF;
+using System.Text.Xml.Healthcare.Contracts.Tefca;
 using CoreWCF;
 using CoreWCF.Configuration;
 
@@ -14,7 +16,31 @@ public interface IStock
     Stream Download();
 }
 
-public sealed class Service : IStock
+[ServiceContract(Name = "Transfer", Namespace = Names.Service), XmlSerializerFormat]
+public interface IReflection
+{
+    [UseSystemTextXml]
+    [OperationContract(Action = Names.Upload, ReplyAction = Names.Upload + "Response")]
+    Task<string> Upload(Stream content);
+
+    [UseSystemTextXml]
+    [OperationContract(Action = Names.Download, ReplyAction = Names.Download + "Response")]
+    Stream Download();
+}
+
+[ServiceContract(Name = "Transfer", Namespace = Names.Service), XmlSerializerFormat]
+public interface IGenerated
+{
+    [UseSystemTextXml(typeof(TefcaXmlContext))]
+    [OperationContract(Action = Names.Upload, ReplyAction = Names.Upload + "Response")]
+    Task<string> Upload(Stream content);
+
+    [UseSystemTextXml(typeof(TefcaXmlContext))]
+    [OperationContract(Action = Names.Download, ReplyAction = Names.Download + "Response")]
+    Stream Download();
+}
+
+public sealed class Service : IStock, IReflection, IGenerated
 {
     private readonly Trial _trial;
 
@@ -71,28 +97,7 @@ internal static class Host
         builder.Services.AddSingleton(new Service(trial));
         builder.Services.AddServiceModelServices();
         var app = builder.Build();
-        app.Use(async (http, next) =>
-        {
-            bool measured = trial.Measuring;
-            using var signal = http.RequestAborted.Register(() =>
-            {
-                if (measured) trial.Signals[Slot.RequestAborted] = 1;
-            });
-            try
-            {
-                await next(http);
-            }
-            finally
-            {
-                if (measured)
-                {
-                    trial.StatusCode = http.Response.StatusCode;
-                    trial.Signals[Slot.ServerDone] = 1;
-                }
-                else trial.Signals[Slot.WarmServerDone] = 1;
-            }
-        });
-
+        Observe(app, trial);
         var binding = new BasicHttpBinding
         {
             TransferMode = TransferMode.Streamed,
@@ -105,9 +110,42 @@ internal static class Host
         ((IApplicationBuilder)app).UseServiceModel(services =>
         {
             services.AddService<Service>();
-            services.AddServiceEndpoint<Service, IStock>(binding, "/transfer");
+            switch (spec.Mode)
+            {
+                case "stock": services.AddServiceEndpoint<Service, IStock>(binding, "/transfer"); break;
+                case "reflection": services.AddServiceEndpoint<Service, IReflection>(binding, "/transfer"); break;
+                case "generated": services.AddServiceEndpoint<Service, IGenerated>(binding, "/transfer"); break;
+                default: throw new ArgumentException("Unknown formatter.");
+            }
         });
         await app.StartAsync();
         return app;
+    }
+
+    internal static void Observe(WebApplication app, Trial trial)
+    {
+        app.Use(async (http, next) =>
+        {
+            bool measured = trial.Measuring;
+            using var signal = http.RequestAborted.Register(() =>
+            {
+                if (measured) trial.Signals[Slot.RequestAborted] = 1;
+            });
+            try
+            {
+                if (measured && trial.Spec.Experiment == "wire")
+                    await WireTap.CaptureAsync(trial.Spec, http, next);
+                else await next(http);
+            }
+            finally
+            {
+                if (measured)
+                {
+                    trial.StatusCode = http.Response.StatusCode;
+                    trial.Signals[Slot.ServerDone] = 1;
+                }
+                else trial.Signals[Slot.WarmServerDone] = 1;
+            }
+        });
     }
 }

@@ -1,6 +1,6 @@
 # Streaming experiment budget
 
-Set before the first 64 MiB transfer. One warmed connection carries a single document at a time. The service is CoreWCF 1.9.2, the client is System.ServiceModel.Http 8.1.2 and both run .NET 11.0.1. The source and sink use at most 16 KiB per application block. HTTP streaming at each end uses a 64 KiB binding buffer and a 128 MiB message quota. The [Kestrel 11.0.1 defaults](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L13-L18) allow 1 MiB of request buffering and 64 KiB of response buffering. The isolated loopback host opts into synchronous I/O. The original stock warmup on the default Kestrel policy failed with HTTP 400 and the exception trace reported a disallowed synchronous read.
+Set before the first 64 MiB transfer. One warmed channel carries a single document at a time. The service is CoreWCF 1.9.2, the client is System.ServiceModel.Http 8.1.2 and both run .NET 11.0.1. The source and sink use at most 16 KiB per application block. HTTP streaming at each end uses a 64 KiB binding buffer and a 128 MiB message quota. The [Kestrel 11.0.1 defaults](https://github.com/dotnet/aspnetcore/blob/v11.0.1/src/Servers/Kestrel/Core/src/KestrelServerLimits.cs#L13-L18) allow 1 MiB of request buffering and 64 KiB of response buffering. The isolated loopback host opts into synchronous I/O. The original stock warmup on the default Kestrel policy failed with HTTP 400 and the exception trace reported a disallowed synchronous read.
 
 ## Stock pilot at 1 MiB
 
