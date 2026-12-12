@@ -15,7 +15,8 @@ public static partial class XmlSerializer
     {
         // Only the common, immutable settings are shared. Keep custom sizes
         // local to each read and leave initialization off synchronous paths.
-        private static readonly StreamPipeReaderOptions s_default = Create(16 * 1024);
+        internal const int DefaultSize = 16 * 1024;
+        private static readonly StreamPipeReaderOptions s_default = Create(DefaultSize);
 
         private static StreamPipeReaderOptions Create(int bufferSize) =>
             new(bufferSize: bufferSize, minimumReadSize: Math.Min(1024, bufferSize), leaveOpen: true);
@@ -175,6 +176,10 @@ public static partial class XmlSerializer
             cancellationToken.ThrowIfCancellationRequested();
             return fastValue;
         }
+        if (xml is XmlTranscodingReadStream { IsTransport: true } decoded && options.DefaultBufferSize == StreamReaderOptions.DefaultSize)
+            return await DeserializeDecodedAsync(decoded, returnType, root, resolvedInfo, hasExplicitTypeInfo, options,
+                ByteDeclarationMode.Transport, cancellationToken).ConfigureAwait(false);
+
         var pipeReader = PipeReader.Create(source, StreamReaderOptions.Get(options.DefaultBufferSize));
         try
         {
@@ -338,15 +343,8 @@ public static partial class XmlSerializer
         bool isTranscoded = declarationMode is not (ByteDeclarationMode.None or ByteDeclarationMode.Utf8Document);
         bool allowLegacy = declarationMode == ByteDeclarationMode.None && options.AllowLatin1AndWindows1252;
         bool firstRead = true;
-        Utf8XmlReaderState state = new(new Utf8XmlReaderOptions
-        {
-            Edition = options.XmlEdition,
-            MaxDepth = options.MaxDepth,
-            MaxAttributes = 256,
-            MaxNameLength = 4096,
-            DeclarationMode = isTranscoded ? declarationMode :
-                allowLegacy ? ByteDeclarationMode.Utf8DocumentWithLegacy : ByteDeclarationMode.Utf8Document
-        });
+        var state = CreateStreamingState(options, isTranscoded ? declarationMode :
+            allowLegacy ? ByteDeclarationMode.Utf8DocumentWithLegacy : ByteDeclarationMode.Utf8Document);
         StreamingDeserializer.ReadWorkspace? workspace = null;
         try
         {
@@ -393,6 +391,9 @@ public static partial class XmlSerializer
                         {
                             reader.AdvanceTo(buffer.Start);
                             using var transcoding = new XmlTranscodingReadStream(reader.AsStream(leaveOpen: true), encoding);
+                            if (options.DefaultBufferSize == StreamReaderOptions.DefaultSize)
+                                return await DeserializeDecodedAsync(transcoding, returnType, root, rootInfo, hasExplicitTypeInfo, options,
+                                    detected, cancellationToken).ConfigureAwait(false);
                             var transcodedPipe = PipeReader.Create(transcoding, StreamReaderOptions.Get(options.DefaultBufferSize));
                             try
                             {
@@ -470,6 +471,91 @@ public static partial class XmlSerializer
         finally
         {
             workspace?.Dispose();
+        }
+    }
+
+    private static Utf8XmlReaderState CreateStreamingState(XmlSerializerOptions options, ByteDeclarationMode mode) =>
+        new(new Utf8XmlReaderOptions
+        {
+            Edition = options.XmlEdition,
+            MaxDepth = options.MaxDepth,
+            MaxAttributes = 256,
+            MaxNameLength = 4096,
+            DeclarationMode = mode
+        });
+
+    private static class DecodedInputOptions
+    {
+        // One operation writes a single block and consumes it before the next
+        // read. A flush must never wait for the consumer on the same call stack.
+        internal static readonly PipeOptions Instance = new(pauseWriterThreshold: 0, resumeWriterThreshold: 0,
+            minimumSegmentSize: StreamReaderOptions.DefaultSize, useSynchronizationContext: false);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static async ValueTask<object?> DeserializeDecodedAsync(XmlTranscodingReadStream source, Type returnType,
+        XmlExpandedName root, XmlTypeInfo? rootInfo, bool hasExplicitTypeInfo, XmlSerializerOptions options,
+        ByteDeclarationMode mode, CancellationToken cancellationToken)
+    {
+        var state = CreateStreamingState(options, mode);
+        using var workspace = StreamingDeserializer.ReadWorkspace.Rent(returnType, root, rootInfo,
+            hasExplicitTypeInfo ? rootInfo : null, options);
+        Pipe pipe = workspace.DecodedInput ??= new Pipe(DecodedInputOptions.Instance);
+        bool completed = false;
+        try
+        {
+            while (true)
+            {
+                int read = 0;
+                try
+                {
+                    read = await source.ReadAsync(pipe.Writer.GetMemory(1024), cancellationToken).ConfigureAwait(false);
+                }
+                catch (DecoderFallbackException ex) when (mode != ByteDeclarationMode.Transport)
+                {
+                    ThrowHelper.ThrowXmlProcessingException("Invalid UTF-16 byte sequence.", ex);
+                }
+                pipe.Writer.Advance(read);
+                if (read == 0)
+                {
+                    pipe.Writer.Complete();
+                    completed = true;
+                }
+                else
+                {
+                    await pipe.Writer.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+
+                // No other operation has access to this pipe. The flush or EOF
+                // above has already made the next buffer available.
+                ReadResult result = await pipe.Reader.ReadAsync(CancellationToken.None).ConfigureAwait(false);
+                var buffer = result.Buffer;
+                if (buffer.Length > 8 * StreamReaderOptions.DefaultSize)
+                    workspace.DecodedInput = null;
+                var consumed = buffer.Start;
+                try
+                {
+                    ProcessStreamingBuffer(buffer, completed, ref state, ref workspace.Parser, out consumed, out _);
+                }
+                finally
+                {
+                    pipe.Reader.AdvanceTo(consumed, buffer.End);
+                }
+                if (completed)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return workspace.Parser.CompleteDocument();
+                }
+            }
+        }
+        finally
+        {
+            if (!completed) pipe.Writer.Complete();
+            pipe.Reader.Complete();
+            // Both ends release their buffers before reset. Drop an oversized
+            // segment pool instead of retaining it in the per-thread spare.
+            if (workspace.DecodedInput is not null) pipe.Reset();
         }
     }
 

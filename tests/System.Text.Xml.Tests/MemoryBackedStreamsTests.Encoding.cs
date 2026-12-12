@@ -9,6 +9,82 @@ namespace SystemTextXml.Tests;
 
 public sealed partial class MemoryBackedStreamsTests
 {
+    [Theory]
+    [InlineData(16384)]
+    [InlineData(37)]
+    public async Task Decoded_reads_release_failed_and_oversized_tokens_between_documents(int size)
+    {
+        var options = new XmlSerializerOptions { DefaultBufferSize = size };
+        static XmlTranscodingReadStream Input(string body) =>
+            new(new BoundedChunkRecordingStream(Encoding.Latin1.GetBytes(body), 997), Encoding.Latin1, transport: true);
+        foreach (int length in new[] { 21, 16 * 1024, 148 * 1024, 42 })
+        {
+            string text = new string('é', length) + " & fin";
+            string escaped = new string('é', length) + " &amp; fin";
+            using var invalid = Input($"<String>{escaped}</Broken>");
+            await Assert.ThrowsAsync<XmlProcessingException>(
+                () => Serializer.DeserializeAsync<string>(invalid, options).AsTask());
+
+            using var limited = Input($"<String>{escaped}</String>");
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<string>(limited,
+                new XmlSerializerOptions { DefaultBufferSize = size, MaxCharactersInDocument = 12 }).AsTask());
+
+            using var valid = Input($"<String>{escaped}</String>");
+            Assert.Equal(text, await Serializer.DeserializeAsync<string>(valid, options));
+        }
+    }
+
+    [Fact]
+    public async Task Decoded_reads_release_segments_after_a_single_oversized_markup_token()
+    {
+        // Text can be processed in prefixes. An unterminated comment stays
+        // pending across segments until its terminator or the end of input.
+        string prefix = "<String><!--" + new string('x', 150 * 1024);
+        static XmlTranscodingReadStream Input(string body) =>
+            new(new BoundedChunkRecordingStream(Encoding.Latin1.GetBytes(body), 997), Encoding.Latin1, transport: true);
+        using var invalid = Input(prefix);
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<string>(invalid).AsTask());
+        using var valid = Input(prefix + "-->résumé</String>");
+        Assert.Equal("résumé", await Serializer.DeserializeAsync<string>(valid));
+        using var next = Input("<String>ok</String>");
+        Assert.Equal("ok", await Serializer.DeserializeAsync<string>(next));
+    }
+
+    [Fact]
+    public async Task Decoded_reads_do_not_share_in_flight_segments_or_stale_eof()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pipe = new Pipe();
+        using var input = pipe.Reader.AsStream(leaveOpen: true);
+        using var outer = new XmlTranscodingReadStream(input, Encoding.Latin1, transport: true);
+        try
+        {
+            await pipe.Writer.WriteAsync(Encoding.Latin1.GetBytes("<String>dé"), timeout.Token);
+            var first = Serializer.DeserializeAsync<string>(outer, cancellationToken: timeout.Token);
+            Assert.False(first.IsCompleted);
+
+            using var malformed = new BoundedChunkRecordingStream([.. "<String>"u8, 0xff], 1);
+            using var ascii = new XmlTranscodingReadStream(malformed, Encoding.ASCII, transport: true);
+            var error = await Assert.ThrowsAsync<DecoderFallbackException>(
+                () => Serializer.DeserializeAsync<string>(ascii, cancellationToken: timeout.Token).AsTask());
+            Assert.Equal(8, error.Index);
+            using var inner = new BoundedChunkRecordingStream(Encoding.UTF8.GetBytes("<String>π</String>"), 2);
+            using var utf8 = new XmlTranscodingReadStream(inner, Encoding.UTF8, transport: true);
+            Assert.Equal("π", await Serializer.DeserializeAsync<string>(utf8, cancellationToken: timeout.Token));
+
+            await pipe.Writer.WriteAsync("but</String>"u8.ToArray(), timeout.Token);
+            Assert.False(first.IsCompleted);
+            await pipe.Writer.CompleteAsync();
+            Assert.Equal("début", await first);
+            Assert.True(input.CanRead);
+        }
+        finally
+        {
+            await pipe.Writer.CompleteAsync();
+            await pipe.Reader.CompleteAsync();
+        }
+    }
+
     private static byte[] LegacyWire(string name, out P7BOrder expected, int spaces = 1)
     {
         bool windows = name.Contains("1252", StringComparison.Ordinal);

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.IO.Pipelines;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Xml.Serialization;
@@ -145,6 +146,7 @@ public static partial class XmlSerializer
             // Keep the parser in its owner across awaits. Pass it by ref while
             // parsing, and clear the entire value before retaining the workspace.
             internal StreamingDeserializer Parser;
+            internal Pipe? DecodedInput;
             internal ReadFrame[] Frames = new ReadFrame[16];
             internal readonly List<(int PropIndex, CollectionShape Shape, object Builder)> Unwrapped = new(8);
             internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> Bindings = new(8);
