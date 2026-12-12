@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
@@ -51,9 +52,16 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
     {
         SupportedEncodings.Add(UTF8EncodingWithoutBOM);
         SupportedEncodings.Add(UTF16EncodingLittleEndian);
+        SupportedEncodings.Add(XmlFormatterEncoding.Big);
+        if (_options.AllowLatin1AndWindows1252)
+        {
+            SupportedEncodings.Add(Encoding.Latin1);
+            SupportedEncodings.Add(XmlTranscodingReadStream.Windows1252);
+        }
         SupportedMediaTypes.Add("application/xml");
         SupportedMediaTypes.Add("text/xml");
         SupportedMediaTypes.Add("application/*+xml");
+        SupportedMediaTypes.Add("text/*+xml");
     }
 
     /// <inheritdoc />
@@ -118,6 +126,27 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
     }
 
     /// <inheritdoc />
+    public override Task<InputFormatterResult> ReadRequestBodyAsync(InputFormatterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        // MVC canonicalizes aliases via Encoding.GetEncoding. Keep explicit
+        // endianness and support Windows-1252 without a global code-page provider.
+        string? mediaType = context.HttpContext.Request.ContentType;
+        var charset = string.IsNullOrEmpty(mediaType) ? default : new MediaType(mediaType).Charset;
+        int codePage = charset.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ? 1200 :
+            charset.Equals("utf-16be", StringComparison.OrdinalIgnoreCase) ? 1201 :
+            _options.AllowLatin1AndWindows1252 &&
+                (charset.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) || charset.Equals("cp1252", StringComparison.OrdinalIgnoreCase))
+                ? 1252 : 0;
+        if (codePage != 0)
+        {
+            foreach (var supported in SupportedEncodings)
+                if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
+        }
+        return base.ReadRequestBodyAsync(context);
+    }
+
+    /// <inheritdoc />
     public override async Task<InputFormatterResult> ReadRequestBodyAsync(InputFormatterContext context, Encoding encoding)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -133,15 +162,19 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
             }
 
             object? model;
+            string? contentType = httpContext.Request.ContentType;
             if (encoding.CodePage == Encoding.UTF8.CodePage)
             {
+                bool labelled = !string.IsNullOrEmpty(contentType) && new MediaType(contentType).Charset.HasValue;
                 model = await DeserializeFromPipeUnconditionalAsync(
-                    httpContext.Request.BodyReader, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
+                    httpContext.Request.BodyReader, context.ModelType, labelled, httpContext.RequestAborted).ConfigureAwait(false);
             }
             else
             {
-                // Non-UTF-8: decode the request body to UTF-8 asynchronously before the UTF-8 async read.
-                inputStream = Encoding.CreateTranscodingStream(httpContext.Request.Body, encoding, Encoding.UTF8, leaveOpen: true);
+                if (encoding.CodePage is 1252 or 28591 && !_options.AllowLatin1AndWindows1252)
+                    throw new NotSupportedException("Legacy XML request encodings require explicit opt-in.");
+                inputStream = new XmlTranscodingReadStream(httpContext.Request.Body, encoding, transport: true,
+                        explicitEndian: XmlFormatterEncoding.IsExplicit(contentType));
                 model = await DeserializeFromStreamUnconditionalAsync(
                     inputStream, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
             }
@@ -176,8 +209,11 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
     private ValueTask<object?> DeserializeFromPipeUnconditionalAsync(
         System.IO.Pipelines.PipeReader bodyReader,
         Type modelType,
+        bool labelled,
         CancellationToken cancellationToken)
     {
+        if (labelled)
+            return XmlSerializer.DeserializeUtf8TransportAsync(bodyReader, modelType, _options, _context, cancellationToken);
         if (_context is not null)
         {
             return XmlSerializer.DeserializeAsync(bodyReader, modelType, _context, cancellationToken);

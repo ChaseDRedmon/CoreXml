@@ -275,6 +275,41 @@ internal static class AotGateProgram
         Require(!result.HasError && result.IsModelSet, "InputFormatter failed to bind GateOrder");
         AssertOrderEqual(sample, result.Model as GateOrder, "aspnetcore-formatters");
 
+        string xml = "<?xml version=\"1.0\" encoding=\"utf-16\"?>" + Serializer.Serialize(sample, context);
+        using var bigEndian = new MemoryStream([.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(xml)]);
+        var bigHttp = new DefaultHttpContext();
+        bigHttp.Request.ContentType = "application/xml; charset=utf-16";
+        bigHttp.Request.Body = bigEndian;
+        var input = new InputFormatterContext(bigHttp, string.Empty, new ModelStateDictionary(),
+            new StubModelMetadata(typeof(GateOrder)), static (s, e) => new StreamReader(s, e, leaveOpen: true));
+        var decoded = await inputFormatter.ReadRequestBodyAsync(input);
+        AssertOrderEqual(sample, decoded.Model as GateOrder, "aspnetcore-formatters-utf16be");
+        Require(bigEndian.CanRead, "The MVC formatter closed the request stream");
+
+        foreach (ProblemDetails problem in new ProblemDetails[]
+        {
+            new ProblemDetails { Title = "a & b", Status = 409 },
+            new ValidationProblemDetails(new Dictionary<string, string[]> { ["id[0]"] = ["a & b"] }) { Status = 400 }
+        })
+        {
+            problem.Extensions["trace"] = "t42";
+            var response = new DefaultHttpContext();
+            using var bytes = new MemoryStream();
+            response.Response.Body = bytes;
+            var ctx = new OutputFormatterWriteContext(response, static (_, _) => throw new InvalidOperationException(),
+                typeof(ProblemDetails), problem) { ContentType = "application/problem+xml" };
+            Require(outputFormatter.CanWriteResult(ctx), "Declined MVC problem");
+            Encoding target = problem is ValidationProblemDetails ? Encoding.Unicode : Encoding.UTF8;
+            await outputFormatter.WriteResponseBodyAsync(ctx, target);
+            byte[] wire = bytes.ToArray();
+            int skip = target == Encoding.Unicode ? 2 : 0;
+            Require(wire.AsSpan().StartsWith(Encoding.Unicode.GetPreamble()) == (skip == 2), "Unexpected MVC problem BOM");
+            string text = target.GetString(wire.AsSpan(skip));
+            Require(text.StartsWith("<problem xmlns=\"urn:ietf:rfc:7807\">", StringComparison.Ordinal)
+                && text.Contains("a &amp; b", StringComparison.Ordinal) && text.Contains("<trace>t42</trace>", StringComparison.Ordinal)
+                && (skip == 0 || text.Contains("<field>id[0]</field>", StringComparison.Ordinal)), "Invalid MVC problem output");
+        }
+
         Console.WriteLine("  OK System.Text.Xml.AspNetCore context formatters");
     }
 
