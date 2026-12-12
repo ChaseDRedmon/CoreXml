@@ -9,6 +9,68 @@ namespace SystemTextXml.Tests;
 
 public sealed partial class MemoryBackedStreamsTests
 {
+    [Fact]
+    public async Task Borrowed_decoder_drops_the_source_and_all_pending_input_between_reads()
+    {
+        WeakReference reference = await ReadAndLeaveDecodedOutput();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+        Assert.False(reference.IsAlive);
+
+        byte[] bytes = new byte[32];
+        using var source = new MemoryStream(Encoding.Latin1.GetBytes("ok"));
+        using var reader = XmlTranscodingReadStream.Borrow(source, Encoding.Latin1);
+        Assert.False(reader.IsTransport);
+        Assert.Equal(2, await reader.ReadAsync(bytes));
+        Assert.Equal("ok", Encoding.UTF8.GetString(bytes, 0, 2));
+        Assert.Equal(0, await reader.ReadAsync(bytes));
+        Assert.True(source.CanRead);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async ValueTask<WeakReference> ReadAndLeaveDecodedOutput()
+    {
+        using var source = new MemoryStream(Encoding.Unicode.GetBytes("É" + new string('z', 2048)));
+        using var reader = XmlTranscodingReadStream.Borrow(source, Encoding.Unicode, transport: true, explicitEndian: true);
+        byte[] first = new byte[1];
+        Assert.Equal(1, await reader.ReadAsync(first));
+        Assert.Equal((byte)0xC3, first[0]);
+        return new WeakReference(source);
+    }
+
+    [Fact]
+    public async Task Borrowed_decoders_keep_independent_codecs_offsets_and_bom_rules()
+    {
+        using var source = new MemoryStream(Encoding.Latin1.GetBytes("café"));
+        using var outer = XmlTranscodingReadStream.Borrow(source, Encoding.Latin1, transport: true);
+        var bytes = new byte[32];
+        Assert.Equal(1, await outer.ReadAsync(bytes.AsMemory(0, 1)));
+        Assert.Equal((byte)'c', bytes[0]);
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using var broken = new MemoryStream([0x41, 0x42, 0xFF, 0x43]);
+            using (var inner = XmlTranscodingReadStream.Borrow(broken, Encoding.ASCII, transport: true))
+            {
+                var error = await Assert.ThrowsAsync<DecoderFallbackException>(async () => await inner.ReadExactlyAsync(bytes));
+                Assert.Equal(2, error.Index);
+            }
+            Assert.True(broken.CanRead);
+
+            using var be = new MemoryStream([0xFE, 0xFF, 0x00, 0x78]);
+            using (var conflict = XmlTranscodingReadStream.Borrow(be, Encoding.Unicode, transport: true, explicitEndian: true))
+                await Assert.ThrowsAsync<XmlProcessingException>(async () => await conflict.ReadExactlyAsync(bytes));
+            be.Position = 0;
+            using var automatic = XmlTranscodingReadStream.Borrow(be, Encoding.Unicode, transport: true);
+            Assert.Equal(1, await automatic.ReadAsync(bytes));
+            Assert.Equal((byte)'x', bytes[0]);
+            Assert.Equal(0, await automatic.ReadAsync(bytes));
+        }
+
+        Assert.Equal(4, await outer.ReadAsync(bytes));
+        Assert.Equal("afé", Encoding.UTF8.GetString(bytes, 0, 4));
+        Assert.Equal(0, await outer.ReadAsync(bytes));
+    }
+
     [Theory]
     [InlineData(16384)]
     [InlineData(37)]

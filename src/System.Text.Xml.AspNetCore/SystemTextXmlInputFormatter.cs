@@ -173,7 +173,7 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
             {
                 if (encoding.CodePage is 1252 or 28591 && !_options.AllowLatin1AndWindows1252)
                     throw new NotSupportedException("Legacy XML request encodings require explicit opt-in.");
-                inputStream = new XmlTranscodingReadStream(httpContext.Request.Body, encoding, transport: true,
+                inputStream = XmlTranscodingReadStream.Borrow(httpContext.Request.Body, encoding, transport: true,
                         explicitEndian: XmlFormatterEncoding.IsExplicit(contentType));
                 model = await DeserializeFromStreamUnconditionalAsync(
                     inputStream, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);

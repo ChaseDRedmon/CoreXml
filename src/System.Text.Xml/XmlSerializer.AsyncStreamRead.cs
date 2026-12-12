@@ -390,7 +390,7 @@ public static partial class XmlSerializer
                         if (encoding is not null)
                         {
                             reader.AdvanceTo(buffer.Start);
-                            using var transcoding = new XmlTranscodingReadStream(reader.AsStream(leaveOpen: true), encoding);
+                            using var transcoding = XmlTranscodingReadStream.Borrow(reader.AsStream(leaveOpen: true), encoding);
                             if (options.DefaultBufferSize == StreamReaderOptions.DefaultSize)
                                 return await DeserializeDecodedAsync(transcoding, returnType, root, rootInfo, hasExplicitTypeInfo, options,
                                     detected, cancellationToken).ConfigureAwait(false);

@@ -100,7 +100,7 @@ public static class HttpContentXmlExtensions
     }
 
     private static XmlTranscodingReadStream Decode(Stream stream, Encoding encoding, CharsetKind kind) =>
-        new(stream, encoding, transport: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
+        XmlTranscodingReadStream.Borrow(stream, encoding, transport: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
 
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
     // Larger or chunked UTF-8 payloads go to the normal async reader.
