@@ -8,55 +8,148 @@ public static partial class XmlSerializer
 {
     private sealed partial class StreamingDeserializer
     {
-        // The reader validates UTF-8 and caps entity bodies at 64 bytes. Normalize
-        // bounded blocks, keeping a split reference, CRLF or scalar together.
-        private void AppendNormalized(ref Utf8XmlReader reader, bool base64)
+        // A token with an immediately following close tag is the final string.
+        // Size it over validated text, then decode into that one allocation.
+        // Interrupted text still uses pages until the containing frame ends.
+        private string? ReadTextBlocks(ref Utf8XmlReader reader, bool complete, bool base64)
         {
-            const int BlockSize = 2048;
-            var cursor = reader.HasValueSequence ? new SequenceReader<byte>(reader.ValueSequence) : default;
-            ReadOnlySpan<byte> bytes = reader.ValueSpan;
-            long remaining = reader.HasValueSequence ? cursor.Remaining : bytes.Length;
-            int capacity = (int)Math.Min(remaining, BlockSize);
-            Span<byte> output = stackalloc byte[capacity];
-            Span<byte> scratch = reader.HasValueSequence ? stackalloc byte[capacity] : default;
-            while (remaining != 0)
+            var sequence = reader.ValueSequence;
+            long size = reader.HasValueSequence ? sequence.Length : reader.ValueSpan.Length;
+            int capacity = reader.ValueIsEscaped ? (int)Math.Min(size, 2048) : 4;
+            Span<byte> scratch = stackalloc byte[capacity];
+            Span<byte> output = reader.ValueIsEscaped ? stackalloc byte[capacity] : default;
+            var blocks = new TextBlocks(sequence, reader.HasValueSequence ? default : reader.ValueSpan,
+                reader.TokenType, scratch, output);
+            if (complete)
             {
-                int count = (int)Math.Min(remaining, BlockSize);
-                scoped ReadOnlySpan<byte> raw;
-                if (reader.HasValueSequence)
+                int length = reader.ValueIsEscaped
+                    ? blocks.CountChars()
+                    : checked((int)CountUtf16CharsInUtf8(sequence));
+                return string.Create(length, blocks, static (destination, input) =>
                 {
-                    if (!cursor.TryCopyTo(scratch[..count]))
-                        ThrowHelper.ThrowFormatException("Invalid XML text.");
-                    raw = scratch[..count];
+                    while (input.TryRead(out var bytes))
+                    {
+                        OperationStatus status = Utf8.ToUtf16(bytes, destination, out _, out int written,
+                            replaceInvalidSequences: false);
+                        if (status != OperationStatus.Done) ThrowHelper.ThrowFormatException("Invalid XML text.");
+                        destination = destination[written..];
+                    }
+                    if (!destination.IsEmpty) ThrowHelper.ThrowFormatException("Incorrect XML text length.");
+                });
+            }
+
+            while (blocks.TryRead(out var block))
+            {
+                if (base64) _base64.AppendUtf8(block);
+                else _textBuffer.AppendUtf8(block);
+            }
+            return null;
+        }
+
+        private ref struct TextBlocks
+        {
+            private SequenceReader<byte> _cursor;
+            private ReadOnlySpan<byte> _span;
+            private readonly XmlTokenType _type;
+            private readonly Span<byte> _scratch;
+            private readonly Span<byte> _output;
+
+            public TextBlocks(ReadOnlySequence<byte> sequence, ReadOnlySpan<byte> span, XmlTokenType type,
+                Span<byte> scratch, Span<byte> output)
+            {
+                _cursor = new SequenceReader<byte>(sequence);
+                _span = span;
+                _type = type;
+                _scratch = scratch;
+                _output = output;
+            }
+
+            public readonly int CountChars()
+            {
+                var copy = this;
+                int count = 0;
+                while (copy.TryRead(out var bytes))
+                    count = checked(count + Encoding.UTF8.GetCharCount(bytes));
+                return count;
+            }
+
+            public bool TryRead(out ReadOnlySpan<byte> bytes)
+            {
+                if (_cursor.End && _span.IsEmpty)
+                {
+                    bytes = default;
+                    return false;
                 }
-                else raw = bytes[..count];
+                bytes = _output.IsEmpty ? ReadPlain() : ReadNormalized();
+                return true;
+            }
+
+            // At most one scalar straddles the end of a segment. Its trailing
+            // bytes may each reside in a different segment.
+            private ReadOnlySpan<byte> ReadPlain()
+            {
+                ReadOnlySpan<byte> span = _cursor.UnreadSpan;
+                int used = span.Length;
+                if (span[^1] >= 0x80 && Rune.DecodeLastFromUtf8(span, out _, out _) != OperationStatus.Done)
+                {
+                    used = LastScalarStart(span);
+                    if (used == 0)
+                    {
+                        Span<byte> prefix = _scratch[..(int)Math.Min(_cursor.Remaining, 4)];
+                        if (!_cursor.TryCopyTo(prefix))
+                            ThrowHelper.ThrowFormatException("Invalid XML text.");
+                        if (Rune.DecodeFromUtf8(prefix, out _, out used) != OperationStatus.Done)
+                            ThrowHelper.ThrowFormatException("Invalid XML text.");
+                        span = prefix;
+                    }
+                }
+                _cursor.Advance(used);
+                return span[..used];
+            }
+
+            // The reader caps entity bodies at 64 bytes. A full 2 KiB block
+            // always has a non-empty prefix ending before any split reference,
+            // CRLF or scalar. CDATA does not expand references.
+            private ReadOnlySpan<byte> ReadNormalized()
+            {
+                bool segmented = !_cursor.End;
+                long remaining = segmented ? _cursor.Remaining : _span.Length;
+                int count = (int)Math.Min(remaining, _output.Length);
+                ReadOnlySpan<byte> raw;
+                if (segmented && _cursor.UnreadSpan.Length < count)
+                {
+                    if (!_cursor.TryCopyTo(_scratch[..count]))
+                        ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    raw = _scratch[..count];
+                }
+                else raw = (segmented ? _cursor.UnreadSpan : _span)[..count];
 
                 if (count < remaining)
                 {
                     if (raw[^1] == (byte)'\r') count--;
                     else if (raw[^1] >= 0x80) count = LastScalarStart(raw);
-                    else if (reader.TokenType == XmlTokenType.Text)
+                    else if (_type == XmlTokenType.Text)
                     {
                         int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
                         if (marker >= 0 && raw[marker] == (byte)'&') count = marker;
                     }
                     if (count == 0) ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    raw = raw[..count];
                 }
 
-                int written = Utf8XmlReader.UnescapeToUtf8(raw[..count], reader.TokenType, output);
-                if (base64) _base64.AppendUtf8(output[..written]);
-                else _textBuffer.AppendUtf8(output[..written]);
-                if (reader.HasValueSequence) cursor.Advance(count);
-                else bytes = bytes[count..];
-                remaining -= count;
+                if (segmented) _cursor.Advance(count);
+                else _span = _span[count..];
+                if (!raw.ContainsAny((byte)'\r', (byte)'&')) return raw;
+                int written = Utf8XmlReader.UnescapeToUtf8(raw, _type, _output);
+                return _output[..written];
             }
-        }
 
-        private static int LastScalarStart(ReadOnlySpan<byte> bytes)
-        {
-            int start = bytes.Length - 1;
-            while (start > 0 && (bytes[start] & 0xC0) == 0x80) start--;
-            return start;
+            private static int LastScalarStart(ReadOnlySpan<byte> span)
+            {
+                int start = span.Length - 1;
+                while (start > 0 && (span[start] & 0xC0) == 0x80) start--;
+                return start;
+            }
         }
 
         // Text may cross pipe reads, entity and CDATA boundaries, or nested
@@ -70,35 +163,6 @@ public static partial class XmlSerializer
             private char[][]? _pages;
             private int _count;
             public int Length { get; private set; }
-
-            public void AppendSequence(in ReadOnlySequence<byte> value)
-            {
-                var cursor = new SequenceReader<byte>(value);
-                Span<byte> scalar = stackalloc byte[4];
-                while (!cursor.End)
-                {
-                    ReadOnlySpan<byte> span = cursor.UnreadSpan;
-                    if (span[^1] < 0x80 || Rune.DecodeLastFromUtf8(span, out _, out _) == OperationStatus.Done)
-                    {
-                        AppendUtf8(span);
-                        cursor.Advance(span.Length);
-                        continue;
-                    }
-
-                    // At most one scalar straddles the end of this segment. Its
-                    // trailing bytes may each reside in a different segment.
-                    int start = LastScalarStart(span);
-                    AppendUtf8(span[..start]);
-                    cursor.Advance(start);
-                    Span<byte> prefix = scalar[..(int)Math.Min(cursor.Remaining, scalar.Length)];
-                    if (!cursor.TryCopyTo(prefix))
-                        ThrowHelper.ThrowFormatException("Invalid XML text.");
-                    if (Rune.DecodeFromUtf8(prefix, out _, out int used) != OperationStatus.Done)
-                        ThrowHelper.ThrowFormatException("Invalid XML text.");
-                    AppendUtf8(prefix[..used]);
-                    cursor.Advance(used);
-                }
-            }
 
             public void AppendUtf8(ReadOnlySpan<byte> bytes)
             {

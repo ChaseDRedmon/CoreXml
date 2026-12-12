@@ -390,24 +390,20 @@ public static partial class XmlSerializer
                             _base64.AppendUtf8(seg.Span);
                     }
                 }
-                else AppendNormalized(ref reader, base64: true);
+                else ReadTextBlocks(ref reader, complete: false, base64: true);
                 return;
             }
 
             if (top.CollectText)
             {
                 InReaderPhase = true;
-                // A contiguous text token immediately followed by its closing
-                // tag is already the final string. All other chunks go directly
-                // into the reusable frame buffer without an intermediate string.
-                if (!top.HasTextChunk && buffer.IsSingleSegment &&
-                    (!reader.ValueIsEscaped || reader.ValueSpan.Length <= 512) &&
-                    buffer.FirstSpan[(int)reader.BytesConsumed..].StartsWith("</"u8))
+                bool complete = !top.HasTextChunk && (buffer.IsSingleSegment
+                    ? buffer.FirstSpan[(int)reader.BytesConsumed..].StartsWith("</"u8)
+                    : new SequenceReader<byte>(buffer.Slice(reader.Position)).IsNext("</"u8));
+                if (complete && !reader.HasValueSequence && (!reader.ValueIsEscaped || reader.ValueSpan.Length <= 512))
                     top.SingleText = reader.GetString();
-                else if (reader.ValueIsEscaped)
-                    AppendNormalized(ref reader, base64: false);
-                else if (reader.HasValueSequence)
-                    _textBuffer.AppendSequence(reader.ValueSequence);
+                else if (reader.HasValueSequence || reader.ValueIsEscaped)
+                    top.SingleText = ReadTextBlocks(ref reader, complete, base64: false);
                 else
                     _textBuffer.AppendUtf8(reader.ValueSpan);
                 top.HasTextChunk = true;

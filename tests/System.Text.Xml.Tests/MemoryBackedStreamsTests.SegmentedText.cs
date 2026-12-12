@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using System.Linq;
 using System.Text;
 using System.Text.Xml;
 using Xunit;
@@ -61,6 +62,41 @@ public sealed partial class MemoryBackedStreamsTests
             }
             finally { await pipe.CompleteAsync(); }
         }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2051)]
+    [InlineData(65536)]
+    public async Task Completed_escaped_token_decodes_into_the_final_string(int chunk)
+    {
+        string prefix = new('q', 2047);
+        string body = string.Concat(Enumerable.Repeat(prefix + "&#x10300;\r\n&amp;😀", 5));
+        string expected = string.Concat(Enumerable.Repeat(prefix + "𐌀\n&😀", 5));
+        var pipe = SegmentedTextPipe($"<StreamReadEnvelope><Label>{body}</Label><Active>true</Active></StreamReadEnvelope>",
+            10, chunk, chunk);
+        try
+        {
+            var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, StreamingReadContext.Default);
+            Assert.NotNull(result);
+            Assert.Equal(expected, result.Label);
+            Assert.True(result.Active);
+        }
+        finally { await pipe.CompleteAsync(); }
+    }
+
+    [Fact]
+    public async Task Segmented_text_before_a_comment_still_uses_the_page_boundary_path()
+    {
+        string prefix = new('a', 4095);
+        var reader = SegmentedTextPipe(
+            $"<StreamReadEnvelope><Label>{prefix}𐐀<!--join-->end</Label></StreamReadEnvelope>", 1);
+        try
+        {
+            var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(reader);
+            Assert.Equal(prefix + "𐐀end", result!.Label);
+        }
+        finally { await reader.CompleteAsync(); }
     }
 
     [Theory]
