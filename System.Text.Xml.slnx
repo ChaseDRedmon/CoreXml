@@ -14,6 +14,7 @@
     <File Path="THIRD-PARTY-NOTICES.md" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/System.Text.Xml.Json/System.Text.Xml.Json.csproj" />
     <Project Path="src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
     <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
@@ -25,6 +26,7 @@
     <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj" />
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
