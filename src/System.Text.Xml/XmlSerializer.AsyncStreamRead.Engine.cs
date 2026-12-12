@@ -200,7 +200,7 @@ public static partial class XmlSerializer
         private int _pendingLocalLen;
         // The element QName is always first in the tag buffer, including
         // its separator. Only attributes require independent offsets.
-        private int PendingLocalOffset => _pendingPrefixLen == 0 ? 0 : _pendingPrefixLen + 1;
+        private readonly int PendingLocalOffset => _pendingPrefixLen == 0 ? 0 : _pendingPrefixLen + 1;
         private bool _hasPendingStart;
         private bool _hasPendingXmlns;
         private bool _rootStarted;
