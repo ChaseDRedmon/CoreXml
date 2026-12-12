@@ -165,7 +165,14 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
             return;
         }
 
-        output.StartElement(field.Name);
+        if (field.Primitive && info.IsEmpty && !value.IsEmpty)
+        {
+            ReadOnlySpan<byte> primitive = field.Kind == FhirKind.String ? StringValue(value) : value;
+            FhirSchema.CheckValue(field.Kind, primitive);
+            output.WriteValueElement(field.XmlName, primitive);
+            return;
+        }
+        output.StartElement(field.XmlName);
         if (field.Primitive)
         {
             if (!value.IsEmpty)
@@ -186,6 +193,11 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
 
     private ReadOnlySpan<byte> StringValue(ReadOnlySpan<byte> bytes)
     {
+        // Staging already validated the JSON syntax and UTF-8. An unescaped
+        // single string can pass its exact payload directly to the XML writer.
+        if (bytes.Length > 2 && bytes[0] == (byte)'"' && bytes[^1] == (byte)'"' &&
+            !bytes.Contains((byte)'\\'))
+            return bytes[1..^1];
         var reader = new Utf8JsonReader(bytes, _jsonOptions);
         Expect(ref reader, JsonTokenType.String);
         if (reader.ValueSpan.IsEmpty) throw new InvalidDataException("Empty FHIR string.");

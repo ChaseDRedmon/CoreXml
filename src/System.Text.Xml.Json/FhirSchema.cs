@@ -13,6 +13,7 @@ internal enum FhirKind
 internal sealed class FhirField(string name, FhirKind kind = FhirKind.String, bool repeats = false)
 {
     internal string Name { get; } = name;
+    internal XmlEncodedText XmlName { get; } = XmlEncodedText.EncodeName(name);
     internal JsonEncodedText Key { get; } = JsonEncodedText.Encode(name);
     internal JsonEncodedText InfoKey { get; } = JsonEncodedText.Encode("_" + name);
     internal FhirKind Kind { get; } = kind;

@@ -946,6 +946,77 @@ public sealed class Utf8XmlWriter : IDisposable
         TextValidatedAscii(buf[..written]);
     }
 
+    // Write a complete child that inherits the default namespace and contains
+    // only an unqualified value attribute. Nothing needs to retain the input
+    // past this call, even in namespace mode.
+    internal void WriteValueElement(XmlEncodedText name, ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0 || _flatChildLayout is not null || _namespaceScope is null ||
+                _maxAttributes == 0 || _maxNameLength < 5 || name.Utf16Length > _maxNameLength ||
+                !name.IsValidNcName(_fourthEdition))
+            {
+                StartElement(name);
+                AttributeUtf8("value", value);
+                EndElement();
+                return;
+            }
+            if (_elements.Count == _maxDepth) ThrowHelper.ThrowElementDepthQuotaExceeded();
+            ReadOnlySpan<byte> local = name.EncodedUtf8Bytes;
+            ReadOnlySpan<byte> mark = " value=\""u8;
+            ReadOnlySpan<byte> close = _spaceBeforeEmptyClose ? "\" />"u8 : "\"/>"u8;
+            long escaped = ValidateAndMeasureUtf8Attribute(value);
+            long length = 1L + local.Length + mark.Length + escaped + close.Length;
+            CloseStart();
+            if (length > _maxDocumentBytes - _bytesWritten || length > _maxPendingTagBytes)
+                ThrowHelper.ThrowInvalidOperationException("Attribute element byte quota exceeded.");
+
+            if (length > 1024)
+            {
+                WriteRawAscii("<"u8);
+                WriteUtf8Direct(local);
+                WriteRawAscii(mark);
+                WriteEscapedUtf8(value, attribute: true);
+                WriteRawAscii(close);
+                _bracketSuffix = 0;
+                return;
+            }
+            _inSinkCallback = true;
+            try
+            {
+                Span<byte> destination = _sink.GetSpan((int)length);
+                if (destination.Length < length)
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                destination[0] = (byte)'<';
+                local.CopyTo(destination[1..]);
+                destination = destination[(1 + local.Length)..];
+                mark.CopyTo(destination);
+                destination = destination[mark.Length..];
+                if (escaped != value.Length)
+                {
+                    int index;
+                    while ((index = value.IndexOfAny(s_attributeEscapeBytes)) >= 0)
+                    {
+                        value[..index].CopyTo(destination);
+                        ReadOnlySpan<byte> entity = EscapeEntity(value[index]);
+                        entity.CopyTo(destination[index..]);
+                        destination = destination[(index + entity.Length)..];
+                        value = value[(index + 1)..];
+                    }
+                }
+                value.CopyTo(destination);
+                close.CopyTo(destination[value.Length..]);
+                _sink.Advance((int)length);
+                _bytesWritten += length;
+                _bracketSuffix = 0;
+            }
+            finally { _inSinkCallback = false; }
+        }
+        catch { _faulted = true; throw; }
+    }
+
     // A known unprefixed child with the inherited default namespace needs no
     // temporary namespace or element stack entry. Preserve normal sink and quota checks.
     internal void WriteScalarElement(ScalarElement element, ReadOnlySpan<byte> value)

@@ -19,6 +19,54 @@ public sealed class DirectoryTests
     private static readonly XmlJsonTranscoder s_map = XmlJsonTranscoder.ForFhirR4Directory();
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(975)]
+    [InlineData(1024)]
+    [InlineData(16384)]
+    public async Task Primitive_attribute_value_survives_encoding_and_escaping(int padding)
+    {
+        string name = new string('x', padding) + "A&B<>\"\t\n\ré😀";
+        string json = """{"resourceType":"Organization","name":""" + JsonSerializer.Serialize(name) + "}";
+        byte[] input = Encoding.UTF8.GetBytes(json);
+        byte[] xml = Map(input, fromXml: false);
+        XElement root = XElement.Parse(Encoding.UTF8.GetString(xml));
+        XElement child = root.Elements().Single();
+        Assert.Equal(root.Name.Namespace + "name", child.Name);
+        Assert.Equal(name, child.Attribute("value")!.Value);
+        Assert.True(child.IsEmpty);
+        Assert.Equal(xml, await ThroughPipesAsync(s_map, input, fromXml: false, split: padding == 0));
+
+        var exact = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxDocumentBytes = Math.Max(xml.Length, input.Length) });
+        var sink = new ArrayBufferWriter<byte>();
+        exact.JsonToXml(input, sink);
+        Assert.Equal(xml, sink.WrittenSpan.ToArray());
+    }
+
+    [Fact]
+    public void Primitive_element_enforces_depth_output_and_character_limits()
+    {
+        byte[] input = """{"resourceType":"Organization","name":"A&&&B"}"""u8.ToArray();
+        byte[] expected = Map(input, fromXml: false);
+        Assert.True(expected.Length > input.Length);
+        var exact = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxDocumentBytes = expected.Length });
+        var writer = new ArrayBufferWriter<byte>();
+        exact.JsonToXml(input, writer);
+        Assert.Equal(expected, writer.WrittenSpan.ToArray());
+        foreach (XmlJsonTranscodeOptions options in new XmlJsonTranscodeOptions[]
+        {
+            new() { MaxDocumentBytes = expected.Length - 1 },
+            new() { MaxAttributes = 0 },
+            new() { MaxDepth = 1 },
+        })
+        {
+            var map = XmlJsonTranscoder.ForFhirR4Directory(options);
+            Assert.Throws<InvalidOperationException>(() => map.JsonToXml(input, new ArrayBufferWriter<byte>()));
+        }
+        Assert.Throws<ArgumentException>(() =>
+            Map("""{"resourceType":"Organization","name":"a\u0000b"}"""u8.ToArray(), fromXml: false));
+    }
+
+    [Theory]
     [InlineData(50)]
     [InlineData(500)]
     public async Task Directory_pipeline_preserves_all_entries_and_nested_extensions(int size)
