@@ -7,6 +7,10 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 /// ITI-55, ITI-38, ITI-39, and ITI-80 DTOs and headers.
 /// </summary>
 [XmlSourceGenerationOptions(DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull)]
+[XmlSerializable(typeof(XcpdRequest))]
+[XmlSerializable(typeof(XcpdResponse))]
+[XmlSerializable(typeof(XcpdInteger))]
+[XmlSerializable(typeof(XcpdPersonName))]
 [XmlSerializable(typeof(Iti55PatientDiscoveryRequest))]
 [XmlSerializable(typeof(Iti55PatientDiscoveryResponse))]
 [XmlSerializable(typeof(Hl7Identifier))]
