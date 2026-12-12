@@ -1,0 +1,7 @@
+runtime,mode,events,lost,ticks,presence,enumerator,builder_map,element_closure,subtree_callback
+net10.0,stock,29799,0,3028,0,0,0,0,0
+net10.0,generated,30337,0,3338,83,74,40,104,62
+net10.0,reflection,30774,0,3419,80,80,32,114,49
+net11.0,stock,29876,0,3024,0,0,0,0,0
+net11.0,generated,30398,0,3348,90,96,40,112,76
+net11.0,reflection,30832,0,3423,88,87,40,109,80
