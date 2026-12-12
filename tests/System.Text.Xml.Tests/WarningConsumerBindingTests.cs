@@ -119,6 +119,8 @@ public sealed class WarningConsumerBindingTests
 
         foreach (var (index, before, after) in new[] {
             (0, "Prepare(options)", "Prepare(null)"),
+            (0, "combined?.ToString() ?? single ?? string.Empty", "single ?? string.Empty"),
+            (0, "value.Length > options.MaxCharactersInDocument - length", "value.Length > options.MaxCharactersInDocument"),
             (0, "options.CreatePublicByteReader(xml)", "options.CreateCandidateReader(xml)"),
             (1, "options.CreatePublicByteReader(input)", "options.CreateCandidateReader(input)"),
             (2, "CanWriteFlatCandidate(info, options, out int maxAttributes)",

@@ -136,13 +136,51 @@ public static partial class XmlSerializer
         private StreamingReadPlan? _explicitRootPlan;
         private readonly XmlSerializerOptions _options;
 
-        private ReadFrame[] _frames = new ReadFrame[16];
+        // A read owns its workspace across awaits. Take the spare off the current thread
+        // before parsing so a callback or a second in-flight reader cannot borrow it.
+        private sealed class ReadWorkspace
+        {
+            [ThreadStatic]
+            private static ReadWorkspace? t_spare;
+
+            internal ReadFrame[] Frames = new ReadFrame[16];
+            internal readonly List<(int PropIndex, CollectionShape Shape, object Builder)> Unwrapped = new(8);
+            internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> Bindings = new(8);
+            internal readonly List<int> Watermarks = new(16);
+            internal readonly List<PendingAttrSlice> Attributes = new(8);
+
+            internal static ReadWorkspace Rent()
+            {
+                ReadWorkspace? result = t_spare;
+                t_spare = null;
+                return result ?? new ReadWorkspace();
+            }
+
+            internal void Return()
+            {
+                // Keep one small workspace per thread, never a graph, unfinished builder,
+                // namespace or a high-water allocation from a deep or very wide document.
+                if (t_spare is not null || Frames.Length > 32 || Unwrapped.Capacity > 64 ||
+                    Bindings.Capacity > 64 || Watermarks.Capacity > 64 || Attributes.Capacity > 64)
+                    return;
+
+                Array.Clear(Frames);
+                Unwrapped.Clear();
+                Bindings.Clear();
+                Watermarks.Clear();
+                Attributes.Clear();
+                t_spare = this;
+            }
+        }
+
+        private readonly ReadWorkspace _workspace;
         private int _depth;
-        private readonly List<(int PropIndex, CollectionShape Shape, object Builder)> _unwrappedStack = new(8);
-        private readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings = new(8);
-        private readonly List<int> _nsScopeWatermarks = new(16);
-        private readonly List<PendingAttrSlice> _pendingAttrs = new(8);
-        private readonly StringBuilder _textBuffer = new(64);
+        private ReadFrame[] _frames => _workspace.Frames;
+        private List<(int PropIndex, CollectionShape Shape, object Builder)> _unwrappedStack => _workspace.Unwrapped;
+        private List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings => _workspace.Bindings;
+        private List<int> _nsScopeWatermarks => _workspace.Watermarks;
+        private List<PendingAttrSlice> _pendingAttrs => _workspace.Attributes;
+        private FrameTextBuffer _textBuffer;
         private byte[] _tagScratch;
         private int _tagScratchLen;
         private int _pendingPrefixOff;
@@ -172,6 +210,7 @@ public static partial class XmlSerializer
             _explicitRootInfo = explicitRootInfo;
             _options = options;
             _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
+            _workspace = ReadWorkspace.Rent();
         }
 
         public void Dispose()
@@ -180,8 +219,10 @@ public static partial class XmlSerializer
             {
                 ArrayPool<byte>.Shared.Return(_tagScratch);
                 _tagScratch = null!;
+                _workspace.Return();
             }
             _base64.Dispose();
+            _textBuffer.Dispose();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -199,7 +240,7 @@ public static partial class XmlSerializer
         private ref ReadFrame PushFrameSlot()
         {
             if (_depth == _frames.Length)
-                Array.Resize(ref _frames, _frames.Length * 2);
+                Array.Resize(ref _workspace.Frames, _frames.Length * 2);
             ref ReadFrame slot = ref _frames[_depth++];
             slot = default;
             slot.ParentPropertyIndex = -1;
@@ -330,7 +371,7 @@ public static partial class XmlSerializer
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-        internal void ProcessToken(ref Utf8XmlReader reader)
+        internal void ProcessToken(ref Utf8XmlReader reader, in ReadOnlySequence<byte> buffer)
         {
             InReaderPhase = false;
             if (_charCount + (reader.BytesConsumed / 3) > _options.MaxCharactersInDocument)
@@ -385,7 +426,7 @@ public static partial class XmlSerializer
                 case XmlTokenType.Text:
                 case XmlTokenType.CData:
                 case XmlTokenType.Whitespace:
-                    HandleTextToken(ref reader, token);
+                    HandleTextToken(ref reader, token, in buffer);
                     break;
 
                 case XmlTokenType.Comment:
