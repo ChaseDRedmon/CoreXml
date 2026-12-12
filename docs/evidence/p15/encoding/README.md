@@ -1,4 +1,5 @@
 # XML transport allocation investigation
+For the follow-up on large split XML text values and the 64 MiB managed heap limit, see the [segmented read experiments](../segments/README.md).
 
 These experiments isolate the decoder, object binding, and scalar enumeration in #611, #613 and #627. The measured inputs are synthetic. No network timing, patient data or deployment capacity estimates enter these numbers. The [HTTP contract](../../../../src/System.Net.Http.Xml/README.md) covers charset priority, strict failures and early results. See [RFC 7303 §3.2](https://www.rfc-editor.org/rfc/rfc7303.html#section-3.2) and [XML 1.0 §4.3.3](https://www.w3.org/TR/xml/#charencoding).
 
