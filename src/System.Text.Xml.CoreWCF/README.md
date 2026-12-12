@@ -138,3 +138,41 @@ support for arbitrary bindings or NativeAOT compatibility.
 
 Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~SoapLayoutTests`
 for startup validation, raw envelopes, addressing correlation and non-ASCII body checks.
+
+## Request faults and limits
+
+Malformed values in a declared request body, such as an overflowing integer, an
+unknown enum name or a nil non-nullable part, produce
+[SOAP 1.1 Client](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383510)
+or [SOAP 1.2 Sender](https://www.w3.org/TR/soap12-part1/#faultcodes)
+with a `DeserializationFailed` subcode on SOAP 1.2. CoreWCF 1.9.2 writes the
+[first subcode](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/MessageFault.cs#L324-L359)
+as the SOAP 1.1 fault code, so the adapter omits that subcode there.
+The formatter supplies a generic reason. Leave exception details disabled and
+avoid logging request contents. The transport, protocol headers, service code
+and response formatting have separate failure paths. A custom converter throwing
+a recognized input exception during deserialization can also produce a client fault.
+
+Configure request size on the transport and finite `ReaderQuotas` on the encoding
+binding element. They protect the envelope and the dictionary reader. For example,
+on a `TextMessageEncodingBindingElement`, set `ReaderQuotas.MaxArrayLength`
+to the largest allowed decoded binary value in bytes. This applies across
+Base64 chunks, including nested values. Size text and binary limits separately.
+
+When an operation supplies an `XmlSerializerContext`, the adapter applies its
+`MaxDepth` and `MaxCharactersInDocument` per serialized part. The part root
+counts as the first level. Character accounting covers exposed text in UTF-16
+code units and attributes visited by the reader bridge. It cannot recover the
+original encoded length, skipped text, markup or entity spellings from an
+already parsed SOAP message. It can reject a value after the dictionary reader
+materializes it. `MaxCharactersFromEntities` travels with the options.
+The adapter does not enable DTD processing or reparse the message.
+
+Converters writing SOAP parts must use element, attribute, text and binary
+methods. The bridge rejects document boundaries, DTDs, processing instructions,
+entity references and unchecked raw markup. This enforces a conservative
+[SOAP 1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383494)
+and [SOAP 1.2](https://www.w3.org/TR/soap12-part1/#soapenv) subset.
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~SoapInputTests`
+to check the HTTP fault codes and reader and writer boundaries.
