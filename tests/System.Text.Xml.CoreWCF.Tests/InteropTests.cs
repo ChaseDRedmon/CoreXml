@@ -562,7 +562,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             const string xml = "<n xmlns:foo=\"http://example.com/\" foo:attr=\"value\">42</n>";
             using (var reader = CreateReaderAtRoot(xml))
             {
-                var copied = StxXmlSerializer.ReadElementToString(reader);
+                var copied = LegacyElementCopy.ReadElementToString(reader);
                 var doc = new XmlDocument();
                 doc.Load(new StringReader(copied));
                 bool preserved = false;
@@ -584,7 +584,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             const string xml = "<n><![CDATA[<hello>]]></n>";
             using (var reader = CreateReaderAtRoot(xml))
             {
-                var copied = StxXmlSerializer.ReadElementToString(reader);
+                var copied = LegacyElementCopy.ReadElementToString(reader);
                 var doc = new XmlDocument();
                 doc.Load(new StringReader(copied));
                 Assert.Equal("<hello>", doc.DocumentElement.InnerText);
@@ -596,11 +596,11 @@ namespace System.Text.Xml.CoreWCF.Tests
         // whitespace-only or whitespace-padded string value is not truncated by the copy.
         [Fact] public void InboundCopierPreservesWhitespace()
         {
-            Assert.True("<n xml:space=\"preserve\">   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>")), StringComparison.Ordinal),
+            Assert.True("<n xml:space=\"preserve\">   </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>")), StringComparison.Ordinal),
                 "The copier must preserve xml:space=\"preserve\" whitespace content.");
-            Assert.True("<n>   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>   </n>")), StringComparison.Ordinal),
+            Assert.True("<n>   </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n>   </n>")), StringComparison.Ordinal),
                 "The copier must preserve plain whitespace content.");
-            Assert.True("<n>  hello  </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>")), StringComparison.Ordinal),
+            Assert.True("<n>  hello  </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>")), StringComparison.Ordinal),
                 "The copier must preserve leading and trailing whitespace around content.");
         }
 

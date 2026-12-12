@@ -233,6 +233,13 @@ internal static class Scalar
         return string.Join(' ', parts);
     }
 
+    // Preserve the stock exception type and message. A typed cause lets
+    // transport adapters distinguish bad wire values from contract failures.
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowInvalidEnumInput(string message) =>
+        throw new InvalidOperationException(message, new XmlProcessingException("Invalid XML enumeration value."));
+
     internal static object ParseEnum(string text, Type enumType)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -246,7 +253,7 @@ internal static class Scalar
             // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
             for (int i = 0; i < names.Length; i++)
                 if (string.Equals(text, names[i], StringComparison.Ordinal)) return Enum.ToObject(enumType, values[i]);
-            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+            ThrowInvalidEnumInput($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
         }
 
         // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
@@ -262,7 +269,7 @@ internal static class Scalar
             for (int i = 0; i < names.Length; i++)
                 if (token.SequenceEqual(names[i])) { match = i; break; }
             if (match < 0)
-                ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                ThrowInvalidEnumInput($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];
         }
         return Enum.ToObject(enumType, result);

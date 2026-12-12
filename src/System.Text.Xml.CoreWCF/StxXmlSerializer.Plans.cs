@@ -227,6 +227,7 @@ namespace System.Text.Xml.CoreWCF
                 DefaultIgnoreCondition = serializerContext?.Options.DefaultIgnoreCondition ?? default,
                 IgnoreNullValues = serializerContext?.Options.IgnoreNullValues ?? false,
             };
+            ApplyReadLimits(options, serializerContext);
             options.MakeReadOnly();
             return options;
         }
