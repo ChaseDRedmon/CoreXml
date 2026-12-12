@@ -1,0 +1,33 @@
+Top 32 Functions (Exclusive)                                                  Inclusive           Exclusive
+1.  FhirJsonInput.Read(value class System.ReadOnlySpan`1<unsigned int8>,bo    83.9%               13.04%
+2.  Thread.<PollGC>g__PollGCWorker|67_0()                                     8.2%                8.2%
+3.  FhirObjectWriter.Members(value class System.Text.Xml.Json.FhirKind,val    46.45%              7.76%
+4.  Monitor.Enter_Slowpath(class System.Object)                               7.71%               7.71%
+5.  Utf8XmlWriter.WriteValueElement(value class System.Text.Xml.XmlEncoded    18.03%              4.75%
+6.  Utf8JsonReader.ConsumeNextToken(unsigned int8)                            4.95%               4.16%
+7.  FhirJsonInput.Token(value class System.Text.Json.JsonTokenType,value c    55.35%              3.87%
+8.  FhirObjectWriter.Item(class System.Text.Xml.Json.FhirField,value class    45.57%              3.25%
+9.  Utf8XmlWriter.EndElement(bool)                                            4.98%               3.12%
+10. Utf8XmlWriter.CommitStart(bool,bool,value class System.ReadOnlySpan`1<    5.62%               2.94%
+11. FhirObjectWriter.Find(value class System.ReadOnlySpan`1<unsigned int8>    3.42%               2.94%
+12. Utf8JsonReader.ConsumeValue(unsigned int8)                                3.1%                2.62%
+13. SpanHelpers.Memmove(unsigned int8&,unsigned int8&,unsigned int)           1.75%               1.75%
+14. IndexOfAnyAsciiSearcher.IndexOfAnyCore(unsigned int8&,int32,value clas    1.74%               1.74%
+15. Utf8XmlWriter.StartElement(value class System.Text.Xml.XmlEncodedText)    1.97%               1.72%
+16. Utf8Utility.GetPointerToFirstInvalidByte(unsigned int8*,int32,int32&,i    2.09%               1.7%
+17. Utf8JsonReader.ConsumePropertyName()                                      2.1%                1.67%
+18. Utf8JsonReader.ReadSingleSegment()                                        11.42%              1.28%
+19. FhirTokens.Append(class System.Text.Xml.Json.ByteStore,value class Sys    2.78%               1.15%
+20. Buffer.MemmoveInternal(unsigned int8&,unsigned int8&,unsigned int)        1.1%                1.1%
+21. BoundedWriter.GetSpan(int32)                                              10.2%               1.09%
+22. FhirDirectoryXmlContext.Serializeglobal_003A_003ASystem_002EText_002EX    1.98%               1.08%
+23. FhirObjectWriter.Repeated(class System.Text.Xml.Json.FhirField,value c    30.28%              1.06%
+24. JsonSource.ReadString(value class System.Text.Json.Utf8JsonReader&)       3.53%               0.9%
+25. Utf8XmlWriter.FinishStartAttributeUtf8(value class System.Text.Xml.Xml    2.66%               0.87%
+26. ByteStore.GetSpan(int32)                                                  1.67%               0.79%
+27. FhirSchema.CheckValue(value class System.Text.Xml.Json.FhirKind,value     1.83%               0.75%
+28. Utf8XmlNamespaceScope.PushValidated(class System.String,class System.C    0.7%                0.7%
+29. ByteStore.GetMemory(int32)                                                0.81%               0.58%
+30. Utf8XmlWriter.StartElementCore(class System.String,bool)                  1.01%               0.58%
+31. SpanHelpers.SequenceEqual(unsigned int8&,unsigned int8&,unsigned int)     0.54%               0.54%
+32. StreamPipeWriter.AllocateSegment(int32)                                   9.46%               0.45%

@@ -1,0 +1,32 @@
+[fhir-json] Verified inline/50/xml-to-json (86353 -> 68519).
+[fhir-json] Verified poco/50/xml-to-json (86353 -> 68519).
+[fhir-json] Trial 1 inline/50/xml-to-json 519.8 req/s 24006 B/req.
+[fhir-json] Trial 1 poco/50/xml-to-json 298.6 req/s 277199 B/req.
+[fhir-json] Trial 2 poco/50/xml-to-json 286.4 req/s 276521 B/req.
+[fhir-json] Trial 2 inline/50/xml-to-json 522.4 req/s 24252 B/req.
+[fhir-json] Trial 3 inline/50/xml-to-json 541.7 req/s 23913 B/req.
+[fhir-json] Trial 3 poco/50/xml-to-json 531.7 req/s 276349 B/req.
+[fhir-json] Verified inline/50/json-to-xml (68519 -> 84772).
+[fhir-json] Verified poco/50/json-to-xml (68519 -> 86353).
+[fhir-json] Trial 1 inline/50/json-to-xml 493.2 req/s 15034 B/req.
+[fhir-json] Trial 1 poco/50/json-to-xml 734.6 req/s 284544 B/req.
+[fhir-json] Trial 2 poco/50/json-to-xml 863.0 req/s 284380 B/req.
+[fhir-json] Trial 2 inline/50/json-to-xml 577.3 req/s 13173 B/req.
+[fhir-json] Trial 3 inline/50/json-to-xml 601.5 req/s 11929 B/req.
+[fhir-json] Trial 3 poco/50/json-to-xml 728.6 req/s 284494 B/req.
+[fhir-json] Verified inline/500/xml-to-json (861846 -> 684037).
+[fhir-json] Verified poco/500/xml-to-json (861846 -> 684037).
+[fhir-json] Trial 1 inline/500/xml-to-json 108.6 req/s 55157 B/req.
+[fhir-json] Trial 1 poco/500/xml-to-json 106.5 req/s 2651964 B/req.
+[fhir-json] Trial 2 poco/500/xml-to-json 106.1 req/s 2651991 B/req.
+[fhir-json] Trial 2 inline/500/xml-to-json 135.9 req/s 54950 B/req.
+[fhir-json] Trial 3 inline/500/xml-to-json 140.4 req/s 54968 B/req.
+[fhir-json] Trial 3 poco/500/xml-to-json 102.6 req/s 2651740 B/req.
+[fhir-json] Verified inline/500/json-to-xml (684037 -> 846090).
+[fhir-json] Verified poco/500/json-to-xml (684037 -> 861846).
+[fhir-json] Trial 1 inline/500/json-to-xml 179.5 req/s 71242 B/req.
+[fhir-json] Trial 1 poco/500/json-to-xml 168.4 req/s 2766872 B/req.
+[fhir-json] Trial 2 poco/500/json-to-xml 176.3 req/s 2767011 B/req.
+[fhir-json] Trial 2 inline/500/json-to-xml 183.3 req/s 45844 B/req.
+[fhir-json] Trial 3 inline/500/json-to-xml 180.5 req/s 29734 B/req.
+[fhir-json] Trial 3 poco/500/json-to-xml 177.1 req/s 2766855 B/req.

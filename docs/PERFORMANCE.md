@@ -80,6 +80,21 @@ The raw HTTP dictionary (`dcz`) and privately prearranged trained dictionary (`t
 | `DeserializeAsync(ReadOnlySequenceStream, SG)` (`56 KiB`, 14 segs) | — | `1,194.58 µs` / `201,384 B` *(`ToArray`)* | `1,868.48 µs` / **`149,496 B`** | **`-51,888 B (-25.8%)`** (no flattening) |
 | `DeserializeAsync(StringStream(UTF8), SG)` (`56 KiB`) | — | `234.59 µs` / `201,384 B` *(`GetBytes`)* | `1,847.65 µs` / **`149,704 B`** | **`-51,680 B (-25.7%)`** *(use `Deserialize(string)` when not stream-bound)* |
 
+## P11 FHIR R4 directory conversion over Kestrel (#535)
+
+[The compatibility run](evidence/p11/fhir/directory/README.md) measures both the original fixtures and the expanded search results from [#647](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647). On the corrected 500-entry XML input the bridge used 73,310 B/request against 4,515,690 for the object pipeline. In reverse it used 53,039 against 4,779,670. The table below preserves the earlier workload.
+
+The [ASP.NET Core directory bridge](../src/System.Text.Xml.Json.AspNetCore) streams the supported XML and JSON profile through request and response pipes. The comparison route materializes the same synthetic Bundle with System.Text.Xml and System.Text.Json. On .NET 10.0.8 Release at `a2e797a`, one HTTP/2 request at a time, the direct route allocated **91–99% fewer managed bytes** across the four workloads. These are process-wide medians including the client.
+
+| Entries | Input → output | B/request, objects → direct | Requests/s, objects → direct | p95 ms, objects → direct |
+|---:|---|---:|---:|---:|
+|50|XML → JSON|277,195 → 23,953|940.08 → 1,236.49|1.276 → 0.979|
+|50|JSON → XML|284,856 → 11,915|1,496.45 → 1,665.85|0.856 → 0.694|
+|500|XML → JSON|2,651,906 → 55,015|104.49 → 144.76|11.668 → 7.503|
+|500|JSON → XML|2,766,843 → 27,993|171.09 → 181.81|7.967 → 8.952|
+
+The direct path had higher p95 latency for 500-entry JSON input. JSON responses matched exactly. Direct XML responses were about 1.8% smaller with equivalent structure. Short warmups understated early throughput, particularly on the 50-entry tests. The table uses nine longer windows per route from three fresh processes. See [wire checks, GC counts, allocation profiles, earlier runs and reproduction commands](evidence/p11/fhir/README.md). The [general transcoder benchmarks](evidence/p11/transcode/README.md) measure a separate in-memory workload.
+
 ## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
 
 Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0`, enabling `<Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>` strictly on `net11.0` under pinned SDK `11.0.100` (Roslyn `5.12.0-1.26529.118`).
