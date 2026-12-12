@@ -40,6 +40,13 @@ internal sealed class XmlStreamTextReader : TextReader
         _strictUtf8Utf16 = strictUtf8Utf16;
         _historicalExperimentalSemantics = historicalExperimentalSemantics;
         _allowLatin1AndWindows1252 = allowLatin1AndWindows1252;
+        if (source is XmlTranscodingReadStream { IsTransport: true })
+        {
+            // The transport consumed at most one BOM. Interpret all output as
+            // UTF-8 data, including any subsequent U+FEFF or NUL.
+            SetDecoder(Kind.Utf8);
+            _initialized = _configured = true;
+        }
     }
     internal string? EncodingName => _encoding?.WebName;
     internal void Attach(ParserInput input)
@@ -614,9 +621,7 @@ internal sealed class XmlStreamTextReader : TextReader
         // Reject excluded declarations before decoder selection or any payload decoding.
         // Unknown names and names without an authoritative conflict keep this exact reason.
         if (unsupportedPublicDeclaration)
-            _input!.Throw(ParserErrorCode.UnsupportedEncoding, _allowLatin1AndWindows1252
-                ? "The public byte reader supports only UTF-8, UTF-16, ISO-8859-1 and Windows-1252 encoding declarations."
-                : "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+            _input!.Throw(ParserErrorCode.UnsupportedEncoding, Utf8XmlPrimitives.UnsupportedByteDeclaration(_allowLatin1AndWindows1252));
         if (requested == Kind.Windows1252 && !_allowLatin1AndWindows1252)
             _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
                 (name is { Length: > 64 } ? name[..64] + "..." : name));
@@ -636,17 +641,14 @@ internal sealed class XmlStreamTextReader : TextReader
     {
         var prefix = _bytes.AsSpan(0, _byteLength);
         int skip = 0;
-        if (prefix.StartsWith(new byte[] { 0, 0, 0xFE, 0xFF })) { _kind = Kind.Utf32Be; skip = 4; }
-        else if (prefix.StartsWith(new byte[] { 0xFF, 0xFE, 0, 0 })) { _kind = Kind.Utf32Le; skip = 4; }
-        else if (prefix.StartsWith(new byte[] { 0, 0, 0xFF, 0xFE }) || prefix.StartsWith(new byte[] { 0xFE, 0xFF, 0, 0 }))
-            UnsupportedSignature();
+        if (!_strictUtf8Utf16 && prefix is [0, 0, 0xFE, 0xFF, ..]) { _kind = Kind.Utf32Be; skip = 4; }
+        else if (!_strictUtf8Utf16 && prefix is [0xFF, 0xFE, 0, 0, ..]) { _kind = Kind.Utf32Le; skip = 4; }
+        else if (!_strictUtf8Utf16 && prefix is [0, 0, 0, 0x3C, ..]) _kind = Kind.Utf32Be;
+        else if (!_strictUtf8Utf16 && prefix is [0x3C, 0, 0, 0, ..]) _kind = Kind.Utf32Le;
+        else if (Utf8XmlPrimitives.UnsupportedByteSignature(prefix)) UnsupportedSignature();
         else if (prefix.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) { _kind = Kind.Utf8; skip = 3; }
         else if (prefix.StartsWith(new byte[] { 0xFE, 0xFF })) { _kind = Kind.Utf16Be; skip = 2; }
         else if (prefix.StartsWith(new byte[] { 0xFF, 0xFE })) { _kind = Kind.Utf16Le; skip = 2; }
-        else if (prefix.StartsWith(new byte[] { 0, 0, 0, 0x3C })) _kind = Kind.Utf32Be;
-        else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0, 0 })) _kind = Kind.Utf32Le;
-        else if (prefix.StartsWith(new byte[] { 0, 0, 0x3C, 0 }) || prefix.StartsWith(new byte[] { 0, 0x3C, 0, 0 }) ||
-            prefix.StartsWith(new byte[] { 0x4C, 0x6F, 0xA7, 0x94 })) UnsupportedSignature();
         else if (prefix.StartsWith(new byte[] { 0, 0x3C, 0, 0x3F })) _kind = Kind.Utf16Be;
         else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0x3F, 0 })) _kind = Kind.Utf16Le;
         else _kind = Kind.Utf8;
@@ -734,8 +736,7 @@ internal sealed class XmlStreamTextReader : TextReader
             Kind.Utf32Be => new UTF32Encoding(true, false, true),
             Kind.Latin1 => Strict(Encoding.Latin1),
             Kind.Ascii => Strict(Encoding.ASCII),
-            Kind.Windows1252 => CodePagesEncodingProvider.Instance.GetEncoding(1252, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)
-                ?? throw new InvalidOperationException("The Windows-1252 decoder is unavailable."),
+            Kind.Windows1252 => XmlTranscodingReadStream.Windows1252,
             _ => throw new InvalidOperationException("Unknown XML encoding kind.")
         };
         _decoder = _encoding.GetDecoder();
