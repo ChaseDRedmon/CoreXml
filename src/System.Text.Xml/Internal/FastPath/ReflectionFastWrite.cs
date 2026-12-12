@@ -96,6 +96,7 @@ internal static partial class ReflectionFastWrite
         internal readonly Type PropertyType;
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
+        internal AttributeWriter? WriteDirect { get; init; }
         internal readonly byte[] Prefix; // " name=\""
 
         internal FastWriteAttr(Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type propertyType, FastScalarKind scalar, bool isNullable, string name)
@@ -599,7 +600,12 @@ internal static partial class ReflectionFastWrite
                     valid4e &= attr4e;
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
-                    attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name));
+                    attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name)
+                    {
+                        WriteDirect = RuntimeFeature.IsDynamicCodeSupported && p.PropertyType.IsValueType && !p.IsNullableValueType
+                            ? TryCreateAttributeWriter(type, p, autoProp)
+                            : null
+                    });
                     continue;
                 }
 
@@ -814,19 +820,21 @@ internal static partial class ReflectionFastWrite
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolveAutoProperty.")]
-    private static MethodInfo? TryExtractDirectAutoGetter(MethodInfo delMethod, Type ownerType, Type propType)
+    private static MethodInfo? TryExtractDirectAutoGetter(MethodInfo delMethod, Type ownerType, Type propType, bool valueAttribute = false)
     {
         byte[]? il = delMethod.GetMethodBody()?.GetILAsByteArray();
         if (il is null || il.Length < 11) return null;
         Module module = delMethod.Module;
         int i = 0;
         while (i < il.Length && il[i] == 0x00) i++; // nop
-        if (i >= il.Length || il[i++] != 0x02) return null; // ldarg.0
+        // Static lambdas can be emitted as cached methods on the compiler's singleton.
+        byte argument = valueAttribute && !delMethod.IsStatic ? (byte)0x03 : (byte)0x02;
+        if (i >= il.Length || il[i++] != argument) return null;
         if (i + 5 > il.Length || il[i++] != 0x74) return null; // castclass T
         int castToken = BitConverter.ToInt32(il, i); i += 4;
         try { if (module.ResolveType(castToken) != ownerType) return null; }
         catch { return null; }
-        if (i + 5 > il.Length || (il[i] != 0x6F && il[i] != 0x28)) return null; // callvirt or call
+        if (i + 5 > il.Length || (il[i] != 0x6F && (valueAttribute || il[i] != 0x28))) return null; // callvirt or call
         i++;
         int callToken = BitConverter.ToInt32(il, i); i += 4;
         MethodBase? target;
@@ -835,6 +843,12 @@ internal static partial class ReflectionFastWrite
         if (target is not MethodInfo getter || getter.IsStatic || getter.GetParameters().Length != 0 ||
             getter.ReturnType != propType || getter.DeclaringType is null || !getter.DeclaringType.IsAssignableFrom(ownerType))
             return null;
+        if (valueAttribute)
+        {
+            if (i + 5 > il.Length || il[i] != 0x8C) return null;
+            try { if (module.ResolveType(BitConverter.ToInt32(il, i + 1)) != propType) return null; }
+            catch { return null; }
+        }
         if (i < il.Length && il[i] == 0x8C) // optional box (value type)
         {
             if (i + 5 > il.Length) return null;
