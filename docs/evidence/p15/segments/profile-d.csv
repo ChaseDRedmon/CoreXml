@@ -1,0 +1,9 @@
+phase,route,mode,ops,B_op,min_B,max_B,gen2,string_ticks,page_ticks,join_ticks,largest_join_B
+base,formatter,reflection,480,2099832.0,2099832.0,2099832.0,160,480,0,0,0
+base,formatter,generated,480,2099832.0,2099832.0,2099832.0,160,480,0,0,0
+base,kestrel,reflection,480,2112185.67,2110540.25,2122156.42,75,480,0,1,524344
+base,kestrel,generated,480,2112198.17,2112144.83,2117843.0,73,480,1,5,524344
+candidate,formatter,reflection,480,2099832.0,2099832.0,2099832.0,160,480,0,0,0
+candidate,formatter,generated,480,2099832.0,2099824.17,2099845.17,158,480,0,0,0
+candidate,kestrel,reflection,480,2112059.67,2111846.83,2112374.83,158,479,0,1,32792
+candidate,kestrel,generated,480,2112907.42,2110371.67,2113268.58,158,476,0,0,0

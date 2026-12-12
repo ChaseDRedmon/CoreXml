@@ -1,0 +1,12 @@
+--- a/Probe/Program.cs
++++ b/Probe/Program.cs
+@@ -59,2 +59,2 @@
+-    int ops = size == 4096 ? 1024 : 64;
+-    for (int i = 0; i < ops; i++) await Read();
++    int ops = size == 4096 ? 16384 : 256;
++    for (int i = 0; i < (rents is null ? ops * 4 : 64); i++) await Read();
+--- a/report.py
++++ b/report.py
+@@ -52 +52 @@
+-                        require(int(r["ops"]) == (1024 if size == "4096" else 64), r)
++                        require(int(r["ops"]) == (16384 if size == "4096" else 256), r)
