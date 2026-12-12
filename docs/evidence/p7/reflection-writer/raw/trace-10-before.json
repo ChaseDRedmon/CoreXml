@@ -1,0 +1,297 @@
+{
+  "EventsLost": 0,
+  "all": 33796,
+  "writing": 4497,
+  "closures": 3023,
+  "enumerators": 1002,
+  "ticks": [
+    {
+      "Type": "\u003C\u003Ec__DisplayClass63_0",
+      "Bytes": 24,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 3023
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirCoding]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 446
+    },
+    {
+      "Type": "System.Type[]",
+      "Bytes": 32,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 258
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirString]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 114
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirExtension]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 107
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 81
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirIdentifier]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 81
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirCodeableConcept]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 71
+    },
+    {
+      "Type": "System.Decimal",
+      "Bytes": 32,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 63
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirReference]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 41
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirAddress]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 38
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirCode]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 36
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirContactPoint]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 36
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirContainedResource]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 30
+    },
+    {
+      "Type": "System.Boolean",
+      "Bytes": 24,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 17
+    },
+    {
+      "Type": "System.Reflection.CustomAttributeRecord[]",
+      "Bytes": 72,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 5
+    },
+    {
+      "Type": "System.Reflection.CustomAttributeType",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 4
+    },
+    {
+      "Type": "System.ValueTuple\u00602[System.String,System.String][]",
+      "Bytes": 152,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 4
+    },
+    {
+      "Type": "System.Reflection.FieldInfo[]",
+      "Bytes": 88,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 3
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 64,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 3
+    },
+    {
+      "Type": "System.RuntimeMethodInfoStub",
+      "Bytes": 96,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "System.Reflection.CustomAttributeNamedParameter",
+      "Bytes": 48,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "ElementEntry[]",
+      "Bytes": 216,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "Entry[System.Object][]",
+      "Bytes": 72,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "System.Collections.Generic.HashSet\u00601[System.String]",
+      "Bytes": 64,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "Enumerator[System.Text.Xml.Healthcare.Contracts.Fhir.FhirBundleLink]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "Entry[System.String,System.Text.Xml.Utf8XmlNamespaceScope\u002BBinding][]",
+      "Bytes": 96,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "Entry[System.String][]",
+      "Bytes": 72,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 2
+    },
+    {
+      "Type": "System.Reflection.CustomAttributeRecord[]",
+      "Bytes": 96,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Reflection.CustomAttributeRecord[]",
+      "Bytes": 48,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Func\u00601[System.Object]",
+      "Bytes": 64,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 56,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "InvokeFunc_RefArgs",
+      "Bytes": 64,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 48,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Reflection.Emit.DynamicMethod",
+      "Bytes": 128,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Reflection.PropertyInfo[]",
+      "Bytes": 56,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Reflection.CustomAttributeEncodedArgument",
+      "Bytes": 48,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 32,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Collections.Generic.Dictionary\u00602[System.String,System.Text.Xml.Utf8XmlNamespaceScope\u002BBinding]",
+      "Bytes": 80,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "PendingAttribute[]",
+      "Bytes": 216,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "Entry[System.String,System.Int32][]",
+      "Bytes": 96,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "Frame[]",
+      "Bytes": 88,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Collections.Generic.HashSet\u00601[System.Object]",
+      "Bytes": 64,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "Binding",
+      "Bytes": 32,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "Entry[System.Object][]",
+      "Bytes": 296,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "System.Int32[]",
+      "Bytes": 40,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "ScopeFrame[]",
+      "Bytes": 88,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    },
+    {
+      "Type": "Frame[]",
+      "Bytes": 152,
+      "Frame": "System.Text.Xml.XmlSerializer\u002B\u003CWriteElementStreamingAsync\u003Ed__63.MoveNext",
+      "Count": 1
+    }
+  ]
+}

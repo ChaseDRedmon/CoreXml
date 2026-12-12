@@ -1,0 +1,4 @@
+trx-it-Debug 2 {'total': 100, 'passed': 100, 'failed': 0, 'notExecuted': 0}
+trx-it-Release 2 {'total': 100, 'passed': 100, 'failed': 0, 'notExecuted': 0}
+trx-wcf-Debug 2 {'total': 366, 'passed': 366, 'failed': 0, 'notExecuted': 0}
+trx-wcf-Release 2 {'total': 366, 'passed': 366, 'failed': 0, 'notExecuted': 0}

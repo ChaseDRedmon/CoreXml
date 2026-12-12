@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Features Condition="'$(TargetFramework)' == 'net11.0'">$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="System.Text.Xml">
+      <HintPath>$(Binaries)/$(TargetFramework)/System.Text.Xml.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Text.Xml.Healthcare.Contracts">
+      <HintPath>$(Binaries)/$(TargetFramework)/System.Text.Xml.Healthcare.Contracts.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
