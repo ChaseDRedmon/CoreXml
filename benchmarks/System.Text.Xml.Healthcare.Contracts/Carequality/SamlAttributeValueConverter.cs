@@ -35,11 +35,10 @@ public sealed class SamlAttributeValueConverter : XmlConverter<SamlAttributeValu
         string? type = reader.GetAttribute("type", Xsi);
         if (type is not null)
         {
-            type = type.Trim();
-            int colon = type.IndexOf(':', StringComparison.Ordinal);
-            string prefix = colon < 0 ? string.Empty : type[..colon];
-            if (colon == 0 || !type.AsSpan(colon + 1).SequenceEqual("CE") ||
-                !string.Equals(reader.LookupNamespace(prefix), V3, StringComparison.Ordinal))
+            var name = type.AsSpan().Trim(" \t\r\n");
+            int colon = name.IndexOf(':');
+            if (colon == 0 || !name[(colon + 1)..].SequenceEqual("CE") ||
+                !string.Equals(reader.LookupNamespace(colon < 0 ? string.Empty : name[..colon].ToString()), V3, StringComparison.Ordinal))
                 throw new XmlException("Expected an HL7 CE type.");
         }
         var code = new SamlHl7CodedElement
@@ -71,7 +70,11 @@ public sealed class SamlAttributeValueConverter : XmlConverter<SamlAttributeValu
             throw new XmlException("Expected an HL7 CE type.");
         writer.WriteStartElement(string.Empty, value.Role is null ? "PurposeOfUse" : "Role", V3);
         if (code.ExplicitType is not null)
-            writer.WriteAttributeString("xsi", "type", Xsi, "CE");
+        {
+            writer.WriteStartAttribute("xsi", "type", Xsi);
+            writer.WriteQualifiedName("CE", V3);
+            writer.WriteEndAttribute();
+        }
         writer.WriteAttributeString("code", code.Code);
         writer.WriteAttributeString("codeSystem", code.CodeSystem);
         if (code.CodeSystemName is not null) writer.WriteAttributeString("codeSystemName", code.CodeSystemName);

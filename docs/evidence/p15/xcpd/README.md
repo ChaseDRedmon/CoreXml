@@ -3,6 +3,7 @@
 This is a synthetic, synchronous XCPD profile for #619. The historical ITI-55
 benchmark retains its narrower DTOs and generated UTF-8 fast-path assertions.
 Use the new `XcpdRequest`, `XcpdResponse` and `XcpdFixtures` for these wire cases.
+For the optional synthetic WS-Security header and SAML subject checks, see the [XUA wire cases](../xua/README.md).
 
 ## What the exchange establishes
 
