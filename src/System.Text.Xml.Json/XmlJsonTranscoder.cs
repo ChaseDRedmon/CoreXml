@@ -120,7 +120,7 @@ public sealed class XmlJsonTranscoder
     {
         ArgumentNullException.ThrowIfNull(input);
         using TranscodeSession session = Start(output, fromXml);
-        await session.PumpAsync(input, output, cancellationToken).ConfigureAwait(false);
+        await session.PumpAsync(input, output, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     private async Task ConvertAsync(Stream input, Stream output, bool fromXml, CancellationToken cancellationToken)
@@ -135,7 +135,7 @@ public sealed class XmlJsonTranscoder
             PipeWriter writer = PipeWriter.Create(output, writerOptions);
             try
             {
-                await ConvertAsync(reader, writer, fromXml, cancellationToken).ConfigureAwait(false);
+                await ConvertAsync(reader, writer, fromXml, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             }
             catch (Exception error)
             {

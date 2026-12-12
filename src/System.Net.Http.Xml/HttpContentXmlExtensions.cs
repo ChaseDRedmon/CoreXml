@@ -87,7 +87,7 @@ public static class HttpContentXmlExtensions
     {
         // The compiler links a distinct GetAsyncEnumerator token to the method token.
         (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
-        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
             using Stream? decoded = kind != CharsetKind.Utf8 ? Decode(stream, encoding!, kind) :
@@ -113,7 +113,7 @@ public static class HttpContentXmlExtensions
     {
         (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
-        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
             if (kind == CharsetKind.Utf8)
@@ -156,7 +156,7 @@ public static class HttpContentXmlExtensions
     {
         (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
-        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
             if (kind == CharsetKind.Utf8)
@@ -201,7 +201,7 @@ public static class HttpContentXmlExtensions
     {
         (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
-        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
             if (kind == CharsetKind.Utf8)
@@ -255,7 +255,7 @@ public static class HttpContentXmlExtensions
     {
         (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
-        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
             if (kind == CharsetKind.Utf8)

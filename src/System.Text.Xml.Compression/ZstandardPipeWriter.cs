@@ -211,7 +211,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         CheckNotStarted();
         try
         {
-            await XmlSerializer.SerializeAsync(this, value, options, cancellationToken).ConfigureAwait(false);
+            await XmlSerializer.SerializeAsync(this, value, options, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             await EndAsync(null, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -228,7 +228,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         CheckNotStarted();
         try
         {
-            await XmlSerializer.SerializeAsync(this, value, context, cancellationToken).ConfigureAwait(false);
+            await XmlSerializer.SerializeAsync(this, value, context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             await EndAsync(null, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)

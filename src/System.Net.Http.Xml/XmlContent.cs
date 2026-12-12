@@ -172,11 +172,11 @@ public sealed class XmlContent : HttpContent
         {
             if (_context is not null)
             {
-                await Serializer.SerializeAsync(stream, Value, ObjectType, _context, cancellationToken).ConfigureAwait(false);
+                await Serializer.SerializeAsync(stream, Value, ObjectType, _context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             }
             else
             {
-                await Serializer.SerializeAsync(stream, Value, ObjectType, _options, cancellationToken).ConfigureAwait(false);
+                await Serializer.SerializeAsync(stream, Value, ObjectType, _options, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             }
 
             return;
@@ -184,16 +184,16 @@ public sealed class XmlContent : HttpContent
 
         if (TryCustomDocument(out string? xml))
         {
-            await WriteEncodedAsync(stream, targetEncoding!, kind, xml, cancellationToken).ConfigureAwait(false);
+            await WriteEncodedAsync(stream, targetEncoding!, kind, xml, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             return;
         }
 
         using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
             synchronous: false, cancellationToken);
         if (_context is not null)
-            await Serializer.SerializeAsync(sink, Value, ObjectType, _context, cancellationToken).ConfigureAwait(false);
+            await Serializer.SerializeAsync(sink, Value, ObjectType, _context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         else
-            await Serializer.SerializeAsync(sink, Value, ObjectType, _options, cancellationToken).ConfigureAwait(false);
+            await Serializer.SerializeAsync(sink, Value, ObjectType, _options, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await sink.FinishAsync().ConfigureAwait(false);
     }
 
