@@ -359,12 +359,17 @@ public static partial class XmlSerializer
                     chars += span.Length;
                     continue;
                 }
-                for (int i = 0; i < span.Length; i++)
+                // The reader has validated the text. Charge each split scalar
+                // to the segment with its leading byte. The interior is then
+                // complete UTF-8, even for one-byte and empty segments.
+                while (!span.IsEmpty && (span[0] & 0xC0) == 0x80) span = span[1..];
+                if (!span.IsEmpty && span[^1] >= 0x80)
                 {
-                    byte b = span[i];
-                    if ((b & 0xC0) != 0x80)
-                        chars += b >= 0xF0 ? 2 : 1;
+                    int last = TextBlocks.LastScalarStart(span);
+                    chars += span[last] >= 0xF0 ? 2 : 1;
+                    span = span[..last];
                 }
+                chars += Encoding.UTF8.GetCharCount(span);
             }
             return chars;
         }

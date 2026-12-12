@@ -144,7 +144,7 @@ public static partial class XmlSerializer
                 return _output[..written];
             }
 
-            private static int LastScalarStart(ReadOnlySpan<byte> span)
+            internal static int LastScalarStart(ReadOnlySpan<byte> span)
             {
                 int start = span.Length - 1;
                 while (start > 0 && (span[start] & 0xC0) == 0x80) start--;

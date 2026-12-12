@@ -14,6 +14,37 @@ public sealed partial class MemoryBackedStreamsTests
             includeEmptySegments: true, slicePrefix: 2, sliceSuffix: 3));
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(997)]
+    [InlineData(65536)]
+    public async Task Segmented_size_and_document_quota_count_the_same_utf16_units(int chunk)
+    {
+        string value = string.Concat(Enumerable.Repeat("😀β漢a𐐀", 731));
+        string xml = $"<StreamReadEnvelope><Label>{value}</Label></StreamReadEnvelope>";
+        foreach (int limit in new[] { xml.Length, xml.Length - 1 })
+        {
+            var options = new XmlSerializerOptions { MaxCharactersInDocument = limit };
+            var pipe = SegmentedTextPipe("\uFEFF" + xml, chunk);
+            try
+            {
+                if (limit == xml.Length)
+                {
+                    var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, options);
+                    Assert.Equal(value, result!.Label);
+                }
+                else
+                {
+                    await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                        Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, options).AsTask());
+                }
+            }
+            finally { await pipe.CompleteAsync(); }
+        }
+    }
+
+    [Theory]
     [InlineData(1, 1)]
     [InlineData(4095, 2)]
     [InlineData(4095 + 32768, 37)]
