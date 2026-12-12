@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Xml;
 
@@ -31,6 +32,21 @@ namespace System.Text.Xml.CoreWCF
         private bool _failed;
         private bool _valueCharged;
 
+        // Generated contracts visit attributes in order. Reuse short strings
+        // decoded during the quota check for that single pass. Bound both the
+        // reference count and the amount of text held by a live reader.
+        private const int AttributeSlots = 4;
+
+        [InlineArray(AttributeSlots)]
+        private struct AttributeValues
+        {
+            private string _element;
+        }
+
+        private AttributeValues _attributes;
+        private int _attributeIndex;
+        private bool _servedAttribute;
+
         internal void Reset(XmlDictionaryReader inner, string rootNameOverride, string stripContractNamespace, XmlSerializerOptions options = null)
         {
             _inner = inner;
@@ -48,6 +64,7 @@ namespace System.Text.Xml.CoreWCF
 
         internal void Detach()
         {
+            ClearAttributes();
             _inner = null;
             _baseDepth = 0;
             _maxArrayLength = _binaryBytes = _maxDepth = 0;
@@ -73,8 +90,16 @@ namespace System.Text.Xml.CoreWCF
             _remainingText -= length;
         }
 
+        private void ClearAttributes()
+        {
+            _attributes = default;
+            _attributeIndex = -1;
+            _servedAttribute = false;
+        }
+
         private void CheckNode()
         {
+            ClearAttributes();
             _valueCharged = false;
             if (_inner.NodeType != XmlNodeType.Element) return;
             if (_inner.Depth - _baseDepth >= _maxDepth)
@@ -84,7 +109,11 @@ namespace System.Text.Xml.CoreWCF
             if (_remainingText != long.MaxValue)
             {
                 for (int i = 0; i < _inner.AttributeCount; i++)
-                    ChargeText(_inner.GetAttribute(i).Length);
+                {
+                    string value = _inner.GetAttribute(i);
+                    ChargeText(value.Length);
+                    if (i < AttributeSlots && value.Length <= 256) _attributes[i] = value;
+                }
             }
         }
 
@@ -166,6 +195,12 @@ namespace System.Text.Xml.CoreWCF
             get
             {
                 if (_eof) return string.Empty;
+                if ((uint)_attributeIndex < AttributeSlots && _attributes[_attributeIndex] is string value &&
+                    _inner.NodeType == XmlNodeType.Attribute)
+                {
+                    _servedAttribute = true;
+                    return value;
+                }
                 string text = _inner.Value;
                 if (!_valueCharged && _remainingText != long.MaxValue && _inner.NodeType != XmlNodeType.Attribute)
                 {
@@ -202,28 +237,58 @@ namespace System.Text.Xml.CoreWCF
         public override string GetAttribute(string name, string namespaceURI) => _eof ? null : _inner.GetAttribute(name, namespaceURI);
         public override string GetAttribute(int i) =>
             _eof ? throw new ArgumentOutOfRangeException(nameof(i)) : _inner.GetAttribute(i);
-        public override bool MoveToAttribute(string name) => !_eof && _inner.MoveToAttribute(name);
-        public override bool MoveToAttribute(string name, string ns) => !_eof && _inner.MoveToAttribute(name, ns);
+        private bool EndAttributeScan(bool moved)
+        {
+            if (moved) ClearAttributes();
+            return moved;
+        }
+
+        public override bool MoveToAttribute(string name) => !_eof && EndAttributeScan(_inner.MoveToAttribute(name));
+        public override bool MoveToAttribute(string name, string ns) => !_eof && EndAttributeScan(_inner.MoveToAttribute(name, ns));
         public override void MoveToAttribute(int i)
         {
             if (_eof) throw new ArgumentOutOfRangeException(nameof(i));
             _inner.MoveToAttribute(i);
+            ClearAttributes();
         }
-        public override bool MoveToFirstAttribute() => !_eof && _inner.MoveToFirstAttribute();
-        public override bool MoveToNextAttribute() => !_eof && _inner.MoveToNextAttribute();
-        public override bool MoveToElement() => !_eof && _inner.MoveToElement();
+        public override bool MoveToFirstAttribute()
+        {
+            if (_eof || !_inner.MoveToFirstAttribute()) return false;
+            _attributeIndex = 0;
+            _servedAttribute = false;
+            return true;
+        }
+        public override bool MoveToNextAttribute()
+        {
+            if (_eof || !_inner.MoveToNextAttribute()) return false;
+            if ((uint)_attributeIndex < AttributeSlots) _attributeIndex++;
+            _servedAttribute = false;
+            return true;
+        }
+        public override bool MoveToElement() => !_eof && EndAttributeScan(_inner.MoveToElement());
         public override bool ReadAttributeValue()
         {
             if (_eof || !_inner.ReadAttributeValue()) return false;
+            ClearAttributes();
             // Attribute values were counted on entry to the owning element.
             _valueCharged = true;
             return true;
         }
         public override void ResolveEntity() => throw new NotSupportedException("SOAP does not allow entity declarations.");
 
+        private void PrepareChunkRead()
+        {
+            // XmlDictionaryReader can consume its underlying value handle when
+            // Value has never been read. Reproduce a prior Value access before
+            // delegating, then let the reader own the remaining suffix.
+            if (_servedAttribute) _ = _inner.Value;
+            ClearAttributes();
+        }
+
         public override int ReadValueChunk(char[] buffer, int index, int count)
         {
             if (_eof) return 0;
+            PrepareChunkRead();
             int read = _inner.ReadValueChunk(buffer, index, count);
             if (!_valueCharged && _remainingText != long.MaxValue && _inner.NodeType != XmlNodeType.Attribute)
             {
@@ -249,6 +314,7 @@ namespace System.Text.Xml.CoreWCF
         public override int ReadContentAsBase64(byte[] buffer, int index, int count)
         {
             if (_eof || count == 0) return 0;
+            PrepareChunkRead();
             int read = _inner.ReadContentAsBase64(buffer, index, count);
             // One [XmlText] value cannot be split by an ignored child to
             // restart the array quota. SOAP binary content is simple content.
@@ -261,6 +327,7 @@ namespace System.Text.Xml.CoreWCF
         public override int ReadElementContentAsBase64(byte[] buffer, int index, int count)
         {
             if (_eof || count == 0) return 0;
+            PrepareChunkRead();
             if (!_readingRootElementBase64 && _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element)
             {
                 _readingRootElementBase64 = true;
