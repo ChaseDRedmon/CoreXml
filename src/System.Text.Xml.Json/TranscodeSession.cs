@@ -132,6 +132,9 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
         Length += value.Length;
     }
 
+    internal void SetLengthPrefix(int offset, int length) =>
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(_bytes.AsSpan(0, Length)[offset..], length);
+
     internal void RemovePrefix(int consumed)
     {
         Written[consumed..].CopyTo(_bytes);

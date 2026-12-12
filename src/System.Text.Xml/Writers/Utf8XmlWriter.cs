@@ -946,6 +946,40 @@ public sealed class Utf8XmlWriter : IDisposable
         TextValidatedAscii(buf[..written]);
     }
 
+    // A single unqualified attribute can travel in the closing suffix when
+    // the caller knows there will be child content and no more attributes.
+    // No namespace declaration, prefix or retained value is involved.
+    internal void FinishStartAttributeUtf8(XmlEncodedText name, ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            ReadOnlySpan<byte> key = name.EncodedUtf8Bytes;
+            if (!_startOpen || _namespaceScope is null || _pendingAttributes is { Count: > 0 } ||
+                _maxAttributes == 0 || name.Utf16Length > _maxNameLength || !name.IsValidNcName(_fourthEdition) ||
+                key.SequenceEqual("xmlns"u8) || key.Length > 64 || value.Length > 448 ||
+                value.IndexOfAny(s_attributeEscapeBytes) >= 0)
+            {
+                AttributeUtf8(name.Value, value);
+                CloseStart();
+                return;
+            }
+            ValidateUtf8XmlCharacters(value);
+            ReservePendingBytes(4L + key.Length + value.Length);
+            Span<byte> suffix = stackalloc byte[5 + key.Length + value.Length];
+            suffix[0] = (byte)' ';
+            key.CopyTo(suffix[1..]);
+            "=\""u8.CopyTo(suffix[(1 + key.Length)..]);
+            value.CopyTo(suffix[(3 + key.Length)..]);
+            "\">"u8.CopyTo(suffix[^2..]);
+            CommitStart(fullEnd: false, shortEnd: false, closeSuffix: suffix);
+            _startOpen = false;
+            _attributes?.Clear();
+            _smallAttributes?.Clear();
+        }
+        catch { _faulted = true; throw; }
+    }
+
     // Write a complete child that inherits the default namespace and contains
     // only an unqualified value attribute. Nothing needs to retain the input
     // past this call, even in namespace mode.

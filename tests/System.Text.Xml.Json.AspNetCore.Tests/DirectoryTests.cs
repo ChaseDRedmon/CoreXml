@@ -42,6 +42,46 @@ public sealed class DirectoryTests
         Assert.Equal(xml, sink.WrittenSpan.ToArray());
     }
 
+    [Theory]
+    [InlineData(254)]
+    [InlineData(255)]
+    [InlineData(448)]
+    [InlineData(449)]
+    [InlineData(18000)]
+    public async Task Length_boundaries_reordered_resources_and_extension_URLs(int length)
+    {
+        string url = "urn:" + new string('a', length - 4);
+        string json = """{"extension":[{"valueCode":"ok","url":""" + JsonSerializer.Serialize(url) +
+            """},{"valueBoolean":false,"url":"urn:1\u0026b","id":"two"}],"resource\u0054ype":"Organization"}""";
+        byte[] input = Encoding.UTF8.GetBytes(json);
+        byte[] xml = Map(input, fromXml: false);
+        XElement root = XElement.Parse(Encoding.UTF8.GetString(xml));
+        XElement[] extensions = root.Elements(root.Name.Namespace + "extension").ToArray();
+        Assert.Equal(2, extensions.Length);
+        Assert.Equal(url, extensions[0].Attribute("url")!.Value);
+        Assert.Equal("urn:1&b", extensions[1].Attribute("url")!.Value);
+        Assert.Equal("two", extensions[1].Attribute("id")!.Value);
+        Assert.Equal("false", extensions[1].Elements().Single().Attribute("value")!.Value);
+        Assert.Equal(xml, await ThroughPipesAsync(s_map, input, fromXml: false, split: length == 255));
+        var limited = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxAttributes = 1 });
+        Assert.Throws<InvalidOperationException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
+    }
+
+    [Fact]
+    public void Token_storage_limits_include_decoded_names_and_container_framing()
+    {
+        byte[] input = """{"resourceType":"Organization","n\u0061me":"a"}"""u8.ToArray();
+        // 6 + (2 + 12) + (2 + 12) + (2 + 4) + (2 + 1)
+        var exact = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 43 });
+        var sink = new ArrayBufferWriter<byte>();
+        exact.JsonToXml(input, sink);
+        Assert.Equal(Map(input, fromXml: false), sink.WrittenSpan.ToArray());
+        var limited = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 42 });
+        Assert.Throws<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
+        Assert.Throws<ArgumentException>(() =>
+            Map("""{"resourceType":"Organization","extension":[{"url":"urn:\u0000","valueString":"ok"}]}"""u8.ToArray(), fromXml: false));
+    }
+
     [Fact]
     public void Primitive_element_enforces_depth_output_and_character_limits()
     {
@@ -185,6 +225,13 @@ public sealed class DirectoryTests
     }
 
     [Theory]
+    [InlineData("""{"resourceType":"Organization","name":true}""")]
+    [InlineData("""{"resourceType":"Organization","active":"false"}""")]
+    [InlineData("""{"resourceType":"Organization","active":0}""")]
+    [InlineData("""{"resourceType":"Organization","alias":[],"_alias":[{"id":"needed"}]}""")]
+    [InlineData("""{"resourceType":"Organization","_alias":[],"alias":["needed"]}""")]
+    [InlineData("""{"resourceType":"Bundle","total":"1"}""")]
+    [InlineData("""{"resourceType":"Bundle","entry":[null]}""")]
     [InlineData("""{"resourceType":"Patient","name":"A"}""")]
     [InlineData("""{"resourceType":"Bundle","type":"searchset","entry":[]}""")]
     [InlineData("""{"resourceType":"Bundle","total":-1}""")]

@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Text.Json;
 
 namespace System.Text.Xml.Json;
@@ -13,8 +12,7 @@ internal sealed class FhirJsonInput : JsonSource
     private readonly ByteStore _header;
     private readonly ByteStore _entry;
     private readonly ByteStore _pending;
-    private readonly Utf8JsonWriter _headerWriter;
-    private readonly Utf8JsonWriter _entryWriter;
+    private int[] _starts;
     private readonly FhirObjectWriter _mapper;
     private bool _expectArray;
     private bool _inEntries;
@@ -30,10 +28,8 @@ internal sealed class FhirJsonInput : JsonSource
         _header = new ByteStore(options.MaxBufferedBytes);
         _entry = new ByteStore(options.MaxBufferedBytes);
         _pending = new ByteStore(options.MaxBufferedBytes);
-        var writerOptions = new JsonWriterOptions { MaxDepth = options.JsonDepth };
-        _headerWriter = new Utf8JsonWriter(_header, writerOptions);
-        _entryWriter = new Utf8JsonWriter(_entry, writerOptions);
         _mapper = new FhirObjectWriter(Output, options);
+        _starts = ArrayPool<int>.Shared.Rent(options.JsonDepth);
     }
 
     protected override int Read(ReadOnlySpan<byte> bytes, bool final)
@@ -97,29 +93,26 @@ internal sealed class FhirJsonInput : JsonSource
             }
             if (type != JsonTokenType.StartObject) throw new InvalidDataException("Expected a Bundle entry object.");
             _entry.Reset();
-            _entryWriter.Reset(_entry);
         }
 
-        Utf8JsonWriter writer = _inEntries ? _entryWriter : _headerWriter;
-        switch (type)
+        ByteStore target = _inEntries ? _entry : _header;
+        if (type is JsonTokenType.StartObject or JsonTokenType.StartArray)
         {
-            case JsonTokenType.StartObject: writer.WriteStartObject(); _depth++; break;
-            case JsonTokenType.EndObject: writer.WriteEndObject(); _depth--; break;
-            case JsonTokenType.StartArray: writer.WriteStartArray(); _depth++; break;
-            case JsonTokenType.EndArray: writer.WriteEndArray(); _depth--; break;
-            case JsonTokenType.PropertyName: writer.WritePropertyName(value); break;
-            case JsonTokenType.String: writer.WriteStringValue(value); break;
-            case JsonTokenType.Number: writer.WriteRawValue(value, skipInputValidation: true); break;
-            case JsonTokenType.True: writer.WriteBooleanValue(true); break;
-            case JsonTokenType.False: writer.WriteBooleanValue(false); break;
-            case JsonTokenType.Null: writer.WriteNullValue(); break;
-            default: throw new InvalidDataException("Unsupported JSON token.");
+            _starts[_depth++] = target.Length;
+            FhirTokens.Begin(target, type);
+        }
+        else if (type is JsonTokenType.EndObject or JsonTokenType.EndArray)
+        {
+            FhirTokens.End(target, _starts[--_depth]);
+        }
+        else
+        {
+            FhirTokens.Append(target, type, value);
         }
         if (_inEntries && _depth == 2 && type == JsonTokenType.EndObject)
         {
-            _entryWriter.Flush();
             _entryCount++;
-            if (!_streaming && _pending.Length + sizeof(int) + _entry.Length > Options.MaxBufferedBytes)
+            if (!_streaming && _pending.Length + _entry.Length > Options.MaxBufferedBytes)
             {
                 WriteHeader();
                 _streaming = true;
@@ -130,8 +123,6 @@ internal sealed class FhirJsonInput : JsonSource
             }
             else
             {
-                BinaryPrimitives.WriteInt32LittleEndian(_pending.GetSpan(sizeof(int)), _entry.Length);
-                _pending.Advance(sizeof(int));
                 _pending.Append(_entry.Written);
             }
         }
@@ -139,29 +130,24 @@ internal sealed class FhirJsonInput : JsonSource
 
     private void WriteHeader()
     {
-        _headerWriter.WriteEndObject();
-        _headerWriter.Flush();
+        FhirTokens.End(_header, _starts[0]);
         _mapper.Resource(_header.Written, root: true, followedByEntries: _hadEntries);
         ReadOnlySpan<byte> pending = _pending.Written;
         while (!pending.IsEmpty)
-        {
-            int length = BinaryPrimitives.ReadInt32LittleEndian(pending);
-            _mapper.Entry(pending.Slice(sizeof(int), length));
-            pending = pending[(sizeof(int) + length)..];
-        }
+            _mapper.Entry(FhirTokens.Take(ref pending));
         _pending.Reset();
     }
 
     public override void Dispose()
     {
-        _headerWriter.Reset();
-        _entryWriter.Reset();
-        _headerWriter.Dispose();
-        _entryWriter.Dispose();
+        if (_starts.Length != 0)
+        {
+            ArrayPool<int>.Shared.Return(_starts, clearArray: true);
+            _starts = [];
+        }
         _header.Dispose();
         _entry.Dispose();
         _pending.Dispose();
-        _mapper.Dispose();
         base.Dispose();
     }
 }
