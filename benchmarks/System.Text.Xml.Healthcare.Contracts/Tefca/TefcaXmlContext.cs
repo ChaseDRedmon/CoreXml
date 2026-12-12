@@ -9,6 +9,7 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 [XmlSourceGenerationOptions(DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull)]
 [XmlSerializable(typeof(XcpdRequest))]
 [XmlSerializable(typeof(XcpdResponse))]
+[XmlSerializable(typeof(XcpdAccept))]
 [XmlSerializable(typeof(XcpdInteger))]
 [XmlSerializable(typeof(XcpdPersonName))]
 [XmlSerializable(typeof(Iti55PatientDiscoveryRequest))]
