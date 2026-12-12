@@ -1,5 +1,6 @@
 **/bin/
 **/obj/
+/benchmarks/System.Text.Xml.Benchmarks/.bdn/
 .vs/
 .idea/
 .serena/

@@ -7,6 +7,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- 0.16 keeps its generated child project here even with an external artifacts path. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);.bdn/**</DefaultItemExcludes>
     <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated/$(Configuration)</CompilerGeneratedFilesOutputPath>
     <CompilerGeneratedFilesOutputPath Condition="'$(TargetFramework)' == 'net11.0'">$(BaseIntermediateOutputPath)generated-net11.0/$(Configuration)</CompilerGeneratedFilesOutputPath>
   </PropertyGroup>

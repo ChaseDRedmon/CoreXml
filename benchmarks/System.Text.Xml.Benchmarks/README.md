@@ -242,6 +242,9 @@ this target use `obj/generated-net11.0/Release`, separate from `obj/generated/Re
 for .NET 10. Switching back to the default target requires a fresh restore and
 build. Use separate clean worktrees for conventional lowering (`export UseRuntimeAsync=false`)
 and Runtime Async. Retain the child build outputs and full log for each.
+With `--keepFiles`, 0.16 places generated projects in `$bench/.bdn/`. Git and
+the benchmark project exclude those outputs from source inputs. Archive them
+alongside the external results before starting another job.
 
 On .NET 11, the [0.15.8 SDK validator](https://github.com/dotnet/BenchmarkDotNet/blob/v0.15.8/src/BenchmarkDotNet/Validators/DotNetSdkValidator.cs)
 fails with `GetRuntimeVersion not implemented for NotRecognized` before it launches
