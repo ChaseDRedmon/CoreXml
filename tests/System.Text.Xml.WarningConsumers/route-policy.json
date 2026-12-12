@@ -181,6 +181,18 @@
         "missingPartial": 1
       },
       "contract": "Only route-44/45 private writer bodies migrate; preserve their public entries and Prepare bodies, all other 44 chains, 46+6 identities/DocIDs/policies, historical pins, consumer and expected bytes, 52 IL2026 + 52 IL3050 errors and zero diagnostics for positive/disabled controls. Add exact VerifyAsyncMetadataBounds and local StageAsync whole-body hops. Bind actual owned stage factory/constructor, retained compact constructor, staged memory slice, physical destination and token-bearing WriteAsync/FlushAsync; add live source mutations and a same-signature wrong-owner factory control. Source-only, no executed Roslyn/compiler/runtime acceptance."
+    },
+    "derivedRegistrationLookup": {
+      "sourceHead": "799c49382490230f84629243ec4235ec87901595",
+      "sourceGitBlobs": {
+        "XmlSerializer.cs": "75b2e00527d1d0d4987b1ba908a8d0f546224566"
+      },
+      "routes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 28, 29, 30, 31, 32, 33, 46, 47, 48, 49, 50, 51],
+      "hopsBefore": 194,
+      "hopsAfter": 218,
+      "anchorsBefore": 416,
+      "anchorsAfter": 440,
+      "contract": "Replace the captured predicate in WriteRoot and append the complete FindDerivedContract body. Preserve all route identities, policies, forwarding and other anchors."
     }
   },
   "warningPolicy": {
@@ -223,7 +235,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -257,7 +276,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -292,7 +318,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -327,7 +360,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -367,7 +407,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -408,7 +455,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -448,7 +502,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -489,7 +550,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -523,7 +591,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -558,7 +633,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -592,7 +674,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -627,7 +716,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1058,7 +1154,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1099,7 +1202,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1144,7 +1254,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1191,7 +1308,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1230,7 +1354,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1271,7 +1402,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1793,7 +1931,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1820,7 +1965,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1855,7 +2007,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1888,7 +2047,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1911,7 +2077,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
@@ -1938,7 +2111,14 @@
         {
           "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool)",
           "anchors": [
-            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+            "{try{ValidateRootContract(options,rootInfo);varname=RootName(type,options,refrootInfo);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}WriteElement(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
           ],
           "forward": null
         }
