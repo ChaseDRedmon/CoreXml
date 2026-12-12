@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Xml.CoreWCF;
 using System.Text.Xml.Healthcare.Contracts.Tefca;
 using System.Xml;
 using CoreWCF;
@@ -67,6 +68,30 @@ public interface IStockRepository
     SubmitReply Submit(SubmitRequest request);
 }
 
+[ServiceContract(Namespace = TefcaNamespaces.XdsB), XmlSerializerFormat]
+public interface IReflectionRepository
+{
+    [UseSystemTextXml]
+    [OperationContract(Action = Xds.Get, ReplyAction = Xds.Get + "Response")]
+    RetrieveReply Retrieve(RetrieveRequest request);
+
+    [UseSystemTextXml]
+    [OperationContract(Action = Xds.Put, ReplyAction = Xds.Put + "Response")]
+    SubmitReply Submit(SubmitRequest request);
+}
+
+[ServiceContract(Namespace = TefcaNamespaces.XdsB), XmlSerializerFormat]
+public interface IGeneratedRepository
+{
+    [UseSystemTextXml(typeof(TefcaXmlContext))]
+    [OperationContract(Action = Xds.Get, ReplyAction = Xds.Get + "Response")]
+    RetrieveReply Retrieve(RetrieveRequest request);
+
+    [UseSystemTextXml(typeof(TefcaXmlContext))]
+    [OperationContract(Action = Xds.Put, ReplyAction = Xds.Put + "Response")]
+    SubmitReply Submit(SubmitRequest request);
+}
+
 public sealed class Documents
 {
     public Documents(int size, int count)
@@ -99,7 +124,7 @@ public sealed class Documents
     }
 }
 
-public sealed class DocumentService(Documents docs) : IStockRepository
+public sealed class DocumentService(Documents docs) : IStockRepository, IReflectionRepository, IGeneratedRepository
 {
     public RetrieveReply Retrieve(RetrieveRequest request)
     {
@@ -149,7 +174,7 @@ public sealed class DocumentService(Documents docs) : IStockRepository
         return new() { Body = new() { Status = Xds.Success } };
     }
 
-    internal static async Task<WebApplication> StartAsync(Documents docs, bool mtom, int limit = 8 * 1024 * 1024)
+    internal static async Task<WebApplication> StartAsync(Documents docs, string mode, bool mtom, int limit = 8 * 1024 * 1024)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -193,7 +218,19 @@ public sealed class DocumentService(Documents docs) : IStockRepository
                 MaxBufferSize = limit,
             });
             services.AddService<DocumentService>();
-            services.AddServiceEndpoint<DocumentService, IStockRepository>(binding, "/stock");
+            switch (mode)
+            {
+                case "stock":
+                    services.AddServiceEndpoint<DocumentService, IStockRepository>(binding, "/stock");
+                    break;
+                case "reflection":
+                    services.AddServiceEndpoint<DocumentService, IReflectionRepository>(binding, "/reflection");
+                    break;
+                case "generated":
+                    services.AddServiceEndpoint<DocumentService, IGeneratedRepository>(binding, "/generated");
+                    break;
+                default: throw new ArgumentException("Unknown endpoint.", nameof(mode));
+            }
         });
         await app.StartAsync();
         return app;

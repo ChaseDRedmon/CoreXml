@@ -5,17 +5,19 @@ namespace System.Text.Xml.DocumentBenchmarks;
 
 internal static class Program
 {
-    private static readonly string[] Modes = ["stock"];
+    internal static readonly string[] Modes = ["stock", "reflection", "generated"];
 
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--measure", "1" or "2" or "3"] or ["--case", _, _, _, _])
+            return await TransportCost.RunAsync(args);
         if (args is not ["--verify", string directory] || Directory.Exists(directory) || File.Exists(directory))
         {
-            Console.Error.WriteLine("Use --verify <new-directory>.");
+            Console.Error.WriteLine("Use --verify <new-directory>, --measure 1|2|3 or --case MODE BINDING TRANSACTION BYTES.");
             return 2;
         }
         Directory.CreateDirectory(directory);
-        Console.WriteLine($"{RuntimeInformation.FrameworkDescription} CoreWCF {typeof(CoreWCF.BasicHttpBinding).Assembly.GetName().Version}");
+        Console.WriteLine($"{RuntimeInformation.FrameworkDescription} CoreWCF {typeof(global::CoreWCF.BasicHttpBinding).Assembly.GetName().Version}");
         using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(40) };
         foreach (string mode in Modes)
         {
@@ -30,7 +32,7 @@ internal static class Program
         foreach (string mode in Modes)
         {
             var docs = new Documents(1 << 20, 1);
-            await using var host = await DocumentService.StartAsync(docs, mtom: true, limit: 32768);
+            await using var host = await DocumentService.StartAsync(docs, mode, mtom: true, limit: 32768);
             var request = DocumentRequest.Create(new Uri(new Uri(host.Urls.Single()), mode), docs, submit: true, mtom: true);
             using var message = request.Message(chunked: false);
             using var response = await client.SendAsync(message);
@@ -46,7 +48,7 @@ internal static class Program
 
     private static async Task VerifyAsync(HttpClient client, string output, string mode, Documents docs, bool mtom, bool chunked)
     {
-        await using var host = await DocumentService.StartAsync(docs, mtom);
+        await using var host = await DocumentService.StartAsync(docs, mode, mtom);
         var endpoint = new Uri(new Uri(host.Urls.Single()), mode);
         foreach (bool submit in new[] { false, true })
         {

@@ -9,6 +9,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
+    <ProjectReference Include="../../src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
     <ProjectReference Include="../System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
   </ItemGroup>
 </Project>
