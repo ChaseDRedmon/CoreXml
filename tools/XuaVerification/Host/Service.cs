@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Xml.CoreWCF;
 using System.Text.Xml.Healthcare.Contracts.Carequality;
 using System.Text.Xml.Healthcare.Contracts.Tefca;
 using System.Xml.Linq;
@@ -40,13 +41,29 @@ public interface IStock
     Acknowledgement Read(Query message);
 }
 
+[ServiceContract(Namespace = Names.Application), XmlSerializerFormat]
+public interface IReflection
+{
+    [UseSystemTextXml]
+    [OperationContract(Action = Names.Read, ReplyAction = Names.Reply)]
+    Acknowledgement Read(Query message);
+}
+
+[ServiceContract(Namespace = Names.Application), XmlSerializerFormat]
+public interface IGenerated
+{
+    [UseSystemTextXml(typeof(CarequalityXmlContext))]
+    [OperationContract(Action = Names.Read, ReplyAction = Names.Reply)]
+    Acknowledgement Read(Query message);
+}
+
 public sealed class Observations
 {
     public int Calls;
     public string? Last;
 }
 
-public sealed class Service(IHttpContextAccessor accessor, Observations observed) : IStock
+public sealed class Service(IHttpContextAccessor accessor, Observations observed) : IStock, IReflection, IGenerated
 {
     public Acknowledgement Read(Query message)
     {

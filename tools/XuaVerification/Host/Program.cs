@@ -90,6 +90,8 @@ app.Use(async (http, next) =>
         new HttpTransportBindingElement { MaxReceivedMessageSize = Receiver.Maximum });
     services.AddService<Service>();
     services.AddServiceEndpoint<Service, IStock>(binding, "/stock");
+    services.AddServiceEndpoint<Service, IReflection>(binding, "/reflection");
+    services.AddServiceEndpoint<Service, IGenerated>(binding, "/generated");
 });
 
 await app.StartAsync();
@@ -103,7 +105,7 @@ try
     string body = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
     XNamespace soap = Receiver.Soap;
     XNamespace address = "http://www.w3.org/2005/08/addressing";
-    foreach (string mode in new[] { "stock" })
+    foreach (string mode in new[] { "stock", "reflection", "generated" })
     foreach (bool extra in new[] { false, true })
     foreach (string name in cases.Append("missing").Append("double"))
     {
