@@ -256,4 +256,19 @@ python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/d
 
 The script packs already built binaries into a local feed. It checks DLL paths and SHA-256 before restoring a separate consumer per SDK with an empty package cache and a source map restricted to local files. The generator belongs only in the analyzer directory. The four runtime assemblies in each output must match the selected framework assets. Each consumer compiles the shared `Cases/aot-gate.cs` source with package references, loads the CoreWCF behavior and runs the generated core, HTTP and MVC cases under the expected JIT runtime. This checks binding for CoreWCF. Use the separate CoreWCF solution for transport tests.
 
+The verifier also checks the CoreWCF package dependency groups, then restores
+two additional consumers per SDK from empty caches. A plain SDK application
+round-trips XML and binds the adapter. The other runs the existing CoreWCF sample
+server and stock WCF client over loopback and checks both the SOAP body and header.
+The verifier checks the dependency DLLs against their package hashes and verifies
+that the ASP.NET Core application gets WebUtilities from the shared framework.
+Keep the sample's System.ServiceModel dependencies in the local source as well.
+
+The offline consumer runs check package resolution. Run an audited restore separately
+with access to a current NuGet advisory feed.
+
+```sh
+dotnet restore System.Text.Xml.CoreWCF.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditMode=all
+```
+
 Keep the logs, feed and hash manifest. A failed attempt leaves them available for inspection. The Rust `verify-packages` checks, including the negative consumer diagnostics, and the self-contained trimmed and NativeAOT executions of `AotGate.csproj` are separate gates. No package is uploaded.

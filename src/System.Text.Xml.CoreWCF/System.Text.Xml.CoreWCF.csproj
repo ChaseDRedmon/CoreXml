@@ -15,8 +15,6 @@
     <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
     <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
     <Nullable>disable</Nullable>
-    <!-- CoreWCF 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10 (GHSA-6527-9fp8-r4x6, NU1902) and Microsoft.IdentityModel.Tokens 8.19.1 -> Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg, NU1903). These transitive dependencies are controlled by upstream CoreWCF, so audit warnings remain visible without failing restore/pack. Revisit when CoreWCF releases patched transitive versions. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
@@ -26,6 +24,11 @@
   <ItemGroup>
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
     <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
+    <!-- Carry the serviced minimums into the nupkg until the upstream graph supplies them.
+         GHSA-6527-9fp8-r4x6 and GHSA-jhxf-6qff-p2jg. -->
+    <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.15" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />

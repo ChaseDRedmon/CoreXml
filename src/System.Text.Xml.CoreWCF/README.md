@@ -18,6 +18,15 @@ native `System.Xml` library.
 - System.Text.Xml 0.1.0-preview.1
 - .NET 10 or .NET 11
 
+The adapter package requires Microsoft.AspNetCore.WebUtilities 2.3.15 and
+Microsoft.Bcl.Cryptography 10.0.16 for .NET 10 or 11.0.1 for .NET 11. These minimums
+address the affected CoreWCF 1.9.2 transitive dependencies in
+[GHSA-6527-9fp8-r4x6](https://github.com/advisories/GHSA-6527-9fp8-r4x6) and
+[GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg).
+ASP.NET Core applications can obtain WebUtilities from their shared framework.
+Keep that framework serviced and check the final application dependency graph
+if you manage package versions centrally.
+
 ## Opt-in
 
 The adapter is opted in per operation. There is no service registration: `[UseSystemTextXml]`
