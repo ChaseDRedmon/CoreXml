@@ -148,10 +148,18 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         try
         {
             int pending = 0;
+            // Stream-backed pipes can allocate a segment for each small size hint and
+            // issue one transport write per segment at flush. Request up to one bounded
+            // batch at its first write when we know the exact remaining representation.
+            // Filtered writes keep their entry-sized hints.
+            long left = keys is not null ? 0 : decompress ? XmlBytes : CompressedBytes;
+            int hint = (int)Math.Min(FlushSize, left);
             if (!decompress && Dictionary is { } dictionary && !dictionary.Header.IsEmpty)
             {
-                output.Write(dictionary.Header.Span);
                 pending = dictionary.Header.Length;
+                dictionary.Header.Span.CopyTo(output.GetSpan(Math.Max(pending, hint)));
+                output.Advance(pending);
+                hint = 0;
             }
 
             int count = keys?.Length ?? Count;
@@ -173,15 +181,16 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                     if (decoder is null)
                     {
                         written = Math.Min(capacity, source.Length);
-                        output.Write(source.Span[..written]);
+                        source.Span[..written].CopyTo(output.GetSpan(Math.Max(written, hint)));
+                        output.Advance(written);
                         source = source[written..];
                         complete = source.IsEmpty;
                     }
                     else
                     {
                         capacity = Math.Min(capacity, Math.Max(remaining, 1));
-                        OperationStatus status = decoder.Codec.Decompress(source.Span, output.GetSpan(capacity)[..capacity],
-                            out int consumed, out written);
+                        OperationStatus status = decoder.Codec.Decompress(source.Span,
+                            output.GetSpan(Math.Max(capacity, hint))[..capacity], out int consumed, out written);
                         source = source[consumed..];
                         remaining -= written;
                         complete = status == OperationStatus.Done;
@@ -191,16 +200,20 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                             throw new InvalidDataException("Unexpected stored frame length or status.");
                         output.Advance(written);
                     }
+                    hint = 0;
                     pending += written;
                     if (pending == FlushSize)
                     {
-                        await FlushAsync(output, cancellationToken).ConfigureAwait(false);
+                        CheckFlush(await output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
+                        left = Math.Max(0, left - pending);
+                        hint = (int)Math.Min(FlushSize, left);
                         pending = 0;
                     }
                 }
                 while (!complete);
             }
-            if (pending != 0) await FlushAsync(output, cancellationToken).ConfigureAwait(false);
+            if (pending != 0)
+                CheckFlush(await output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
         }
         finally
         {
@@ -208,9 +221,8 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         }
     }
 
-    private static async ValueTask FlushAsync(PipeWriter output, CancellationToken cancellationToken)
+    private static void CheckFlush(FlushResult result, CancellationToken cancellationToken)
     {
-        FlushResult result = await output.FlushAsync(cancellationToken).ConfigureAwait(false);
         if (result.IsCanceled) throw new OperationCanceledException(cancellationToken);
         if (result.IsCompleted) throw new IOException("The response body stopped accepting bytes.");
     }

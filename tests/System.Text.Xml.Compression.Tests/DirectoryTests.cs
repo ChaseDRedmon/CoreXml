@@ -114,6 +114,30 @@ public sealed class DirectoryTests
         Assert.Equal(0, sink.Total);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Full_directory_hints_use_the_remaining_representation_only(bool dictionary)
+    {
+        byte[] sample = "<Entry>an individual item</Entry>"u8.ToArray();
+        using var builder = new ZstdXmlDirectoryBuilder<int>("<Directory>"u8, "</Directory>"u8,
+            dictionary ? ZstdXmlDictionary.ForHttp(sample) : null);
+        for (int i = 0; i < 9000; ++i) builder.Add(i, sample);
+        using var store = builder.Build(1);
+
+        var decoded = new Counter { CheckRemaining = store.XmlBytes };
+        await store.WriteDecompressedAsync(decoded);
+        Assert.Equal(store.XmlBytes, decoded.Total);
+
+        var compressed = new Counter { CheckRemaining = store.CompressedBytes };
+        await store.WriteConcatenatedFramesAsync(compressed);
+        Assert.Equal(store.CompressedBytes, compressed.Total);
+
+        var filtered = new Counter();
+        await store.WriteDecompressedAsync(filtered, new int[] { 1, 2 });
+        Assert.InRange(filtered.MaxHint, 1, sample.Length);
+    }
+
     [Fact]
     public async Task Large_frames_flush_in_bounded_chunks_and_decode_exactly()
     {
@@ -335,6 +359,8 @@ public sealed class DirectoryTests
         private readonly byte[] _buffer = new byte[64 * 1024];
         private int _pending;
         internal int MaxBatch { get; private set; }
+        internal long? CheckRemaining { get; init; }
+        internal int MaxHint { get; private set; }
         internal long Total { get; private set; }
         internal FlushResult Result { get; set; }
         public override void Advance(int bytes)
@@ -351,8 +377,14 @@ public sealed class DirectoryTests
             _pending = 0;
             return ValueTask.FromResult(Result);
         }
-        public override Memory<byte> GetMemory(int sizeHint = 0) => _buffer;
-        public override Span<byte> GetSpan(int sizeHint = 0) => _buffer;
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            if (CheckRemaining is long length && _pending == 0)
+                Assert.Equal((int)Math.Min(64 * 1024, length - Total), sizeHint);
+            MaxHint = Math.Max(MaxHint, sizeHint);
+            return _buffer;
+        }
+        public override Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
     }
 }
 
