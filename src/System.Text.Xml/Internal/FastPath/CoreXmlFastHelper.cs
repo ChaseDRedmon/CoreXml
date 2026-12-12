@@ -1,10 +1,10 @@
-using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Xml.Internal.Reader;
 
 namespace System.Text.Xml.Internal;
 
@@ -251,7 +251,7 @@ public static class CoreXmlFastHelper
         ValidateScalarAttributes(reader);
         if (targetType == typeof(byte[]) && reader.CanReadBinaryContent)
         {
-            return ReadElementBase64Core(reader);
+            return Base64Accumulator.ReadElement(reader);
         }
         return Scalar.Parse(reader.ReadElementContentAsString(), targetType);
     }
@@ -261,39 +261,9 @@ public static class CoreXmlFastHelper
         ValidateScalarAttributes(reader);
         if (reader.CanReadBinaryContent)
         {
-            return ReadElementBase64Core(reader);
+            return Base64Accumulator.ReadElement(reader);
         }
         return Convert.FromBase64String(reader.ReadElementContentAsString());
-    }
-
-    private static byte[] ReadElementBase64Core(CoreXmlReader reader)
-    {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
-        int total = 0;
-        try
-        {
-            while (true)
-            {
-                if (buffer.Length - total < 4096)
-                {
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
-                    buffer.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-                int read = reader.ReadElementContentAsBase64(buffer, total, buffer.Length - total);
-                if (read == 0) break;
-                total += read;
-            }
-            if (total == 0) return [];
-            byte[] result = new byte[total];
-            buffer.AsSpan(0, total).CopyTo(result);
-            return result;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
     }
 
     /// <summary>Reads the text body of an element with <c>[XmlText] byte[]</c> (attributes already inspected; positioned on element start).</summary>
@@ -305,8 +275,7 @@ public static class CoreXmlFastHelper
 
         if (reader.CanReadBinaryContent)
         {
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
-            int total = 0;
+            Base64Accumulator buffer = default;
             try
             {
                 while (reader.NodeType != CoreXmlNodeType.EndElement)
@@ -320,33 +289,18 @@ public static class CoreXmlFastHelper
                     }
                     if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                     {
-                        while (true)
-                        {
-                            if (buffer.Length - total < 4096)
-                            {
-                                byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
-                                buffer.AsSpan(0, total).CopyTo(grown);
-                                ArrayPool<byte>.Shared.Return(buffer);
-                                buffer = grown;
-                            }
-                            int read = reader.ReadContentAsBase64(buffer, total, buffer.Length - total);
-                            if (read == 0) break;
-                            total += read;
-                        }
+                        buffer.ReadContent(reader);
                         continue;
                     }
                     if (!reader.Read())
                         ThrowError(reader, "Unexpected end of XML.");
                 }
                 reader.ReadEndElement();
-                if (total == 0) return [];
-                byte[] result = new byte[total];
-                buffer.AsSpan(0, total).CopyTo(result);
-                return result;
+                return buffer.ToArray();
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                buffer.Dispose();
             }
         }
 
