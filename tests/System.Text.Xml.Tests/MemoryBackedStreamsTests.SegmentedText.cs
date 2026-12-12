@@ -100,6 +100,45 @@ public sealed partial class MemoryBackedStreamsTests
     }
 
     [Theory]
+    [InlineData(4096 + 1)]
+    [InlineData(4096 + 32768 - 1)]
+    [InlineData(4096 + 32768)]
+    [InlineData(4096 + 32768 * 17 + 27)]
+    public async Task Interrupted_ascii_pages_promote_only_the_prefix_before_unicode(int prefixSize)
+    {
+        string prefix = new('a', prefixSize);
+        string suffix = new('b', 33000);
+        string wire = $"<StreamReadEnvelope><Label>{prefix}<!--split-->𐐀&amp;é{suffix}</Label>" +
+            "<Active>true</Active></StreamReadEnvelope>";
+        var reader = SegmentedTextPipe(wire, 4093);
+        try
+        {
+            var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(reader);
+            Assert.NotNull(result);
+            Assert.Equal(prefix + "𐐀&é" + suffix, result.Label);
+            Assert.True(result.Active);
+        }
+        finally { await reader.CompleteAsync(); }
+    }
+
+    [Fact]
+    public async Task Interrupted_ascii_values_release_their_suffix_after_each_member()
+    {
+        string large = new('v', 97000);
+        var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
+        await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes($"<StreamReadItem><Name>{large}"));
+        var result = Serializer.DeserializeAsync<StreamReadItem>(pipe.Reader, StreamingReadContext.Default);
+        Assert.False(result.IsCompleted);
+        await pipe.Writer.WriteAsync("</Name><Sku>42</Sku></StreamReadItem>"u8.ToArray());
+        await pipe.Writer.CompleteAsync();
+        var item = await result;
+        Assert.NotNull(item);
+        Assert.Equal(large, item.Name);
+        Assert.Equal(42, item.Sku);
+        await pipe.Reader.CompleteAsync();
+    }
+
+    [Theory]
     [InlineData("TQ==", "M")]
     [InlineData("TWE=", "Ma")]
     public async Task Normalization_preserves_base64_padding_before_trailing_space(string tail, string text)

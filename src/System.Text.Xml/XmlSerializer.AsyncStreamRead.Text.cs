@@ -160,7 +160,7 @@ public static partial class XmlSerializer
             private const int FirstSize = 4096;
             private const int PageSize = 32768;
             private char[]? _first;
-            private char[][]? _pages;
+            private Array[]? _pages;
             private int _count;
             public int Length { get; private set; }
 
@@ -168,6 +168,15 @@ public static partial class XmlSerializer
             {
                 while (!bytes.IsEmpty)
                 {
+                    if (Length >= FirstSize)
+                    {
+                        int copied = AppendAscii(bytes);
+                        if (copied != 0)
+                        {
+                            bytes = bytes[copied..];
+                            continue;
+                        }
+                    }
                     Span<char> target = Tail();
                     OperationStatus status = Utf8.ToUtf16(bytes, target, out int used, out int written, replaceInvalidSequences: false);
                     if (status is not (OperationStatus.Done or OperationStatus.DestinationTooSmall))
@@ -194,6 +203,38 @@ public static partial class XmlSerializer
                 Length = checked(Length + 1);
             }
 
+            // Keep an interrupted ASCII page in bytes. Promote only when a
+            // later chunk introduces a non-ASCII scalar into the same page.
+            private int AppendAscii(ReadOnlySpan<byte> bytes)
+            {
+                int page = (Length - FirstSize) / PageSize;
+                if (page < _count && _pages![page] is char[]) return 0;
+                int offset = (Length - FirstSize) % PageSize;
+                int count = Math.Min(bytes.Length, PageSize - offset);
+                if (!Ascii.IsValid(bytes[..count])) return 0;
+                if (page == _count)
+                {
+                    EnsureDirectory();
+                    _pages![page] = ArrayPool<byte>.Shared.Rent(PageSize);
+                    _count++;
+                }
+                bytes[..count].CopyTo(((byte[])_pages![page]).AsSpan(offset));
+                Length = checked(Length + count);
+                return count;
+            }
+
+            private void EnsureDirectory()
+            {
+                if (_pages is not null && _count < _pages.Length) return;
+                Array[] next = ArrayPool<Array>.Shared.Rent(Math.Max(4, _count * 2));
+                if (_pages is not null)
+                {
+                    _pages.AsSpan(0, _count).CopyTo(next);
+                    ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
+                }
+                _pages = next;
+            }
+
             private Span<char> Tail()
             {
                 if (Length < FirstSize)
@@ -204,22 +245,26 @@ public static partial class XmlSerializer
 
                 int page = (Length - FirstSize) / PageSize;
                 int offset = (Length - FirstSize) % PageSize;
-                if (page >= _count)
+                if (page == _count)
                 {
-                    if (_pages is null || _count == _pages.Length)
-                    {
-                        char[][] next = ArrayPool<char[]>.Shared.Rent(Math.Max(4, _count * 2));
-                        if (_pages is not null)
-                        {
-                            _pages.AsSpan(0, _count).CopyTo(next);
-                            ArrayPool<char[]>.Shared.Return(_pages, clearArray: true);
-                        }
-                        _pages = next;
-                    }
-                    _pages[page] = ArrayPool<char>.Shared.Rent(PageSize);
+                    EnsureDirectory();
+                    _pages![page] = ArrayPool<char>.Shared.Rent(PageSize);
                     _count++;
                 }
-                return _pages![page].AsSpan(offset, PageSize - offset);
+                else if (_pages![page] is byte[] ascii)
+                {
+                    char[] chars = ArrayPool<char>.Shared.Rent(PageSize);
+                    _pages[page] = chars;
+                    try { Widen(ascii.AsSpan(0, offset), chars); }
+                    finally { ArrayPool<byte>.Shared.Return(ascii, clearArray: true); }
+                }
+                return ((char[])_pages![page]).AsSpan(offset, PageSize - offset);
+            }
+
+            private static void Widen(ReadOnlySpan<byte> ascii, Span<char> target)
+            {
+                if (Ascii.ToUtf16(ascii, target, out _) != OperationStatus.Done)
+                    ThrowHelper.ThrowFormatException("Invalid ASCII in XML text.");
             }
 
             internal string Extract(int start)
@@ -230,12 +275,13 @@ public static partial class XmlSerializer
                     int pos = state.Start;
                     while (!output.IsEmpty)
                     {
-                        ReadOnlySpan<char> page = pos < FirstSize
-                            ? state.Buffer._first.AsSpan(pos, FirstSize - pos)
-                            : state.Buffer._pages![(pos - FirstSize) / PageSize]
-                                .AsSpan((pos - FirstSize) % PageSize, PageSize - (pos - FirstSize) % PageSize);
-                        int copy = Math.Min(page.Length, output.Length);
-                        page[..copy].CopyTo(output);
+                        Array page = pos < FirstSize
+                            ? state.Buffer._first!
+                            : state.Buffer._pages![(pos - FirstSize) / PageSize];
+                        int offset = pos < FirstSize ? pos : (pos - FirstSize) % PageSize;
+                        int copy = Math.Min((pos < FirstSize ? FirstSize : PageSize) - offset, output.Length);
+                        if (page is byte[] ascii) Widen(ascii.AsSpan(offset, copy), output);
+                        else ((char[])page).AsSpan(offset, copy).CopyTo(output);
                         output = output[copy..];
                         pos += copy;
                     }
@@ -251,16 +297,17 @@ public static partial class XmlSerializer
             {
                 while (_count > keep)
                 {
-                    char[] page = _pages![--_count];
+                    Array page = _pages![--_count];
                     _pages[_count] = null!;
-                    ArrayPool<char>.Shared.Return(page, clearArray: true);
+                    if (page is byte[] ascii) ArrayPool<byte>.Shared.Return(ascii, clearArray: true);
+                    else ArrayPool<char>.Shared.Return((char[])page, clearArray: true);
                 }
             }
 
             public void Dispose()
             {
                 ReturnPages(0);
-                if (_pages is not null) ArrayPool<char[]>.Shared.Return(_pages, clearArray: true);
+                if (_pages is not null) ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
                 if (_first is not null) ArrayPool<char>.Shared.Return(_first, clearArray: true);
                 this = default;
             }
