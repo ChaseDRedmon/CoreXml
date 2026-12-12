@@ -141,7 +141,7 @@ They exclude compiled binaries and raw EventPipe streams. Detailed tab-separated
 assembly and capture digests, and process samples are retained. Run `python3 -I -B verify.py`
 from this directory with Python 3.11+ and GNU patch. It rebuilds both probe variants in temporary
 directories, verifies source and sample manifests, checks commit pairing and process order, and
-recomputes all 17 CSVs using the same analyzers as the runs. It does not require the original machine.
+recomputes all 18 CSVs using the same analyzers as the runs. It does not require the original machine.
 
 | Candidate | Change | Evidence |
 | --- | --- | --- |
@@ -182,3 +182,40 @@ Use the unmodified `run.sh` and `report.py` here for the shorter paired run, or
 earlier baseline above, the final candidate and CPU 2 as in the encoding guide.
 The focused final regression included 6,228 passing checks across core, HTTP and MVC in
 Debug and Release on both frameworks, followed by separate builds.
+
+## Follow-up for final text with trailing markup
+
+A comment or processing instruction can come between the final text and the closing
+tag. See [XML 1.0 comments](https://www.w3.org/TR/xml/#sec-comments) and
+[processing instructions](https://www.w3.org/TR/xml/#sec-pi).
+On the first text token of at least 4,096 bytes the binder can now look up to 512
+already available bytes ahead for this pattern. A separate cursor does this without
+requesting more data or skipping validation. The XML reader still processes the
+original markup and checks quotas. Additional text, CDATA, or an incomplete suffix
+keeps the incremental path.
+
+[Pressure results](pressure-tail.csv) and [inputs](pressure-tail.json) compare
+`60ebf6599c8205aaee908c49e53b952fdbfd59bf` (#644) with
+`a45912ef3d61b1928762cb85e74afcbc296af79a` using the same `pressure.sh` and
+`pressure.py` commands above. The `partial` workload puts `<!--end-->` immediately
+before the end tag of a 1 MiB value. Each side has four processes per row, 5,120
+measured warm operations, one logical CPU and a 64 MiB managed heap limit.
+
+| Runtime | Binder | First large read, B | Warm B/op | Warm µs/op | Gen 2 count | GC pause µs/op |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10.0.8 | Reflection | 3,148,928 → 2,097,616 | 2,098,170 → 2,098,066 | 708.5 → 593.0 | 542 → 501 | 29.1 → 33.3 |
+| 10.0.8 | Generated | 3,148,928 → 2,097,616 | 2,098,139 → 2,098,074 | 668.0 → 569.3 | 527 → 499 | 29.9 → 34.9 |
+| 11.0.1 | Reflection | 3,148,920 → 2,097,608 | 2,098,098 → 2,098,051 | 567.0 → 477.8 | 500 → 474 | 32.2 → 28.0 |
+| 11.0.1 | Generated | 3,149,928 → 2,097,608 | 2,098,125 → 2,098,062 | 560.0 → 450.5 | 499 → 486 | 34.2 → 26.8 |
+
+The first large read avoids about 1 MiB of page rentals. Warm allocation ranges
+overlap in each pair. On .NET 10 the measured GC pause time increased despite
+the decrease in Gen 2 collections. The plain, escaped and Kestrel controls do
+not contain this suffix. Their variation is in the same CSV. For example,
+.NET 11 generated Kestrel Gen 2 counts rose from 1,265 to 1,347 and warm time
+from 1,442 to 1,588 µs/op. See the [separate GC trace study](gc/README.md)
+for why Gen 2 counts rose in the earlier #640 to #644 Kestrel comparison.
+
+The follow-up passed 6,312 focused checks for core, HTTP and MVC across both
+configurations and runtimes, then four separate builds. Run `python3 -I -B verify.py`
+here to recalculate all 18 reports. The GC trace study has its own replay command.

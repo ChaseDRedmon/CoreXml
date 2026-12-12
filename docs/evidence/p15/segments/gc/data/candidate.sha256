@@ -1,0 +1,8 @@
+4ca622dc2207a856e47143b83afe0a63225a3c5545706e72a3b3b01105820aac  build/bin/Control/release_net10.0/Control.dll
+79a6d269f792cbfde6fd56ecee360f905d2a5b5716fd468a92f6c0964a99ffa9  build/bin/Control/release_net10.0/WebProbe.dll
+261bf0e87f001031bcd57aab552d0e7018423b30300c5c8119bce4f4901f82ba  build/bin/Control/release_net10.0/System.Text.Xml.dll
+b63c33717b704384ad21663bb39bef84b933b0947096160c26cd54e0df9f6d9f  build/bin/Control/release_net10.0/System.Text.Xml.AspNetCore.dll
+9428d9a0c6d71b3aa2469cfab1dff44f2fd8c9e7284a3242345f7a8b18087f0c  build/bin/Control/release_net11.0/Control.dll
+ec74de2e60eaafb2f56c76ae8cebc1315051164a130f0431b2c2d1a7c33cc4cf  build/bin/Control/release_net11.0/WebProbe.dll
+2369596d9f4f9a7933345e0899cfd85840160e8b703aa3498d2712a72d0c0c5f  build/bin/Control/release_net11.0/System.Text.Xml.dll
+53c5a0ada384966f1183d500a462978eaa29bcc6a6d803e3498ce698e1781cd8  build/bin/Control/release_net11.0/System.Text.Xml.AspNetCore.dll
