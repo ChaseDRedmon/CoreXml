@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text.Xml.Serialization;
 
 namespace System.Text.Xml.Compression;
@@ -124,6 +125,8 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
 
     // One suspension at the transport boundary. A stack of awaiting write,
     // flush and publish helpers allocated three continuations per stalled chunk.
+    // Reuse the suspended state across backpressured chunks. Each ValueTask has one consumer.
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     private async ValueTask<FlushResult> TransferAsync(ReadOnlyMemory<byte> source, Transfer operation, CancellationToken cancellationToken)
     {
         CheckActive();

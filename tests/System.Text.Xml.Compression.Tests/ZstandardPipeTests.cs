@@ -27,6 +27,40 @@ public sealed class ZstandardPipeTests
     }
 
     [Fact]
+    public async Task Independent_backpressured_pipes_reuse_awaitables_without_crossing_frames()
+    {
+        await Task.WhenAll(Enumerable.Range(1, 8).Select(RoundTripAsync)).WaitAsync(Timeout);
+
+        static async Task RoundTripAsync(int id)
+        {
+            using var deadline = new CancellationTokenSource(Timeout);
+            Pipe pipe = new(new PipeOptions(pauseWriterThreshold: 1024, resumeWriterThreshold: 512,
+                useSynchronizationContext: false));
+            await using var writer = new ZstandardPipeWriter(pipe.Writer, leaveOpen: false, flushThreshold: 2048);
+            using var reader = new ZstandardPipeReader(pipe.Reader, leaveOpen: false);
+            var random = new Random(id);
+            byte[] input = new byte[33_000 + id];
+            for (int i = 0; i < 8; i++)
+            {
+                if (i != 0)
+                {
+                    pipe.Reset();
+                    reader.Reset(pipe.Reader);
+                    writer.Reset(pipe.Writer);
+                }
+                random.NextBytes(input);
+                Task<byte[]> output = DrainAsync(reader);
+                Assert.False(output.IsCompleted);
+                FlushResult result = await writer.WriteAsync(input, deadline.Token);
+                Assert.False(result.IsCanceled || result.IsCompleted);
+                await writer.CompleteAsync();
+                Assert.Equal(input, await output);
+                await reader.CompleteAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task Partial_consumption_and_examined_end_keep_unconsumed_segments_alive()
     {
         byte[] payload = Bytes(120_000);

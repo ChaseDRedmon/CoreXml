@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO.Compression;
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml.Compression;
 
@@ -91,6 +92,8 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
     }
 
     /// <inheritdoc/>
+    // Reuse the suspended state across backpressured chunks. Each ValueTask has one consumer.
+    [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
     public override async ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
     {
         CheckReadable();
