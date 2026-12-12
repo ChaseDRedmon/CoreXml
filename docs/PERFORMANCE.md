@@ -38,6 +38,8 @@ Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.p
 
 ## P11 FHIR R4 directory conversion over Kestrel (#535)
 
+[The compatibility run](evidence/p11/fhir/directory/README.md) measures both the original fixtures and the expanded search results from [#647](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647). On the corrected 500-entry XML input the bridge used 73,310 B/request against 4,515,690 for the object pipeline. In reverse it used 53,039 against 4,779,670. The table below preserves the earlier workload.
+
 The [ASP.NET Core directory bridge](../src/System.Text.Xml.Json.AspNetCore) streams the supported XML and JSON profile through request and response pipes. The comparison route materializes the same synthetic Bundle with System.Text.Xml and System.Text.Json. On .NET 10.0.8 Release at `a2e797a`, one HTTP/2 request at a time, the direct route allocated **91–99% fewer managed bytes** across the four workloads. These are process-wide medians including the client.
 
 | Entries | Input → output | B/request, objects → direct | Requests/s, objects → direct | p95 ms, objects → direct |
