@@ -176,3 +176,55 @@ and [SOAP 1.2](https://www.w3.org/TR/soap12-part1/#soapenv) subset.
 
 Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~SoapInputTests`
 to check the HTTP fault codes and reader and writer boundaries.
+
+## Contract differences to check before opting in
+
+CoreWCF exports the service metadata. The adapter changes the request and reply
+formatter. For the XML serializer, annotate the exported DTOs with
+`System.Xml.Serialization` attributes as well as the corresponding
+`System.Text.Xml.Serialization` attributes. Compare the actual WSDL and the
+emitted XML. Matching names alone do not guarantee a compatible null policy.
+
+| Case | CoreWCF 1.9.2 stock XML formatter | This adapter |
+| --- | --- | --- |
+| Null string parameter, result or string message header in the tested contracts | Omits the part. | Emits an explicit empty element with `xsi:nil="true"`. |
+| Null `int?` parameter or result | Emits `xsi:nil="true"`. | Same, with `nillable="true"` in the schema. |
+| Omitted earlier string with a later count | Accepted. | Accepted. An absent part takes its default value. |
+| Reordered parameters or an unknown extra part inside a wrapped operation | Accepted by the tested formatter. | Rejected before dispatch. Use the declared sequence, qualified names and namespaces. |
+
+The exported string parameter and result in this example allow omission
+(`minOccurs="0"`) and disallow nil. The global header declaration also disallows
+nil. The adapter's explicit nil form **fails XSD validation for these
+declarations**. The [XSD rule](https://www.w3.org/TR/xmlschema-1/#cvc-elt)
+applies even if the receiver accepts nil. Use stock formatting for operations
+that require omission, or design and validate a nillable contract before
+deploying both peers. An empty string, an absent part and explicit nil can
+produce different application values. The older stock WCF client tests also
+cover a separate empty-element mapping. The adapter retains its established
+explicit-nil behavior for existing consumers.
+
+### Typed faults and metadata
+
+CoreWCF's [fault formatter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Description/XmlSerializerOperationBehavior.cs#L119-L176)
+still owns `FaultException<TDetail>`. For a declared `[FaultContract]`, use
+`[DataContract]` and `[DataMember]` for the default detail formatter.
+With `[XmlSerializerFormat(SupportFaults = true)]`, use the
+[platform XML serializer](https://learn.microsoft.com/en-us/dotnet/api/system.servicemodel.xmlserializerformatattribute.supportfaults)
+attributes. An STX-only attribute cannot change a typed fault or the exported
+schema. The fault contract can specify the detail root name and namespace.
+A typed application fault is independent of a malformed request.
+
+### Binary sessions
+
+The bridge retains up to 2,048 distinct name and namespace atoms in a shared
+process cache. Uncached names can still travel literally. The
+[binary encoder](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/BinaryMessageEncoderFactory.cs#L866-L925)
+manages per-session keys separately. `MaxSessionSize` limits the byte budget
+for new table entries, including their length prefixes. The tested sender
+falls back to literal names as the budget runs out. Use a matching,
+stateful encoder at each end. The binary message tests exercise buffered
+encoding and decoding only. They do not cover Net.TCP framing or negotiation.
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter "FullyQualifiedName~SoapBoundaryTests|FullyQualifiedName~BinarySessionTests"`
+for both HTTP SOAP versions, the published WSDL, null wire forms, typed faults,
+body ordering, binary sessions and cache saturation.
