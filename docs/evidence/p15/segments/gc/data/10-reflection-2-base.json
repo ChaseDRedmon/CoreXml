@@ -1,0 +1,195 @@
+{
+  "EventsLost": 0,
+  "AllocationTicks": 1930,
+  "Collections": 264,
+  "Reasons": [
+    {
+      "Depth": 2,
+      "Reason": 4,
+      "Name": "AllocLarge",
+      "Kind": "NonConcurrentGC",
+      "Count": 1
+    },
+    {
+      "Depth": 2,
+      "Reason": 4,
+      "Name": "AllocLarge",
+      "Kind": "BackgroundGC",
+      "Count": 257
+    },
+    {
+      "Depth": 1,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "NonConcurrentGC",
+      "Count": 1
+    },
+    {
+      "Depth": 0,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "NonConcurrentGC",
+      "Count": 3
+    },
+    {
+      "Depth": 1,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "ForegroundGC",
+      "Count": 1
+    },
+    {
+      "Depth": 0,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "ForegroundGC",
+      "Count": 1
+    }
+  ],
+  "History": {
+    "Budget": {
+      "Count": 264,
+      "Min": 0,
+      "P25": 5636488,
+      "Median": 7345616,
+      "P75": 9187776,
+      "Max": 22749160
+    },
+    "Before": {
+      "Count": 264,
+      "Min": 3210792,
+      "P25": 23658120,
+      "Median": 27852408,
+      "P75": 32046696,
+      "Max": 42532416
+    },
+    "After": {
+      "Count": 264,
+      "Min": 3210792,
+      "P25": 19463832,
+      "Median": 23658120,
+      "P75": 25755264,
+      "Max": 34143840
+    },
+    "Live": {
+      "Count": 264,
+      "Min": 2097104,
+      "P25": 10846440,
+      "Median": 11108608,
+      "P75": 12943552,
+      "Max": 21594168
+    },
+    "Fragmentation": {
+      "Count": 264,
+      "Min": 228976,
+      "P25": 8617520,
+      "Median": 12287448,
+      "P75": 14515720,
+      "Max": 22773168
+    }
+  },
+  "HeapStats": {
+    "Loh": {
+      "Count": 264,
+      "Min": 3210792,
+      "P25": 19463832,
+      "Median": 23658120,
+      "P75": 25755264,
+      "Max": 34143840
+    },
+    "Promoted": {
+      "Count": 264,
+      "Min": 0,
+      "P25": 10846280,
+      "Median": 11108608,
+      "P75": 11370640,
+      "Max": 15302832
+    }
+  },
+  "LargeTicks": [
+    {
+      "Type": "System.String",
+      "Bytes": 2097144,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Extract",
+      "Count": 959
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097112,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Extract",
+      "Count": 401
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097120,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Extract",
+      "Count": 177
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 262200,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 3
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 131128,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 3
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097112,
+      "Site": "(no serializer frame)",
+      "Count": 2
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 524344,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 2
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1113632,
+      "Site": "(no serializer frame)",
+      "Count": 1
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097176,
+      "Site": "(no serializer frame)",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1048632,
+      "Site": "(no serializer frame)",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1048632,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1048608,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 524312,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1048600,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Append",
+      "Count": 1
+    }
+  ]
+}

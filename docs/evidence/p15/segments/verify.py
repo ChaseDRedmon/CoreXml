@@ -19,6 +19,7 @@ D = "e24b160982a16b379214ad04a1fa5086c554f7fd"
 E = "d1624d2cd976c8fc1f634ca7a8875905cca94f51"
 F = "2b54c18471e8510d94b36e6aeb7a8f225a319c77"
 CASES = {
+    "pressure-tail": ("60ebf6599c8205aaee908c49e53b952fdbfd59bf", "a45912ef3d61b1928762cb85e74afcbc296af79a"),
     "bounded": (BASE, B), "direct": (BASE, C), "compact": (BASE, D), "final": (BASE, F),
     "profile-c": (BASE, C), "profile-d": (BASE, D), "profile-f": (BASE, F),
     "pressure-d": (BASE, D), "pressure-f": (BASE, F),

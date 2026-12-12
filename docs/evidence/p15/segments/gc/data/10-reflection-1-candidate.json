@@ -1,0 +1,171 @@
+{
+  "EventsLost": 0,
+  "AllocationTicks": 1930,
+  "Collections": 346,
+  "Reasons": [
+    {
+      "Depth": 2,
+      "Reason": 4,
+      "Name": "AllocLarge",
+      "Kind": "NonConcurrentGC",
+      "Count": 1
+    },
+    {
+      "Depth": 2,
+      "Reason": 4,
+      "Name": "AllocLarge",
+      "Kind": "BackgroundGC",
+      "Count": 339
+    },
+    {
+      "Depth": 1,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "NonConcurrentGC",
+      "Count": 1
+    },
+    {
+      "Depth": 0,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "NonConcurrentGC",
+      "Count": 3
+    },
+    {
+      "Depth": 0,
+      "Reason": 0,
+      "Name": "AllocSmall",
+      "Kind": "ForegroundGC",
+      "Count": 1
+    },
+    {
+      "Depth": 0,
+      "Reason": 4,
+      "Name": "AllocLarge",
+      "Kind": "NonConcurrentGC",
+      "Count": 1
+    }
+  ],
+  "History": {
+    "Budget": {
+      "Count": 346,
+      "Min": 0,
+      "P25": 3145728,
+      "Median": 3145728,
+      "P75": 5760968,
+      "Max": 33373904
+    },
+    "Before": {
+      "Count": 346,
+      "Min": 3213864,
+      "P25": 15796784,
+      "Median": 19991072,
+      "P75": 24185360,
+      "Max": 49351088
+    },
+    "After": {
+      "Count": 346,
+      "Min": 3213864,
+      "P25": 11602496,
+      "Median": 15796784,
+      "P75": 19991072,
+      "Max": 32573936
+    },
+    "Live": {
+      "Count": 346,
+      "Min": 2097104,
+      "P25": 5341176,
+      "Median": 5341176,
+      "P75": 7438288,
+      "Max": 13729624
+    },
+    "Fragmentation": {
+      "Count": 346,
+      "Min": 1116760,
+      "P25": 6261320,
+      "Median": 8358496,
+      "P75": 12552752,
+      "Max": 27232760
+    }
+  },
+  "HeapStats": {
+    "Loh": {
+      "Count": 346,
+      "Min": 3213864,
+      "P25": 11602496,
+      "Median": 15796784,
+      "P75": 19991072,
+      "Max": 32573936
+    },
+    "Promoted": {
+      "Count": 346,
+      "Min": 0,
+      "P25": 5341176,
+      "Median": 5341176,
+      "P75": 7438288,
+      "Max": 9535400
+    }
+  },
+  "LargeTicks": [
+    {
+      "Type": "System.String",
+      "Bytes": 2097144,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Extract",
+      "Count": 765
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097112,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Extract",
+      "Count": 518
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097120,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer\u002BFrameTextBuffer.Extract",
+      "Count": 188
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097144,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer.ReadTextBlocks",
+      "Count": 34
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097112,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer.ReadTextBlocks",
+      "Count": 21
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097120,
+      "Site": "System.Text.Xml.XmlSerializer\u002BStreamingDeserializer.ReadTextBlocks",
+      "Count": 11
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097112,
+      "Site": "(no serializer frame)",
+      "Count": 2
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1116704,
+      "Site": "(no serializer frame)",
+      "Count": 1
+    },
+    {
+      "Type": "System.String",
+      "Bytes": 2097176,
+      "Site": "(no serializer frame)",
+      "Count": 1
+    },
+    {
+      "Type": "System.Byte[]",
+      "Bytes": 1048632,
+      "Site": "(no serializer frame)",
+      "Count": 1
+    }
+  ]
+}
