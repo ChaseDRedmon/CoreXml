@@ -142,7 +142,7 @@ public static partial class XmlSerializer
         private readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings = new(8);
         private readonly List<int> _nsScopeWatermarks = new(16);
         private readonly List<PendingAttrSlice> _pendingAttrs = new(8);
-        private readonly StringBuilder _textBuffer = new(64);
+        private FrameTextBuffer _textBuffer;
         private byte[] _tagScratch;
         private int _tagScratchLen;
         private int _pendingPrefixOff;
@@ -182,6 +182,7 @@ public static partial class XmlSerializer
                 _tagScratch = null!;
             }
             _base64.Dispose();
+            _textBuffer.Dispose();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -330,7 +331,7 @@ public static partial class XmlSerializer
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-        internal void ProcessToken(ref Utf8XmlReader reader)
+        internal void ProcessToken(ref Utf8XmlReader reader, in ReadOnlySequence<byte> buffer)
         {
             InReaderPhase = false;
             if (_charCount + (reader.BytesConsumed / 3) > _options.MaxCharactersInDocument)
@@ -385,7 +386,7 @@ public static partial class XmlSerializer
                 case XmlTokenType.Text:
                 case XmlTokenType.CData:
                 case XmlTokenType.Whitespace:
-                    HandleTextToken(ref reader, token);
+                    HandleTextToken(ref reader, token, in buffer);
                     break;
 
                 case XmlTokenType.Comment:

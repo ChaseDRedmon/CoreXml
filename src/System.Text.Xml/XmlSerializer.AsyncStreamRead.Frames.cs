@@ -346,7 +346,7 @@ public static partial class XmlSerializer
             }
         }
 
-        private void HandleTextToken(ref Utf8XmlReader reader, XmlTokenType token)
+        private void HandleTextToken(ref Utf8XmlReader reader, XmlTokenType token, in ReadOnlySequence<byte> buffer)
         {
             if (_depth == 0)
             {
@@ -419,22 +419,16 @@ public static partial class XmlSerializer
             if (top.CollectText)
             {
                 InReaderPhase = true;
-                string s = reader.GetString();
-                InReaderPhase = false;
-                if (!top.HasTextChunk)
-                {
-                    top.SingleText = s;
-                    top.HasTextChunk = true;
-                }
+                // A contiguous text token immediately followed by its closing
+                // tag is already the final string. All other chunks go directly
+                // into the reusable frame buffer without an intermediate string.
+                if (!top.HasTextChunk && buffer.IsSingleSegment &&
+                    buffer.FirstSpan[(int)reader.BytesConsumed..].StartsWith("</"u8))
+                    top.SingleText = reader.GetString();
                 else
-                {
-                    if (top.SingleText is not null)
-                    {
-                        _textBuffer.Append(top.SingleText);
-                        top.SingleText = null;
-                    }
-                    _textBuffer.Append(s);
-                }
+                    _textBuffer.Append(ref reader);
+                top.HasTextChunk = true;
+                InReaderPhase = false;
                 return;
             }
 
@@ -641,15 +635,7 @@ public static partial class XmlSerializer
             MarkSeen(ref frame, index);
         }
 
-        private string ExtractFrameText(in ReadFrame frame)
-        {
-            if (frame.SingleText is not null)
-                return frame.SingleText;
-            int len = _textBuffer.Length - frame.TextStart;
-            if (len <= 0) return string.Empty;
-            string result = _textBuffer.ToString(frame.TextStart, len);
-            _textBuffer.Length = frame.TextStart;
-            return result;
-        }
+        private string ExtractFrameText(in ReadFrame frame) =>
+            frame.SingleText ?? _textBuffer.Extract(frame.TextStart);
     }
 }

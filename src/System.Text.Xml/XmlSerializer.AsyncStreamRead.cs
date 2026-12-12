@@ -546,7 +546,7 @@ public static partial class XmlSerializer
         {
             while (tokenReader.Read())
             {
-                deserializer.ProcessToken(ref tokenReader);
+                deserializer.ProcessToken(ref tokenReader, in buffer);
             }
         }
         catch (Exception ex) when (deserializer.InReaderPhase && ex is FormatException or NotSupportedException or InvalidOperationException)
