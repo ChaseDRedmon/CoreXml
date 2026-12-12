@@ -54,3 +54,27 @@ python3 -I -B ticks.py "$NEW_PAIR" "$NEW_TRACES" "$NEW_PAIR/traces"
 - Each HTTP read pair covers 19,600 measured baseline calls and 22,050 candidate calls. Each core pair covers 4,200 and 7,000. The initial and final calls verify decoded values or exact bytes. A further 12 warmups precede 5 × 32 calls at 4 KiB, 3 warmups precede 5 × 3 at 1 MiB. Process-wide collection counts are summed over these intervals. Peak working set is a process high-water mark including setup. These short probes prioritize allocation and first-item behavior. For whole-service numbers use the end-to-end benchmarks.
 - `bounded-chunked` and core results use similarly sized items. `read-*` and `enumerate-*` deliberately include a large last item. The `size` field excludes the BOM and `wire_bytes` includes it. `decoder` bypasses binding and compares the decoded UTF-8 to expected bytes. Generated object rows pass the generated context and may use its metadata in the streaming binder.
 - To verify the committed raw timing data without building, run `python3 -I -B summary.py read data/read-pooled "$NEW_FILE"` and compare the output byte-for-byte with `data/read-pooled/summary.csv`. The same procedure applies to each pair with the corresponding mode.
+
+## HTTP writes and value-type attributes
+
+Issue #628 replaces whole-document string staging in `XmlContent` for normal reflection and source-generated writes. [RFC 7303 section 3.3](https://www.rfc-editor.org/rfc/rfc7303.html#section-3.3) governs the BOM. The strict encoder writes bounded chunks and finalizes only when serialization succeeds. A late error can leave a prefix. The [HTTP contract](../../../../src/System.Net.Http.Xml/README.md) includes the handwritten string-only context exception. The bounded adapter does not put a size limit on user models, individual attributes, converter output or the serializer's pending tags.
+
+All three pairs use `b070f45` (#596) as the baseline. Each phase covers 224 cases, 19,880 timed operations. The input model, expected encoded bytes and reusable destination stream are created outside the intervals. Each operation creates an `XmlContent`, copies it synchronously or asynchronously and checks length. The initial and final verification compare every byte. The 50-entry directory batch is 5 × 32 operations after 12 warmups. The 500-entry batch is 5 × 4 after 4 warmups. Both use the same synthetic fixture, including its existing ASCII content. Separate tests cover non-ASCII values, stateful encodings and split supplementary characters.
+
+1. [First incremental writer](data/write-first/summary.csv), `6eadbf6`. The [sampled stacks](data/write-first/traces/frames.csv) show 190 Boolean and 178 decimal allocations on matched candidate paths. Most were getter boxes under `ReflectionFastWrite.WriteAttributes`. Their 24- and 32-byte objects explain the 25,200 B increase across 450 additional entries for a non-UTF-8 directory. The generated context supplies metadata on this stream path.
+2. [Typed getters](data/write-typed/summary.csv), `b569cc8`. On JIT-capable runtimes a direct non-nullable scalar attribute getter can bind a typed writer once. The fast path checks the exact generated delegate shape. Custom computations, multicast delegates and unsupported shapes keep normal metadata dispatch. [Matched allocation samples](data/write-typed/traces/frames.csv) retained ten Boolean ticks, all in metadata discovery, and zero decimal ticks. These measurements do not establish AOT performance.
+3. [Recheck after integrating #636](data/write-merged/summary.csv), `50abc70`. All 224 candidate allocation medians matched the typed-getter experiment. Non-UTF-8 writes used fewer managed bytes in all 192 comparisons. UTF-8 used fewer in eight and the same in 24. Across the 192 non-UTF-8 cases the sum of process Gen 2 collection deltas was 700 before and zero after. The sum includes different sizes and batch lengths.
+
+### Representative .NET 11.0.1 writes
+
+| Path | Encoding | Size | B/op before | B/op after | µs before | µs after |
+|---|---|---|---:|---:|---:|---:|
+| Async generated | ISO-8859-1 | 50 entries | 173,352 | 1,024 | 229 | 364 |
+| Async generated | ISO-8859-1 | 500 entries | 1,724,344 | 1,024 | 2,227 | 3,526 |
+| Async reflection | ISO-8859-1 | 500 entries | 1,752,368 | 784 | 3,473 | 4,437 |
+| Sync generated | UTF-16BE | 500 entries | 1,724,168 | 1,008 | 4,112 | 4,755 |
+| Async generated | ISO-8859-1 | 1 MiB list | 2,097,800 | 1,040 | 1,093 | 325 |
+
+All 56 comparisons of 50 versus 500 entries had identical candidate allocations at both sizes for the same mode, encoding and runtime. This is a warm-pool result for those contracts. The cost varies with the workload. Across non-UTF-8 directory rows the median elapsed ratios were 1.58× for generated and 1.38× for reflection. Across the separate 4 KiB and 1 MiB list workloads they were 0.60× and 0.57× respectively.
+
+The [second trace pass](data/write-typed/traces/counts.csv) includes all 500-entry combinations plus the 1 MiB Latin-1 list. There were 5,211 allocation ticks in 64 baseline processes, 3,609 in 64 candidate processes, and no lost events. Of those, 3,095 and 1,520 respectively matched the `XmlContent` stack filter. The baseline had 1,440 sampled large objects on these stacks. The candidate had zero and the largest sampled object on a matched stack was 32,792 bytes. The probe still preallocates an entire comparison buffer outside measured writes. Use `write` in place of `read` in the reproduction commands above.
