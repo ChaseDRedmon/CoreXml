@@ -69,6 +69,31 @@ public sealed partial class MemoryBackedStreamsTests
     }
 
     [Fact]
+    public void Long_attribute_names_keep_all_pages_and_giant_keys_across_resume()
+    {
+        string[] names = [new string('x', 4096), new string('y', 4097), new string('z', 65537),
+            .. Enumerable.Range(0, 1024).Select(i => $"fieldKey{i}")];
+        string xml = "<r" + string.Concat(names.Select(x => $" {x}='v'"));
+        var options = new Utf8XmlReaderOptions { MaxNameLength = 70000, MaxAttributes = names.Length + 3 };
+        var reader = new Utf8XmlReader(Encoding.UTF8.GetBytes(xml), isFinalBlock: false,
+            state: new Utf8XmlReaderState(options));
+        while (reader.Read()) { }
+        Assert.Equal(xml.Length, reader.BytesConsumed);
+        var state = reader.CurrentState;
+        foreach (string name in new[] { names[0], names[1], names[2], names[3], names[512], names[^1] })
+            Assert.Equal("Duplicate attribute name.",
+                Assert.Throws<FormatException>(() => CountAttributes($" {name}='again'/>", state, false)).Message);
+        Assert.Equal(1, CountAttributes($" {names[2]}x='different'/>", state, false));
+
+        var first = new Utf8XmlReader(" firstbranch='x'"u8, isFinalBlock: false, state: state);
+        while (first.Read()) { }
+        Assert.Equal(1, CountAttributes(" otherbranch='y'/>", state, true));
+        var branch = first.CurrentState;
+        Assert.Throws<FormatException>(() => CountAttributes(" firstbranch='z'/>", branch, true));
+        Assert.Equal(1, CountAttributes(" firstbranch='v'/>", state, false));
+    }
+
+    [Fact]
     public void Failed_skip_restores_the_original_spilled_attribute_set()
     {
         string prefix = "<r" + string.Concat(Enumerable.Range(0, 30).Select(i => $" a{i}='x'"));

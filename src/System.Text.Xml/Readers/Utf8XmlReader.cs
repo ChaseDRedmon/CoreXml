@@ -305,7 +305,7 @@ public readonly struct Utf8XmlReaderState
         {
             if (_overflow is null) return this;
             AttributeNames copy = this;
-            // Owned arrays are immutable. A saved state must never see a later insertion.
+            // A saved state must never see a later insertion.
             copy._overflow = _overflow.Copy();
             return copy;
         }
@@ -317,15 +317,12 @@ public readonly struct Utf8XmlReaderState
         {
             private ulong[]? _short;
             private int _count;
-            private HashSet<byte[]>? _long;
+            private LongNames? _long;
 
             internal bool TryAdd(ReadOnlySpan<byte> name)
             {
                 if (name.Length > sizeof(ulong))
-                {
-                    _long ??= new HashSet<byte[]>(NameComparer.Instance);
-                    return _long.GetAlternateLookup<ReadOnlySpan<byte>>().Add(name);
-                }
+                    return (_long ??= new LongNames()).TryAdd(name);
 
                 ulong key = 0;
                 name.CopyTo(MemoryMarshal.AsBytes(new Span<ulong>(ref key)));
@@ -359,25 +356,85 @@ public readonly struct Utf8XmlReaderState
             internal NameIndex Copy() => new()
             {
                 _short = (ulong[]?)_short?.Clone(),
-                _long = _long is null ? null : new HashSet<byte[]>(_long, NameComparer.Instance),
+                _long = _long?.Copy(),
                 _count = _count
             };
         }
 
-        private sealed class NameComparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
+        // Store the actual bytes for collision checks. Offsets avoid allocating a
+        // separate array object for every attribute and keep each index slot at 8 B.
+        private sealed class LongNames
         {
-            internal static readonly NameComparer Instance = new();
+            private const int PageSize = 4096;
+            [StructLayout(LayoutKind.Sequential)]
+            private readonly record struct Slot(int Page, ushort Start, ushort Length);
+            private readonly List<byte[]> _pages;
+            private Slot[] _slots;
+            private int _used;
+            private int _count;
 
-            public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
-            public bool Equals(ReadOnlySpan<byte> alternate, byte[] other) => alternate.SequenceEqual(other);
-            public byte[] Create(ReadOnlySpan<byte> alternate) => alternate.ToArray();
-            public int GetHashCode(byte[] obj) => GetHashCode(obj.AsSpan());
+            internal LongNames()
+            {
+                _slots = new Slot[16];
+                _pages = [];
+            }
 
-            public int GetHashCode(ReadOnlySpan<byte> alternate)
+            private LongNames(LongNames source)
+            {
+                _slots = (Slot[])source._slots.Clone();
+                _count = source._count;
+                _pages = new List<byte[]>(source._pages);
+                _used = source._used;
+                // Only the tail can still be appended to. Earlier pages are immutable.
+                if (_pages.Count != 0 && _used < _pages[^1].Length)
+                    _pages[^1] = (byte[])_pages[^1].Clone();
+            }
+
+            internal LongNames Copy() => new(this);
+
+            internal bool TryAdd(ReadOnlySpan<byte> name)
+            {
+                int index = Find(_slots, name);
+                if (_slots[index].Page != 0) return false;
+                if (_count >= _slots.Length - (_slots.Length >> 2))
+                {
+                    var next = new Slot[checked(_slots.Length * 2)];
+                    foreach (Slot slot in _slots)
+                        if (slot.Page != 0) next[Find(next, Bytes(slot))] = slot;
+                    _slots = next;
+                    index = Find(next, name);
+                }
+
+                if (_pages.Count == 0 || name.Length > _pages[^1].Length - _used)
+                {
+                    int size = Math.Min(PageSize, 256 << Math.Min(4, _pages.Count));
+                    _pages.Add(new byte[Math.Max(size, name.Length)]);
+                    _used = 0;
+                }
+                name.CopyTo(_pages[^1].AsSpan(_used));
+                // Page numbers are one-based. A name larger than a normal page
+                // owns its entire array, even when the name exceeds ushort.MaxValue.
+                _slots[index] = new Slot(_pages.Count, (ushort)_used, name.Length > PageSize ? (ushort)0 : (ushort)name.Length);
+                _used += name.Length;
+                _count++;
+                return true;
+            }
+
+            private ReadOnlySpan<byte> Bytes(Slot slot)
+            {
+                byte[] page = _pages[slot.Page - 1];
+                return slot.Length == 0 ? page : page.AsSpan(slot.Start, slot.Length);
+            }
+
+            private int Find(Slot[] slots, ReadOnlySpan<byte> name)
             {
                 var hash = new HashCode();
-                hash.AddBytes(alternate);
-                return hash.ToHashCode();
+                hash.AddBytes(name);
+                int mask = slots.Length - 1;
+                int i = hash.ToHashCode() & mask;
+                while (slots[i].Page != 0 && !Bytes(slots[i]).SequenceEqual(name))
+                    i = (i + 1) & mask;
+                return i;
             }
         }
     }
