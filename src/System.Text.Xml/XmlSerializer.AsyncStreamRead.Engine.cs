@@ -80,6 +80,7 @@ public static partial class XmlSerializer
             Collection,
             Dictionary,
             DictionaryEntry,
+            CapturedElement,
             Skip
         }
 
@@ -156,6 +157,7 @@ public static partial class XmlSerializer
         private bool _rootCompleted;
         private object? _rootResult;
         private long _charCount;
+        private long _namespaceBudget;
         private StreamingBase64Decoder _base64;
 
         internal bool InReaderPhase { get; private set; }
@@ -172,6 +174,7 @@ public static partial class XmlSerializer
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;
+            _namespaceBudget = options.MaxCharactersInDocument;
             _utf16Mode = utf16Mode;
             _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
         }
@@ -487,6 +490,10 @@ public static partial class XmlSerializer
             int parentIdx = _depth - 1;
             switch (_frames[parentIdx].Kind)
             {
+                case FrameKind.CapturedElement:
+                    AppendCapturedStart((Nodes.XmlElementNode.Builder)_frames[parentIdx].Instance!, root: false);
+                    break;
+
                 case FrameKind.Scalar:
                     ThrowHelper.ThrowXmlProcessingException("A scalar element cannot contain child elements.");
                     break;
@@ -611,13 +618,10 @@ public static partial class XmlSerializer
                     return;
                 }
 
-                if (p.Converter is not null)
-                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
-
                 StreamingReadPlan? childPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
                 PushElementFrame(p.PropertyType, childPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
                     isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
-                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8);
+                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, memberConverter: p.Converter);
                 return;
             }
 

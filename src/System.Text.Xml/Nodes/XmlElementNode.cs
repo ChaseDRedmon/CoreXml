@@ -1,0 +1,240 @@
+using System.Text.Xml.Serialization;
+
+namespace System.Text.Xml.Nodes;
+
+/// <summary>An owned snapshot of a mapped XML element, including its ordered mixed content.</summary>
+/// <remarks>
+/// Declare a property of this type with the element's mapped name and namespace.
+/// The snapshot retains strings independently of the reader. Text and CDATA share
+/// the same representation. Comments and processing instructions are omitted.
+/// </remarks>
+[XmlConverter(typeof(XmlElementNodeConverter))]
+public sealed class XmlElementNode
+{
+    private const string Xmlns = "http://www.w3.org/2000/xmlns/";
+    private enum Kind : byte { Start, Attribute, Text, End }
+    private readonly record struct Part(Kind Kind, string Prefix, string Name, string Namespace, string Value);
+
+    private readonly List<Part> _parts = [];
+    private int _depth;
+
+    private XmlElementNode() { }
+
+    /// <summary>The local name of the captured element.</summary>
+    public string LocalName => _parts[0].Name;
+
+    /// <summary>The namespace URI of the captured element.</summary>
+    public string NamespaceUri => _parts[0].Namespace;
+
+    /// <summary>The original prefix, or the empty string for an unprefixed name.</summary>
+    public string Prefix => _parts[0].Prefix;
+
+    /// <summary>Writes the entire subtree through normal escaped XML writer operations.</summary>
+    public void WriteTo(CoreXmlWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStartElement(Prefix, LocalName, NamespaceUri);
+        WriteContent(writer);
+        writer.WriteEndElement();
+    }
+
+    internal void WriteStart(CoreXmlWriter writer, string name, string ns, int depth, XmlSerializerOptions options)
+    {
+        if (!string.Equals(LocalName, name, options.PropertyNameCaseInsensitive
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
+            !string.Equals(NamespaceUri, ns, StringComparison.Ordinal))
+            ThrowHelper.ThrowXmlProcessingException("The captured element does not match the mapped XML member.");
+        if (_depth > options.MaxDepth - depth)
+            ThrowHelper.ThrowXmlProcessingException("The captured element exceeds the XML depth limit.");
+        writer.WriteStartElement(Prefix, LocalName, NamespaceUri);
+    }
+
+    internal void WriteContent(CoreXmlWriter writer)
+    {
+        for (int i = 0; i < ContentCount; i++)
+            if (WriteMarkupOrGetText(writer, i) is { } text) writer.WriteString(text);
+    }
+
+    // The surrounding serializer owns the root start and end. Give streaming
+    // writers the text separately so large values can use the normal chunker.
+    internal int ContentCount => _parts.Count - 2;
+
+    internal string? WriteMarkupOrGetText(CoreXmlWriter writer, int index)
+    {
+        Part part = _parts[index + 1];
+        switch (part.Kind)
+        {
+            case Kind.Start:
+                writer.WriteStartElement(part.Prefix, part.Name, part.Namespace);
+                break;
+            case Kind.Attribute:
+                writer.WriteAttributeString(part.Prefix, part.Name, part.Namespace, part.Value);
+                break;
+            case Kind.Text:
+                return part.Value;
+            case Kind.End:
+                writer.WriteEndElement();
+                break;
+        }
+        return null;
+    }
+
+    // Store events in one owned sequence. No node holds a reference to a
+    // reader, transport, namespace stack or pooled buffer.
+    internal sealed class Builder(int maxDepth, long characterLimit)
+    {
+        private readonly XmlElementNode _element = new();
+        // In a streaming read each active namespace binding owns one UTF-8 array.
+        // Decode it once, even if many descendant names reuse a long URI.
+        private Dictionary<byte[], string>? _uris;
+        private long _remaining = characterLimit;
+        private int _depth;
+
+        private void Add(Part part)
+        {
+            _remaining -= (long)part.Prefix.Length + part.Name.Length + part.Value.Length;
+            if (_remaining < 0) ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the character limit.");
+            _element._parts.Add(part);
+        }
+
+        internal string DecodeUri(byte[] utf8)
+        {
+            if (utf8.Length == 0) return string.Empty;
+            _uris ??= [];
+            if (!_uris.TryGetValue(utf8, out string? uri))
+                _uris.Add(utf8, uri = Encoding.UTF8.GetString(utf8));
+            return uri;
+        }
+
+        internal void Start(string prefix, string local, string ns)
+        {
+            if (++_depth > maxDepth) ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the depth limit.");
+            _element._depth = Math.Max(_depth, _element._depth);
+            Add(new Part(Kind.Start, prefix, local, ns, ""));
+        }
+
+        internal static void ChargeBinding(ref long remaining, int prefixLength, int uriLength)
+        {
+            remaining -= 1L + prefixLength + uriLength;
+            if (remaining < 0)
+                ThrowHelper.ThrowXmlProcessingException("Captured namespace bindings exceed the document character limit.");
+        }
+
+        internal void RootBindings(IDictionary<string, string> scope)
+        {
+            // QName values are opaque. Even a prefix unused by any name in
+            // this subtree can be needed to interpret application data.
+            foreach ((string prefix, string uri) in scope)
+            {
+                if (prefix is "xml" or "xmlns") continue;
+                Declaration(prefix, uri);
+            }
+            if (!scope.ContainsKey(string.Empty)) Declaration("", "");
+        }
+
+        internal void Declaration(string prefix, string uri)
+        {
+            if (prefix.Length == 0) Attribute("", "xmlns", Xmlns, uri);
+            else Attribute("xmlns", prefix, Xmlns, uri);
+        }
+
+        internal void Attribute(string prefix, string local, string ns, string value) =>
+            Add(new Part(Kind.Attribute, prefix, local, ns, value));
+
+        internal void Text(string value)
+        {
+            if (value.Length != 0) Add(new Part(Kind.Text, "", "", "", value));
+        }
+
+        internal bool End()
+        {
+            Add(new Part(Kind.End, "", "", "", ""));
+            return --_depth == 0;
+        }
+
+        internal XmlElementNode Finish() => _element;
+    }
+}
+
+/// <summary>Reads and writes the ordered contents of an owned <see cref="XmlElementNode"/> member.</summary>
+public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
+{
+    /// <summary>Reads exactly one element at the current position, advancing past its end.</summary>
+    public override XmlElementNode Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(options);
+        long? namespaceBudget = options.MaxCharactersInDocument;
+        return ReadSnapshot(reader, options, ref namespaceBudget);
+    }
+
+    internal static XmlElementNode ReadSnapshot(CoreXmlReader reader, XmlSerializerOptions options, ref long? namespaceBudget)
+    {
+        long remaining = namespaceBudget ?? throw new NotSupportedException(
+            "An ordered subtree cannot be captured during structural union classifier replay.");
+        if (reader.NodeType != CoreXmlNodeType.Element)
+            ThrowHelper.ThrowXmlProcessingException("Expected an XML element.");
+        var builder = new XmlElementNode.Builder(options.MaxDepth - reader.Depth, options.MaxCharactersInDocument);
+        bool root = true;
+        while (true)
+        {
+            bool complete = false;
+            switch (reader.NodeType)
+            {
+                case CoreXmlNodeType.Element:
+                    builder.Start(reader.Prefix, reader.LocalName, reader.NamespaceURI);
+                    if (root)
+                    {
+                        var scope = reader.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml);
+                        foreach ((string prefix, string uri) in scope)
+                            if (prefix is not ("xml" or "xmlns") && uri.Length != 0)
+                                XmlElementNode.Builder.ChargeBinding(ref remaining, prefix.Length, uri.Length);
+                        namespaceBudget = remaining;
+                        builder.RootBindings(scope);
+                    }
+                    if (reader.MoveToFirstAttribute())
+                    {
+                        do
+                        {
+                            if (root && string.Equals(reader.NamespaceURI, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+                                continue;
+                            builder.Attribute(reader.Prefix, reader.LocalName, reader.NamespaceURI, reader.Value);
+                        }
+                        while (reader.MoveToNextAttribute());
+                        reader.MoveToElement();
+                    }
+                    if (reader.IsEmptyElement) complete = builder.End();
+                    root = false;
+                    break;
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    builder.Text(reader.Value);
+                    break;
+                case CoreXmlNodeType.EndElement:
+                    complete = builder.End();
+                    break;
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
+                    break;
+                default:
+                    ThrowHelper.ThrowXmlProcessingException("Unsupported node in captured XML.");
+                    break;
+            }
+            bool next = reader.Read();
+            XmlSerializer.ThrowIfReaderFailed(reader);
+            if (complete) return builder.Finish();
+            if (!next) ThrowHelper.ThrowXmlProcessingException("Unexpected end of captured XML.");
+        }
+    }
+
+    /// <summary>Writes attributes and children into the already started mapped element.</summary>
+    public override void Write(CoreXmlWriter writer, XmlElementNode value, XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
+        value.WriteContent(writer);
+    }
+}
