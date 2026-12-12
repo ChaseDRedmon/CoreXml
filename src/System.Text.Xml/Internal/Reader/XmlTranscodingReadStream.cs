@@ -12,8 +12,11 @@ internal sealed class XmlTranscodingReadStream : Stream
     internal static readonly UnicodeEncoding Utf16Le = new(false, false, true);
     internal static readonly UnicodeEncoding Utf16Be = new(true, false, true);
 
-    private readonly Stream _source;
-    private readonly bool _explicitEndian;
+    [ThreadStatic]
+    private static XmlTranscodingReadStream? t_spare;
+
+    private Stream _source;
+    private bool _explicitEndian;
     private Encoding _encoding;
     private Decoder? _decoder;
     private byte[]? _input;
@@ -36,6 +39,25 @@ internal sealed class XmlTranscodingReadStream : Stream
         _explicitEndian = explicitEndian;
     }
 
+    // Internal readers dispose a lease exactly once, after the last awaited
+    // read. Directly constructed streams keep their normal disposal lifetime.
+    private bool PoolOnDispose { get; init; }
+
+    internal static XmlTranscodingReadStream Borrow(Stream source, Encoding encoding,
+        bool transport = false, bool explicitEndian = false)
+    {
+        if (t_spare is not { } stream)
+            return new XmlTranscodingReadStream(source, encoding, transport, explicitEndian) { PoolOnDispose = true };
+
+        t_spare = null;
+        stream._encoding = StrictDecoder(encoding);
+        stream._source = source;
+        stream.IsTransport = transport;
+        stream._explicitEndian = explicitEndian;
+        stream._disposed = false;
+        return stream;
+    }
+
     private static Encoding StrictDecoder(Encoding encoding)
     {
         switch (encoding.CodePage)
@@ -54,7 +76,7 @@ internal sealed class XmlTranscodingReadStream : Stream
         }
     }
 
-    internal bool IsTransport { get; }
+    internal bool IsTransport { get; private set; }
 
     internal static Encoding Windows1252 => CodePage.Strict;
 
@@ -187,16 +209,25 @@ internal sealed class XmlTranscodingReadStream : Stream
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && !_disposed)
+        if (!disposing || _disposed)
         {
-            _disposed = true;
-            _output = default;
-            if (_input is not null) ArrayPool<byte>.Shared.Return(_input, clearArray: true);
-            if (_chars is not null) ArrayPool<char>.Shared.Return(_chars, clearArray: true);
-            if (_encoded is not null) ArrayPool<byte>.Shared.Return(_encoded, clearArray: true);
-            _input = _encoded = null;
-            _chars = null;
+            base.Dispose(disposing);
+            return;
         }
+
+        _disposed = true;
+        _output = default;
+        if (_input is not null) ArrayPool<byte>.Shared.Return(_input, clearArray: true);
+        if (_chars is not null) ArrayPool<char>.Shared.Return(_chars, clearArray: true);
+        if (_encoded is not null) ArrayPool<byte>.Shared.Return(_encoded, clearArray: true);
+        _input = _encoded = null;
+        _chars = null;
+        _source = Stream.Null;
+        _encoding = s_utf8;
+        _decoder = null;
+        _offset = _start = _end = 0;
+        _initialized = _eof = _complete = false;
         base.Dispose(disposing);
+        if (PoolOnDispose) t_spare ??= this;
     }
 }

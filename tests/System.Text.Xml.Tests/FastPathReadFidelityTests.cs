@@ -41,6 +41,57 @@ public sealed class FastPathReadFidelityTests
 {
     private static byte[] Utf(string s) => Encoding.UTF8.GetBytes(s);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(4095)]
+    public void LiteralText_MatchesXmlReaderAcrossScanBoundaries(int prefixLength)
+    {
+        string prefix = new('x', prefixLength);
+        var ctx = new FidelityTxtContext(new XmlSerializerOptions());
+        foreach (string suffix in new[]
+        {
+            " ~\u007F", "]", "]]", "]]&gt;", "]]\r\n>", "]&amp;\r", "René", "漢字", "😀",
+            "\t\né", "&amp;]]", "]]<!--gap-->&gt;", "<![CDATA[é\r\n]]>end"
+        })
+        {
+            string xml = $"<FidelityTxt>{prefix}{suffix}</FidelityTxt>";
+            using var reference = XmlReader.Create(new System.IO.StringReader(xml));
+            reference.MoveToContent();
+            string expected = reference.ReadElementContentAsString();
+            byte[] bytes = Utf(xml);
+            Assert.True(ctx.TryDeserialize(typeof(FidelityTxt), bytes, out var fast));
+            Assert.Equal(expected, Assert.IsType<FidelityTxt>(fast).T);
+            Assert.Equal(expected, S.Deserialize<FidelityTxt>(bytes)!.T);
+        }
+    }
+
+    [Theory]
+    [InlineData("5D5D3E")] // ]]>
+    [InlineData("26616D703B5D5D3E")]
+    [InlineData("0D5D5D3E")]
+    [InlineData("01")]
+    [InlineData("80")]
+    [InlineData("C3")]
+    [InlineData("C0AF")]
+    [InlineData("EDA080")]
+    [InlineData("EFBFBE")]
+    public void LiteralText_RejectsForbiddenSequencesAfterAscii(string hex)
+    {
+        var ctx = new FidelityTxtContext(new XmlSerializerOptions());
+        foreach (int length in new[] { 0, 15, 31, 63, 4095 })
+        {
+            byte[] bytes = [.. Utf("<FidelityTxt>"), .. Utf(new string('x', length)),
+                .. Convert.FromHexString(hex), .. Utf("</FidelityTxt>")];
+            Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), bytes, out _));
+        }
+    }
+
     [Fact]
     public void NoSpaceSelfClosingItem_ReadsLike_TheSpacedForm()
     {

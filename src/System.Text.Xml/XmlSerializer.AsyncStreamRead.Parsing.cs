@@ -7,7 +7,7 @@ namespace System.Text.Xml;
 
 public static partial class XmlSerializer
 {
-    private sealed partial class StreamingDeserializer
+    private partial struct StreamingDeserializer
     {
         private struct StreamingBase64Decoder
         {
@@ -240,7 +240,7 @@ public static partial class XmlSerializer
             return IsXmlWhitespaceOrEmpty(reader.GetString());
         }
 
-        private XmlTypeInfo ResolveStreamingDiscriminator(XmlTypeInfo polyInfo, string token, string elemNs)
+        private readonly XmlTypeInfo ResolveStreamingDiscriminator(XmlTypeInfo polyInfo, string token, string elemNs)
         {
             if (token.Length == 0 || polyInfo.DerivedTypes is null)
                 ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
@@ -283,7 +283,7 @@ public static partial class XmlSerializer
             return null!;
         }
 
-        private bool MatchesStreamingExpandedDiscriminator(string token, XmlExpandedName target, string elemNs)
+        private readonly bool MatchesStreamingExpandedDiscriminator(string token, XmlExpandedName target, string elemNs)
         {
             if (token.Length == 0) return false;
             string local = token;
@@ -309,7 +309,7 @@ public static partial class XmlSerializer
                     string.Equals(ns, elemNs, StringComparison.Ordinal));
         }
 
-        private string? TryLookupNamespace(string prefix)
+        private readonly string? TryLookupNamespace(string prefix)
         {
             if (string.Equals(prefix, "xml", StringComparison.Ordinal))
                 return XmlNamespace;
@@ -322,7 +322,7 @@ public static partial class XmlSerializer
             return null;
         }
 
-        private void ValidateSimpleAttributes(bool allowKey, bool allowNil)
+        private readonly void ValidateSimpleAttributes(bool allowKey, bool allowNil)
         {
             ReadOnlySpan<byte> scratch = _tagScratch;
             for (int i = 0; i < _pendingAttrs.Count; i++)
@@ -346,7 +346,7 @@ public static partial class XmlSerializer
             }
         }
 
-        private void ValidateAttributesAndPrefixes(ReadOnlySpan<byte> scratch)
+        private readonly void ValidateAttributesAndPrefixes(ReadOnlySpan<byte> scratch)
         {
             int count = _pendingAttrs.Count;
             if (count == 1)
@@ -379,7 +379,7 @@ public static partial class XmlSerializer
             }
         }
 
-        private bool TryFindAttributeUtf8(ReadOnlySpan<byte> localNameUtf8, ReadOnlySpan<byte> nsUriUtf8, out ReadOnlySpan<byte> valueUtf8)
+        private readonly bool TryFindAttributeUtf8(ReadOnlySpan<byte> localNameUtf8, ReadOnlySpan<byte> nsUriUtf8, out ReadOnlySpan<byte> valueUtf8)
         {
             ReadOnlySpan<byte> scratch = _tagScratch;
             for (int i = 0; i < _pendingAttrs.Count; i++)
@@ -403,7 +403,7 @@ public static partial class XmlSerializer
             return false;
         }
 
-        private byte[] ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        private readonly byte[] ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
         {
             if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
                 return s_xmlNamespaceUtf8;
@@ -417,7 +417,7 @@ public static partial class XmlSerializer
             return [];
         }
 
-        private byte[] ResolveAttributeNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        private readonly byte[] ResolveAttributeNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
         {
             if (prefixUtf8.IsEmpty) return [];
             if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
@@ -433,10 +433,10 @@ public static partial class XmlSerializer
             return [];
         }
 
-        private string FormatPendingFullName() =>
+        private readonly string FormatPendingFullName() =>
             Encoding.UTF8.GetString(_tagScratch, 0, PendingLocalOffset + _pendingLocalLen);
 
-        private string FormatAttrFullName(PendingAttrSlice attr)
+        private readonly string FormatAttrFullName(PendingAttrSlice attr)
         {
             string local = Encoding.UTF8.GetString(_tagScratch, attr.LocalOff, attr.LocalLen);
             if (attr.PrefixLen == 0) return local;
