@@ -94,8 +94,18 @@ public sealed partial class XmlSerializerGenerator
 
             if (t.SpecialType == SpecialType.System_String)
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, ")
-                    .Append(attrName).Append(", __a_").Append(p.Name).AppendLine(");");
+                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
+                if (IsXmlLanguage(coreAssembly, p))
+                {
+                    b.Append("{ global::System.Text.Xml.Internal.FastWriteValidation.Validate(__a_").Append(p.Name).Append("); ");
+                    b.Append("w.WriteAttributeString(\"xml\", \"lang\", ").Append(Literal(ReservedXmlNamespace))
+                        .Append(", __a_").Append(p.Name).AppendLine("); }");
+                }
+                else
+                {
+                    b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, ")
+                        .Append(attrName).Append(", __a_").Append(p.Name).AppendLine(");");
+                }
                 if (isRequired)
                 {
                     b.Append("else global::System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
@@ -204,7 +214,8 @@ public sealed partial class XmlSerializerGenerator
         var type = p.Type;
         var unwrapped = UnwrapNullable(coreAssembly, type);
         bool nullableVal = IsNullableValueType(type);
-        string ignoreNullArg = neverIgnore ? "false" : "ignoreNull";
+        bool omitNull = GetIgnoreCondition(coreAssembly, p) == 3;
+        string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
 
         // Scalar element
         if (unwrapped.SpecialType == SpecialType.System_String)
@@ -232,6 +243,11 @@ public sealed partial class XmlSerializerGenerator
             b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
             b.Append("__WriteCore_").Append(FastMethodName(namedModel)).Append("(w, __m").Append(suffix).AppendLine(", ignoreNull, ignoreDefault);");
             b.AppendLine("w.WriteEndElement();");
+            if (omitNull)
+            {
+                b.AppendLine("}");
+                return;
+            }
             b.Append(neverIgnore ? "} else global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteNilElement(w, " : "} else if (!ignoreNull) global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteNilElement(w, ")
                 .Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
             return;
@@ -309,6 +325,11 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
+            if (omitNull)
+            {
+                b.AppendLine("}");
+                return;
+            }
             b.Append(neverIgnore ? "} else global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteNilElement(w, " : "} else if (!ignoreNull) global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteNilElement(w, ")
                 .Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
         }
