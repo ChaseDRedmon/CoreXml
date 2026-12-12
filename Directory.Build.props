@@ -10,6 +10,7 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!-- Shared pre-release package metadata; pack-time -p:Version=... still overrides. -->
     <Version Condition="'$(Version)' == ''">0.1.0-preview.1</Version>
+    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Json' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Json.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Json.Benchmarks'">true</_EnableSolutionAnalyzers>
     <Authors>Chase Redmon</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/ChaseDRedmon/System.Text.Xml</PackageProjectUrl>
