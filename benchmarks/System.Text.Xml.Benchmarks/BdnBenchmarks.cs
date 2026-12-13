@@ -249,7 +249,7 @@ public abstract class SerializerBench<T> where T : class
         using var input = new StringReader(xml);
         using var reader = XmlReader.Create(input, settings);
         var value = (T)_native.Deserialize(reader)!;
-        if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+        if (!BclDocument.IsComplete(reader))
             throw new InvalidOperationException("Native string reader did not complete the document.");
         return value;
     }
@@ -266,7 +266,7 @@ public abstract class SerializerBench<T> where T : class
     {
         using var reader = XmlReader.Create(stream, settings);
         var value = (T)_native.Deserialize(reader)!;
-        if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+        if (!BclDocument.IsComplete(reader))
             throw new InvalidOperationException("Native reader did not complete the document.");
         return value;
     }

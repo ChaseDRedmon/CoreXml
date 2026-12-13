@@ -15,7 +15,6 @@ import time
 
 bench = Path(__file__).resolve().parent
 repo = bench.parent.parent
-exe = bench / "bin/Release/net10.0/System.Text.Xml.Benchmarks.dll"
 profile = "process-fresh-incremental-token-read-v1"
 fixtures = {
     40000: (4320037, 240003, "a27d68f4e6b79f4dcabea31bae5cae5cba4e165ef719d7d19c16a617c3a6bd33",
@@ -83,7 +82,9 @@ def observe(command, sample, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new evidence directory outside checkout")
+    parser.add_argument("--framework", choices=("net10.0", "net11.0"), default="net10.0")
     args = parser.parse_args()
+    exe = bench / "bin/Release" / args.framework / "System.Text.Xml.Benchmarks.dll"
     if sys.platform != "linux" or not hasattr(os, "wait4"):
         parser.error("Linux wait4 is required.")
     output = args.output.resolve()
@@ -102,7 +103,7 @@ def main():
     files = [exe, exe.parent / "System.Text.Xml.dll", exe.with_suffix(".deps.json"),
              exe.with_suffix(".runtimeconfig.json"),
              repo / "src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll"]
-    generated = bench / "obj/generated/Release"
+    generated = bench / "obj" / ("generated" if args.framework == "net10.0" else "generated-net11.0") / "Release"
     sources = sorted(generated.rglob("*.cs"))
     if not sources:
         raise SystemExit("Build Release with generated sources before measuring.")
@@ -116,7 +117,7 @@ def main():
         shutil.copyfile(path, destination)
         if sha(destination) != pins[str(path)]:
             raise SystemExit("Archive identity mismatch: " + str(path))
-    write_json(output / "run.json", {"profile": profile, "head": head, "tree": tree, "clean": True,
+    write_json(output / "run.json", {"profile": profile, "head": head, "tree": tree, "clean": True, "targetFramework": args.framework,
         "cwd": str(repo), "launchesPerRouteSize": 3, "buildAndSourcePins": pins,
         "sdk": subprocess.check_output([dotnet, "--version"], cwd=repo, text=True).strip(),
         "dotnet": dotnet, "runtimeSettings": settings, "affinity": sorted(os.sched_getaffinity(0)),
@@ -150,6 +151,8 @@ def main():
             sample.mkdir()
             result = observe([dotnet, str(exe), "--token-peak", str(items), route, str(wire)], sample, env)
             row = json.loads((sample / "stdout.json").read_bytes())
+            if not row["Framework"].startswith(f".NET {args.framework[3:]}."):
+                raise SystemExit(f"Unexpected child runtime for {args.framework} in {sample}")
             if (row["Profile"] != profile or row["ProcessId"] != result["pid"] or result["pid"] in pids or
                 row["Route"] != route or row["Items"] != items or row["WireBytes"] != length or row["Events"] != events or
                 row["ExpectedWireSha256"].lower() != digest or row["ExpectedEventSha256"].lower() != event_digest or

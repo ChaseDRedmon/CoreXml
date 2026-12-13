@@ -1,9 +1,10 @@
 **/bin/
 **/obj/
+BenchmarkDotNet.Artifacts/
+/benchmarks/System.Text.Xml.Benchmarks/.bdn/
 .vs/
 .idea/
 .serena/
 artifacts/
 corpus/
 /tools/stx-workflow/target/
-BenchmarkDotNet.Artifacts/
