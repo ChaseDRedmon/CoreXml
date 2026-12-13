@@ -71,6 +71,7 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 [XmlSerializable(typeof(Iti38AdhocQueryResponse))]
 [XmlSerializable(typeof(EbXmlResponseOption))]
 [XmlSerializable(typeof(EbXmlAdhocQuery))]
+[XmlSerializable(typeof(EbXmlSlotList))]
 [XmlSerializable(typeof(EbXmlSlot))]
 [XmlSerializable(typeof(EbXmlValueList))]
 [XmlSerializable(typeof(EbXmlRegistryObjectList))]
