@@ -227,6 +227,7 @@ namespace System.Text.Xml.CoreWCF
                 DefaultIgnoreCondition = serializerContext?.Options.DefaultIgnoreCondition ?? default,
                 IgnoreNullValues = serializerContext?.Options.IgnoreNullValues ?? false,
             };
+            ApplyReadLimits(options, serializerContext);
             options.MakeReadOnly();
             return options;
         }
@@ -248,7 +249,9 @@ namespace System.Text.Xml.CoreWCF
                 {
                     rebuilt = rebuilt.WithCollectionItem(p.CollectionItemName, p.CollectionItemNamespace);
                 }
-                return rebuilt;
+                // A namespace override changes the wrapper only. Preserve the
+                // converter selected by the original member contract.
+                return p.Converter is null ? rebuilt : rebuilt.WithConverter(p.Converter);
             }).ToList();
 
             // Map each original member instance to its rebuilt counterpart so creator
@@ -282,6 +285,11 @@ namespace System.Text.Xml.CoreWCF
             {
                 rebuiltBase = new XmlTypeInfo(info.Type, outRootName, info.CreateObject, properties, outNamespace,
                     info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling);
+            }
+
+            if (info.Converter is not null)
+            {
+                rebuiltBase = rebuiltBase.WithConverter(info.Converter);
             }
 
             if (info.DerivedTypes is { Count: > 0 } derived)

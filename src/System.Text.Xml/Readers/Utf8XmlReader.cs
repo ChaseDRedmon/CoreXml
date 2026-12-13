@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -21,16 +22,21 @@ public enum XmlTokenType : byte
     Whitespace = 9,
 }
 
-/// <summary>Immutable configuration options for <see cref="Utf8XmlReader"/>.</summary>
-internal enum Utf16DeclarationMode : byte
+internal enum ByteDeclarationMode : byte
 {
     None = 0,
     BomUtf16Le = 1,
     BomUtf16Be = 2,
     BomlessUtf16Le = 3,
-    BomlessUtf16Be = 4
+    BomlessUtf16Be = 4,
+    Latin1,
+    Windows1252,
+    Utf8Document,
+    Utf8DocumentWithLegacy,
+    Transport
 }
 
+/// <summary>Immutable configuration options for <see cref="Utf8XmlReader"/>.</summary>
 public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
 {
     private readonly byte _edition;
@@ -83,7 +89,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     public bool SkipComments { get; init; }
     public bool SkipProcessingInstructions { get; init; }
     public bool SkipWhitespace { get; init; }
-    internal Utf16DeclarationMode Utf16Mode { get; init; }
+    internal ByteDeclarationMode DeclarationMode { get; init; }
 
     public bool Equals(Utf8XmlReaderOptions other) =>
         Edition == other.Edition &&
@@ -93,12 +99,12 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         SkipComments == other.SkipComments &&
         SkipProcessingInstructions == other.SkipProcessingInstructions &&
         SkipWhitespace == other.SkipWhitespace &&
-        Utf16Mode == other.Utf16Mode;
+        DeclarationMode == other.DeclarationMode;
 
     public override bool Equals(object? obj) => obj is Utf8XmlReaderOptions other && Equals(other);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Edition, MaxDepth, MaxNameLength, MaxAttributes, SkipComments, SkipProcessingInstructions, SkipWhitespace, Utf16Mode);
+        HashCode.Combine(Edition, MaxDepth, MaxNameLength, MaxAttributes, SkipComments, SkipProcessingInstructions, SkipWhitespace, DeclarationMode);
 
     public static bool operator ==(Utf8XmlReaderOptions left, Utf8XmlReaderOptions right) => left.Equals(right);
     public static bool operator !=(Utf8XmlReaderOptions left, Utf8XmlReaderOptions right) => !left.Equals(right);
@@ -116,7 +122,7 @@ public readonly struct Utf8XmlReaderState
     internal readonly int _depth;
     internal readonly int _attrCount;
     internal readonly InlineNameStack _elementStack;
-    internal readonly InlineNameStack _attributeNames;
+    internal readonly AttributeNames _attributeNames;
 
     public Utf8XmlReaderState(Utf8XmlReaderOptions options = default)
     {
@@ -136,7 +142,7 @@ public readonly struct Utf8XmlReaderState
         int depth,
         int attrCount,
         in InlineNameStack elementStack,
-        in InlineNameStack attributeNames)
+        in AttributeNames attributeNames)
     {
         _options = options;
         _phase = phase;
@@ -228,28 +234,6 @@ public readonly struct Utf8XmlReaderState
             }
         }
 
-        public readonly bool Contains(ReadOnlySpan<byte> name)
-        {
-            ReadOnlySpan<byte> buf = _bytes;
-            int offset = 0;
-            for (int i = 0; i < _inlineCount; i++)
-            {
-                int len = _lengths[i];
-                if (len == name.Length && buf.Slice(offset, len).SequenceEqual(name))
-                    return true;
-                offset += len;
-            }
-            if (_overflow is { Count: > 0 } ov)
-            {
-                for (int i = 0; i < ov.Count; i++)
-                {
-                    if (ov[i].AsSpan().SequenceEqual(name))
-                        return true;
-                }
-            }
-            return false;
-        }
-
         public byte[]? PopOverflowOrNull()
         {
             if (_overflow is { Count: > 0 } ov)
@@ -267,6 +251,49 @@ public readonly struct Utf8XmlReaderState
             return null;
         }
 
+        public readonly InlineNameStack CloneIfOverflow()
+        {
+            if (_overflow is null) return this;
+            InlineNameStack copy = this;
+            copy._overflow = new List<byte[]>(_overflow);
+            return copy;
+        }
+    }
+
+    // Attribute names need membership rather than element-stack ordering.
+    // Keep exactly the old inline budgets and allocate an index only on spill.
+    internal struct AttributeNames
+    {
+        private NameBytes256 _bytes;
+        private NameLengths24 _lengths;
+        private int _inlineCount;
+        private int _inlineBytesUsed;
+        private NameIndex? _overflow;
+
+        public bool TryAdd(ReadOnlySpan<byte> name)
+        {
+            ReadOnlySpan<byte> buf = _bytes;
+            int offset = 0;
+            for (int i = 0; i < _inlineCount; i++)
+            {
+                int len = _lengths[i];
+                if (len == name.Length && buf.Slice(offset, len).SequenceEqual(name))
+                    return false;
+                offset += len;
+            }
+
+            if (_overflow is null && _inlineCount < 24 && name.Length <= 255 && name.Length <= 256 - _inlineBytesUsed)
+            {
+                name.CopyTo(((Span<byte>)_bytes).Slice(_inlineBytesUsed, name.Length));
+                _lengths[_inlineCount++] = (byte)name.Length;
+                _inlineBytesUsed += name.Length;
+                return true;
+            }
+
+            _overflow ??= new NameIndex();
+            return _overflow.TryAdd(name);
+        }
+
         public void Clear()
         {
             _inlineCount = 0;
@@ -274,12 +301,149 @@ public readonly struct Utf8XmlReaderState
             _overflow = null;
         }
 
-        public readonly InlineNameStack CloneIfOverflow()
+        public readonly AttributeNames CloneIfOverflow()
         {
             if (_overflow is null) return this;
-            InlineNameStack copy = this;
-            copy._overflow = new List<byte[]>(_overflow);
+            AttributeNames copy = this;
+            // A saved state must never see a later insertion.
+            copy._overflow = _overflow.Copy();
             return copy;
+        }
+
+        // XML names cannot contain NUL. Up to eight UTF-8 bytes, padded
+        // with zeros, are therefore an exact key (zero is the empty slot).
+        // Avoid a byte[] and a full hash entry per common short name.
+        private sealed class NameIndex
+        {
+            private ulong[]? _short;
+            private int _count;
+            private LongNames? _long;
+
+            internal bool TryAdd(ReadOnlySpan<byte> name)
+            {
+                if (name.Length > sizeof(ulong))
+                    return (_long ??= new LongNames()).TryAdd(name);
+
+                ulong key = 0;
+                name.CopyTo(MemoryMarshal.AsBytes(new Span<ulong>(ref key)));
+                _short ??= new ulong[16];
+                int slot = Find(_short, key);
+                if (_short[slot] == key) return false;
+                if (_count >= _short.Length - (_short.Length >> 2))
+                {
+                    var next = new ulong[checked(_short.Length * 2)];
+                    foreach (ulong previous in _short)
+                        if (previous != 0) next[Find(next, previous)] = previous;
+                    _short = next;
+                    slot = Find(next, key);
+                }
+                _short[slot] = key;
+                _count++;
+                return true;
+            }
+
+            private static int Find(ulong[] table, ulong key)
+            {
+                // Mix both halves with a process-randomized seed. Comparing
+                // the original key handles collisions without decoding text.
+                int mask = table.Length - 1;
+                int slot = HashCode.Combine((uint)key, (uint)(key >> 32)) & mask;
+                while (table[slot] != 0 && table[slot] != key)
+                    slot = (slot + 1) & mask;
+                return slot;
+            }
+
+            internal NameIndex Copy() => new()
+            {
+                _short = (ulong[]?)_short?.Clone(),
+                _long = _long?.Copy(),
+                _count = _count
+            };
+        }
+
+        // Store the actual bytes for collision checks. Offsets avoid allocating a
+        // separate array object for every attribute and keep each index slot at 8 B.
+        private sealed class LongNames
+        {
+            private const int PageSize = 4096;
+            [StructLayout(LayoutKind.Sequential)]
+            private readonly record struct Slot(int Page, ushort Start, ushort Length);
+            private readonly List<byte[]> _pages;
+            private Slot[] _slots;
+            private int _used;
+            private int _count;
+            private bool _sharedTail;
+
+            internal LongNames()
+            {
+                _slots = new Slot[16];
+                _pages = [];
+            }
+
+            private LongNames(LongNames source)
+            {
+                _slots = (Slot[])source._slots.Clone();
+                _count = source._count;
+                _pages = new List<byte[]>(source._pages);
+                _used = source._used;
+                // Stored bytes are immutable. The original reader may append after
+                // _used. A saved state only needs a private tail if it appends too.
+                _sharedTail = true;
+            }
+
+            internal LongNames Copy() => new(this);
+
+            internal bool TryAdd(ReadOnlySpan<byte> name)
+            {
+                int index = Find(_slots, name);
+                if (_slots[index].Page != 0) return false;
+                if (_count >= _slots.Length - (_slots.Length >> 2))
+                {
+                    var next = new Slot[checked(_slots.Length * 2)];
+                    foreach (Slot slot in _slots)
+                        if (slot.Page != 0) next[Find(next, Bytes(slot))] = slot;
+                    _slots = next;
+                    index = Find(next, name);
+                }
+
+                if (_pages.Count == 0 || name.Length > _pages[^1].Length - _used)
+                {
+                    int size = Math.Min(PageSize, 256 << Math.Min(4, _pages.Count));
+                    _pages.Add(new byte[Math.Max(size, name.Length)]);
+                    _used = 0;
+                }
+                else if (_sharedTail)
+                {
+                    byte[] page = new byte[_pages[^1].Length];
+                    _pages[^1].AsSpan(0, _used).CopyTo(page);
+                    _pages[^1] = page;
+                }
+                _sharedTail = false;
+                name.CopyTo(_pages[^1].AsSpan(_used));
+                // Page numbers are one-based. A name larger than a normal page
+                // owns its entire array, even when the name exceeds ushort.MaxValue.
+                _slots[index] = new Slot(_pages.Count, (ushort)_used, name.Length > PageSize ? (ushort)0 : (ushort)name.Length);
+                _used += name.Length;
+                _count++;
+                return true;
+            }
+
+            private ReadOnlySpan<byte> Bytes(Slot slot)
+            {
+                byte[] page = _pages[slot.Page - 1];
+                return slot.Length == 0 ? page : page.AsSpan(slot.Start, slot.Length);
+            }
+
+            private int Find(Slot[] slots, ReadOnlySpan<byte> name)
+            {
+                var hash = new HashCode();
+                hash.AddBytes(name);
+                int mask = slots.Length - 1;
+                int i = hash.ToHashCode() & mask;
+                while (slots[i].Page != 0 && !Bytes(slots[i]).SequenceEqual(name))
+                    i = (i + 1) & mask;
+                return i;
+            }
         }
     }
 }
@@ -383,7 +547,7 @@ public ref partial struct Utf8XmlReader
     private int _depth;
     private int _attrCount;
     private Utf8XmlReaderState.InlineNameStack _elementStack;
-    private Utf8XmlReaderState.InlineNameStack _attributeNames;
+    private Utf8XmlReaderState.AttributeNames _attributeNames;
 
     // Synthetic end-element name buffer (copied from _elementStack on self-closing tags).
     private Utf8XmlReaderState.NameBytes256 _syntheticEndNameBuf;
@@ -504,7 +668,7 @@ public ref partial struct Utf8XmlReader
         get
         {
             Utf8XmlReaderState.InlineNameStack elemCopy = _elementStack.CloneIfOverflow();
-            Utf8XmlReaderState.InlineNameStack attrCopy = _attributeNames.CloneIfOverflow();
+            Utf8XmlReaderState.AttributeNames attrCopy = _attributeNames.CloneIfOverflow();
             return new(_options, _phase, _docFlags, _depth, _attrCount, in elemCopy, in attrCopy);
         }
     }
@@ -584,7 +748,10 @@ public ref partial struct Utf8XmlReader
 
         if ((_docFlags & FlagBomChecked) == 0)
         {
-            if (!TryConsumeBom()) return false;
+            if (_options.DeclarationMode == ByteDeclarationMode.Transport)
+                _docFlags |= FlagBomChecked;
+            else if (!TryConsumeBom())
+                return false;
         }
 
         if (_phase == Utf8XmlReaderState.ReaderPhase.InStartTag)
@@ -644,6 +811,18 @@ public ref partial struct Utf8XmlReader
         {
             byte b0 = PeekByteAt(0);
             byte b1 = PeekByteAt(1);
+            if (b0 is 0 or 0xFF or 0xFE or 0x4C || (b0 == '<' && b1 == 0))
+            {
+                if (EnsureAtLeast(4, out bool complete))
+                {
+                    if (Utf8XmlPrimitives.UnsupportedByteSignature([b0, b1, PeekByteAt(2), PeekByteAt(3)]))
+                        ThrowHelper.ThrowNotSupportedException("Unsupported XML byte signature/order.");
+                }
+                else if (!complete)
+                {
+                    return false;
+                }
+            }
             if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF))
                 ThrowHelper.ThrowNotSupportedException("UTF-16 BOM is not supported by Utf8XmlReader.");
         }
@@ -1057,9 +1236,8 @@ public ref partial struct Utf8XmlReader
             ValidateTagName(attrName, out int colonIndex);
             if (_attrCount >= _options.MaxAttributes)
                 ThrowHelper.ThrowAttributeQuotaExceeded();
-            if (_attributeNames.Contains(attrName))
+            if (!_attributeNames.TryAdd(attrName))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(attrName);
             _attrCount++;
 
             _tokenType = XmlTokenType.Attribute;
@@ -1783,7 +1961,7 @@ public ref partial struct Utf8XmlReader
                 if (!target.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
                     ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
             }
-            else if ((_docFlags & FlagAnyMarkupSeen) == 0 && _options.Utf16Mode is Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be)
+            else if ((_docFlags & FlagAnyMarkupSeen) == 0 && _options.DeclarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
             {
                 ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
             }
@@ -1833,7 +2011,7 @@ public ref partial struct Utf8XmlReader
                     if (rem[scan + 1] == (byte)'>')
                     {
                         ReadOnlySpan<byte> data = rem[dataStart..scan];
-                        if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition, _options.Utf16Mode);
+                        if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition, _options.DeclarationMode);
                         _docFlags |= FlagAnyMarkupSeen;
                         _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
                         _nameSpan = target;
@@ -1922,7 +2100,7 @@ public ref partial struct Utf8XmlReader
             }
         }
 
-        if (!isXmlDecl && (_docFlags & FlagAnyMarkupSeen) == 0 && _options.Utf16Mode is Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be)
+        if (!isXmlDecl && (_docFlags & FlagAnyMarkupSeen) == 0 && _options.DeclarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
             ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
 
         if (term == (byte)'?')
@@ -1962,12 +2140,12 @@ public ref partial struct Utf8XmlReader
                     ReadOnlySequence<byte> dataSeq = _sequence.Slice(dataStartPos, dataLen);
                     if (isXmlDecl)
                     {
-                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _options.Utf16Mode);
+                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _options.DeclarationMode);
                         else if (dataSeq.Length <= 256)
                         {
                             Span<byte> tmp = stackalloc byte[(int)dataSeq.Length];
                             dataSeq.CopyTo(tmp);
-                            ValidateXmlDeclarationData(tmp, _fourthEdition, _options.Utf16Mode);
+                            ValidateXmlDeclarationData(tmp, _fourthEdition, _options.DeclarationMode);
                         }
                         else
                         {
@@ -1976,7 +2154,7 @@ public ref partial struct Utf8XmlReader
                             try
                             {
                                 dataSeq.CopyTo(rented);
-                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _options.Utf16Mode);
+                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _options.DeclarationMode);
                             }
                             finally { ArrayPool<byte>.Shared.Return(rented); }
                         }
@@ -2012,7 +2190,7 @@ public ref partial struct Utf8XmlReader
         return false;
     }
 
-    private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition, Utf16DeclarationMode utf16Mode)
+    private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition, ByteDeclarationMode declarationMode)
     {
         // Expect: version = ('1.0' | '1.[0-9]+') [ S encoding = EncName ] [ S standalone = ('yes'|'no') ] S?
         ReadOnlySpan<byte> s = data;
@@ -2028,6 +2206,8 @@ public ref partial struct Utf8XmlReader
             if (!Utf8XmlPrimitives.IsValidXmlVersion(version))
                 ThrowHelper.ThrowFormatException("XML 1.0 Fifth Edition requires version '1.[0-9]+'.");
         }
+        if (declarationMode != ByteDeclarationMode.None && version.SequenceEqual("1.1"u8))
+            ThrowHelper.ThrowNotSupportedException("Unsupported XML declaration version.");
         bool hadSpace = SkipDeclSpace(ref s);
         if (!s.IsEmpty && s[0] == (byte)'e')
         {
@@ -2038,17 +2218,20 @@ public ref partial struct Utf8XmlReader
             }
             if (!Utf8XmlPrimitives.IsValidXmlEncodingName(enc))
                 ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
-            if (utf16Mode != Utf16DeclarationMode.None)
+            if (declarationMode is ByteDeclarationMode.None or ByteDeclarationMode.Utf8Document or ByteDeclarationMode.Utf8DocumentWithLegacy)
             {
-                ValidateUtf16EncodingDeclaration(enc, utf16Mode);
+                if (!Ascii.EqualsIgnoreCase(enc, "utf-8"u8))
+                    ThrowHelper.ThrowNotSupportedException(declarationMode == ByteDeclarationMode.None
+                        ? "Non-UTF-8 encoding declarations are not supported by Utf8XmlReader."
+                        : Utf8XmlPrimitives.UnsupportedByteDeclaration(declarationMode == ByteDeclarationMode.Utf8DocumentWithLegacy));
             }
-            else if (!Ascii.EqualsIgnoreCase(enc, "utf-8"u8) && !Ascii.EqualsIgnoreCase(enc, "utf8"u8))
+            else
             {
-                ThrowHelper.ThrowNotSupportedException("Non-UTF-8 encoding declarations are not supported by Utf8XmlReader.");
+                ValidateTranscodedDeclaration(enc, declarationMode);
             }
             hadSpace = SkipDeclSpace(ref s);
         }
-        else if (utf16Mode is Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be)
+        else if (declarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
         {
             ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
         }
@@ -2066,19 +2249,33 @@ public ref partial struct Utf8XmlReader
         if (!s.IsEmpty) ThrowHelper.ThrowFormatException("Unexpected trailing content in XML declaration.");
     }
 
-    internal static bool IsValidUtf16EncodingDeclaration(ReadOnlySpan<byte> enc, Utf16DeclarationMode mode)
+    internal static ByteDeclarationMode OptionalEncoding(ReadOnlySpan<byte> name)
     {
+        if (Ascii.EqualsIgnoreCase(name, "iso-8859-1"u8) || Ascii.EqualsIgnoreCase(name, "latin1"u8))
+            return ByteDeclarationMode.Latin1;
+        if (Ascii.EqualsIgnoreCase(name, "windows-1252"u8) || Ascii.EqualsIgnoreCase(name, "cp1252"u8))
+            return ByteDeclarationMode.Windows1252;
+        return ByteDeclarationMode.None;
+    }
+
+    private static bool IsMatchingEncodingDeclaration(ReadOnlySpan<byte> enc, ByteDeclarationMode mode)
+    {
+        if (mode == ByteDeclarationMode.Transport) return true;
+        if (mode is ByteDeclarationMode.Latin1 or ByteDeclarationMode.Windows1252)
+            return OptionalEncoding(enc) == mode;
         if (Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
-            return mode is Utf16DeclarationMode.BomUtf16Le or Utf16DeclarationMode.BomUtf16Be;
-        if (mode is Utf16DeclarationMode.BomUtf16Le or Utf16DeclarationMode.BomlessUtf16Le)
+            return mode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomUtf16Be;
+        if (mode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomlessUtf16Le)
             return Ascii.EqualsIgnoreCase(enc, "utf-16le"u8);
         return Ascii.EqualsIgnoreCase(enc, "utf-16be"u8);
     }
 
-    private static void ValidateUtf16EncodingDeclaration(ReadOnlySpan<byte> enc, Utf16DeclarationMode mode)
+    private static void ValidateTranscodedDeclaration(ReadOnlySpan<byte> enc, ByteDeclarationMode mode)
     {
-        if (IsValidUtf16EncodingDeclaration(enc, mode))
+        if (IsMatchingEncodingDeclaration(enc, mode))
             return;
+        if (mode is ByteDeclarationMode.Latin1 or ByteDeclarationMode.Windows1252)
+            ThrowHelper.ThrowNotSupportedException("The byte decoder and XML declaration disagree.");
         if (Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
             ThrowHelper.ThrowFormatException("Generic UTF-16 requires a matching byte-order mark.");
         ThrowHelper.ThrowNotSupportedException("UTF-16 stream requires a matching UTF-16 encoding declaration.");
@@ -2167,9 +2364,8 @@ public ref partial struct Utf8XmlReader
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;
             if (!XmlNameCharacters.TryValidateUtf8QName(span, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
-            if (_attributeNames.Contains(span))
+            if (!_attributeNames.TryAdd(span))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(span);
             return colonIndex;
         }
         int len = (int)nameSeq.Length;
@@ -2179,9 +2375,8 @@ public ref partial struct Utf8XmlReader
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
-            if (_attributeNames.Contains(tmp))
+            if (!_attributeNames.TryAdd(tmp))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(tmp);
             return colonIndex;
         }
         byte[] rented = ArrayPool<byte>.Shared.Rent(len);
@@ -2191,9 +2386,8 @@ public ref partial struct Utf8XmlReader
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
-            if (_attributeNames.Contains(tmp))
+            if (!_attributeNames.TryAdd(tmp))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(tmp);
             return colonIndex;
         }
         finally { ArrayPool<byte>.Shared.Return(rented); }

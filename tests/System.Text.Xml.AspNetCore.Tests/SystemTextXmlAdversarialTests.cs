@@ -590,7 +590,7 @@ public class SystemTextXmlAdversarialTests
     }
 
     [Theory]
-    [InlineData("utf-16be")]
+    [InlineData("windows-1252")]
     [InlineData("iso-8859-1")]
     [InlineData("invalid-charset")]
     public async Task UnsupportedOrInvalidInputCharset_Returns415UnsupportedMediaType(string charset)

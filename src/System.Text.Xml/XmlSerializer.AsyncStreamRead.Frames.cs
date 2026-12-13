@@ -83,11 +83,15 @@ public static partial class XmlSerializer
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private void PushElementFrame(Type type, StreamingReadPlan? cachedPlan, StreamingPropertyPlan[]? parentProps, int parentPropSlot,
             XmlTypeInfo? rootInfo, ReadOnlySpan<byte> elemNsUtf8, bool isOperationRoot, int parentPropertyIndex,
-            object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false)
+            object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false,
+            XmlConverter? memberConverter = null)
         {
-            if (cachedPlan is null)
+            bool capture = false;
+            if (cachedPlan is null || memberConverter is not null)
             {
-                if (_options.FindConverter(type, rootInfo) is not null)
+                XmlConverter? converter = memberConverter ?? _options.FindConverter(type, rootInfo);
+                capture = converter is Nodes.XmlElementNodeConverter;
+                if (!capture && converter is not null)
                     ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
             }
             else if (cachedPlan.PlanKind == StreamingReadPlan.Kind.UnsupportedConverter)
@@ -136,6 +140,21 @@ public static partial class XmlSerializer
                 nilFrame.ParentPropertyIndex = parentPropertyIndex;
                 nilFrame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
                 nilFrame.IsOperationRoot = isOperationRoot;
+                return;
+            }
+
+            // Keep xsi:type and other attributes opaque inside a captured member.
+            if (capture)
+            {
+                var builder = new Nodes.XmlElementNode.Builder(_options.MaxDepth - _depth, _options.MaxCharactersInDocument);
+                AppendCapturedStart(builder, root: true);
+                ref ReadFrame frame = ref PushFrameSlot();
+                frame.Kind = FrameKind.CapturedElement;
+                frame.Instance = builder;
+                frame.TargetType = type;
+                frame.ParentPropertyIndex = parentPropertyIndex;
+                frame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
+                frame.IsOperationRoot = isOperationRoot;
                 return;
             }
 
@@ -346,7 +365,7 @@ public static partial class XmlSerializer
             }
         }
 
-        private void HandleTextToken(ref Utf8XmlReader reader, XmlTokenType token)
+        private void HandleTextToken(ref Utf8XmlReader reader, XmlTokenType token, in ReadOnlySequence<byte> buffer)
         {
             if (_depth == 0)
             {
@@ -357,6 +376,14 @@ public static partial class XmlSerializer
 
             ref ReadFrame top = ref _frames[_depth - 1];
             if (top.Kind == FrameKind.Skip) return;
+            if (top.Kind == FrameKind.CapturedElement)
+            {
+                InReaderPhase = true;
+                string value = reader.GetString();
+                InReaderPhase = false;
+                ((Nodes.XmlElementNode.Builder)top.Instance!).Text(value);
+                return;
+            }
 
             if (top.IsNil)
             {
@@ -390,51 +417,24 @@ public static partial class XmlSerializer
                             _base64.AppendUtf8(seg.Span);
                     }
                 }
-                else
-                {
-                    int rawLen = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
-                    if (rawLen > 0)
-                    {
-                        byte[] rented = ArrayPool<byte>.Shared.Rent(rawLen);
-                        try
-                        {
-                            InReaderPhase = true;
-                            bool copied = reader.TryCopyValueTo(rented.AsSpan(0, rawLen), out int written);
-                            string? fallbackStr = copied ? null : reader.GetString();
-                            InReaderPhase = false;
-                            if (copied)
-                                _base64.AppendUtf8(rented.AsSpan(0, written));
-                            else
-                                _base64.AppendUtf8(Encoding.UTF8.GetBytes(fallbackStr!));
-                        }
-                        finally
-                        {
-                            ArrayPool<byte>.Shared.Return(rented);
-                        }
-                    }
-                }
+                else ReadTextBlocks(ref reader, complete: false, base64: true);
                 return;
             }
 
             if (top.CollectText)
             {
                 InReaderPhase = true;
-                string s = reader.GetString();
-                InReaderPhase = false;
-                if (!top.HasTextChunk)
-                {
-                    top.SingleText = s;
-                    top.HasTextChunk = true;
-                }
+                bool complete = !top.HasTextChunk && (buffer.IsSingleSegment
+                    ? buffer.FirstSpan[(int)reader.BytesConsumed..].StartsWith("</"u8)
+                    : new SequenceReader<byte>(buffer.Slice(reader.Position)).IsNext("</"u8));
+                if (complete && !reader.HasValueSequence && (!reader.ValueIsEscaped || reader.ValueSpan.Length <= 512))
+                    top.SingleText = reader.GetString();
+                else if (reader.HasValueSequence || reader.ValueIsEscaped)
+                    top.SingleText = ReadTextBlocks(ref reader, complete, base64: false);
                 else
-                {
-                    if (top.SingleText is not null)
-                    {
-                        _textBuffer.Append(top.SingleText);
-                        top.SingleText = null;
-                    }
-                    _textBuffer.Append(s);
-                }
+                    _textBuffer.AppendUtf8(reader.ValueSpan);
+                top.HasTextChunk = true;
+                InReaderPhase = false;
                 return;
             }
 
@@ -462,6 +462,9 @@ public static partial class XmlSerializer
                 ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
 
             int topIdx = _depth - 1;
+            if (_frames[topIdx].Kind == FrameKind.CapturedElement &&
+                !((Nodes.XmlElementNode.Builder)_frames[topIdx].Instance!).End())
+                return;
             if (_frames[topIdx].Kind == FrameKind.Skip)
             {
                 _frames[topIdx].SkipDepth--;
@@ -523,6 +526,9 @@ public static partial class XmlSerializer
         {
             switch (frame.Kind)
             {
+                case FrameKind.CapturedElement:
+                    return ((Nodes.XmlElementNode.Builder)frame.Instance!).Finish();
+
                 case FrameKind.Scalar:
                     if (frame.IsNil) return null;
                     if (frame.CollectBase64)
@@ -641,15 +647,7 @@ public static partial class XmlSerializer
             MarkSeen(ref frame, index);
         }
 
-        private string ExtractFrameText(in ReadFrame frame)
-        {
-            if (frame.SingleText is not null)
-                return frame.SingleText;
-            int len = _textBuffer.Length - frame.TextStart;
-            if (len <= 0) return string.Empty;
-            string result = _textBuffer.ToString(frame.TextStart, len);
-            _textBuffer.Length = frame.TextStart;
-            return result;
-        }
+        private string ExtractFrameText(in ReadFrame frame) =>
+            frame.SingleText ?? _textBuffer.Extract(frame.TextStart);
     }
 }
