@@ -1,4 +1,5 @@
 using BenchmarkDotNet.Attributes;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
 
@@ -21,6 +22,9 @@ public class WideAttributeBench
         _bytes = Encoding.UTF8.GetBytes(xml.Append("/>").ToString());
         _state = new Utf8XmlReaderState(new Utf8XmlReaderOptions { MaxAttributes = Count });
         if (ReadAttributes() != Count) throw new InvalidOperationException("Incomplete start tag.");
+        string core = typeof(Utf8XmlReader).Assembly.Location;
+        Console.WriteLine($"BDN-TOKEN-PREFLIGHT model=WideAttributes count={Count} bytes={_bytes.Length} " +
+            $"sha256={Convert.ToHexString(SHA256.HashData(_bytes))} coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(core)))}");
     }
 
     [Benchmark]

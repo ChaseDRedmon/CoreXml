@@ -67,6 +67,25 @@ public sealed class RequiredAttributeWriterTests
         }
     }
 
+    [Fact]
+    public void Only_optional_attributes_can_bypass_the_required_value_check()
+    {
+        var model = new Entry { Url = "a" };
+        var options = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
+        _ = XmlSerializer.SerializeToUtf8Bytes(model, options);
+
+        bool found = ReflectionFastWrite.TryGetStreamingPlan(model, typeof(Entry), options, null, out var plan);
+        if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+        {
+            Assert.False(found);
+            return;
+        }
+        Assert.True(found);
+        Assert.Null(Assert.Single(plan!.Attributes, a => string.Equals(a.Name, "count", StringComparison.Ordinal)).WriteDirect);
+        Assert.Null(Assert.Single(plan.Attributes, a => string.Equals(a.Name, "active", StringComparison.Ordinal)).WriteDirect);
+        Assert.NotNull(Assert.Single(plan.Attributes, a => string.Equals(a.Name, "optional", StringComparison.Ordinal)).WriteDirect);
+    }
+
     [Theory]
     [InlineData(XmlIgnoreCondition.Never)]
     [InlineData(XmlIgnoreCondition.WhenWritingNull)]
