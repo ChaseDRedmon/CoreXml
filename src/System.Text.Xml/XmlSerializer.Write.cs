@@ -20,7 +20,7 @@ public static partial class XmlSerializer
     private static void VerifySelectedEditionMemberNames(XmlTypeInfo info, XmlSerializerOptions options)
     {
         if (!options.FourthEdition) return;
-        foreach (var property in info.Properties)
+        foreach (var property in info.PropertyArray)
         {
             if (property.Kind != XmlMemberKind.Text) Internal.XmlNameValidation.VerifyFourthEditionNCName(property.Name);
             if (property.CollectionItemName is { } itemName) Internal.XmlNameValidation.VerifyFourthEditionNCName(itemName);
@@ -47,7 +47,7 @@ public static partial class XmlSerializer
                 var selected = baseInfo;
                 if (value.GetType() != type)
                 {
-                    var registration = polyCandidate.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    var registration = FindDerivedContract(polyCandidate, value.GetType());
                     selected = registration.Value ?? throw new NotSupportedException("Runtime type is not explicitly registered.");
                     discriminator = registration.Key;
                 }
@@ -67,7 +67,10 @@ public static partial class XmlSerializer
             && resolvedConverter is null
             && !isScalar;
         if (layoutBefore) WriteLayout(writer, depth, options);
-        writer.WriteStartElement(name, ns);
+        if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
+            snapshot.WriteStart(writer, name, ns, depth, options);
+        else
+            writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
             if (options.UseXsiTypeDiscriminator)

@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
+using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
@@ -48,10 +48,13 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
     private void ConfigureDefaults()
     {
         SupportedEncodings.Add(Encoding.UTF8);
-        SupportedEncodings.Add(Encoding.Unicode);
+        SupportedEncodings.Add(XmlFormatterEncoding.Generic);
+        SupportedEncodings.Add(XmlFormatterEncoding.Little);
+        SupportedEncodings.Add(XmlFormatterEncoding.Big);
         SupportedMediaTypes.Add("application/xml");
         SupportedMediaTypes.Add("text/xml");
         SupportedMediaTypes.Add("application/*+xml");
+        SupportedMediaTypes.Add("text/*+xml");
     }
 
     /// <inheritdoc />
@@ -60,6 +63,7 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
     public override bool CanWriteResult(OutputFormatterCanWriteContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (ProblemXml.CanWrite(context)) return true;
         if (context.Object is not null && context.ObjectType is not null && context.Object.GetType() != context.ObjectType
             && !CanWriteRuntimeTypeMismatch(context.ObjectType, context.Object.GetType()))
         {
@@ -199,38 +203,35 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
             throw new NotSupportedException($"'{objectType}' cannot be used as an XML metadata root.");
         }
 
+        bool problem = ProblemXml.CanWrite(context);
+        CancellationToken token = httpContext.RequestAborted;
         if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
         {
-            await SerializeToPipeUnconditionalAsync(
-                httpContext.Response.BodyWriter, context.Object, objectType, httpContext.RequestAborted).ConfigureAwait(false);
+            if (problem)
+                await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(false);
+            else
+                await SerializeToPipeUnconditionalAsync(
+                    httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(false);
             return;
         }
 
-        // The library writes UTF-8; transcode asynchronously to the selected encoding.
-        Stream transcodingStream = Encoding.CreateTranscodingStream(httpContext.Response.Body, selectedEncoding, Encoding.UTF8, leaveOpen: true);
-        ExceptionDispatchInfo? exceptionDispatchInfo = null;
-        try
+        bool utf16 = selectedEncoding.CodePage is 1200 or 1201;
+        bool explicitEndian = selectedEncoding is XmlFormatterEncoding ||
+            XmlFormatterEncoding.IsExplicit(context.ContentType.Value ?? httpContext.Response.ContentType);
+        Encoding target = selectedEncoding.CodePage switch
         {
-            await SerializeToStreamUnconditionalAsync(
-                transcodingStream, context.Object, objectType, httpContext.RequestAborted).ConfigureAwait(false);
-            await transcodingStream.FlushAsync(httpContext.RequestAborted).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            exceptionDispatchInfo = ExceptionDispatchInfo.Capture(ex);
-        }
-        finally
-        {
-            try
-            {
-                await transcodingStream.DisposeAsync().ConfigureAwait(false);
-            }
-            catch when (exceptionDispatchInfo is not null)
-            {
-            }
-
-            exceptionDispatchInfo?.Throw();
-        }
+            1200 => XmlFormatterEncoding.Generic,
+            1201 => XmlFormatterEncoding.GenericBig,
+            _ => selectedEncoding
+        };
+        using var output = new XmlTranscodingWriteStream(httpContext.Response.Body, target, utf16 && !explicitEndian,
+            synchronous: false, token);
+        if (problem)
+            await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(false);
+        else
+            await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(false);
+        await output.FinishAsync().ConfigureAwait(false);
+        await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(false);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]

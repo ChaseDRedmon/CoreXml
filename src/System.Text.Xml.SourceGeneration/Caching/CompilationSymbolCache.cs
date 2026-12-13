@@ -228,6 +228,8 @@ internal sealed class CoreAssemblyCache
     {
         if (type.ContainingType is not null)
             return false;
+        if (type.MetadataName is "XmlHexBinary")
+            return SymbolEqualityComparer.Default.Equals(type, GetType("System.Text.Xml.XmlHexBinary"));
         if (type.ContainingNamespace is { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
         {
             string? numericFullName = type.MetadataName switch
