@@ -9,6 +9,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Xml;
+using CoreWCF;
 using CoreWCF.Channels;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -31,7 +32,6 @@ namespace System.Text.Xml.CoreWCF
     internal sealed partial class StxXmlSerializer
     {
         internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
-        internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
         internal const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
         private const int MaxPooledHelpers = 32;
         private static readonly ConcurrentQueue<XmlDictionaryCoreXmlWriter> s_coreWriterPool = new();
@@ -81,13 +81,45 @@ namespace System.Text.Xml.CoreWCF
             public string SerializeNamespace { get; }
             public string DeserializeNamespace { get; }
 
-            public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace)
+            private static readonly string[] s_default = [string.Empty];
+            private const string UltimateReceiver = "http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver";
+            private static readonly string[] s_ultimate = [string.Empty, UltimateReceiver];
+            private static readonly string[] s_soap11Next = [EnvelopeVersion.Soap11.NextDestinationActorValue];
+            private static readonly string[] s_soap12Next = [EnvelopeVersion.Soap12.NextDestinationActorValue];
+            private readonly string[] _explicitActor;
+
+            public string Actor => _explicitActor?[0] ?? string.Empty;
+            public bool MustUnderstand { get; }
+            public bool Relay { get; }
+
+            public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace,
+                string actor = null, bool mustUnderstand = false, bool relay = false)
             {
                 Name = name;
                 Type = type;
                 Index = index;
                 SerializeNamespace = serializeNamespace;
                 DeserializeNamespace = deserializeNamespace;
+                if (!string.IsNullOrEmpty(actor)) _explicitActor = [actor];
+                MustUnderstand = mustUnderstand;
+                Relay = relay;
+            }
+
+            internal int FindHeader(MessageHeaders headers)
+            {
+                // CoreWCF resolves a single slot per QName and actor, including duplicate
+                // detection. An omitted SOAP 1.2 role means ultimateReceiver. A default
+                // declaration can also receive next when no ultimate header is present.
+                EnvelopeVersion version = headers.MessageVersion.Envelope;
+                bool soap12 = version == EnvelopeVersion.Soap12;
+                if (_explicitActor != null)
+                {
+                    return headers.FindHeader(Name, DeserializeNamespace,
+                        soap12 && string.Equals(Actor, UltimateReceiver, StringComparison.Ordinal) ? s_ultimate : _explicitActor);
+                }
+                int index = headers.FindHeader(Name, DeserializeNamespace, soap12 ? s_ultimate : s_default);
+                if (index >= 0 || version == EnvelopeVersion.None) return index;
+                return headers.FindHeader(Name, DeserializeNamespace, soap12 ? s_soap12Next : s_soap11Next);
             }
         }
 
@@ -138,7 +170,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        public object DeserializeBody(XmlDictionaryReader reader, object[] parameters)
+        public object DeserializeBody(XmlDictionaryReader reader, object[] parameters, bool isRequest = false)
         {
             ArgumentNullException.ThrowIfNull(reader);
             ArgumentNullException.ThrowIfNull(parameters);
@@ -172,7 +204,7 @@ namespace System.Text.Xml.CoreWCF
                     results[i] = DefaultValue(part.Type);
                     continue;
                 }
-                results[i] = DeserializePart(reader, part, _serializerContext);
+                results[i] = DeserializePart(reader, part, _serializerContext, isRequest);
             }
 
             if (_rootName != null)
@@ -221,6 +253,16 @@ namespace System.Text.Xml.CoreWCF
             for (int i = 0; i < _headerParts.Length; i++)
             {
                 WritePart(writer, headerValues[i], _headerParts[i], _serializerContext);
+            }
+        }
+
+        internal ReadOnlySpan<PartInfo> HeaderParts => _headerParts;
+
+        internal void AddMessageHeaders(MessageHeaders destination, object[] parameters)
+        {
+            foreach (PartInfo part in _headerParts)
+            {
+                destination.Add(new StxPartMessageHeader(part, parameters[part.Index], _serializerContext));
             }
         }
 
@@ -333,7 +375,7 @@ namespace System.Text.Xml.CoreWCF
                     {
                         CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
                     }
-                    // Stock wire form for a null scalar: xsi:nil with no content.
+                    // Explicit nil is the adapter contract. Stock can omit reference parts.
                     writer.WriteAttributeString("nil", XsiNamespace, "true");
                 }
                 else
@@ -392,6 +434,7 @@ namespace System.Text.Xml.CoreWCF
 
         private static XmlDictionaryCoreXmlReader RentCoreReader(
             XmlDictionaryReader inner,
+            XmlSerializerContext context,
             string rootNameOverride,
             string stripContractNamespace)
         {
@@ -404,8 +447,16 @@ namespace System.Text.Xml.CoreWCF
             {
                 coreReader = new XmlDictionaryCoreXmlReader();
             }
-            coreReader.Reset(inner, rootNameOverride, stripContractNamespace);
-            return coreReader;
+            try
+            {
+                coreReader.Reset(inner, rootNameOverride, stripContractNamespace, context?.Options);
+                return coreReader;
+            }
+            catch
+            {
+                ReturnCoreReader(coreReader);
+                throw;
+            }
         }
 
         private static void ReturnCoreReader(XmlDictionaryCoreXmlReader coreReader)
@@ -505,11 +556,21 @@ namespace System.Text.Xml.CoreWCF
             return options;
         }
 
-        private static XmlSerializerOptions GetContextCollectionOptions(XmlSerializerContext context)
+        private static void ApplyReadLimits(XmlSerializerOptions target, XmlSerializerContext context)
+        {
+            if (context is null) return;
+            XmlSerializerOptions source = context.Options;
+            target.MaxDepth = source.MaxDepth;
+            target.MaxCharactersInDocument = source.MaxCharactersInDocument;
+            target.MaxCharactersFromEntities = source.MaxCharactersFromEntities;
+        }
+
+        internal static XmlSerializerOptions GetContextCollectionOptions(XmlSerializerContext context)
         {
             return _contextCollectionOptionsCache.GetOrAdd(context, static ctx =>
             {
                 var options = new XmlSerializerOptions { TypeInfoResolver = ctx, UseXsiTypeDiscriminator = true };
+                ApplyReadLimits(options, ctx);
                 options.MakeReadOnly();
                 return options;
             });
@@ -535,6 +596,9 @@ namespace System.Text.Xml.CoreWCF
             public override string Name => _part.Name;
 
             public override string Namespace => _part.SerializeNamespace;
+            public override string Actor => _part.Actor;
+            public override bool MustUnderstand => _part.MustUnderstand;
+            public override bool Relay => _part.Relay;
 
             protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
             {

@@ -8,6 +8,13 @@ namespace System.Text.Xml.Healthcare.Contracts.Fhir;
 /// Sequoia extensions, and <c>@value</c> primitive wrappers).
 /// </summary>
 [XmlSourceGenerationOptions(DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull)]
+[XmlSerializable(typeof(FhirPrimitiveExtension))]
+[XmlSerializable(typeof(FhirExtensionValue))]
+[XmlSerializable(typeof(FhirNarrative))]
+[XmlSerializable(typeof(FhirPeriod))]
+[XmlSerializable(typeof(FhirHumanName))]
+[XmlSerializable(typeof(FhirOrganizationContact))]
+[XmlSerializable(typeof(FhirEntrySearch))]
 [XmlSerializable(typeof(FhirString))]
 [XmlSerializable(typeof(FhirId))]
 [XmlSerializable(typeof(FhirUri))]

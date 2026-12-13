@@ -19,7 +19,7 @@ internal static class Scalar
             || type == typeof(Int128) || type == typeof(UInt128)
             || type == typeof(float) || type == typeof(double) || type == typeof(decimal) || type == typeof(Half)
             || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
-            || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri)
+            || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri) || type == typeof(XmlHexBinary)
             || type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)
             || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version)
             || NumericCompat.IsExtendedNumeric(type);
@@ -52,6 +52,7 @@ internal static class Scalar
         if (type == typeof(Guid)) return value is Guid g && g == default;
         if (type == typeof(DateOnly)) return value is DateOnly dOnly && dOnly == default;
         if (type == typeof(TimeOnly)) return value is TimeOnly tOnly && tOnly == default;
+        if (type == typeof(XmlHexBinary)) return value is XmlHexBinary hex && hex.Bytes.IsEmpty;
         if (type == typeof(Memory<byte>)) return value is Memory<byte> mem && mem.Equals(default);
         if (type == typeof(ReadOnlyMemory<byte>)) return value is ReadOnlyMemory<byte> rmem && rmem.Equals(default);
         if (Nullable.GetUnderlyingType(type) is not null)
@@ -146,6 +147,8 @@ internal static class Scalar
             return ((DateOnly)value).TryFormat(destination, out written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (actualType == typeof(TimeOnly))
             return ((TimeOnly)value).TryFormat(destination, out written, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
+        if (actualType == typeof(XmlHexBinary))
+            return Convert.TryToHexString(((XmlHexBinary)value).Bytes.Span, destination, out written);
         if (NumericCompat.TryFormatAsciiUtf8(value, actualType, destination, out written))
             return true;
         written = 0;
@@ -169,7 +172,7 @@ internal static class Scalar
             Half v => FormatSingle((float)v),
             DateTime v => ScalarCalendar.Format(v),
             DateTimeOffset v => ScalarCalendar.Format(v), TimeSpan v => ScalarDuration.Format(v),
-            Guid v => v.ToString(), byte[] v => Convert.ToBase64String(v),
+            Guid v => v.ToString(), byte[] v => Convert.ToBase64String(v), XmlHexBinary v => v.ToString(),
             Memory<byte> v => Convert.ToBase64String(v.Span), ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), Version v => v.ToString(),
@@ -233,6 +236,13 @@ internal static class Scalar
         return string.Join(' ', parts);
     }
 
+    // Preserve the stock exception type and message. A typed cause lets
+    // transport adapters distinguish bad wire values from contract failures.
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowInvalidEnumInput(string message) =>
+        throw new InvalidOperationException(message, new XmlProcessingException("Invalid XML enumeration value."));
+
     internal static object ParseEnum(string text, Type enumType)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -246,7 +256,7 @@ internal static class Scalar
             // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
             for (int i = 0; i < names.Length; i++)
                 if (string.Equals(text, names[i], StringComparison.Ordinal)) return Enum.ToObject(enumType, values[i]);
-            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+            ThrowInvalidEnumInput($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
         }
 
         // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
@@ -262,7 +272,7 @@ internal static class Scalar
             for (int i = 0; i < names.Length; i++)
                 if (token.SequenceEqual(names[i])) { match = i; break; }
             if (match < 0)
-                ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                ThrowInvalidEnumInput($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];
         }
         return Enum.ToObject(enumType, result);
@@ -402,13 +412,14 @@ internal static class Scalar
         if (type == typeof(DateTimeOffset)) return ScalarCalendar.ParseDateTimeOffset(text);
         if (type == typeof(TimeSpan)) return ScalarDuration.Parse(text);
         if (type == typeof(Guid)) return new Guid(text);
+        if (type == typeof(XmlHexBinary)) return new XmlHexBinary(Convert.FromHexString(text.AsSpan().Trim(" \t\r\n")));
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
         if (type == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
         if (type == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(Convert.FromBase64String(text));
         if (type == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
         if (type == typeof(Version)) return Version.Parse(text);
-        if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
+        if (type == typeof(DateOnly)) return DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (type == typeof(TimeOnly)) return ScalarCalendar.ParseTimeOnly(text);
         if (NumericCompat.TryParse(text, type, out object? extendedParsed)) return extendedParsed!;
         if (type.IsEnum) return ParseEnum(text, type);
         ThrowHelper.ThrowNotAScalarXmlValue(type);

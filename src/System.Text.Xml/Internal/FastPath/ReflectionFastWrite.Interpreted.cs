@@ -238,6 +238,31 @@ internal static partial class ReflectionFastWrite
         }
 
         // ScalarList or NestedList
+        if (p.IsDerivedList(collectionObj))
+        {
+            Type itemType = p.MemberType.GetGenericArguments()[0];
+            bool any = false;
+            foreach (object? item in (IEnumerable)collectionObj)
+            {
+                ValidateListItem(itemType, item);
+                if (!any && !p.IsUnwrapped)
+                {
+                    if (indented) AppendLayout(ref sb, options, depth + 1);
+                    WriteOpenTag(ref sb, p, sameNs);
+                }
+                any = true;
+                int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+                if (indented) AppendLayout(ref sb, options, itemDepth);
+                if (p.Kind == FastPropKind.ScalarList)
+                    WriteScalarItem(p, item, itemSameNs, ref sb);
+                else
+                    WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
+            }
+            if (p.IsUnwrapped) return any;
+            if (indented) AppendLayout(ref sb, options, depth + 1);
+            sb.WriteBytes(any ? p.CloseTag : sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return true;
+        }
         var list = (IList)collectionObj;
         int listCount = list.Count;
         if (listCount == 0)
@@ -394,13 +419,13 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < attrs.Length; i++)
         {
             FastWriteAttr a = attrs[i];
-            object? val = a.Getter(value);
-            if (val is null) continue;
-            if (a.AutoProp is null && !a.ActualType.IsInstanceOfType(val))
+            if (a.WriteDirect is { } direct)
             {
-                ThrowHelper.ThrowValueNotAssignable(a.PropertyType);
+                direct(value, a.Prefix, ref sb, ignoreDefault);
+                continue;
             }
-            if (ignoreDefault && !a.IsNullableValueType && IsDefaultScalar(a.Scalar, val)) continue;
+            object? val = a.GetAttributeValue(value, ignoreDefault);
+            if (val is null) continue;
             sb.WriteBytes(a.Prefix);
             if (a.Scalar == FastScalarKind.String)
             {

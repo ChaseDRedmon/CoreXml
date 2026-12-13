@@ -848,7 +848,7 @@ public static partial class XmlSerializer
                 var selected = baseInfo;
                 if (value is not null && value.GetType() != type)
                 {
-                    var registration = rootInfo.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    var registration = FindDerivedContract(rootInfo, value.GetType());
                     selected = registration.Value ?? throw new NotSupportedException("Runtime root type is not explicitly registered.");
                     token = registration.Key;
                 }
@@ -867,19 +867,36 @@ public static partial class XmlSerializer
         if (disposeWriter) writer.Dispose();
     }
 
+    // Keep the uncommon registration search out of ordinary element writes.
+    // Capturing value in a predicate allocates a closure even before this branch.
+    private static KeyValuePair<string, XmlTypeInfo> FindDerivedContract(XmlTypeInfo info, Type runtimeType)
+    {
+        foreach (var registration in info.DerivedTypes!)
+            if (registration.Value.Type == runtimeType) return registration;
+        return default;
+    }
+
     private static void ValidatePolymorphicConverter(XmlSerializerOptions options, XmlTypeInfo info)
     {
         if (options.FindConverter(info.Type) is not null)
             ThrowHelper.ThrowNotSupportedException("Root polymorphism cannot select an opaque converter.");
         string discriminatorNs = GetDiscriminatorNamespace(options);
-        if (options.UseXsiTypeDiscriminator && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
-            string.Equals(p.NamespaceUri, discriminatorNs, StringComparison.Ordinal) && string.Equals(p.Name, "type", StringComparison.Ordinal)))
-        {
+        if (options.UseXsiTypeDiscriminator && HasTypeAttribute(info, discriminatorNs, StringComparison.Ordinal))
             ThrowHelper.ThrowArgumentException("The root discriminator conflicts with a mapped attribute.");
-        }
-        if (options.PropertyNameCaseInsensitive && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
-            string.Equals(p.NamespaceUri, discriminatorNs, StringComparison.Ordinal) && StringComparer.OrdinalIgnoreCase.Equals(p.Name, "type")))
+        if (options.PropertyNameCaseInsensitive && HasTypeAttribute(info, discriminatorNs, StringComparison.OrdinalIgnoreCase))
             ThrowHelper.ThrowInvalidOperationException("The root discriminator conflicts with a case-insensitive mapped attribute.");
+
+        static bool HasTypeAttribute(XmlTypeInfo info, string ns, StringComparison comparison)
+        {
+            foreach (var property in info.PropertyArray)
+            {
+                if (property.Kind == XmlMemberKind.Attribute &&
+                    string.Equals(property.NamespaceUri, ns, StringComparison.Ordinal) &&
+                    string.Equals(property.Name, "type", comparison))
+                    return true;
+            }
+            return false;
+        }
     }
 
     private static void ValidateRootContract(XmlSerializerOptions options, XmlTypeInfo? rootInfo)

@@ -254,7 +254,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[128];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
-        return Utf8XmlPrimitives.TryParseXmlDouble(span, out value, allowPositiveInf: true);
+        return Utf8XmlPrimitives.TryParseXmlDouble(span, out value);
     }
 
     public readonly double GetDouble()
@@ -289,12 +289,7 @@ public ref partial struct Utf8XmlReader
         return value;
     }
 
-    public readonly bool TryGetDateTime(out DateTime value)
-    {
-        Span<byte> scratch = stackalloc byte[128];
-        if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = default; return false; }
-        return ScalarCalendar.TryParseDateTimeUtf8(span, out value);
-    }
+    public readonly bool TryGetDateTime(out DateTime value) => TryGetCalendar(false, out value, out _);
 
     public readonly DateTime GetDateTime()
     {
@@ -302,12 +297,7 @@ public ref partial struct Utf8XmlReader
         return value;
     }
 
-    public readonly bool TryGetDateTimeOffset(out DateTimeOffset value)
-    {
-        Span<byte> scratch = stackalloc byte[128];
-        if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = default; return false; }
-        return ScalarCalendar.TryParseDateTimeOffsetUtf8(span, out value);
-    }
+    public readonly bool TryGetDateTimeOffset(out DateTimeOffset value) => TryGetCalendar(true, out _, out value);
 
     public readonly DateTimeOffset GetDateTimeOffset()
     {
@@ -339,7 +329,7 @@ public ref partial struct Utf8XmlReader
             return true;
         Utf8XmlReader snapshot = this;
         Utf8XmlReaderState.InlineNameStack savedElements = _elementStack.CloneIfOverflow();
-        Utf8XmlReaderState.InlineNameStack savedAttrs = _attributeNames.CloneIfOverflow();
+        Utf8XmlReaderState.AttributeNames savedAttrs = _attributeNames.CloneIfOverflow();
         int targetDepth = _depth - 1;
         while (true)
         {
@@ -352,6 +342,43 @@ public ref partial struct Utf8XmlReader
             }
             if (_tokenType == XmlTokenType.EndElement && _depth == targetDepth)
                 return true;
+        }
+    }
+
+    private readonly bool TryGetCalendar(bool withOffset, out DateTime date, out DateTimeOffset offset)
+    {
+        date = default;
+        offset = default;
+        byte[]? rented = null;
+        try
+        {
+            scoped ReadOnlySpan<byte> raw = _valueSpan;
+            if (_valueIsEscaped || _hasValueSequence)
+            {
+                long length = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
+                if (length > int.MaxValue) return false;
+                Span<byte> scratch = length <= 128 ? stackalloc byte[128] :
+                    (rented = ArrayPool<byte>.Shared.Rent((int)length)).AsSpan(0, (int)length);
+                if (!TryCopyValueTo(scratch, out int written)) return false;
+                raw = scratch[..written];
+            }
+
+            // The existing DateTime profile mirrors string.Trim(), including
+            // non-ASCII whitespace. Keep the ordinary numeric path byte-only.
+            raw = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128))
+            {
+                while (Rune.DecodeFromUtf8(raw, out Rune first, out int size) == OperationStatus.Done && Rune.IsWhiteSpace(first))
+                    raw = raw[size..];
+                while (Rune.DecodeLastFromUtf8(raw, out Rune last, out int width) == OperationStatus.Done && Rune.IsWhiteSpace(last))
+                    raw = raw[..^width];
+            }
+            return withOffset ? ScalarCalendar.TryParseDateTimeOffsetUtf8(raw, out offset)
+                              : ScalarCalendar.TryParseDateTimeUtf8(raw, out date);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

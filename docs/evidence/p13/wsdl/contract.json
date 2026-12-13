@@ -1,0 +1,430 @@
+[
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}import",
+    {
+      "location": "wsdl0.wsdl",
+      "namespace": "http://tempuri.org/"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://www.w3.org/2001/XMLSchema}schema",
+    {
+      "targetNamespace": "urn:example:dispatch/Imports"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://www.w3.org/2001/XMLSchema}import",
+    {
+      "namespace": "urn:example:dispatch",
+      "schemaLocation": "xsd0.xsd"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://www.w3.org/2001/XMLSchema}import",
+    {
+      "namespace": "urn:example:problem",
+      "schemaLocation": "xsd2.xsd"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://www.w3.org/2001/XMLSchema}import",
+    {
+      "namespace": "urn:example:records",
+      "schemaLocation": "xsd1.xsd"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}part",
+    {
+      "element": "{urn:example:dispatch}Submit",
+      "name": "parameters"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}part",
+    {
+      "element": "{urn:example:dispatch}SubmitResponse",
+      "name": "parameters"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}part",
+    {
+      "element": "{urn:example:problem}Problem",
+      "name": "detail"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}part",
+    {
+      "element": "{urn:example:records}Review",
+      "name": "Review"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}part",
+    {
+      "element": "{urn:example:records}Reviewed",
+      "name": "Reviewed"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}operation",
+    {
+      "name": "Submit"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}input",
+    {
+      "message": "{urn:example:dispatch}Submission",
+      "name": "Submission",
+      "{http://www.w3.org/2006/05/addressing/wsdl}Action": "urn:example:dispatch/Submit"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}output",
+    {
+      "message": "{urn:example:dispatch}Confirmation",
+      "name": "Confirmation",
+      "{http://www.w3.org/2006/05/addressing/wsdl}Action": "urn:example:dispatch/SubmitResponse"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}fault",
+    {
+      "message": "{urn:example:dispatch}Dispatch_Submit_Problem_FaultMessage",
+      "name": "Problem",
+      "{http://www.w3.org/2006/05/addressing/wsdl}Action": "urn:example:dispatch/Problem"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}operation",
+    {
+      "name": "Review"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}input",
+    {
+      "message": "{urn:example:dispatch}BareRequest",
+      "name": "BareRequest",
+      "{http://www.w3.org/2006/05/addressing/wsdl}Action": "urn:example:dispatch/Review"
+    }
+  ],
+  [
+    "delivery.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}output",
+    {
+      "message": "{urn:example:dispatch}BareResponse",
+      "name": "BareResponse",
+      "{http://www.w3.org/2006/05/addressing/wsdl}Action": "urn:example:dispatch/Reviewed"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}import",
+    {
+      "location": "delivery.wsdl",
+      "namespace": "urn:example:dispatch"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}operation",
+    {
+      "name": "Submit"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/soap/}operation",
+    {
+      "soapAction": "urn:example:dispatch/Submit",
+      "style": "document"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}input",
+    {
+      "name": "Submission"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}output",
+    {
+      "name": "Confirmation"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}fault",
+    {
+      "name": "Problem"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}operation",
+    {
+      "name": "Review"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/soap/}operation",
+    {
+      "soapAction": "urn:example:dispatch/Review",
+      "style": "document"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}input",
+    {
+      "name": "BareRequest"
+    }
+  ],
+  [
+    "wsdl0.wsdl",
+    "{http://schemas.xmlsoap.org/wsdl/}output",
+    {
+      "name": "BareResponse"
+    }
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}schema",
+    {
+      "elementFormDefault": "qualified",
+      "targetNamespace": "urn:example:dispatch"
+    }
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}import",
+    {
+      "namespace": "urn:example:records",
+      "schemaLocation": "xsd1.xsd"
+    }
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "name": "Submit"
+    }
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}complexType",
+    {}
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "ticket",
+      "type": "{urn:example:records}Ticket"
+    }
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "name": "SubmitResponse"
+    }
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}complexType",
+    {}
+  ],
+  [
+    "xsd0.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "receipt",
+      "type": "{urn:example:records}Ticket"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}schema",
+    {
+      "elementFormDefault": "qualified",
+      "targetNamespace": "urn:example:records"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}complexType",
+    {
+      "name": "Ticket"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "1",
+      "name": "number",
+      "type": "{http://www.w3.org/2001/XMLSchema}int"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "optional",
+      "type": "{http://www.w3.org/2001/XMLSchema}string"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "1",
+      "name": "nillable",
+      "nillable": "true",
+      "type": "{http://www.w3.org/2001/XMLSchema}string"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "empty",
+      "type": "{http://www.w3.org/2001/XMLSchema}string"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "item",
+      "type": "{urn:example:records}BaseItem"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}complexType",
+    {
+      "abstract": "true",
+      "name": "BaseItem"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "name",
+      "type": "{http://www.w3.org/2001/XMLSchema}string"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}complexType",
+    {
+      "name": "Counted"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}extension",
+    {
+      "base": "{urn:example:records}BaseItem"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "1",
+      "name": "count",
+      "type": "{http://www.w3.org/2001/XMLSchema}int"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "name": "Review",
+      "type": "{urn:example:records}Ticket"
+    }
+  ],
+  [
+    "xsd1.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "name": "Reviewed",
+      "type": "{urn:example:records}Ticket"
+    }
+  ],
+  [
+    "xsd2.xsd",
+    "{http://www.w3.org/2001/XMLSchema}schema",
+    {
+      "elementFormDefault": "qualified",
+      "targetNamespace": "urn:example:problem"
+    }
+  ],
+  [
+    "xsd2.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "name": "Problem",
+      "type": "{urn:example:problem}Problem"
+    }
+  ],
+  [
+    "xsd2.xsd",
+    "{http://www.w3.org/2001/XMLSchema}complexType",
+    {
+      "name": "Problem"
+    }
+  ],
+  [
+    "xsd2.xsd",
+    "{http://www.w3.org/2001/XMLSchema}element",
+    {
+      "maxOccurs": "1",
+      "minOccurs": "0",
+      "name": "code",
+      "type": "{http://www.w3.org/2001/XMLSchema}string"
+    }
+  ]
+]

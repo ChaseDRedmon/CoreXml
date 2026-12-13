@@ -1,7 +1,10 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal;
+using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization;
 using Serializer = System.Text.Xml.XmlSerializer;
 
@@ -121,10 +124,32 @@ public sealed class XmlContent : HttpContent
             return;
         }
 
-        string xml = _context is not null
-            ? Serializer.Serialize(Value, ObjectType, _context)
-            : Serializer.Serialize(Value, ObjectType, _options);
-        WriteEncoded(stream, targetEncoding!, kind, xml);
+        if (TryCustomDocument(out string? xml))
+        {
+            WriteEncoded(stream, targetEncoding!, kind, xml, cancellationToken);
+            return;
+        }
+
+        using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
+            synchronous: true, cancellationToken);
+        var options = _context?.Options ?? _options ?? Serializer.DefaultOptions;
+        Serializer.ValidateRootType(ObjectType);
+        options.MakeReadOnly();
+        if (ReflectionFastWrite.TryGetStreamingPlan(Value, ObjectType, options, null, out _))
+        {
+            // Only the synchronous object/list plan can enter this branch.
+            // Its writes to this sink complete inline. Never wait on a producer.
+            Task write = Serializer.SerializeAsync(sink, Value, ObjectType, options, cancellationToken);
+            if (!write.IsCompleted) throw new InvalidOperationException("The synchronous XML plan suspended.");
+            write.GetAwaiter().GetResult();
+        }
+        else
+        {
+            // The metadata route uses the incremental owned writer. The context
+            // Stream overload may accumulate a complete fast UTF-8 buffer.
+            Serializer.Serialize(sink, Value, ObjectType, options);
+        }
+        sink.Finish();
     }
 
     /// <inheritdoc />
@@ -157,25 +182,71 @@ public sealed class XmlContent : HttpContent
             return;
         }
 
-        string xml = _context is not null
-            ? Serializer.Serialize(Value, ObjectType, _context)
-            : Serializer.Serialize(Value, ObjectType, _options);
-        await WriteEncodedAsync(stream, targetEncoding!, kind, xml, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static void WriteEncoded(Stream stream, Encoding encoding, CharsetKind kind, string xml)
-    {
-        if (kind is CharsetKind.Utf16Ambiguous or CharsetKind.Utf16Le or CharsetKind.Utf16Be)
+        if (TryCustomDocument(out string? xml))
         {
-            ReadOnlySpan<byte> preamble = encoding.Preamble;
-            if (!preamble.IsEmpty)
-            {
-                stream.Write(preamble);
-            }
+            await WriteEncodedAsync(stream, targetEncoding!, kind, xml, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
-        byte[] encoded = encoding.GetBytes(xml);
-        stream.Write(encoded, 0, encoded.Length);
+        using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
+            synchronous: false, cancellationToken);
+        if (_context is not null)
+            await Serializer.SerializeAsync(sink, Value, ObjectType, _context, cancellationToken).ConfigureAwait(false);
+        else
+            await Serializer.SerializeAsync(sink, Value, ObjectType, _options, cancellationToken).ConfigureAwait(false);
+        await sink.FinishAsync().ConfigureAwait(false);
+    }
+
+    // Preserve documents supplied directly by handwritten string-only contexts.
+    // Direct [XmlSerializable] registrations must never
+    // materialize the optional string representation on this route.
+    private bool TryCustomDocument([NotNullWhen(true)] out string? xml)
+    {
+        xml = null;
+        if (_context is null || _context.GetType().IsDefined(typeof(XmlSerializableAttribute), inherit: false))
+            return false;
+        Serializer.ValidateRootType(ObjectType);
+        return _context.TrySerializeToString(ObjectType, Value, out xml) && xml is not null;
+    }
+
+    private const int MaxEncodedBytes = 16 * 1024;
+    private const int MaxInputChars = MaxEncodedBytes / sizeof(char);
+
+    private static void WriteEncoded(
+        Stream stream,
+        Encoding encoding,
+        CharsetKind kind,
+        string xml,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (kind == CharsetKind.Utf16Ambiguous)
+        {
+            stream.Write(encoding.Preamble);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        byte[]? buffer = RentEncodingBuffer(encoding, xml, out Encoder? encoder);
+        if (buffer is null) return;
+
+        try
+        {
+            int offset = 0;
+            bool completed;
+            do
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = EncodeChunk(encoding, encoder, xml, buffer, ref offset, out completed);
+                if (count != 0)
+                {
+                    stream.Write(buffer, 0, count);
+                }
+            } while (!completed);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     private static async Task WriteEncodedAsync(
@@ -185,17 +256,72 @@ public sealed class XmlContent : HttpContent
         string xml,
         CancellationToken cancellationToken)
     {
-        if (kind is CharsetKind.Utf16Ambiguous or CharsetKind.Utf16Le or CharsetKind.Utf16Be)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (kind == CharsetKind.Utf16Ambiguous)
         {
-            byte[] preamble = encoding.GetPreamble();
-            if (preamble.Length > 0)
-            {
-                await stream.WriteAsync(preamble, cancellationToken).ConfigureAwait(false);
-            }
+            await stream.WriteAsync(encoding.GetPreamble(), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
-        byte[] encoded = encoding.GetBytes(xml);
-        await stream.WriteAsync(encoded, cancellationToken).ConfigureAwait(false);
+        byte[]? buffer = RentEncodingBuffer(encoding, xml, out Encoder? encoder);
+        if (buffer is null) return;
+
+        try
+        {
+            int offset = 0;
+            bool completed;
+            do
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = EncodeChunk(encoding, encoder, xml, buffer, ref offset, out completed);
+                if (count != 0)
+                {
+                    await stream.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                }
+            } while (!completed);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
+    }
+
+    private static byte[]? RentEncodingBuffer(Encoding encoding, string xml, out Encoder? encoder)
+    {
+        // Validate the entire string before any body bytes escape. Only generic UTF-16
+        // has already written its preamble, preserving the prefix on fallback failure.
+        int byteCount = encoding.GetByteCount(xml);
+        encoder = byteCount > MaxEncodedBytes ? encoding.GetEncoder() : null;
+        return byteCount == 0 ? null : ArrayPool<byte>.Shared.Rent(Math.Min(byteCount, MaxEncodedBytes));
+    }
+
+    private static int EncodeChunk(
+        Encoding encoding,
+        Encoder? encoder,
+        string xml,
+        byte[] buffer,
+        ref int offset,
+        out bool completed)
+    {
+        if (encoder is null)
+        {
+            completed = true;
+            return encoding.GetBytes(xml.AsSpan(), buffer.AsSpan());
+        }
+
+        int remaining = xml.Length - offset;
+        int length = Math.Min(remaining, MaxInputChars);
+        bool flush = length == remaining;
+        encoder.Convert(xml.AsSpan(offset, length), buffer.AsSpan(0, Math.Min(buffer.Length, MaxEncodedBytes)),
+            flush, out int charsUsed, out int bytesUsed, out bool converted);
+        offset += charsUsed;
+        // A stateful encoder may need another call after consuming the last character.
+        completed = flush && converted;
+        if (!completed && charsUsed == 0 && bytesUsed == 0)
+        {
+            throw new InvalidOperationException("The character encoder made no progress.");
+        }
+        return bytesUsed;
     }
 
     private static MediaTypeHeaderValue CloneMediaType(MediaTypeHeaderValue mediaType)
