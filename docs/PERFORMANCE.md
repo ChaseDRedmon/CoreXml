@@ -1,19 +1,27 @@
 # Performance probes
 
-## P7 and P12 measurements on .NET 10.0.8 and 11.0.1
+## P7 and P12 on the original HTTP workloads
 
-[Full results and scope](evidence/p7-p12/README.md) · [Per-workload comparison](evidence/p7-p12/pipelines.md) · [Latency and GC](evidence/p7-p12/latency.md) · [Reproduction commands](evidence/p7-p12/method.md)
+[The first nine changes](https://github.com/ChaseDRedmon/System.Text.Xml/pull/601) ended at tree `93d1f06bb862`.
+We ran 38 loopback workloads on Linux x64, including ASP.NET Core MVC, CoreWCF SOAP 1.1
+and 1.2, and an HTTP client. Each figure compares source generation with the same
+mode and requests at the earlier revision. We used three runs per workload and
+the geometric mean of the 38 ratios of medians. Rates include both ends of the
+connection. Small differences can reflect host variation.
 
-The fresh measurements cover the product before #584, the merged #587 baseline and the [combined P7/P12 candidate](evidence/p7-p12/revisions.md). We ran the 38 loopback workloads on both runtimes with native, reflection and generated modes. This includes ASP.NET Core MVC, CoreWCF SOAP 1.1, SOAP 1.2 with WS-Addressing, TEFCA, Carequality, Sequoia FHIR and the HTTP client. The [pipeline data](evidence/p7-p12/e2e-medians.csv) include three repetitions per mode, workload, revision and runtime. Historical P9 rows contain one run.
+| Runtime | Comparison | Managed bytes/request | Requests/s |
+| --- | --- | ---: | ---: |
+| .NET 11.0.1 | Before #584 → through #587 | −17.58% | +4.24% |
+| .NET 11.0.1 | Through #587 → P7/P12 | −0.50% | +4.75% |
+| .NET 10.0.8 | Before #584 → through #587 | −17.60% | +4.56% |
+| .NET 10.0.8 | Through #587 → P7/P12 | +0.04% | +2.05% |
 
-| Allocation measure | Earlier baseline | Through #587 | P7/P12 candidate |
-|---|---:|---:|---:|
-| .NET 11.0.1 generated pipeline, geometric mean relative to the pre-#584 product | 100% | 82.42% | 82.01% |
-| .NET 11.0.1 reflection pipeline, same comparison | 100% | 82.11% | 82.24% |
-| .NET 11.0.1 UTF-8 HTTP read, 500 directory entries, one advertised CPU | — | 9,254,512 B | 2,287,448 B |
-| .NET 11.0.1 Windows-1252 HTTP read, same setup | — | 11,840,262 B | 2,287,624 B |
-
-The current [steady-state suite](evidence/p7-p12/pre-to-post.csv) has 367 paired .NET 10 cases and uses a longer warmup. For the historical comparison we also ran [16 unchanged DefaultJob cases](evidence/p7-p12/default-comparison.csv). Timing flags, early failure behavior and allocations that still grow with document size are described in the [results](evidence/p7-p12/README.md). These measurements use local source builds. The verified tree and the list of proposed changes are part of the evidence.
+The biggest savings appeared in a separate HTTP client test with one advertised CPU.
+On .NET 11, reading a 500-entry directory with a known content length went from
+9,254,512 to 2,287,448 B/op for UTF-8 and from 11,840,262 to 2,287,624 B/op for
+Windows-1252. Pool reuse varies with CPU count. With 24 advertised CPUs the
+isolated [collection buffer change](https://github.com/ChaseDRedmon/System.Text.Xml/pull/593)
+added 5,128 B/op to the UTF-8 read.
 
 ## Interpreting FHIR client results
 

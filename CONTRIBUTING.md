@@ -4,7 +4,7 @@ Thank you for your interest in contributing to `System.Text.Xml`!
 
 ## Prerequisites
 
-- **.NET 11 SDK** builds both solutions. `global.json` selects `11.0.100` with `latestPatch` roll-forward. Run `dotnet --version` from the checkout to verify the selection.
+- **.NET 11 SDK** builds both solutions. `global.json` selects `11.0.101` with `latestPatch` roll-forward. Run `dotnet --version` from the checkout to verify the selection.
 - Install **.NET 10 SDK 10.0.300** alongside it for the .NET 10 runtime, ASP.NET Core runtime and the pinned `Microsoft.NETCore.App.Ref` 10.0.8 reference pack. Both solutions exercise `net10.0` and `net11.0`. Check `dotnet --list-sdks` and `dotnet --list-runtimes`.
 - For the official Linux x64 SDK 10.0.300 reference pack, set `STX_XML_AUDIT_REFERENCE_PROFILE=official-sdk-10.0.300-linux-x64` before running tests, as in CI. Leave it unset for the separately pinned local pack. See the [audit profile instructions](docs/ENGINEERING.md#additive-official-hosted-audit-profile).
 - **Rust / Cargo** only if running `tools/stx-workflow` locally (e.g., `fetch-conformance` or `verify-packages`).
