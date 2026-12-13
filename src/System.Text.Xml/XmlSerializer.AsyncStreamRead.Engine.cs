@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -345,19 +346,33 @@ public static partial class XmlSerializer
         {
             long chars = 0;
             foreach (ReadOnlyMemory<byte> segment in seq)
+                chars += CountUtf16CharsInUtf8(segment.Span);
+            return chars;
+        }
+
+        // Call only after UTF-8 validation. Each leading byte counts once,
+        // except four-byte scalars which occupy two UTF-16 code units.
+        // No carry is needed across vectors or sequence segments.
+        private static long CountUtf16CharsInUtf8(ReadOnlySpan<byte> span)
+        {
+            long chars = span.Length;
+            if (Ascii.IsValid(span)) return chars;
+
+            if (Vector.IsHardwareAccelerated)
             {
-                ReadOnlySpan<byte> span = segment.Span;
-                if (Ascii.IsValid(span))
+                while (span.Length >= Vector<byte>.Count)
                 {
-                    chars += span.Length;
-                    continue;
+                    var bytes = new Vector<byte>(span);
+                    chars -= Vector.Count(bytes & Vector.Create((byte)0xC0), (byte)0x80);
+                    chars += Vector.Count(bytes & Vector.Create((byte)0xF0), (byte)0xF0);
+                    span = span[Vector<byte>.Count..];
                 }
-                for (int i = 0; i < span.Length; i++)
-                {
-                    byte b = span[i];
-                    if ((b & 0xC0) != 0x80)
-                        chars += b >= 0xF0 ? 2 : 1;
-                }
+            }
+
+            foreach (byte value in span)
+            {
+                if ((value & 0xC0) == 0x80) chars--;
+                else if (value >= 0xF0) chars++;
             }
             return chars;
         }
