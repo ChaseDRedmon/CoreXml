@@ -29,6 +29,9 @@ internal static class Program
             return 2;
         }
 
+        if (args.Length != 0 && args[0] == "--fhir-transcode")
+            return await FhirTranscodeBenchmarks.RunAsync(args).ConfigureAwait(false);
+
         bool verifyOnly = false;
         bool runAll = false;
         string suiteFilter = "all";

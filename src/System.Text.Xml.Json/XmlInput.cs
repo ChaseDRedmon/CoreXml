@@ -105,7 +105,7 @@ internal sealed class Tag(int maxBytes) : IDisposable
     public void Dispose() => _values.Dispose();
 }
 
-internal abstract class XmlInput : TranscodeSession
+internal abstract class XmlSource : TranscodeSession
 {
     private Utf8XmlReaderState _state;
     private readonly Tag _tag;
@@ -117,7 +117,7 @@ internal abstract class XmlInput : TranscodeSession
     private bool _root;
     private long _textBytes;
 
-    protected XmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options) : base(options)
+    protected XmlSource(XmlJsonTranscodeOptions options) : base(options)
     {
         _state = new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
@@ -127,12 +127,9 @@ internal abstract class XmlInput : TranscodeSession
         });
         _decoded = new ByteStore(options.MaxTokenBytes);
         _tag = new Tag(options.MaxBufferedBytes);
-        JsonOptions = new JsonWriterOptions { MaxDepth = options.JsonDepth };
-        Output = new Utf8JsonWriter(sink, JsonOptions);
     }
 
-    protected Utf8JsonWriter Output { get; }
-    protected JsonWriterOptions JsonOptions { get; }
+    protected virtual bool RequireBareElement => false;
     protected abstract void Open(Tag tag);
     protected abstract void Text(ReadOnlySpan<byte> value);
     protected abstract void Close();
@@ -176,7 +173,10 @@ internal abstract class XmlInput : TranscodeSession
                 _pending = false;
             }
             if (reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration)
+            {
+                if (_depth == 0 && RequireBareElement) throw new InvalidDataException("Unexpected markup outside the element.");
                 continue;
+            }
             ReadOnlySpan<byte> value = reader.ValueSpan;
             if (reader.ValueIsEscaped)
             {
@@ -226,12 +226,28 @@ internal abstract class XmlInput : TranscodeSession
         return checked((int)reader.BytesConsumed);
     }
 
-    protected override void Flush() => Output.Flush();
-
     public override void Dispose()
     {
         _tag.Dispose();
         _decoded.Dispose();
+    }
+}
+
+internal abstract class XmlInput : XmlSource
+{
+    protected XmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options) : base(options)
+    {
+        JsonOptions = new JsonWriterOptions { MaxDepth = options.JsonDepth };
+        Output = new Utf8JsonWriter(sink, JsonOptions);
+    }
+
+    protected Utf8JsonWriter Output { get; }
+    protected JsonWriterOptions JsonOptions { get; }
+    protected override void Flush() => Output.Flush();
+
+    public override void Dispose()
+    {
+        base.Dispose();
         // Success was flushed explicitly. Never retry an unsuccessful Advance.
         Output.Reset();
         Output.Dispose();

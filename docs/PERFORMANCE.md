@@ -74,6 +74,25 @@ benchmark host to check exact decompressed bytes and negotiation before timing.
 | `DeserializeAsync(ReadOnlySequenceStream, SG)` (`56 KiB`, 14 segs) | — | `1,194.58 µs` / `201,384 B` *(`ToArray`)* | `1,868.48 µs` / **`149,496 B`** | **`-51,888 B (-25.8%)`** (no flattening) |
 | `DeserializeAsync(StringStream(UTF8), SG)` (`56 KiB`) | — | `234.59 µs` / `201,384 B` *(`GetBytes`)* | `1,847.65 µs` / **`149,704 B`** | **`-51,680 B (-25.7%)`** *(use `Deserialize(string)` when not stream-bound)* |
 
+## FHIR R4 directory conversion over Kestrel
+
+The [ASP.NET Core bridge](../src/System.Text.Xml.Json.AspNetCore/README.md)
+converts the supported profile directly between request and response pipes.
+The comparison route materializes the same Bundle. On the original 500-entry
+fixture, direct XML → JSON reduced managed allocation from 2,651,906 to
+55,015 B/request. JSON → XML fell from 2,766,843 to 27,993 B/request,
+though p95 latency increased from 7.967 to 8.952 ms.
+
+[The P11 measurements](https://github.com/ChaseDRedmon/System.Text.Xml/pull/629)
+used .NET 10.0.8 Release, one HTTP/2 request at a time and nine windows in
+three processes. Medians include the client. Run `--fhir-transcode --verify`
+on the integration benchmark host before measuring.
+
+After [the search results changed](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647),
+the same 500-entry comparison used 4,515,690 B/request for objects and 73,310
+for direct XML → JSON. JSON → XML used 4,779,670 and 53,039 B/request respectively.
+Compare within each fixture because the new messages contain more data.
+
 ## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
 
 Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0`, enabling `<Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>` strictly on `net11.0` under pinned SDK `11.0.100` (Roslyn `5.12.0-1.26529.118`).

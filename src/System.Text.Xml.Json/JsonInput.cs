@@ -5,19 +5,14 @@ using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml.Json;
 
-internal sealed class JsonInput : TranscodeSession
+internal abstract class JsonSource : TranscodeSession
 {
-    private JsonReaderState _state;
+    protected JsonReaderState State { get; set; }
     private readonly ByteStore _decoded;
-    private readonly Field? _root;
-    private readonly List<Level> _levels = [];
-    private int _depth;
-    private bool _finished;
 
-    internal JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options, Field? root) : base(options)
+    protected JsonSource(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options) : base(options)
     {
-        _root = root;
-        _state = new JsonReaderState(new JsonReaderOptions { MaxDepth = options.JsonDepth });
+        State = new JsonReaderState(new JsonReaderOptions { MaxDepth = options.JsonDepth });
         _decoded = new ByteStore(options.MaxTokenBytes);
         Output = new Utf8XmlWriter(sink, new XmlWriterOptions
         {
@@ -29,16 +24,45 @@ internal sealed class JsonInput : TranscodeSession
         });
     }
 
-    private Utf8XmlWriter Output { get; }
+    protected Utf8XmlWriter Output { get; }
 
     protected override bool CanFinishToken(ReadOnlySpan<byte> pending, int copied) =>
         pending.Length > 0 && pending[0] == (byte)'"'
             ? pending[^copied..].IndexOfAny((byte)'"', (byte)':') >= 0
             : base.CanFinishToken(pending, copied);
 
+    protected ReadOnlySpan<byte> ReadString(scoped ref Utf8JsonReader reader)
+    {
+        if (!reader.ValueIsEscaped)
+        {
+            if (!Utf8.IsValid(reader.ValueSpan)) throw new InvalidDataException("Invalid UTF-8 in JSON.");
+            return reader.ValueSpan;
+        }
+        _decoded.Reset();
+        _decoded.Advance(reader.CopyString(_decoded.GetSpan(reader.ValueSpan.Length)));
+        return _decoded.Written;
+    }
+
+    protected override void Flush() { }
+
+    public override void Dispose()
+    {
+        _decoded.Dispose();
+        Output.Dispose();
+    }
+}
+
+internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options, Field? root)
+    : JsonSource(sink, options)
+{
+    private readonly Field? _root = root;
+    private readonly List<Level> _levels = [];
+    private int _depth;
+    private bool _finished;
+
     protected override int Read(ReadOnlySpan<byte> bytes, bool final)
     {
-        var reader = new Utf8JsonReader(bytes, final, _state);
+        var reader = new Utf8JsonReader(bytes, final, State);
         while (reader.Read())
         {
             ReadOnlySpan<byte> value = reader.ValueSpan;
@@ -79,28 +103,8 @@ internal sealed class JsonInput : TranscodeSession
             EndDocument();
             Output.Complete();
         }
-        else _state = reader.CurrentState;
+        else State = reader.CurrentState;
         return checked((int)reader.BytesConsumed);
-    }
-
-    private ReadOnlySpan<byte> ReadString(scoped ref Utf8JsonReader reader)
-    {
-        if (!reader.ValueIsEscaped)
-        {
-            if (!Utf8.IsValid(reader.ValueSpan)) throw new InvalidDataException("Invalid UTF-8 in JSON.");
-            return reader.ValueSpan;
-        }
-        _decoded.Reset();
-        _decoded.Advance(reader.CopyString(_decoded.GetSpan(reader.ValueSpan.Length)));
-        return _decoded.Written;
-    }
-
-    protected override void Flush() { }
-
-    public override void Dispose()
-    {
-        _decoded.Dispose();
-        Output.Dispose();
     }
 
     private void Token(JsonTokenType type, ReadOnlySpan<byte> value)
