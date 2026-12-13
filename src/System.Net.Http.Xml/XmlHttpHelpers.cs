@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Xml.Internal.Reader;
 
 namespace System.Net.Http.Xml;
 
@@ -73,6 +74,12 @@ internal static class XmlHttpHelpers
             string.Equals(trimmed, "latin1", StringComparison.OrdinalIgnoreCase))
         {
             return (Encoding.GetEncoding(Encoding.Latin1.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback), CharsetKind.Other);
+        }
+
+        if (string.Equals(trimmed, "windows-1252", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "cp1252", StringComparison.OrdinalIgnoreCase))
+        {
+            return (XmlTranscodingReadStream.Windows1252, CharsetKind.Other);
         }
 
         try

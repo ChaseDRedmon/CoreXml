@@ -11,8 +11,7 @@ namespace System.Text.Xml.CoreWCF
     /// <summary>
     /// Pooled <see cref="CoreXmlWriter"/> adapter that streams XML directly into a CoreWCF
     /// <see cref="XmlDictionaryWriter"/> without intermediate UTF-8 buffering, UTF-16 string
-    /// transcoding, or raw-XML injection. Safe by construction for text, binary, MTOM, and
-    /// active WS-Security exclusive C14N canonicalization.
+    /// transcoding, or raw-XML injection. CoreWCF owns the enclosing document.
     /// </summary>
     internal sealed class XmlDictionaryCoreXmlWriter : CoreXmlWriter
     {
@@ -121,11 +120,16 @@ namespace System.Text.Xml.CoreWCF
         public override CoreXmlSpace XmlSpace => (CoreXmlSpace)(int)_inner.XmlSpace;
         public override string XmlLang => _inner.XmlLang;
 
-        public override void WriteStartDocument() => _inner.WriteStartDocument();
-        public override void WriteStartDocument(bool standalone) => _inner.WriteStartDocument(standalone);
-        public override void WriteEndDocument() => _inner.WriteEndDocument();
+        // Only the envelope writer controls document boundaries. Raw markup
+        // would bypass the SOAP DTD and processing instruction restrictions.
+        private static void RejectDocumentMarkup() =>
+            throw new NotSupportedException("Document declarations, processing instructions, entity references and raw markup are not supported in SOAP parts.");
+
+        public override void WriteStartDocument() => RejectDocumentMarkup();
+        public override void WriteStartDocument(bool standalone) => RejectDocumentMarkup();
+        public override void WriteEndDocument() => RejectDocumentMarkup();
         public override void WriteDocType(string name, string pubid, string sysid, string subset) =>
-            _inner.WriteDocType(name, pubid, sysid, subset);
+            RejectDocumentMarkup();
 
         public override void WriteStartElement(string prefix, string localName, string ns)
         {
@@ -205,8 +209,8 @@ namespace System.Text.Xml.CoreWCF
         public override void WriteCData(string text) => _inner.WriteCData(text);
         public override void WriteComment(string text) => _inner.WriteComment(text);
         public override void WriteProcessingInstruction(string name, string text) =>
-            _inner.WriteProcessingInstruction(name, text);
-        public override void WriteEntityRef(string name) => _inner.WriteEntityRef(name);
+            RejectDocumentMarkup();
+        public override void WriteEntityRef(string name) => RejectDocumentMarkup();
         public override void WriteCharEntity(char ch) => _inner.WriteCharEntity(ch);
         public override void WriteWhitespace(string ws) => _inner.WriteWhitespace(ws);
         public override void WriteString(string text) => _inner.WriteString(text ?? string.Empty);
@@ -215,8 +219,8 @@ namespace System.Text.Xml.CoreWCF
         public override void WriteChars(char[] buffer, int index, int count) =>
             _inner.WriteChars(buffer, index, count);
         public override void WriteRaw(char[] buffer, int index, int count) =>
-            _inner.WriteRaw(buffer, index, count);
-        public override void WriteRaw(string data) => _inner.WriteRaw(data);
+            RejectDocumentMarkup();
+        public override void WriteRaw(string data) => RejectDocumentMarkup();
         public override void WriteBase64(byte[] buffer, int index, int count) =>
             _inner.WriteBase64(buffer, index, count);
         public override void WriteBinHex(byte[] buffer, int index, int count) =>

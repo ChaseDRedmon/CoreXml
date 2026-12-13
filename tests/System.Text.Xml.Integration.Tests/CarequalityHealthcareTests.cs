@@ -80,11 +80,34 @@ public sealed class CarequalityHealthcareTests
             Assert.Equal(expected.Assertion.Issuer!.Value, actual.Assertion.Issuer!.Value);
             Assert.Equal(expected.Assertion.Signature!.SignatureValue, actual.Assertion.Signature!.SignatureValue);
             Assert.Equal(expected.Assertion.Subject!.NameId!.Value, actual.Assertion.Subject!.NameId!.Value);
+            var attributes = Assert.Single(actual.Assertion.AttributeStatements!).Attributes!;
+            Assert.Equal(7, attributes.Count);
+            SamlAttributeValue Claim(string name) => Assert.Single(Assert.Single(attributes,
+                a => string.Equals(a.Name, name, StringComparison.Ordinal)).AttributeValues!);
+            Assert.Equal(CarequalitySyntheticFixtures.SyntheticNpi, Claim("urn:oasis:names:tc:xspa:2.0:subject:npi").StringValue);
+            Assert.Equal("307969004", Claim("urn:oasis:names:tc:xacml:2.0:subject:role").Role!.Code);
+            Assert.Equal("TREATMENT", Claim("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse").PurposeOfUse!.Code);
+        }, expectSourceGenFastPath: false);
+    }
+
+    [Fact]
+    public async Task Legacy_nested_value_preserves_fast_and_segmented_paths()
+    {
+        var legacy = LegacyWsseSecurityHeader.From(CarequalitySyntheticFixtures.CreateXuaSecurityHeader());
+        await VerifyFullParityAsync(legacy, (expected, actual) =>
+        {
+            Assert.Equal(expected.Timestamp!.Id, actual.Timestamp!.Id);
+            Assert.Equal(expected.Assertion!.Id, actual.Assertion!.Id);
+            Assert.Equal(expected.Assertion.Issuer!.Value, actual.Assertion.Issuer!.Value);
+            Assert.Equal(expected.Assertion.Signature!.SignatureValue, actual.Assertion.Signature!.SignatureValue);
+            Assert.Equal(expected.Assertion.Subject!.NameId!.Value, actual.Assertion.Subject!.NameId!.Value);
             Assert.Equal(7, actual.Assertion.AttributeStatement!.Attributes!.Count);
-            Assert.Equal(CarequalitySyntheticFixtures.SyntheticNpi, actual.Assertion.AttributeStatement.Attributes[4].AttributeValues![0].StringValue);
-            Assert.Equal("307969004", actual.Assertion.AttributeStatement.Attributes[5].AttributeValues![0].Role!.Code);
-            Assert.Equal("TREATMENT", actual.Assertion.AttributeStatement.Attributes[6].AttributeValues![0].PurposeOfUse!.Code);
-        }, expectSourceGenFastPath: true);
+            LegacySamlAttributeValue Claim(string name) => Assert.Single(Assert.Single(actual.Assertion.AttributeStatement.Attributes,
+                a => string.Equals(a.Name, name, StringComparison.Ordinal)).AttributeValues!);
+            Assert.Equal(CarequalitySyntheticFixtures.SyntheticNpi, Claim("urn:oasis:names:tc:xspa:2.0:subject:npi").StringValue);
+            Assert.Equal("307969004", Claim("urn:oasis:names:tc:xacml:2.0:subject:role").Role!.Code);
+            Assert.Equal("TREATMENT", Claim("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse").PurposeOfUse!.Code);
+        }, expectSourceGenFastPath: true, LegacyXuaContext.Default);
     }
 
     [Theory]
@@ -168,33 +191,65 @@ public sealed class CarequalityHealthcareTests
         return await resp.Content.ReadAsByteArrayAsync();
     }
 
-    private static async Task VerifyFullParityAsync<T>(T sample, Action<T, T> assertEqual, bool expectSourceGenFastPath) where T : class
+    // XML prefix spelling can differ. Resolve type names before removing
+    // namespace declarations, retaining every attribute and expanded name.
+    private static void NormalizeHeader(XElement root)
     {
+        XName typeName = XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance");
+        var timestamp = root.Element(XName.Get("Timestamp", CarequalityNamespaces.Wsu))!;
+        Assert.Null(timestamp.Attribute("Id"));
+        Assert.Equal("TS-SYNTH-0001", (string?)timestamp.Attribute(XName.Get("Id", CarequalityNamespaces.Wsu)));
+        foreach (string name in new[] { "Role", "PurposeOfUse" })
+        {
+            var code = Assert.Single(root.Descendants(XName.Get(name, CarequalityNamespaces.Hl7V3)));
+            var type = code.Attribute(typeName)!;
+            string[] parts = type.Value.Split(':');
+            Assert.Equal("CE", parts[^1]);
+            XNamespace? ns = parts.Length == 1 ? code.GetDefaultNamespace() : code.GetNamespaceOfPrefix(Assert.Single(parts[..^1]));
+            Assert.Equal(CarequalityNamespaces.Hl7V3, ns?.NamespaceName);
+            type.Value = XName.Get("CE", ns!.NamespaceName).ToString();
+        }
+        root.DescendantsAndSelf().Attributes().Where(a => a.IsNamespaceDeclaration).Remove();
+    }
+
+    private static async Task VerifyFullParityAsync<T>(T sample, Action<T, T> assertEqual, bool expectSourceGenFastPath,
+        XmlSerializerContext? context = null) where T : class
+    {
+        context ??= CarequalityXmlContext.Default;
         var bcl = new BclSerializer(typeof(T));
         using var bclSw = new StringWriter();
         bcl.Serialize(bclSw, sample);
         var bclDoc = XDocument.Parse(bclSw.ToString());
-        foreach (var attr in bclDoc.Root!.Attributes().Where(a => a.IsNamespaceDeclaration &&
-            (string.Equals(a.Value, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal) ||
-             string.Equals(a.Value, "http://www.w3.org/2001/XMLSchema", StringComparison.Ordinal))).ToArray())
-            attr.Remove();
+        if (sample is not WsseSecurityHeader)
+        {
+            foreach (var attr in bclDoc.Root!.Attributes().Where(a => a.IsNamespaceDeclaration &&
+                (string.Equals(a.Value, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal) ||
+                 string.Equals(a.Value, "http://www.w3.org/2001/XMLSchema", StringComparison.Ordinal))).ToArray())
+                attr.Remove();
+        }
 
         string reflXml = StxSerializer.Serialize(sample, s_stxOptions);
         byte[] reflBytes = StxSerializer.SerializeToUtf8Bytes(sample, s_stxOptions);
         Assert.Equal(reflXml, Encoding.UTF8.GetString(reflBytes));
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root), $"Reflection XML mismatch for {typeof(T).Name}");
+        XElement reflected = XElement.Parse(reflXml);
+        if (sample is WsseSecurityHeader)
+        {
+            NormalizeHeader(bclDoc.Root!);
+            NormalizeHeader(reflected);
+        }
+        Assert.True(XNode.DeepEquals(bclDoc.Root, reflected), $"Reflection XML mismatch for {typeof(T).Name}");
 
-        string sgXml = StxSerializer.Serialize(sample, CarequalityXmlContext.Default);
-        byte[] sgBytes = StxSerializer.SerializeToUtf8Bytes(sample, CarequalityXmlContext.Default);
+        string sgXml = StxSerializer.Serialize(sample, context);
+        byte[] sgBytes = StxSerializer.SerializeToUtf8Bytes(sample, context);
         Assert.Equal(reflXml, sgXml);
         Assert.Equal(reflBytes, sgBytes);
 
         if (expectSourceGenFastPath)
         {
-            Assert.True(CarequalityXmlContext.Default.TrySerialize(typeof(T), sample, out byte[]? fastBytes),
+            Assert.True(context.TrySerialize(typeof(T), sample, out byte[]? fastBytes),
                 $"Expected {typeof(T).Name} to hit SourceGen fast write.");
             Assert.Equal(sgBytes, fastBytes);
-            Assert.True(CarequalityXmlContext.Default.TryDeserialize(typeof(T), sgBytes, out object? fastObj),
+            Assert.True(context.TryDeserialize(typeof(T), sgBytes, out object? fastObj),
                 $"Expected {typeof(T).Name} to hit SourceGen fast read.");
             assertEqual(sample, Assert.IsType<T>(fastObj));
         }
@@ -247,17 +302,34 @@ public sealed class CarequalityHealthcareTests
                 await readPipe.Writer.CompleteAsync(err);
             }
         });
-        var fromPipe = await StxSerializer.DeserializeAsync<T>(readPipe.Reader, s_stxOptions);
-        await readPipe.Reader.CompleteAsync();
-        await feedTask;
-        assertEqual(sample, fromPipe!);
-
         using var ms = new MemoryStream(reflBytes);
-        assertEqual(sample, (await StxSerializer.DeserializeAsync<T>(ms, s_stxOptions))!);
+        try
+        {
+            if (sample is WsseSecurityHeader)
+            {
+                // Custom converters are synchronous on read. Preserve the explicit
+                // streaming rejection instead of implicitly staging the document.
+                var failure = await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                    await StxSerializer.DeserializeAsync<T>(readPipe.Reader, s_stxOptions));
+                Assert.Contains("converter", failure.Message, StringComparison.OrdinalIgnoreCase);
+                await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                    await StxSerializer.DeserializeAsync<T>(ms, context));
+            }
+            else
+            {
+                assertEqual(sample, (await StxSerializer.DeserializeAsync<T>(readPipe.Reader, s_stxOptions))!);
+                assertEqual(sample, (await StxSerializer.DeserializeAsync<T>(ms, s_stxOptions))!);
+            }
+        }
+        finally
+        {
+            await readPipe.Reader.CompleteAsync();
+            await feedTask;
+        }
 
         assertEqual(sample, StxSerializer.Deserialize<T>(reflXml, s_stxOptions)!);
         assertEqual(sample, StxSerializer.Deserialize<T>(reflBytes.AsSpan(), s_stxOptions)!);
-        assertEqual(sample, StxSerializer.Deserialize<T>(sgBytes.AsSpan(), CarequalityXmlContext.Default)!);
+        assertEqual(sample, StxSerializer.Deserialize<T>(sgBytes.AsSpan(), context)!);
         assertEqual(sample, StxSerializer.Deserialize<T>(bclSw.ToString(), s_stxOptions)!);
 
         using var stxSr = new StringReader(sgXml);

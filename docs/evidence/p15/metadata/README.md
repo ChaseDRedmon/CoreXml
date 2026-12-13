@@ -16,7 +16,7 @@ formatters, two runtimes and two configurations. [The offline verifier](verify.p
 uses a separate MIME parser, follows each `cid:` reference and reconstructs the
 XML infoset before validating all 192 SOAP body children with libxml2.
 It also checks WS-Addressing 1.0 actions, unique message IDs and reply
-correlation. [The wire inventory](wire.csv) records sizes and digests.
+correlation. The verifier prints the size and digest of each exchange.
 These are HTTP entity bytes. HTTP headers and transport framing are excluded.
 
 - [ITI-38](https://profiles.ihe.net/ITI/TF/Volume2/ITI-38.html) uses
@@ -71,43 +71,6 @@ transaction rules. The service is a single-client loopback fixture. There
 is no registry persistence, clinical CDA validation, consent evaluation,
 authentication, network exchange or certification claim.
 
-## Loopback measurements
-
-The client sends the same stock-serialized input shape to each receiver and
-uses fresh message IDs. These are separate scenarios from the historical
-throughput suite. Each cell gives **managed B/request and requests/s**,
-rounded to the nearest unit.
-
-| Runtime | Case | Stock | Reflection | Generated |
-| --- | --- | ---: | ---: | ---: |
-| 10.0.8 | Query with dates | 116,357 / 2,276 | 109,592 / 1,880 | 101,829 / 2,752 |
-| 10.0.8 | Retrieve | 116,542 / 3,144 | 102,400 / 3,456 | 101,970 / 3,428 |
-| 10.0.8 | Provide | 600,232 / 1,005 | 221,399 / 945 | 187,808 / 1,202 |
-| 10.0.8 | Unavailable | 613,706 / 1,372 | 225,825 / 1,478 | 188,636 / 1,526 |
-| 11.0.1 | Query with dates | 116,397 / 2,320 | 109,668 / 1,550 | 101,835 / 3,044 |
-| 11.0.1 | Retrieve | 116,342 / 2,910 | 102,475 / 2,866 | 101,965 / 3,048 |
-| 11.0.1 | Provide | 600,716 / 828 | 221,773 / 771 | 189,069 / 1,164 |
-| 11.0.1 | Unavailable | 602,160 / 987 | 222,200 / 1,125 | 189,250 / 1,148 |
-
-Across all [16 runtime/case pairs](data/summary.txt), generated dispatch used
-less managed memory than stock. On .NET 11 two-document delivery used 68.5%
-less memory per request and recorded 33 vs 108 Gen 0 collections across 3,072
-requests. No measured window recorded Gen 1 or Gen 2. In an earlier
-run with a different error fixture, the .NET 10 dated query was slower with
-the generated formatter. That query used unchanged inputs. Here it was
-faster. Treat timings as directional. In particular, the generated and
-reflection retrieval allocations differed by less than 0.5% on both runtimes.
-
-Each runtime runs three rotated trials per server mode, with 512 warmup and
-1,024 sequential measured requests per case in each process. The 147,456
-measured round trips include the in-process HttpClient, Kestrel, CoreWCF,
-fixture work, response buffering and client checks in process-wide
-`GC.GetTotalAllocatedBytes(true)` and throughput. P95 excludes the client
-checks after the send completes. The first and last responses undergo
-additional structured validation outside measurement. The summary uses
-medians across the three trials and sums GC counts. SDK 11.0.101, workstation
-GC, four logical CPUs, tiered compilation and dynamic PGO were used.
-
 ## Reproduce
 
 Use Python 3 with lxml (tested with 6.2.1), Git and the stated runtimes. Run
@@ -122,19 +85,14 @@ git clone --filter=blob:none --no-checkout https://github.com/IHE/ITI-Info.git "
 git -C "$run/ihe" sparse-checkout set --no-cone '/schema/IHE/XDS.b_DocumentRepository.xsd' '/schema/ebRS/' '/wsdl/XCARespondingGateway*.wsdl'
 git -C "$run/ihe" checkout --detach adeba8ef11df9b59cd1def7aece4538b6b17eadc
 curl -fsSL https://www.w3.org/2001/xml.xsd -o "$run/ihe/schema/ebRS/xml.xsd"
-python3 -I -B verify.py "$run/ihe" | diff - wire.csv
-python3 -I -B summary.py | diff - data/summary.txt
+python3 -I -B verify.py "$run/ihe" > "$run/wire.csv"
+echo "21ae091c877bea36366b132b2bc0a4b9d2edc1f7ebda9f7c4e2cc1e14e7f5b4a  $run/wire.csv" | sha256sum --check
 for cfg in Release Debug; do
     STX_XDS_WIRE_DIR="$run/wire" dotnet test "$src/tests/System.Text.Xml.CoreWCF.Tests" \
         -c "$cfg" --filter 'FullyQualifiedName~XdsMetadataTests'
 done
 python3 -I -B verify.py "$run/ihe" "$run/wire" > "$run/fresh.csv"
-bash measure.sh "$src" "$run/measurement" 4-7
-python3 -I -B summary.py "$run/measurement"
 ```
 
-Use an available four-CPU affinity range and a clean checkout. The recorded
-source was `7c3d467716928fc04be16b85ffefac7b1cd40359`. The benchmark copies
-the public SOAP contracts preceding the test class, links the host and client
-helpers and checks the loaded assemblies against fresh project builds.
-Fresh captures have different ephemeral ports and correlation IDs.
+Fresh captures have different ephemeral ports and correlation IDs. The
+digest above applies only to the retained synthetic exchanges.

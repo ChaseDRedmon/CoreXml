@@ -1,0 +1,31 @@
+#nullable enable
+System.Text.Xml.Json.XmlJsonTranscodeOptions
+System.Text.Xml.Json.XmlJsonTranscodeOptions.AttributePrefix.get -> string!
+System.Text.Xml.Json.XmlJsonTranscodeOptions.AttributePrefix.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxAttributes.get -> int
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxAttributes.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxBufferedBytes.get -> int
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxBufferedBytes.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxDepth.get -> int
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxDepth.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxDocumentBytes.get -> long
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxDocumentBytes.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxTokenBytes.get -> int
+System.Text.Xml.Json.XmlJsonTranscodeOptions.MaxTokenBytes.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.PropertyNamingPolicy.get -> System.Text.Json.JsonNamingPolicy?
+System.Text.Xml.Json.XmlJsonTranscodeOptions.PropertyNamingPolicy.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.TextKey.get -> string!
+System.Text.Xml.Json.XmlJsonTranscodeOptions.TextKey.init -> void
+System.Text.Xml.Json.XmlJsonTranscodeOptions.XmlJsonTranscodeOptions() -> void
+System.Text.Xml.Json.XmlJsonTranscoder
+System.Text.Xml.Json.XmlJsonTranscoder.JsonToXml(System.ReadOnlySpan<byte> json, System.Buffers.IBufferWriter<byte>! xml) -> void
+System.Text.Xml.Json.XmlJsonTranscoder.JsonToXmlAsync(System.IO.Pipelines.PipeReader! json, System.IO.Pipelines.PipeWriter! xml, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+System.Text.Xml.Json.XmlJsonTranscoder.JsonToXmlAsync(System.IO.Stream! json, System.IO.Stream! xml, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+System.Text.Xml.Json.XmlJsonTranscoder.XmlJsonTranscoder(System.Text.Xml.Json.XmlJsonTranscodeOptions? options = null) -> void
+System.Text.Xml.Json.XmlJsonTranscoder.XmlToJson(System.ReadOnlySpan<byte> xml, System.Buffers.IBufferWriter<byte>! json) -> void
+System.Text.Xml.Json.XmlJsonTranscoder.XmlToJsonAsync(System.IO.Pipelines.PipeReader! xml, System.IO.Pipelines.PipeWriter! json, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+System.Text.Xml.Json.XmlJsonTranscoder.XmlToJsonAsync(System.IO.Stream! xml, System.IO.Stream! json, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.Json.XmlJsonTranscoder.ForFhirR4Directory(System.Text.Xml.Json.XmlJsonTranscodeOptions? options = null) -> System.Text.Xml.Json.XmlJsonTranscoder!
+static System.Text.Xml.Json.XmlJsonTranscoder.FromContext<T>(System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Json.XmlJsonTranscodeOptions? options = null) -> System.Text.Xml.Json.XmlJsonTranscoder!
+static System.Text.Xml.Json.XmlJsonTranscoder.FromMetadata(System.Text.Xml.Serialization.Metadata.XmlTypeInfo! root, System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver? resolver = null, System.Text.Xml.Json.XmlJsonTranscodeOptions? options = null) -> System.Text.Xml.Json.XmlJsonTranscoder!
+static System.Text.Xml.Json.XmlJsonTranscoder.FromOptions<T>(System.Text.Xml.XmlSerializerOptions! serializerOptions, System.Text.Xml.Json.XmlJsonTranscodeOptions? options = null) -> System.Text.Xml.Json.XmlJsonTranscoder!

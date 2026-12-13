@@ -86,53 +86,63 @@ public static class CarequalitySyntheticFixtures
                     AuthnContextClassRef = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
                 },
             },
-            AttributeStatement = new SamlAttributeStatement
-            {
-                Attributes =
-                [
-                    CreateStringAttr("urn:oasis:names:tc:xspa:1.0:subject:subject-id", "Synthetic Clinician MD"),
-                    CreateStringAttr("urn:oasis:names:tc:xspa:1.0:subject:organization", "Synthetic Carequality Clinic"),
-                    CreateStringAttr("urn:oasis:names:tc:xspa:1.0:subject:organization-id", SyntheticCommunityOid),
-                    CreateStringAttr("urn:nhin:names:saml:homeCommunityId", SyntheticCommunityOid),
-                    CreateStringAttr("urn:oasis:names:tc:xspa:2.0:subject:npi", SyntheticNpi),
-                    new SamlAttributeEntry
-                    {
-                        Name = "urn:oasis:names:tc:xacml:2.0:subject:role",
-                        NameFormat = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
-                        AttributeValues =
-                        [
-                            new SamlAttributeValue
-                            {
-                                Role = new SamlHl7CodedElement
+            AttributeStatements =
+            [
+                new SamlAttributeStatement
+                {
+                    Attributes =
+                    [
+                        CreateStringAttr("urn:oasis:names:tc:xspa:1.0:subject:subject-id", "Synthetic Clinician MD"),
+                        CreateStringAttr("urn:oasis:names:tc:xspa:1.0:subject:organization", "Synthetic Carequality Clinic"),
+                        CreateStringAttr("urn:oasis:names:tc:xspa:1.0:subject:organization-id", SyntheticCommunityOid),
+                        CreateStringAttr("urn:nhin:names:saml:homeCommunityId", SyntheticCommunityOid),
+                        CreateStringAttr("urn:oasis:names:tc:xspa:2.0:subject:npi", SyntheticNpi),
+                        new SamlAttributeEntry
+                        {
+                            Name = "urn:oasis:names:tc:xacml:2.0:subject:role",
+                            NameFormat = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                            AttributeValues =
+                            [
+                                new SamlAttributeValue
                                 {
-                                    Code = "307969004",
-                                    CodeSystem = "2.16.840.1.113883.6.96",
-                                    CodeSystemName = "SNOMED_CT",
-                                    DisplayName = "Public health officer",
+                                    Role = new SamlHl7CodedElement
+                                    {
+                                        ExplicitType = new("CE", CarequalityNamespaces.Hl7V3),
+                                        Code = "307969004",
+                                        CodeSystem = "2.16.840.1.113883.6.96",
+                                        CodeSystemName = "SNOMED_CT",
+                                        DisplayName = "Public health officer",
+                                    },
                                 },
-                            },
-                        ],
-                    },
-                    new SamlAttributeEntry
-                    {
-                        Name = "urn:oasis:names:tc:xspa:1.0:subject:purposeofuse",
-                        NameFormat = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
-                        AttributeValues =
-                        [
-                            new SamlAttributeValue
-                            {
-                                PurposeOfUse = new SamlHl7CodedElement
+                            ],
+                        },
+                        new SamlAttributeEntry
+                        {
+                            Name = "urn:oasis:names:tc:xspa:1.0:subject:purposeofuse",
+                            NameFormat = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                            AttributeValues =
+                            [
+                                new SamlAttributeValue
                                 {
-                                    Code = purposeOfUseCode,
-                                    CodeSystem = "2.16.840.1.113883.3.18.7.1",
-                                    CodeSystemName = "nhin-purpose",
-                                    DisplayName = "Treatment",
+                                    PurposeOfUse = new SamlHl7CodedElement
+                                    {
+                                        ExplicitType = new("CE", CarequalityNamespaces.Hl7V3),
+                                        Code = purposeOfUseCode,
+                                        CodeSystem = "2.16.840.1.113883.3.18.7.1",
+                                        CodeSystemName = "nhin-purpose",
+                                        DisplayName = purposeOfUseCode switch
+                                        {
+                                            "TREATMENT" => "Treatment",
+                                            "PAYMENT" => "Payment",
+                                            _ => null,
+                                        },
+                                    },
                                 },
-                            },
-                        ],
-                    },
-                ],
-            },
+                            ],
+                        },
+                    ],
+                },
+            ],
         },
     };
 
