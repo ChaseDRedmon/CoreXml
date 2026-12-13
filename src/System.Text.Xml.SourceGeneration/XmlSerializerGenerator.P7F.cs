@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -331,43 +332,40 @@ public sealed partial class XmlSerializerGenerator
         }
 
         INamedTypeSymbol converterType = rawConverterType;
-        ITypeSymbol effectiveTarget = targetType;
+        ITypeSymbol effectiveTarget = UnwrapNullable(targetType);
         if (converterType.IsUnboundGenericType)
         {
             INamedTypeSymbol openDef = converterType.OriginalDefinition;
-            ITypeSymbol? nullableUnderlying = targetType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n
-                ? n.TypeArguments[0]
-                : null;
-            INamedTypeSymbol? genericTarget = null;
-            if (nullableUnderlying is null && targetType is INamedTypeSymbol { IsGenericType: true } directGen &&
-                openDef.TypeParameters.Length == directGen.TypeArguments.Length)
+            // Reflection's GetGenericArguments includes enclosing types, outermost first.
+            int arity = 0;
+            for (INamedTypeSymbol? current = openDef; current is not null; current = current.ContainingType)
+                arity += current.Arity;
+            ReadOnlySpan<ITypeSymbol> targetArgs = effectiveTarget switch
             {
-                genericTarget = directGen;
-            }
-            else if (nullableUnderlying is INamedTypeSymbol { IsGenericType: true } underGen &&
-                openDef.TypeParameters.Length == underGen.TypeArguments.Length)
-            {
-                genericTarget = underGen;
-                effectiveTarget = underGen;
-            }
-            if (genericTarget is null)
+                INamedTypeSymbol { ContainingType: null } target => target.TypeArguments.AsSpan(),
+                INamedTypeSymbol nested => CollectionsMarshal.AsSpan(CollectAllTypeArguments(nested)),
+                _ => default
+            };
+            if (targetArgs.IsEmpty || arity != targetArgs.Length)
             {
                 error = $"open generic converter '{openDef.ToDisplayString()}' arity does not match '{targetType.ToDisplayString()}'";
                 return null;
             }
-            ITypeSymbol[] targetArgs = genericTarget.TypeArguments.ToArray();
             var argMap = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-            for (int i = 0; i < openDef.TypeParameters.Length; i++)
-                argMap[openDef.TypeParameters[i]] = targetArgs[i];
-            for (int i = 0; i < openDef.TypeParameters.Length; i++)
+            if (ConstructConverterType(openDef, targetArgs, argMap) is not { } closed)
             {
-                if (!SatisfiesConstraints(binding.Model.Compilation, openDef.TypeParameters[i], targetArgs[i], argMap, out string? constraintError))
+                error = $"open generic converter '{openDef.ToDisplayString()}' cannot be constructed for '{targetType.ToDisplayString()}'";
+                return null;
+            }
+            foreach (var (parameter, argument) in argMap)
+            {
+                if (!SatisfiesConstraints(binding.Model.Compilation, parameter, argument, argMap, out string? constraintError))
                 {
                     error = $"open generic converter '{openDef.ToDisplayString()}' constraints are not satisfied by '{targetType.ToDisplayString()}': {constraintError}";
                     return null;
                 }
             }
-            converterType = openDef.Construct(targetArgs);
+            converterType = closed;
         }
 
         if (converterType.IsAbstract || converterType.TypeKind != TypeKind.Class || !IsPubliclyAccessibleOrSameAssembly(converterType, binding.Model.Compilation.Assembly))
@@ -425,16 +423,34 @@ public sealed partial class XmlSerializerGenerator
             return null;
         }
 
-        ITypeSymbol? targetUnderlying = targetType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nu ? nu.TypeArguments[0] : null;
         if (!SymbolEqualityComparer.Default.Equals(convertedTypeArg, targetType) &&
-            !SymbolEqualityComparer.Default.Equals(convertedTypeArg, effectiveTarget) &&
-            (targetUnderlying is null || !SymbolEqualityComparer.Default.Equals(convertedTypeArg, targetUnderlying)))
+            !SymbolEqualityComparer.Default.Equals(convertedTypeArg, effectiveTarget))
         {
             error = $"converter '{converterType.ToDisplayString()}' converts '{convertedTypeArg.ToDisplayString()}', not '{targetType.ToDisplayString()}'";
             return null;
         }
 
         return "new " + fullConv + "()";
+    }
+
+    private static INamedTypeSymbol? ConstructConverterType(
+        INamedTypeSymbol definition,
+        ReadOnlySpan<ITypeSymbol> arguments,
+        Dictionary<ITypeParameterSymbol, ITypeSymbol> argMap)
+    {
+        int offset = arguments.Length - definition.Arity;
+        if (definition.ContainingType is { } parent)
+        {
+            // Rebind even a non-generic leaf so its base type sees the closed parent.
+            INamedTypeSymbol? containing = ConstructConverterType(parent, arguments[..offset], argMap);
+            if (containing is null || RebindNestedType(containing, definition) is not { } rebound)
+                return null;
+            definition = rebound;
+        }
+        // Use rebound parameters so constraints can refer to types nested in the closed parent.
+        for (int i = 0; i < definition.Arity; i++)
+            argMap.Add(definition.TypeParameters[i], arguments[offset + i]);
+        return definition.Arity == 0 ? definition : definition.Construct(arguments[offset..].ToArray());
     }
 
     private static bool IsPubliclyAccessibleOrSameAssembly(INamedTypeSymbol type, IAssemblySymbol consumerAssembly)
