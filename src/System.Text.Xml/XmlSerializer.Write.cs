@@ -67,7 +67,10 @@ public static partial class XmlSerializer
             && resolvedConverter is null
             && !isScalar;
         if (layoutBefore) WriteLayout(writer, depth, options);
-        writer.WriteStartElement(name, ns);
+        if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
+            snapshot.WriteStart(writer, name, ns, depth, options);
+        else
+            writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
             if (options.UseXsiTypeDiscriminator)

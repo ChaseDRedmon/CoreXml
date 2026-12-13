@@ -64,6 +64,8 @@ public static class HttpContentXmlExtensions
     }
 
     /// <summary>Reads the HTTP content and streams scalar XML items as an <see cref="IAsyncEnumerable{T}"/>.</summary>
+    /// <remarks>Explicit non-UTF-8 charsets require complete, strict decoding before the first item.
+    /// The decoded document remains in memory until enumeration ends or the enumerator is disposed.</remarks>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static IAsyncEnumerable<T?> ReadFromXmlAsAsyncEnumerable<T>(
@@ -80,35 +82,19 @@ public static class HttpContentXmlExtensions
     private static async IAsyncEnumerable<T?> ReadFromXmlAsAsyncEnumerableCore<T>(
         HttpContent content,
         XmlSerializerOptions? options,
-        CancellationToken methodCancellationToken,
-        [EnumeratorCancellation] CancellationToken enumeratorCancellationToken = default)
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        using CancellationTokenSource? linkedCts =
-            methodCancellationToken.CanBeCanceled && enumeratorCancellationToken.CanBeCanceled
-                ? CancellationTokenSource.CreateLinkedTokenSource(methodCancellationToken, enumeratorCancellationToken)
-                : null;
-        CancellationToken effectiveToken = linkedCts?.Token
-            ?? (enumeratorCancellationToken.CanBeCanceled ? enumeratorCancellationToken : methodCancellationToken);
-
+        // The compiler links a distinct GetAsyncEnumerator token to the method token.
         (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
-
-        Stream stream = await content.ReadAsStreamAsync(effectiveToken).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
-            if (kind == CharsetKind.Utf8)
-            {
-                await foreach (T? item in Serializer.DeserializeAsyncEnumerable<T>(stream, options, effectiveToken).ConfigureAwait(false))
-                {
-                    yield return item;
-                }
-
-                yield break;
-            }
-
-            string decoded = await ReadStrictDecodedStringAsync(stream, encoding!, kind, effectiveToken).ConfigureAwait(false);
-            string normalized = StripXmlEncodingPseudoAttribute(decoded);
-            using var utf8Stream = new MemoryStream(Encoding.UTF8.GetBytes(normalized), writable: false);
-            await foreach (T? item in Serializer.DeserializeAsyncEnumerable<T>(utf8Stream, options, effectiveToken).ConfigureAwait(false))
+            // Strictly validate non-UTF-8 input before exposing the first item.
+            using DecodedXml? decoded = kind == CharsetKind.Utf8
+                ? null
+                : await DecodedXml.ReadAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            using Stream? replay = decoded?.OpenUtf8Replay();
+            await foreach (T? item in Serializer.DeserializeAsyncEnumerable<T>(replay ?? stream, options, cancellationToken).ConfigureAwait(false))
             {
                 yield return item;
             }
@@ -116,7 +102,7 @@ public static class HttpContentXmlExtensions
     }
 
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
-    // Payloads above this threshold or using chunked transfer encoding stay 100% incrementally streamed via PipeReader.
+    // Larger or chunked UTF-8 payloads go to the normal async reader.
     private const int ContiguousReadThresholdBytes = 128 * 1024;
 
     private static async Task<T?> ReadFromXmlContextCoreAsync<T>(
@@ -154,8 +140,8 @@ public static class HttpContentXmlExtensions
                 return await Serializer.DeserializeAsync<T>(stream, context, cancellationToken).ConfigureAwait(false);
             }
 
-            string text = await ReadStrictDecodedStringAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
-            return Serializer.Deserialize<T>(text, context);
+            using DecodedXml text = await DecodedXml.ReadAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            return Serializer.Deserialize<T>(text.Span, context);
         }
     }
 
@@ -195,8 +181,8 @@ public static class HttpContentXmlExtensions
                 return await Serializer.DeserializeAsync(stream, type, context, cancellationToken).ConfigureAwait(false);
             }
 
-            string text = await ReadStrictDecodedStringAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
-            return Serializer.Deserialize(text, type, context);
+            using DecodedXml text = await DecodedXml.ReadAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            return Serializer.Deserialize(text.Span, type, context);
         }
     }
 
@@ -244,10 +230,10 @@ public static class HttpContentXmlExtensions
                     : await Serializer.DeserializeAsync<T>(stream, options, cancellationToken).ConfigureAwait(false);
             }
 
-            string text = await ReadStrictDecodedStringAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            using DecodedXml text = await DecodedXml.ReadAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
             return context is not null
-                ? Serializer.Deserialize<T>(text, context)
-                : Serializer.Deserialize<T>(text, options);
+                ? Serializer.Deserialize<T>(text.Span, context)
+                : Serializer.Deserialize<T>(text.Span, options);
         }
     }
 
@@ -296,10 +282,10 @@ public static class HttpContentXmlExtensions
                     : await Serializer.DeserializeAsync(stream, type, options, cancellationToken).ConfigureAwait(false);
             }
 
-            string text = await ReadStrictDecodedStringAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            using DecodedXml text = await DecodedXml.ReadAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
             return context is not null
-                ? Serializer.Deserialize(text, type, context)
-                : Serializer.Deserialize(text, type, options);
+                ? Serializer.Deserialize(text.Span, type, context)
+                : Serializer.Deserialize(text.Span, type, options);
         }
     }
 
@@ -376,91 +362,5 @@ public static class HttpContentXmlExtensions
             }
             return inner.ReadAsync(buffer, cancellationToken);
         }
-    }
-
-    private static async Task<string> ReadStrictDecodedStringAsync(
-        Stream source,
-        Encoding strictEncoding,
-        CharsetKind kind,
-        CancellationToken cancellationToken)
-    {
-        using var buffer = new MemoryStream();
-        await source.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-        ReadOnlySpan<byte> bytes = buffer.TryGetBuffer(out ArraySegment<byte> seg)
-            ? seg.AsSpan()
-            : buffer.ToArray();
-
-        if (kind is CharsetKind.Utf16Ambiguous or CharsetKind.Utf16Le or CharsetKind.Utf16Be && HasUtf16Bom(bytes))
-        {
-            bool bigEndian = bytes[0] == 0xFE;
-            if (bigEndian && kind == CharsetKind.Utf16Le)
-            {
-                throw new XmlProcessingException("UTF-16BE BOM conflicts with Content-Type charset 'utf-16le'.");
-            }
-
-            if (!bigEndian && kind == CharsetKind.Utf16Be)
-            {
-                throw new XmlProcessingException("UTF-16LE BOM conflicts with Content-Type charset 'utf-16be'.");
-            }
-
-            if (bigEndian && kind == CharsetKind.Utf16Ambiguous)
-            {
-                strictEncoding = XmlHttpHelpers.StrictUtf16Be;
-            }
-
-            bytes = bytes[2..];
-        }
-
-        return strictEncoding.GetString(bytes);
-    }
-
-    private static string StripXmlEncodingPseudoAttribute(string xml)
-    {
-        if (!xml.StartsWith("<?xml", StringComparison.Ordinal))
-        {
-            return xml;
-        }
-
-        int end = xml.IndexOf("?>", StringComparison.Ordinal);
-        if (end < 0)
-        {
-            return xml;
-        }
-
-        // Replace encoding="..." / encoding='...' with UTF-8 after already strictly decoding from the HTTP charset.
-        string decl = xml[..end];
-        int encIdx = decl.IndexOf("encoding", StringComparison.Ordinal);
-        if (encIdx < 0)
-        {
-            return xml;
-        }
-
-        int eqOffset = decl.AsSpan(encIdx).IndexOf('=');
-        if (eqOffset < 0)
-        {
-            return xml;
-        }
-        int eqIdx = encIdx + eqOffset;
-
-        int qStart = eqIdx + 1;
-        while (qStart < decl.Length && char.IsWhiteSpace(decl[qStart]))
-        {
-            qStart++;
-        }
-
-        if (qStart >= decl.Length || decl[qStart] is not ('"' or '\''))
-        {
-            return xml;
-        }
-
-        char quote = decl[qStart];
-        int qEndOffset = decl.AsSpan(qStart + 1).IndexOf(quote);
-        if (qEndOffset < 0)
-        {
-            return xml;
-        }
-        int qEnd = qStart + 1 + qEndOffset;
-
-        return string.Concat(xml.AsSpan(0, qStart + 1), "UTF-8", xml.AsSpan(qEnd));
     }
 }

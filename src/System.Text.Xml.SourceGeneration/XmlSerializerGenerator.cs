@@ -473,7 +473,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 : "Options.XmlEdition != global::System.Text.Xml.Xml10Edition.Fifth || ";
         }
         var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels, supportsUtf8Literals, editionGuard);
-        return new ContextResult(SafeHint(type) + ".XmlSerializer.g.cs", source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+        return new ContextResult(SafeHint(type), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
 

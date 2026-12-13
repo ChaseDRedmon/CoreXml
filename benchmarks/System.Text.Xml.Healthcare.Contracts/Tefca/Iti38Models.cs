@@ -89,6 +89,10 @@ public sealed class EbXmlValueList
 
 public sealed class EbXmlRegistryObjectList
 {
+    [BclXmlElement("ObjectRef", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlElement("ObjectRef", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
+    public List<EbXmlObjectRef>? ObjectRefs { get; set; }
+
     [BclXmlElement("ExtrinsicObject", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("ExtrinsicObject", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
     public List<EbXmlExtrinsicObject>? ExtrinsicObjects { get; set; }
@@ -100,6 +104,19 @@ public sealed class EbXmlRegistryObjectList
     [BclXmlElement("Association", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Association", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
     public List<EbXmlAssociation>? Associations { get; set; }
+}
+
+/// <summary>A registry object identity and its optional origin on the XML wire.</summary>
+/// <remarks>ITI-38 gateway policy checks for a missing home after binding.</remarks>
+public sealed class EbXmlObjectRef
+{
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string Id { get; set; } = "";
+
+    [BclXmlAttribute("home")]
+    [XmlAttribute("home")]
+    public string? Home { get; set; }
 }
 
 public sealed class EbXmlExtrinsicObject

@@ -1,0 +1,18 @@
+[
+  {
+    "Id": "ccd",
+    "Identifier": "urn:oid:2.25.194682425273507358064154713877092352900",
+    "Path": "/documents/care-summary",
+    "MediaType": "text/xml",
+    "Size": 6477,
+    "Sha256": "8b9ed706a56702dabb51cf534cb3eec33997f5f4496d38131524cd98914e083c"
+  },
+  {
+    "Id": "pdf",
+    "Identifier": "urn:oid:2.25.194682425273507358064154713877092352901",
+    "Path": "/documents/report",
+    "MediaType": "application/pdf",
+    "Size": 606,
+    "Sha256": "a4b8dd520499e193fde0bea43827831343cdc99bff722f1feddbea9350096b34"
+  }
+]

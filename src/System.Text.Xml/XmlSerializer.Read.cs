@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -180,7 +179,10 @@ public static partial class XmlSerializer
             rootInfo = selected;
             type = selected.Type;
         }
-        object? result = ReadElement(reader, type, options, rootInfo, participating, isOperationRoot: true);
+        // Detaching a subtree can duplicate bindings declared by ancestors.
+        // Account for this expansion once per operation, including collections.
+        long? namespaceBudget = options.MaxCharactersInDocument;
+        object? result = ReadElement(reader, ref namespaceBudget, type, options, rootInfo, participating, isOperationRoot: true);
         ThrowIfReaderFailed(reader);
         if (checkTrailingContent)
         {
@@ -254,54 +256,6 @@ public static partial class XmlSerializer
         return string.Equals(local, target.Name, StringComparison.Ordinal) && (ns is null || target.Namespace.Length == 0 || string.Equals(ns, target.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal));
     }
 
-    private static byte[] ReadElementBase64(CoreXmlReader reader)
-    {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
-        int total = 0;
-        try
-        {
-            while (true)
-            {
-                if (buffer.Length - total < 4096)
-                {
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
-                    buffer.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-                int read = reader.ReadElementContentAsBase64(buffer, total, buffer.Length - total);
-                if (read == 0) break;
-                total += read;
-            }
-            if (total == 0) return [];
-            byte[] result = new byte[total];
-            buffer.AsSpan(0, total).CopyTo(result);
-            return result;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
-
-    private static void ReadContentBase64Chunked(CoreXmlReader reader, ref byte[]? buffer, ref int total)
-    {
-        buffer ??= ArrayPool<byte>.Shared.Rent(8192);
-        while (true)
-        {
-            if (buffer.Length - total < 4096)
-            {
-                byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
-                buffer.AsSpan(0, total).CopyTo(grown);
-                ArrayPool<byte>.Shared.Return(buffer);
-                buffer = grown;
-            }
-            int read = reader.ReadContentAsBase64(buffer, total, buffer.Length - total);
-            if (read == 0) break;
-            total += read;
-        }
-    }
-
     private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
 
     // Drain this value even after non-S text is detected so late reader faults win.
@@ -363,7 +317,7 @@ public static partial class XmlSerializer
         return false;
     }
 
-    private static object? ReadElement(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
+    private static object? ReadElement(CoreXmlReader reader, ref long? namespaceBudget, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
         string? collectionItemName = null, string? collectionItemNamespace = null, bool isOperationRoot = false, XmlConverter? memberConverter = null)
     {
         var nil = reader.GetAttribute("nil", Xsi);
@@ -384,8 +338,13 @@ public static partial class XmlSerializer
         var converter = memberConverter ?? options.FindConverter(type, rootInfo);
         if (converter is not null)
         {
-            // Limit consumption so a converter cannot read sibling elements accidentally.
             ThrowIfReaderFailed(reader);
+            // The built-in snapshot reader owns cursor advancement. A subtree
+            // wrapper cannot see inherited prefixes used only in QName values.
+            if (converter is Nodes.XmlElementNodeConverter)
+                return Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
+
+            // Limit consumption so a converter cannot read sibling elements accidentally.
             object? result;
             using (var subtree = reader.ReadSubtree())
             {
@@ -407,7 +366,7 @@ public static partial class XmlSerializer
             if (reader.CanReadBinaryContent &&
                 (actualScalar == typeof(byte[]) || actualScalar == typeof(Memory<byte>) || actualScalar == typeof(ReadOnlyMemory<byte>)))
             {
-                byte[] decoded = ReadElementBase64(reader);
+                byte[] decoded = Base64Accumulator.ReadElement(reader);
                 ThrowIfReaderFailed(reader);
                 if (actualScalar == typeof(byte[])) return decoded;
                 if (actualScalar == typeof(Memory<byte>)) return new Memory<byte>(decoded);
@@ -422,7 +381,7 @@ public static partial class XmlSerializer
         {
             if (shape.IsAsyncEnumerable)
                 ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
-            return ReadCollection(reader, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace);
+            return ReadCollection(reader, ref namespaceBudget, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace);
         }
         if (!participatingRoot && options.UseXsiTypeDiscriminator && type != typeof(object))
         {
@@ -432,7 +391,7 @@ public static partial class XmlSerializer
                 Type actualPolyType = Nullable.GetUnderlyingType(type) ?? type;
                 var polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualPolyType) ? rootInfo : options.GetTypeInfoCore(actualPolyType);
                 if (polyCandidate.IsUnion)
-                    return ReadUnion(reader, polyCandidate, options);
+                    return ReadUnion(reader, ref namespaceBudget, polyCandidate, options);
                 if (polyCandidate.PolymorphicBase is not null)
                 {
                     var selected = token is not null
@@ -449,16 +408,16 @@ public static partial class XmlSerializer
                 }
             }
         }
-        return ReadObject(reader, type, options, rootInfo, participatingRoot, isOperationRoot);
+        return ReadObject(reader, ref namespaceBudget, type, options, rootInfo, participatingRoot, isOperationRoot);
     }
 
-    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false,
+    private static object ReadObject(CoreXmlReader reader, ref long? namespaceBudget, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false,
         string? ignoredAttributeName = null, string? ignoredAttributeNs = null)
     {
         Type actualType = Nullable.GetUnderlyingType(type) ?? type;
         var info = ResolveTypeInfo(actualType, options, rootInfo);
         if (info.IsUnion)
-            return ReadUnion(reader, info, options);
+            return ReadUnion(reader, ref namespaceBudget, info, options);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
@@ -527,8 +486,7 @@ public static partial class XmlSerializer
             info.Properties[info.TextIndex].PropertyType is var textPropType &&
             (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
         var text = info.TextIndex >= 0 && !binaryText ? new StringBuilder() : null;
-        byte[]? binaryBuf = null;
-        int binaryLen = 0;
+        Base64Accumulator binary = default;
         Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
         char[]? valueBuffer = null;
         try
@@ -575,7 +533,7 @@ public static partial class XmlSerializer
                                         entry = (shape, builder);
                                         unwrappedBuilders[index] = entry;
                                     }
-                                    object? item = ReadElement(reader, shape.ItemType, options, rootInfo);
+                                    object? item = ReadElement(reader, ref namespaceBudget, shape.ItemType, options, rootInfo);
                                     if (shape.Add is { } add) add(entry.Builder, item);
                                     else ((IList)entry.Builder).Add(item);
                                     if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
@@ -599,14 +557,14 @@ public static partial class XmlSerializer
                                     ThrowHelper.ThrowNotSupportedException("Populate requires an existing exact List<int>.");
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                                ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
+                                ReadCollection(reader, ref namespaceBudget, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
                                 seen[index] = true;
                             }
                             else
                             {
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                                Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter), reader, options, seen, index, gathered, assignmentOrder);
+                                Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter), reader, options, seen, index, gathered, assignmentOrder);
                             }
                         }
                         else if (extensionData is not null)
@@ -632,7 +590,7 @@ public static partial class XmlSerializer
                         {
                             if (binaryText)
                             {
-                                ReadContentBase64Chunked(reader, ref binaryBuf, ref binaryLen);
+                                binary.ReadContent(reader);
                                 ThrowIfReaderFailed(reader);
                                 continue;
                             }
@@ -676,16 +634,7 @@ public static partial class XmlSerializer
             if (binaryText)
             {
                 var p = info.Properties[info.TextIndex];
-                byte[] decoded;
-                if (binaryLen == 0)
-                {
-                    decoded = [];
-                }
-                else
-                {
-                    decoded = new byte[binaryLen];
-                    binaryBuf.AsSpan(0, binaryLen).CopyTo(decoded);
-                }
+                byte[] decoded = binary.ToArray();
                 object content;
                 if (p.PropertyType == typeof(byte[])) content = decoded;
                 else if (p.PropertyType == typeof(Memory<byte>)) content = new Memory<byte>(decoded);
@@ -703,7 +652,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (binaryBuf is not null) ArrayPool<byte>.Shared.Return(binaryBuf);
+            binary.Dispose();
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) ThrowError(reader, $"Required member '{info.Properties[i].Name}' is missing.");
@@ -753,7 +702,7 @@ public static partial class XmlSerializer
         seen[index] = true;
     }
 
-    private static object ReadCollection(CoreXmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,
+    private static object ReadCollection(CoreXmlReader reader, ref long? namespaceBudget, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,
         string? collectionItemName = null, string? collectionItemNamespace = null)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
@@ -794,7 +743,7 @@ public static partial class XmlSerializer
                     ThrowIfReaderFailed(reader);
                     if (valueNode != CoreXmlNodeType.Element || !string.Equals(reader.LocalName, "Value", StringComparison.Ordinal) || reader.NamespaceURI.Length != 0)
                         ThrowError(reader, "A dictionary entry needs one Value element.");
-                    object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
+                    object? item = ReadElement(reader, ref namespaceBudget, shape.ItemType!, options, rootInfo);
                     CoreXmlNodeType endNode = reader.MoveToContent();
                     ThrowIfReaderFailed(reader);
                     if (endNode != CoreXmlNodeType.EndElement) ThrowError(reader, "A dictionary entry needs exactly one Value.");
@@ -804,7 +753,7 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    var item = ReadElement(reader, shape.ItemType!, options, rootInfo);
+                    var item = ReadElement(reader, ref namespaceBudget, shape.ItemType!, options, rootInfo);
                     if (shape.Add is { } add) add(target, item);
                     else ((IList)target).Add(item);
                 }
