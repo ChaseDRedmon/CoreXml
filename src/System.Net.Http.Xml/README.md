@@ -23,6 +23,39 @@ await foreach (int id in httpClient.GetFromXmlAsAsyncEnumerable<int>("/api/order
 }
 ```
 
+## Encoded input and output
+
+[XML MIME handling](https://www.rfc-editor.org/rfc/rfc7303#section-3.2)
+uses an initial UTF-8, UTF-16LE or UTF-16BE BOM to choose the decoder,
+including when a single-byte charset was specified. With no BOM, a
+recognized explicit non-UTF-8 charset selects the decoder. Generic
+`utf-16` defaults to little endian without a mark for compatibility.
+Explicit `utf-16le` and `utf-16be` still reject an opposite-endian mark.
+The declaration remains in the decoded XML for syntax and quota checks.
+A conflicting declaration does not re-decode transport-selected text.
+
+Without a charset, XML byte detection uses the configured profile. Explicit
+`utf-8` or `utf8` without a BOM requires UTF-8. A conflicting declaration
+or an unmarked UTF-16 signature fails even if legacy codecs are enabled.
+`utf8` is a MIME alias only.
+`us-ascii` and `ascii` select a strict transport decoder. `windows-1252`
+and `cp1252` work without global provider registration or an additional
+runtime package. They are distinct from `iso-8859-1` and `latin1`.
+For output, unrepresentable characters in text, attributes or names
+raise `EncoderFallbackException`. This library does not replace such
+characters with question marks or synthesize numeric character references.
+
+The read adapter borrows the response stream and uses fixed-size pooled
+blocks. Object results are returned after the XML has been consumed.
+The same async restrictions on DTDs, quotas and custom converters apply
+to transcoded inputs. The parser can buffer individual tokens, user
+models and union replay separately. Scalar enumeration may yield before
+EOF. A malformed suffix can fail a later iteration. Read-ahead may also
+detect an error in the current block before returning any item. The
+first observed failure wins. The reader does not drain after an error
+or early disposal. Finish enumeration before treating the full message
+as valid. Decoder byte indexes exclude a removed preamble.
+
 ## Outgoing character encodings
 
 `XmlContent` defaults to UTF-8 without a byte order mark (BOM). For a document beginning with `<`, both `CopyTo` and `CopyToAsync` produce these UTF-16 prefixes.

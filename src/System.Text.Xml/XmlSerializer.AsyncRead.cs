@@ -71,7 +71,8 @@ public static partial class XmlSerializer
         if (isNil && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             throw Error(reader, $"Null cannot represent '{type}'.");
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-        var text = new StringBuilder();
+        string? single = null;
+        StringBuilder? combined = null;
         char[]? nilBuffer = null;
         if (!reader.IsEmptyElement)
         {
@@ -88,9 +89,11 @@ public static partial class XmlSerializer
                     else
                     {
                         string value = await reader.GetValueAsync().ConfigureAwait(false);
-                        if (value.Length > options.MaxCharactersInDocument - text.Length || value.Length > int.MaxValue - text.Length)
+                        int length = combined?.Length ?? single?.Length ?? 0;
+                        if (value.Length > options.MaxCharactersInDocument - length || value.Length > int.MaxValue - length)
                             throw Error(reader, "Scalar exceeds the character limit.");
-                        text.Append(value);
+                        if (single is null) single = value;
+                        else (combined ??= new StringBuilder(single)).Append(value);
                     }
                 }
                 else if (reader.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction))
@@ -98,7 +101,7 @@ public static partial class XmlSerializer
             }
             if (reader.NodeType != CoreXmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
         }
-        return (isNil, text.ToString());
+        return (isNil, combined?.ToString() ?? single ?? string.Empty);
     }
 
     // Drain only the current value, even after non-S text, so late reader failures win.

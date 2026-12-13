@@ -1034,7 +1034,8 @@ public static partial class XmlSerializer
             using CoreXmlReader decoded = options.CreateReader(text);
             return ReadRoot(decoded, returnType, options, rootInfo);
         }
-        using CoreXmlReader reader = options.CreateReader(ms);
+        using var utf8 = xml is XmlUtf8TransportStream ? XmlUtf8TransportStream.Borrow(ms) : null;
+        using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
         return ReadRoot(reader, returnType, options, rootInfo);
     }
 
