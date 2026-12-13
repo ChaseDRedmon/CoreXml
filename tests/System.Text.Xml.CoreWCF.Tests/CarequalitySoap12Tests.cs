@@ -104,7 +104,7 @@ public sealed class CarequalitySoap12ServiceImpl :
 {
     private static void ValidateXua(WsseSecurityHeader security)
     {
-        if (security?.Assertion?.AttributeStatement?.Attributes is not { Count: 7 } attrs)
+        if (security?.Assertion?.AttributeStatements is not [{ Attributes: { Count: 7 } attrs }])
             throw new InvalidOperationException("Missing Carequality XUA SAML 2.0 assertion claims.");
         string purpose = attrs[6].AttributeValues is { Count: > 0 } vals ? vals[0].PurposeOfUse?.Code : null;
         if (!string.Equals(purpose, "TREATMENT", StringComparison.Ordinal))
