@@ -1,3 +1,4 @@
+using System.Text.Xml.Healthcare.Contracts.Carequality;
 using System.Text.Xml.Serialization;
 
 namespace System.Text.Xml.Healthcare.Contracts.Tefca;
@@ -7,6 +8,33 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 /// ITI-55, ITI-38, ITI-39, and ITI-80 DTOs and headers.
 /// </summary>
 [XmlSourceGenerationOptions(DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull)]
+[XmlSerializable(typeof(WsseSecurityHeader))]
+[XmlSerializable(typeof(WsuTimestamp))]
+[XmlSerializable(typeof(SamlAssertion))]
+[XmlSerializable(typeof(SamlFormattedValue))]
+[XmlSerializable(typeof(SamlSubject))]
+[XmlSerializable(typeof(SamlSubjectConfirmation))]
+[XmlSerializable(typeof(SamlSubjectConfirmationData))]
+[XmlSerializable(typeof(SamlSubjectLocality))]
+[XmlSerializable(typeof(SamlConditions))]
+[XmlSerializable(typeof(SamlAudienceRestriction))]
+[XmlSerializable(typeof(SamlAuthnStatement))]
+[XmlSerializable(typeof(SamlAuthnContext))]
+[XmlSerializable(typeof(SamlAttributeStatement))]
+[XmlSerializable(typeof(SamlAttributeEntry))]
+[XmlSerializable(typeof(SamlAttributeValue))]
+[XmlSerializable(typeof(SamlHl7CodedElement))]
+[XmlSerializable(typeof(XmlDsigSignature))]
+[XmlSerializable(typeof(XmlDsigSignedInfo))]
+[XmlSerializable(typeof(XmlDsigAlgorithm))]
+[XmlSerializable(typeof(XmlDsigReference))]
+[XmlSerializable(typeof(XmlDsigKeyInfo))]
+[XmlSerializable(typeof(XmlDsigX509Data))]
+[XmlSerializable(typeof(XcpdRequest))]
+[XmlSerializable(typeof(XcpdResponse))]
+[XmlSerializable(typeof(XcpdAccept))]
+[XmlSerializable(typeof(XcpdInteger))]
+[XmlSerializable(typeof(XcpdPersonName))]
 [XmlSerializable(typeof(Iti55PatientDiscoveryRequest))]
 [XmlSerializable(typeof(Iti55PatientDiscoveryResponse))]
 [XmlSerializable(typeof(Hl7Identifier))]
@@ -46,6 +74,7 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 [XmlSerializable(typeof(EbXmlSlot))]
 [XmlSerializable(typeof(EbXmlValueList))]
 [XmlSerializable(typeof(EbXmlRegistryObjectList))]
+[XmlSerializable(typeof(EbXmlObjectRef))]
 [XmlSerializable(typeof(EbXmlExtrinsicObject))]
 [XmlSerializable(typeof(EbXmlRegistryPackage))]
 [XmlSerializable(typeof(EbXmlAssociation))]
