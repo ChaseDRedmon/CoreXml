@@ -1,0 +1,19 @@
+{
+  "/ClinicalDocument": [
+    "a-1198-14839", "a-1198-14839", "a-1198-16787", "a-1198-16787",
+    "a-1198-16822", "a-1198-16822", "a-1198-30667", "a-1198-30685",
+    "a-1198-32882-c", "a-1198-32882-c", "a-1198-5303", "a-1198-5303",
+    "a-1198-5406", "a-1198-5406", "a-1198-5579", "a-1198-5579", "a-1198-8482"
+  ],
+  "/ClinicalDocument/recordTarget/patientRole/addr": ["a-81-7290", "a-81-7293", "a-81-7295"],
+  "/ClinicalDocument/author/assignedAuthor/addr": ["a-81-7290", "a-81-7293", "a-81-7295"],
+  "/ClinicalDocument/custodian/assignedCustodian/representedCustodianOrganization/addr": ["a-81-7290", "a-81-7293", "a-81-7295"],
+  "/ClinicalDocument/component/structuredBody/component[1]/section": ["a-1198-7804"],
+  "/ClinicalDocument/component/structuredBody/component[2]/section": ["a-1098-7795"],
+  "/ClinicalDocument/component/structuredBody/component[3]/section": ["a-1198-7881"],
+  "/ClinicalDocument/component/structuredBody/component[4]/section": ["a-1198-7119"],
+  "/ClinicalDocument/component/structuredBody/component[5]/section": ["a-1198-14823"],
+  "/ClinicalDocument/component/structuredBody/component[6]/section/entry/organizer/author": ["a-1098-31671"],
+  "/ClinicalDocument/component/structuredBody/component[6]/section/entry/organizer/component[1]/observation": ["a-1098-7310"],
+  "/ClinicalDocument/component/structuredBody/component[6]/section/entry/organizer/component[2]/observation": ["a-1098-7310"]
+}

@@ -8,10 +8,6 @@ namespace System.Text.Xml.CoreWCF
 {
     // A SOAP header carrying an XML element. Subclasses the public MessageHeader base
     // so it can be added to a CoreWCF Message through the public API.
-    //
-    // Note: the base MessageHeader hardcodes mustUnderstand/actor/relay to their
-    // defaults, so this header only supports the default flag settings. Contracts with
-    // non-default settings are rejected by UseSystemTextXmlAttribute.
     internal sealed class XmlElementHeader : MessageHeader
     {
         private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
@@ -20,7 +16,16 @@ namespace System.Text.Xml.CoreWCF
         public XmlElementHeader(XmlElement element, bool mustUnderstand, string actor, bool relay)
         {
             _element = element;
+            MustUnderstand = mustUnderstand;
+            Actor = actor ?? string.Empty;
+            Relay = relay;
         }
+
+        public override bool MustUnderstand { get; }
+
+        public override string Actor { get; }
+
+        public override bool Relay { get; }
 
         public override string Name => _element.LocalName;
 
