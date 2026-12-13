@@ -375,7 +375,7 @@ namespace System.Text.Xml.CoreWCF
                     {
                         CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
                     }
-                    // Stock wire form for a null scalar: xsi:nil with no content.
+                    // Explicit nil is the adapter contract. Stock can omit reference parts.
                     writer.WriteAttributeString("nil", XsiNamespace, "true");
                 }
                 else
