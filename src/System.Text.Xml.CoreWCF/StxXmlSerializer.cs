@@ -9,6 +9,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Xml;
+using CoreWCF;
 using CoreWCF.Channels;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -81,13 +82,45 @@ namespace System.Text.Xml.CoreWCF
             public string SerializeNamespace { get; }
             public string DeserializeNamespace { get; }
 
-            public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace)
+            private static readonly string[] s_default = [string.Empty];
+            private const string UltimateReceiver = "http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver";
+            private static readonly string[] s_ultimate = [string.Empty, UltimateReceiver];
+            private static readonly string[] s_soap11Next = [EnvelopeVersion.Soap11.NextDestinationActorValue];
+            private static readonly string[] s_soap12Next = [EnvelopeVersion.Soap12.NextDestinationActorValue];
+            private readonly string[] _explicitActor;
+
+            public string Actor => _explicitActor?[0] ?? string.Empty;
+            public bool MustUnderstand { get; }
+            public bool Relay { get; }
+
+            public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace,
+                string actor = null, bool mustUnderstand = false, bool relay = false)
             {
                 Name = name;
                 Type = type;
                 Index = index;
                 SerializeNamespace = serializeNamespace;
                 DeserializeNamespace = deserializeNamespace;
+                if (!string.IsNullOrEmpty(actor)) _explicitActor = [actor];
+                MustUnderstand = mustUnderstand;
+                Relay = relay;
+            }
+
+            internal int FindHeader(MessageHeaders headers)
+            {
+                // CoreWCF resolves a single slot per QName and actor, including duplicate
+                // detection. An omitted SOAP 1.2 role means ultimateReceiver. A default
+                // declaration can also receive next when no ultimate header is present.
+                EnvelopeVersion version = headers.MessageVersion.Envelope;
+                bool soap12 = version == EnvelopeVersion.Soap12;
+                if (_explicitActor != null)
+                {
+                    return headers.FindHeader(Name, DeserializeNamespace,
+                        soap12 && string.Equals(Actor, UltimateReceiver, StringComparison.Ordinal) ? s_ultimate : _explicitActor);
+                }
+                int index = headers.FindHeader(Name, DeserializeNamespace, soap12 ? s_ultimate : s_default);
+                if (index >= 0 || version == EnvelopeVersion.None) return index;
+                return headers.FindHeader(Name, DeserializeNamespace, soap12 ? s_soap12Next : s_soap11Next);
             }
         }
 
@@ -221,6 +254,16 @@ namespace System.Text.Xml.CoreWCF
             for (int i = 0; i < _headerParts.Length; i++)
             {
                 WritePart(writer, headerValues[i], _headerParts[i], _serializerContext);
+            }
+        }
+
+        internal ReadOnlySpan<PartInfo> HeaderParts => _headerParts;
+
+        internal void AddMessageHeaders(MessageHeaders destination, object[] parameters)
+        {
+            foreach (PartInfo part in _headerParts)
+            {
+                destination.Add(new StxPartMessageHeader(part, parameters[part.Index], _serializerContext));
             }
         }
 
@@ -535,6 +578,9 @@ namespace System.Text.Xml.CoreWCF
             public override string Name => _part.Name;
 
             public override string Namespace => _part.SerializeNamespace;
+            public override string Actor => _part.Actor;
+            public override bool MustUnderstand => _part.MustUnderstand;
+            public override bool Relay => _part.Relay;
 
             protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
             {

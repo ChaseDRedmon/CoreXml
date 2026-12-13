@@ -1,0 +1,62 @@
+#nullable enable
+System.Text.Xml.Compression.ZstandardPipeReader
+System.Text.Xml.Compression.ZstandardPipeReader.Dispose() -> void
+System.Text.Xml.Compression.ZstandardPipeReader.Reset(System.IO.Pipelines.PipeReader! source) -> void
+System.Text.Xml.Compression.ZstandardPipeReader.SetPrefix(System.ReadOnlyMemory<byte> prefix) -> void
+System.Text.Xml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options = null, bool leaveOpen = true, long maxDecompressedBytes = 9223372036854775807) -> void
+System.Text.Xml.Compression.ZstandardPipeWriter
+System.Text.Xml.Compression.ZstandardPipeWriter.Dispose() -> void
+System.Text.Xml.Compression.ZstandardPipeWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Compression.ZstandardPipeWriter.Reset(System.IO.Pipelines.PipeWriter! destination) -> void
+System.Text.Xml.Compression.ZstandardPipeWriter.SerializeAsync<T>(T value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+System.Text.Xml.Compression.ZstandardPipeWriter.SerializeAsync<T>(T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+System.Text.Xml.Compression.ZstandardPipeWriter.SetPrefix(System.ReadOnlyMemory<byte> prefix) -> void
+System.Text.Xml.Compression.ZstandardPipeWriter.SetSourceLength(long length) -> void
+System.Text.Xml.Compression.ZstandardPipeWriter.ZstandardPipeWriter(System.IO.Pipelines.PipeWriter! destination, System.IO.Compression.ZstandardCompressionOptions? options = null, bool leaveOpen = true, int flushThreshold = 16384) -> void
+System.Text.Xml.Compression.ZstdXmlDictionary
+System.Text.Xml.Compression.ZstdXmlDictionary.AvailableDictionary.get -> string?
+System.Text.Xml.Compression.ZstdXmlDictionary.Export() -> byte[]!
+System.Text.Xml.Compression.ZstdXmlDictionary.Id.get -> string?
+System.Text.Xml.Compression.ZstdXmlDictionary.Length.get -> int
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.Add(TKey key, System.ReadOnlySpan<byte> utf8Xml) -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.Add<T>(TKey key, T entry, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.AddPage(TKey key, System.ReadOnlySpan<System.ReadOnlyMemory<byte>> entries) -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.Build(long version) -> System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>!
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.Dispose() -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.SetEmptyDocument(System.ReadOnlySpan<byte> utf8Xml) -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryBuilder<TKey>.ZstdXmlDirectoryBuilder(System.ReadOnlySpan<byte> header, System.ReadOnlySpan<byte> footer, System.Text.Xml.Compression.ZstdXmlDictionary? dictionary = null) -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.CompressedBytes.get -> long
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.Count.get -> int
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.Dictionary.get -> System.Text.Xml.Compression.ZstdXmlDictionary?
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.Dispose() -> void
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.SlabBytes.get -> long
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.TrySelectHttpEncoding(string? acceptEncoding, string? availableDictionary, bool allowDictionary, out string? contentEncoding) -> bool
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.TryWriteHttpAsync(System.IO.Pipelines.PipeWriter! output, string? acceptEncoding, string? availableDictionary, bool allowDictionary, System.Action<string?, string!>! applyHeaders, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.Vary.get -> string!
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.Version.get -> long
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.WriteConcatenatedFramesAsync(System.IO.Pipelines.PipeWriter! output, System.ReadOnlyMemory<TKey> keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.WriteConcatenatedFramesAsync(System.IO.Pipelines.PipeWriter! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.WriteDecompressedAsync(System.IO.Pipelines.PipeWriter! output, System.ReadOnlyMemory<TKey> keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.WriteDecompressedAsync(System.IO.Pipelines.PipeWriter! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Compression.ZstdXmlDirectoryStore<TKey>.XmlBytes.get -> long
+override System.Text.Xml.Compression.ZstandardPipeReader.AdvanceTo(System.SequencePosition consumed) -> void
+override System.Text.Xml.Compression.ZstandardPipeReader.AdvanceTo(System.SequencePosition consumed, System.SequencePosition examined) -> void
+override System.Text.Xml.Compression.ZstandardPipeReader.CancelPendingRead() -> void
+override System.Text.Xml.Compression.ZstandardPipeReader.Complete(System.Exception? exception = null) -> void
+override System.Text.Xml.Compression.ZstandardPipeReader.CompleteAsync(System.Exception? exception = null) -> System.Threading.Tasks.ValueTask
+override System.Text.Xml.Compression.ZstandardPipeReader.ReadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Pipelines.ReadResult>
+override System.Text.Xml.Compression.ZstandardPipeReader.TryRead(out System.IO.Pipelines.ReadResult result) -> bool
+override System.Text.Xml.Compression.ZstandardPipeWriter.Advance(int bytes) -> void
+override System.Text.Xml.Compression.ZstandardPipeWriter.CanGetUnflushedBytes.get -> bool
+override System.Text.Xml.Compression.ZstandardPipeWriter.CancelPendingFlush() -> void
+override System.Text.Xml.Compression.ZstandardPipeWriter.Complete(System.Exception? exception = null) -> void
+override System.Text.Xml.Compression.ZstandardPipeWriter.CompleteAsync(System.Exception? exception = null) -> System.Threading.Tasks.ValueTask
+override System.Text.Xml.Compression.ZstandardPipeWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Pipelines.FlushResult>
+override System.Text.Xml.Compression.ZstandardPipeWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
+override System.Text.Xml.Compression.ZstandardPipeWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+override System.Text.Xml.Compression.ZstandardPipeWriter.UnflushedBytes.get -> long
+override System.Text.Xml.Compression.ZstandardPipeWriter.WriteAsync(System.ReadOnlyMemory<byte> source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Pipelines.FlushResult>
+static System.Text.Xml.Compression.ZstdXmlDictionary.ForHttp(System.ReadOnlySpan<byte> bytes) -> System.Text.Xml.Compression.ZstdXmlDictionary!
+static System.Text.Xml.Compression.ZstdXmlDictionary.Train(string! id, System.ReadOnlySpan<byte> samples, System.ReadOnlySpan<int> sampleSizes, int capacity = 32768) -> System.Text.Xml.Compression.ZstdXmlDictionary!
