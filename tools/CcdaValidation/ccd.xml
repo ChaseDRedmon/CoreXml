@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <realmCode code="US"/>
+  <typeId root="2.16.840.1.113883.1.3" extension="POCD_HD000040"/>
+  <templateId root="2.16.840.1.113883.10.20.22.1.1" extension="2015-08-01"/>
+  <templateId root="2.16.840.1.113883.10.20.22.1.2" extension="2015-08-01"/>
+  <id root="2.25.180199398501461065538882170554075986746" extension="DOC-01"/>
+  <code code="34133-9" codeSystem="2.16.840.1.113883.6.1"/>
+  <title>Synthetic continuity of care</title>
+  <effectiveTime value="20250926103045-0400"/>
+  <confidentialityCode code="N" codeSystem="2.16.840.1.113883.5.25"/>
+  <languageCode code="en-US"/>
+  <recordTarget>
+    <patientRole>
+      <id root="2.25.180199398501461065538882170554075986746" extension="PERSON-01"/>
+      <addr nullFlavor="UNK"/>
+      <telecom use="HP" nullFlavor="UNK"/>
+      <patient>
+        <name><given>Sample</given><family>Participant</family></name>
+        <administrativeGenderCode nullFlavor="UNK"/>
+        <birthTime value="19920517"/>
+        <raceCode nullFlavor="ASKU"/>
+        <ethnicGroupCode nullFlavor="UNK"/>
+      </patient>
+    </patientRole>
+  </recordTarget>
+  <author>
+    <time value="20250926103045-0400"/>
+    <assignedAuthor>
+      <id root="2.25.180199398501461065538882170554075986746" extension="AUTHOR-01"/>
+      <addr nullFlavor="UNK"/>
+      <telecom use="WP" nullFlavor="UNK"/>
+      <assignedPerson>
+        <name><given>Example</given><family>Author</family></name>
+      </assignedPerson>
+    </assignedAuthor>
+  </author>
+  <custodian>
+    <assignedCustodian>
+      <representedCustodianOrganization>
+        <id root="2.25.180199398501461065538882170554075986746" extension="ORG-01"/>
+        <name>Synthetic Records Office</name>
+        <telecom use="WP" nullFlavor="UNK"/>
+        <addr nullFlavor="UNK"/>
+      </representedCustodianOrganization>
+    </assignedCustodian>
+  </custodian>
+  <documentationOf>
+    <serviceEvent classCode="PCPR">
+      <effectiveTime>
+        <low value="20250925"/>
+        <high value="20250926"/>
+      </effectiveTime>
+    </serviceEvent>
+  </documentationOf>
+  <component>
+    <structuredBody>
+      <component>
+        <section nullFlavor="NI">
+          <templateId root="2.16.840.1.113883.10.20.22.2.6.1" extension="2015-08-01"/>
+          <code code="48765-2" codeSystem="2.16.840.1.113883.6.1"/>
+          <title>Allergies</title>
+          <text>No allergy information was supplied.</text>
+        </section>
+      </component>
+      <component>
+        <section nullFlavor="NI">
+          <templateId root="2.16.840.1.113883.10.20.22.2.1.1" extension="2014-06-09"/>
+          <code code="10160-0" codeSystem="2.16.840.1.113883.6.1"/>
+          <title>Medications</title>
+          <text>The medication list was unavailable.</text>
+        </section>
+      </component>
+      <component>
+        <section nullFlavor="NI">
+          <templateId root="2.16.840.1.113883.10.20.22.2.5.1" extension="2015-08-01"/>
+          <code code="11450-4" codeSystem="2.16.840.1.113883.6.1"/>
+          <title>Problems</title>
+          <text>No problem list was supplied.</text>
+        </section>
+      </component>
+      <component>
+        <section nullFlavor="NI">
+          <templateId root="2.16.840.1.113883.10.20.22.2.3.1" extension="2015-08-01"/>
+          <code code="30954-2" codeSystem="2.16.840.1.113883.6.1"/>
+          <title>Results</title>
+          <text>Laboratory results were unavailable.</text>
+        </section>
+      </component>
+      <component>
+        <section nullFlavor="NI">
+          <templateId root="2.16.840.1.113883.10.20.22.2.17" extension="2015-08-01"/>
+          <code code="29762-2" codeSystem="2.16.840.1.113883.6.1"/>
+          <title>Social history</title>
+          <text>No social history was supplied.</text>
+        </section>
+      </component>
+      <component>
+        <section>
+          <templateId root="2.16.840.1.113883.10.20.22.2.4.1" extension="2015-08-01"/>
+          <code code="8716-3" codeSystem="2.16.840.1.113883.6.1"/>
+          <title>Vital signs</title>
+          <text>At the synthetic visit, height was 170.50 cm and weight was 64.20 kg.</text>
+          <entry>
+            <organizer classCode="CLUSTER" moodCode="EVN">
+              <templateId root="2.16.840.1.113883.10.20.22.4.26" extension="2015-08-01"/>
+              <id root="2.25.180199398501461065538882170554075986746" extension="VITALS-01"/>
+              <code code="74728-7" codeSystem="2.16.840.1.113883.6.1"/>
+              <statusCode code="completed"/>
+              <effectiveTime value="20250925093000-0400"/>
+              <author>
+                <templateId root="2.16.840.1.113883.10.20.22.4.119"/>
+                <time value="20250925093500-0400"/>
+                <assignedAuthor>
+                  <id root="2.25.180199398501461065538882170554075986746" extension="AUTHOR-01"/>
+                </assignedAuthor>
+              </author>
+              <component>
+                <observation classCode="OBS" moodCode="EVN">
+                  <templateId root="2.16.840.1.113883.10.20.22.4.27" extension="2014-06-09"/>
+                  <id root="2.25.180199398501461065538882170554075986746" extension="HEIGHT-01"/>
+                  <code code="8302-2" codeSystem="2.16.840.1.113883.6.1"/>
+                  <statusCode code="completed"/>
+                  <effectiveTime value="20250925093000-0400"/>
+                  <value xsi:type="PQ" value="170.50" unit="cm"/>
+                </observation>
+              </component>
+              <component>
+                <observation classCode="OBS" moodCode="EVN">
+                  <templateId root="2.16.840.1.113883.10.20.22.4.27" extension="2014-06-09"/>
+                  <id root="2.25.180199398501461065538882170554075986746" extension="WEIGHT-01"/>
+                  <code code="29463-7" codeSystem="2.16.840.1.113883.6.1"/>
+                  <statusCode code="completed"/>
+                  <effectiveTime value="20250925093000-0400"/>
+                  <value xsi:type="PQ" value="64.20" unit="kg"/>
+                </observation>
+              </component>
+            </organizer>
+          </entry>
+        </section>
+      </component>
+    </structuredBody>
+  </component>
+</ClinicalDocument>
