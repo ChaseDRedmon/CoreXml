@@ -187,19 +187,12 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Equal("secret", resp.EchoKey);
         }
 
-        // ---- Unsupported layouts: the adapter reports them, it does not silently drop ----
-        // Each test builds an OperationDescription with an unsupported layout and verifies
-        // the adapter's Validate rejects it with NotSupportedException. The adapter only
-        // supports single body parts and headers with default settings.
-        [Fact] public void UnsupportedHeaderSettingIsRejected()
+        [Fact] public void MustUnderstandHeaderSettingIsAccepted()
         {
             var behavior = new UseSystemTextXmlAttribute();
-            var operationDescription = BuildOperationWithMustUnderstandHeader();
-            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+            behavior.Validate(BuildOperationWithMustUnderstandHeader());
         }
 
-        // Builds an operation whose request header carries whatever non-default setting the
-        // caller configures; the adapter must reject all of them (Relay/Actor included).
         private static OperationDescription BuildOperationWithNonDefaultHeader(Action<MessageHeaderDescription> configure)
         {
             var contract = new ContractDescription("IHeaderService", "http://tempuri.org/");
@@ -214,8 +207,26 @@ namespace System.Text.Xml.CoreWCF.Tests
             return operationDescription;
         }
 
-        [Fact] public void RelayHeaderSettingIsRejected() =>
-            Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Relay = true)));
+        [Fact] public void RelayHeaderSettingIsAccepted() =>
+            new UseSystemTextXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Relay = true));
+
+        [Fact] public void AbsoluteActorHeaderSettingIsAccepted() =>
+            new UseSystemTextXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Actor = "urn:receiver"));
+
+        [Fact] public void NonReceivingRoleIsRejected() =>
+            Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(
+                BuildOperationWithNonDefaultHeader(h => h.Actor = "http://www.w3.org/2003/05/soap-envelope/role/none")));
+
+        [Fact] public void DynamicHeaderOptionsAreRejected() =>
+            Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(
+                BuildOperationWithNonDefaultHeader(h => h.TypedHeader = true)));
+
+        [Fact] public void ApplicationCannotClaimAddressingHeaders()
+        {
+            var operation = BuildOperationWithNonDefaultHeader(h => h.MustUnderstand = true);
+            operation.Messages[0].Headers.Add(new MessageHeaderDescription("Action", "http://www.w3.org/2005/08/addressing"));
+            Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(operation));
+        }
 
         [Fact] public void ActorHeaderSettingIsRejected() =>
             Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Actor = "act")));
@@ -260,12 +271,8 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Contains("encoded", ex.Message);
         }
 
-        // ---- Adapter activity: proves CoreWCF discovers and applies the adapter ----
-        // The adapter is an IOperationBehavior discovered on the operation method. A service
-        // whose header has a non-default MustUnderstand setting is rejected by the adapter's
-        // Validate at host start. If the adapter were not active, the stock formatter would
-        // process the header and no exception would be thrown. This is the only test in this
-        // suite that proves the adapter is actually applied by CoreWCF.
+        // The invalid relative actor still exercises real startup validation.
+        // The ordinary mandatory-header setting now has a positive wire test.
         [Fact] public void AdapterIsAppliedByCoreWcf()
         {
             var host = new WebHostBuilder()
@@ -274,7 +281,8 @@ namespace System.Text.Xml.CoreWCF.Tests
                 .Build();
             try
             {
-                Assert.Throws<NotSupportedException>(() => host.Start());
+                var error = Assert.Throws<NotSupportedException>(() => host.Start());
+                Assert.Contains("DevKey", error.Message);
             }
             finally
             {
@@ -346,9 +354,6 @@ namespace System.Text.Xml.CoreWCF.Tests
             };
         }
 
-        // Builds an OperationDescription whose request message carries a header with a
-        // non-default MustUnderstand setting. The adapter must reject it (NotSupportedException)
-        // instead of silently dropping the setting.
         private static OperationDescription BuildOperationWithMustUnderstandHeader()
         {
             var contract = new ContractDescription("IHeaderService", "http://tempuri.org/");
@@ -771,8 +776,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         }
     }
 
-    // Host for the AdapterIsAppliedByCoreWcf test. Registers a service with a non-default
-    // header setting; the adapter (if active) rejects it at host start.
+    // Host for AdapterIsAppliedByCoreWcf. Its request has an invalid relative actor.
     internal sealed class BadHeaderStartup
     {
         public void ConfigureServices(IServiceCollection services)
