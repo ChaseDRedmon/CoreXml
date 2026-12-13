@@ -688,6 +688,11 @@ System.Text.Xml.XmlExpandedName.IsEmpty.get -> bool
 System.Text.Xml.XmlExpandedName.Name.get -> string!
 System.Text.Xml.XmlExpandedName.Namespace.get -> string!
 System.Text.Xml.XmlExpandedName.XmlExpandedName(string? name, string? namespaceUri = null) -> void
+System.Text.Xml.XmlHexBinary
+System.Text.Xml.XmlHexBinary.Bytes.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.XmlHexBinary.Equals(System.Text.Xml.XmlHexBinary other) -> bool
+System.Text.Xml.XmlHexBinary.XmlHexBinary() -> void
+System.Text.Xml.XmlHexBinary.XmlHexBinary(System.ReadOnlyMemory<byte> bytes) -> void
 System.Text.Xml.XmlNamingPolicy
 System.Text.Xml.XmlNamingPolicy.XmlNamingPolicy() -> void
 System.Text.Xml.XmlProcessingException
@@ -893,6 +898,9 @@ override System.Text.Xml.XmlEncodedText.ToString() -> string!
 override System.Text.Xml.XmlExpandedName.Equals(object? obj) -> bool
 override System.Text.Xml.XmlExpandedName.GetHashCode() -> int
 override System.Text.Xml.XmlExpandedName.ToString() -> string!
+override System.Text.Xml.XmlHexBinary.Equals(object? obj) -> bool
+override System.Text.Xml.XmlHexBinary.GetHashCode() -> int
+override System.Text.Xml.XmlHexBinary.ToString() -> string!
 override sealed System.Text.Xml.Serialization.XmlConverter<T>.Type.get -> System.Type!
 override sealed System.Text.Xml.Serialization.XmlConverterFactory.Type.get -> System.Type?
 static System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(System.Text.Xml.CoreXmlReader! reader) -> void
@@ -1000,6 +1008,8 @@ static System.Text.Xml.XmlEncodedText.operator !=(System.Text.Xml.XmlEncodedText
 static System.Text.Xml.XmlEncodedText.operator ==(System.Text.Xml.XmlEncodedText left, System.Text.Xml.XmlEncodedText right) -> bool
 static System.Text.Xml.XmlExpandedName.operator !=(System.Text.Xml.XmlExpandedName? left, System.Text.Xml.XmlExpandedName? right) -> bool
 static System.Text.Xml.XmlExpandedName.operator ==(System.Text.Xml.XmlExpandedName? left, System.Text.Xml.XmlExpandedName? right) -> bool
+static System.Text.Xml.XmlHexBinary.operator !=(System.Text.Xml.XmlHexBinary left, System.Text.Xml.XmlHexBinary right) -> bool
+static System.Text.Xml.XmlHexBinary.operator ==(System.Text.Xml.XmlHexBinary left, System.Text.Xml.XmlHexBinary right) -> bool
 static System.Text.Xml.XmlNamingPolicy.CamelCase.get -> System.Text.Xml.XmlNamingPolicy!
 static System.Text.Xml.XmlNamingPolicy.KebabCaseLower.get -> System.Text.Xml.XmlNamingPolicy!
 static System.Text.Xml.XmlNamingPolicy.KebabCaseUpper.get -> System.Text.Xml.XmlNamingPolicy!
