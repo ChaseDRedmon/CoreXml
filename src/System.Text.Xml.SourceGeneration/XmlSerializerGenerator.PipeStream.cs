@@ -685,6 +685,27 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
+    private static void EmitPipeNilElement(SourceWriter w, string xmlName, string? childNs, string nsAttrLiteral,
+        bool modelHasNs, bool supportIndentation, bool supportsUtf8Literals, bool neverIgnore)
+    {
+        using (w.ConditionalBlock(!neverIgnore, "if (!ignoreNull)"))
+        {
+            EmitPipeEnsureOpened(w, supportsUtf8Literals);
+            if (supportIndentation)
+                w.WriteLine("if (Options.WriteIndented) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
+            if (modelHasNs)
+            {
+                w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)});");
+                w.WriteLine($"if ({NamespaceCondition(childNs)}) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)});");
+                w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(" />", supportsUtf8Literals)});");
+            }
+            else
+            {
+                w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+            }
+        }
+    }
+
     private static void EmitPipeCollectionPropertyAsyncCalls(
         SourceWriter w,
         IAssemblySymbol coreAssembly,
@@ -727,22 +748,8 @@ public sealed partial class XmlSerializerGenerator
             }
             else
             {
-                using (w.ConditionalBlock(!neverIgnore, "if (!ignoreNull)"))
-                {
-                    EmitPipeEnsureOpened(w, supportsUtf8Literals);
-                    if (supportIndentation)
-                        w.WriteLine("if (Options.WriteIndented) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
-                    if (modelHasNs)
-                    {
-                        w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)});");
-                        w.WriteLine($"if ({NamespaceCondition(childNs)}) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)});");
-                        w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(" />", supportsUtf8Literals)});");
-                    }
-                    else
-                    {
-                        w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                    }
-                }
+                if (GetIgnoreCondition(coreAssembly, p) != 3)
+                    EmitPipeNilElement(w, xmlName, childNs, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals, neverIgnore);
             }
         }
         using (w.Else())
@@ -903,22 +910,8 @@ public sealed partial class XmlSerializerGenerator
         w.WriteLine($"var {bVar} = o.{prop};");
         using (w.If($"{bVar} is null"))
         {
-            using (w.ConditionalBlock(!neverIgnore, "if (!ignoreNull)"))
-            {
-                EmitPipeEnsureOpened(w, supportsUtf8Literals);
-                if (supportIndentation)
-                    w.WriteLine("if (Options.WriteIndented) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
-                if (modelHasNs)
-                {
-                    w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)});");
-                    w.WriteLine($"if ({NamespaceCondition(childNs)}) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)});");
-                    w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(" />", supportsUtf8Literals)});");
-                }
-                else
-                {
-                    w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                }
-            }
+            if (GetIgnoreCondition(coreAssembly, p) != 3)
+                EmitPipeNilElement(w, xmlName, childNs, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals, neverIgnore);
         }
         using (w.ElseIf($"{bVar}.Length == 0"))
         {
@@ -984,22 +977,8 @@ public sealed partial class XmlSerializerGenerator
         w.WriteLine($"var {mVar} = o.{prop};");
         using (w.If($"{mVar} is null"))
         {
-            using (w.ConditionalBlock(!neverIgnore, "if (!ignoreNull)"))
-            {
-                EmitPipeEnsureOpened(w, supportsUtf8Literals);
-                if (supportIndentation)
-                    w.WriteLine("if (Options.WriteIndented) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
-                if (modelHasNs)
-                {
-                    w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)});");
-                    w.WriteLine($"if ({NamespaceCondition(childNs)}) global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)});");
-                    w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(" />", supportsUtf8Literals)});");
-                }
-                else
-                {
-                    w.WriteLine($"global::System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                }
-            }
+            if (GetIgnoreCondition(coreAssembly, p) != 3)
+                EmitPipeNilElement(w, xmlName, childNs, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals, neverIgnore);
         }
         using (w.Else())
         {

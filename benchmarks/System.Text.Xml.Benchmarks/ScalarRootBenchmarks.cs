@@ -78,7 +78,7 @@ public class ScalarRootBench
         using (var reader = XmlReader.Create(stream, _readerSettings))
         {
             value = (string)_native.Deserialize(reader)!;
-            if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+            if (!BclDocument.IsComplete(reader))
                 throw new InvalidOperationException("Native scalar reader did not complete the document.");
         }
         if (!stream.CanRead || !stream.CanSeek || stream.CanWrite || stream.Position != stream.Length)

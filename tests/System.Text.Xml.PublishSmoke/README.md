@@ -226,16 +226,49 @@ paths across `System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Net.
 - `System.Text.Xml.AspNetCore` context formatters (`SystemTextXmlInputFormatter(context)`,
   `SystemTextXmlOutputFormatter(context)`, `AddSystemTextXmlFormatters(context)`).
 
-Run both profiles against fresh output directories:
+After the Release solution builds, publish and run both profiles on each framework using fresh output directories.
 
 ```bash
-DOTNET_ROLL_FORWARD=LatestPatch dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
-  -c Release -r linux-x64 -p:SelfContained=true -p:PublishTrimmed=true -p:TrimMode=full -p:NuGetAudit=false \
-  -p:BaseIntermediateOutputPath="$OBJ_TRIM/" -p:OutputPath="$BIN_TRIM/" -o "$PUB_TRIM"
-"$PUB_TRIM/AotGate" jit
-
-DOTNET_ROLL_FORWARD=LatestPatch dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
-  -c Release -r linux-x64 -p:PublishAot=true -p:NuGetAudit=false \
-  -p:BaseIntermediateOutputPath="$OBJ_AOT/" -p:OutputPath="$BIN_AOT/" -o "$PUB_AOT"
-"$PUB_AOT/AotGate" aot
+set -e
+evidence=$(mktemp -d)
+for tfm in net10.0 net11.0; do
+  for mode in jit aot; do
+    dir="$evidence/$tfm-$mode"
+    properties=(-p:PublishTrimmed=true -p:TrimMode=full)
+    if [[ $mode == aot ]]; then properties=(-p:PublishAot=true); fi
+    dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
+      -c Release -f "$tfm" -r linux-x64 --self-contained true "${properties[@]}" \
+      --artifacts-path "$dir/artifacts" -o "$dir/run"
+    "$dir/run/AotGate" "$mode"
+  done
+done
 ```
+
+## Local package consumers on both SDKs
+
+Use Python 3.11 or later and the Linux x64 SDKs listed in [CONTRIBUTING.md](../../CONTRIBUTING.md). After regression and separate builds of **both** solutions, run the following from the repository root. Supply a local NuGet source containing the restored CoreWCF dependency graph, such as a populated global package cache. Each attempt needs a new directory outside the checkout.
+
+```sh
+evidence=$(mktemp -d)
+python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/release" "$HOME/.nuget/packages"
+python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/debug" "$HOME/.nuget/packages" -c Debug
+```
+
+The script packs already built binaries into a local feed. It checks DLL paths and SHA-256 before restoring a separate consumer per SDK with an empty package cache and a source map restricted to local files. The generator belongs only in the analyzer directory. The four runtime assemblies in each output must match the selected framework assets. Each consumer compiles the shared `Cases/aot-gate.cs` source with package references, loads the CoreWCF behavior and runs the generated core, HTTP and MVC cases under the expected JIT runtime. This checks binding for CoreWCF. Use the separate CoreWCF solution for transport tests.
+
+The verifier also checks the CoreWCF package dependency groups, then restores
+two additional consumers per SDK from empty caches. A plain SDK application
+round-trips XML and binds the adapter. The other runs the existing CoreWCF sample
+server and stock WCF client over loopback and checks both the SOAP body and header.
+The verifier checks the dependency DLLs against their package hashes and verifies
+that the ASP.NET Core application gets WebUtilities from the shared framework.
+Keep the sample's System.ServiceModel dependencies in the local source as well.
+
+The offline consumer runs check package resolution. Run an audited restore separately
+with access to a current NuGet advisory feed.
+
+```sh
+dotnet restore System.Text.Xml.CoreWCF.slnx --force-evaluate -p:NuGetAudit=true -p:NuGetAuditMode=all
+```
+
+Keep the logs, feed and hash manifest. A failed attempt leaves them available for inspection. The Rust `verify-packages` checks, including the negative consumer diagnostics, and the self-contained trimmed and NativeAOT executions of `AotGate.csproj` are separate gates. No package is uploaded.

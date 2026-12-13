@@ -170,3 +170,16 @@ acceptance from aggregate counts or compiler stdout alone. Source/PE/tool hashes
 response files belong in the capture evidence. Local byte consistency is not authenticated build
 attestation. Broader #14 policy/ABI, global reflection-disable and runtime publish-and-run gates
 remain separate; no historical #16 comparison is involved.
+
+## Derived registration search in WriteRoot
+
+The object binding allocation change uses the source at `799c49382490230f84629243ec4235ec87901595`.
+For routes 0–11, 28–33 and 46–51, only the final `WriteRoot` anchor replaces
+`rootInfo.DerivedTypes!.FirstOrDefault(p=>p.Value.Type==value.GetType())`
+with `FindDerivedContract(rootInfo,value.GetType())`. Each chain adds the helper's
+whole body as its final hop. The semantic check requires a serializer method.
+Mutation tests replace the runtime type argument and invert the type comparison.
+First match and the default pair on no match preserve the allowlist contract.
+This takes 194 hops and 416 anchors to 218 and 440. The other 61 serializer
+chains, six reflection rows, warning attributes, caller locations, expected
+diagnostics and consumer source files are unchanged.

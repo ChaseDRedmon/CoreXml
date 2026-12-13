@@ -238,6 +238,31 @@ internal static partial class ReflectionFastWrite
         }
 
         // ScalarList or NestedList
+        if (p.IsDerivedList(collectionObj))
+        {
+            Type itemType = p.MemberType.GetGenericArguments()[0];
+            bool any = false;
+            foreach (object? item in (IEnumerable)collectionObj)
+            {
+                ValidateListItem(itemType, item);
+                if (!any && !p.IsUnwrapped)
+                {
+                    if (indented) AppendLayout(ref sb, options, depth + 1);
+                    WriteOpenTag(ref sb, p, sameNs);
+                }
+                any = true;
+                int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+                if (indented) AppendLayout(ref sb, options, itemDepth);
+                if (p.Kind == FastPropKind.ScalarList)
+                    WriteScalarItem(p, item, itemSameNs, ref sb);
+                else
+                    WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
+            }
+            if (p.IsUnwrapped) return any;
+            if (indented) AppendLayout(ref sb, options, depth + 1);
+            sb.WriteBytes(any ? p.CloseTag : sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return true;
+        }
         var list = (IList)collectionObj;
         int listCount = list.Count;
         if (listCount == 0)
@@ -399,13 +424,8 @@ internal static partial class ReflectionFastWrite
                 direct(value, a.Prefix, ref sb, ignoreDefault);
                 continue;
             }
-            object? val = a.Getter(value);
+            object? val = a.GetAttributeValue(value, ignoreDefault);
             if (val is null) continue;
-            if (a.AutoProp is null && !a.ActualType.IsInstanceOfType(val))
-            {
-                ThrowHelper.ThrowValueNotAssignable(a.PropertyType);
-            }
-            if (ignoreDefault && !a.IsNullableValueType && IsDefaultScalar(a.Scalar, val)) continue;
             sb.WriteBytes(a.Prefix);
             if (a.Scalar == FastScalarKind.String)
             {

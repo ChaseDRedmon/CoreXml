@@ -27,7 +27,6 @@
          concern, not the adapter under test; suppress it so the net11.0 test build stays
          warning-free under TreatWarningsAsErrors. -->
     <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -40,6 +39,7 @@
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="Fixtures/Iti38/*.xml" LogicalName="Iti38.%(Filename).xml" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\System.Text.Xml.CoreWCF\System.Text.Xml.CoreWCF.csproj" />

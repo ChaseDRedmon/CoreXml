@@ -18,6 +18,15 @@ native `System.Xml` library.
 - System.Text.Xml 0.1.0-preview.1
 - .NET 10 or .NET 11
 
+The adapter package requires Microsoft.AspNetCore.WebUtilities 2.3.15 and
+Microsoft.Bcl.Cryptography 10.0.16 for .NET 10 or 11.0.1 for .NET 11. These minimums
+address the affected CoreWCF 1.9.2 transitive dependencies in
+[GHSA-6527-9fp8-r4x6](https://github.com/advisories/GHSA-6527-9fp8-r4x6) and
+[GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg).
+ASP.NET Core applications can obtain WebUtilities from their shared framework.
+Keep that framework serviced and check the final application dependency graph
+if you manage package versions centrally.
+
 ## Opt-in
 
 The adapter is opted in per operation. There is no service registration: `[UseSystemTextXml]`
@@ -74,21 +83,30 @@ var resp = client.EchoHeader(req);
 
 ## Supported header settings
 
-The adapter serializes message headers with System.Text.Xml. It supports only headers with
-**default** security settings. A header whose `MustUnderstand`, `Relay`, or `Actor`
-is non-default is **rejected** rather than silently dropped, because dropping a declared
-setting would change the SOAP contract:
+A single declared application header can carry SOAP processing attributes.
 
 ```csharp
-[MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo",
-    MustUnderstand = true)]   // rejected: not default
-public string APIKey { get; set; }
+[MessageHeader(Name = "Route", Namespace = "urn:example:directory",
+    Actor = "urn:example:receiver", MustUnderstand = true, Relay = true)]
+public RouteHeader Route { get; set; }
 ```
 
-`UseSystemTextXmlAttribute.Validate` throws `NotSupportedException` with a message naming
-the header and directing you to use the stock formatter for such headers. The same check runs
-on both the server (dispatch) and client (proxy) paths, so a mismatched contract fails
-fast at operation-application time, not at the first message.
+The binding writes the attributes and owns addressing and protocol faults. The behavior does not implement an intermediary. Setting `MustUnderstand` controls processing of a header that is present. Applications must check whether required data was supplied.
+
+| Binding | Target and forwarding attributes | Addressing |
+|---|---|---|
+| BasicHttpBinding with [SOAP 1.1](https://www.w3.org/TR/soap11/#_Toc478383497) | `actor` and `mustUnderstand`. The encoder omits `Relay`. | HTTP SOAPAction |
+| Text [SOAP 1.2](https://www.w3.org/TR/soap12-part1/#targetting) with [WS-Addressing 1.0](https://www.w3.org/TR/ws-addr-soap/) | `role`, `mustUnderstand` and `relay` | Addressing headers including MessageID and RelatesTo |
+
+An explicit role is compared ordinally. Omitted SOAP 1.2 roles and `ultimateReceiver` are equivalent. A default declaration looks for the ultimate recipient before the binding's `next` role. The formatter consumes only the selected QName and role after successful deserialization. A duplicate for the selected slot raises CoreWCF's `MessageHeaderException`. CoreWCF 1.9.2 [dispatch](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Dispatcher/DispatchOperationRuntime.cs#L534-L545) checks all remaining mandatory headers. A foreign mandatory header left for another recipient can therefore still cause a fault at the endpoint. Use a separate intermediary for forwarding.
+
+The adapter rejects repeated or catch-all headers, per-instance `MessageHeader<T>` processing attributes, relative actors, the non-receiving SOAP 1.2 role and application declarations in the WS-Addressing namespaces. For existing default headers the deserialization error path is unchanged. Malformed headers with explicit processing options follow the stock communication-error path.
+
+For the tested HTTP bindings on CoreWCF 1.9.2, configure protocol faults at the service host. The [loopback example](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/tests/System.Text.Xml.CoreWCF.Tests/TargetedHeaderTests.cs) registers `services.AddSingleton<IServiceBehavior, ProtocolFaultBehavior>()`. This behavior adds an `IErrorHandler` to each dispatcher. If no fault has been supplied, it calls [the public, version-specific converter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/FaultConverter.cs#L228-L234). This allows a mandatory unknown header to produce a SOAP `MustUnderstand` fault with a QName-bearing `NotUnderstood` header on SOAP 1.2. The unconfigured control checks that the operation is skipped even when CoreWCF emits a generic dispatcher fault. The adapter does not install any global handler.
+
+See the [binding comparison and synthetic captures](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p13/headers) for the tested request and reply headers.
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~TargetedHeaderTests --logger trx` for the raw-wire, stock, reflection, and generated comparisons. The test log contains synthetic request and response envelopes. Compare expanded fault codes and relationships instead of localized reason text. Three former startup checks have explicit replacements in #573. The MustUnderstand and Relay rejection tests now verify acceptance, while the live startup rejection uses a relative actor alongside MustUnderstand. The existing relative-actor and repeated-header rejection tests remain in place.
 
 ## Known limitations
 
@@ -99,3 +117,123 @@ fast at operation-application time, not at the first message.
   parts still inherit the core's lenient parsing, and writes of undefined underlying values
   emit numeric text instead of failing. Stock `XmlSerializer` rejects both shapes;
   `[Flags]` combination handling is unpinned in either direction.
+
+## Supported service operation layouts
+
+Use `[XmlSerializerFormat(Style = OperationFormatStyle.Document, Use = OperationFormatUse.Literal)]`
+or its defaults. CoreWCF owns transport, envelope and addressing. The adapter formats the
+operation payload and its declared application headers. The following combinations were
+exercised with CoreWCF 1.9.2, a text encoder over HTTP, and a single bare document.
+
+| `MessageVersion` envelope | No addressing | WS-Addressing 1.0 | WS-Addressing August 2004 |
+| --- | --- | --- | --- |
+| SOAP 1.1 | `Soap11` | `Soap11WSAddressing10` | `Soap11WSAddressingAugust2004` |
+| SOAP 1.2 | `Soap12` | `Soap12WSAddressing10` | `Soap12WSAddressingAugust2004` |
+
+Each cell includes UTF-8, UTF-16LE and UTF-16BE requests and replies using
+`TextMessageEncodingBindingElement`. See [the text encoding rule](https://docs.oasis-open.org/ws-brsp/BasicProfile/v2.0/cs01/BasicProfile-v2.0-cs01.html#R1012)
+and the [Kestrel results](https://github.com/ChaseDRedmon/System.Text.Xml/pull/639).
+This demonstrates specific CoreWCF exchanges. It does not establish profile certification,
+support for arbitrary bindings or NativeAOT compatibility.
+
+| Contract shape | Behavior at validation or dispatch setup |
+| --- | --- |
+| Wrapped operation or `MessageContract(IsWrapped = true)` | Named literal body parts and the supported headers above. |
+| Bare `MessageContract(IsWrapped = false)` | Zero or one body part in each direction, excluding a void return. Wrap multiple members. See [R2201 and R2210](https://ws-i.org/Profiles/BasicProfile-1.1.html#R2201). |
+| Single body member of exactly `System.IO.Stream` | CoreWCF's [StreamFormatter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Dispatcher/StreamFormatter.cs#L186-L209) handles it. Configure [transport streaming](https://learn.microsoft.com/en-us/dotnet/framework/wcf/feature-details/how-to-enable-streaming) separately. |
+| Repeated body part, mixed streams, derived stream, untyped `Message` or stream/message header | Rejected. Use stock formatting for untyped operations. |
+| Encoded use or RPC style | Rejected, including RPC/literal because [R2735](https://ws-i.org/Profiles/BasicProfile-1.1.html#R2735) requires unqualified accessors. |
+| `MessageVersion.None` | Rejected when the service dispatcher exposes the binding version. Keep Web HTTP endpoints on their own formatter. Operation metadata and client behavior alone cannot determine the channel version. |
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~SoapLayoutTests`
+for startup validation, raw envelopes, addressing correlation and non-ASCII body checks.
+
+## Request faults and limits
+
+Malformed values in a declared request body, such as an overflowing integer, an
+unknown enum name or a nil non-nullable part, produce
+[SOAP 1.1 Client](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383510)
+or [SOAP 1.2 Sender](https://www.w3.org/TR/soap12-part1/#faultcodes)
+with a `DeserializationFailed` subcode on SOAP 1.2. CoreWCF 1.9.2 writes the
+[first subcode](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/MessageFault.cs#L324-L359)
+as the SOAP 1.1 fault code, so the adapter omits that subcode there.
+The formatter supplies a generic reason. Leave exception details disabled and
+avoid logging request contents. The transport, protocol headers, service code
+and response formatting have separate failure paths. A custom converter throwing
+a recognized input exception during deserialization can also produce a client fault.
+
+Configure request size on the transport and finite `ReaderQuotas` on the encoding
+binding element. They protect the envelope and the dictionary reader. For example,
+on a `TextMessageEncodingBindingElement`, set `ReaderQuotas.MaxArrayLength`
+to the largest allowed decoded binary value in bytes. This applies across
+Base64 chunks, including nested values. Size text and binary limits separately.
+
+When an operation supplies an `XmlSerializerContext`, the adapter applies its
+`MaxDepth` and `MaxCharactersInDocument` per serialized part. The part root
+counts as the first level. Character accounting covers exposed text in UTF-16
+code units and attributes visited by the reader bridge. It cannot recover the
+original encoded length, skipped text, markup or entity spellings from an
+already parsed SOAP message. It can reject a value after the dictionary reader
+materializes it. `MaxCharactersFromEntities` travels with the options.
+The adapter does not enable DTD processing or reparse the message.
+
+Converters writing SOAP parts must use element, attribute, text and binary
+methods. The bridge rejects document boundaries, DTDs, processing instructions,
+entity references and unchecked raw markup. This enforces a conservative
+[SOAP 1.1](https://www.w3.org/TR/2000/NOTE-SOAP-20000508/#_Toc478383494)
+and [SOAP 1.2](https://www.w3.org/TR/soap12-part1/#soapenv) subset.
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~SoapInputTests`
+to check the HTTP fault codes and reader and writer boundaries.
+
+## Contract differences to check before opting in
+
+CoreWCF exports the service metadata. The adapter changes the request and reply
+formatter. For the XML serializer, annotate the exported DTOs with
+`System.Xml.Serialization` attributes as well as the corresponding
+`System.Text.Xml.Serialization` attributes. Compare the actual WSDL and the
+emitted XML. Matching names alone do not guarantee a compatible null policy.
+
+| Case | CoreWCF 1.9.2 stock XML formatter | This adapter |
+| --- | --- | --- |
+| Null string parameter, result or string message header in the tested contracts | Omits the part. | Emits an explicit empty element with `xsi:nil="true"`. |
+| Null `int?` parameter or result | Emits `xsi:nil="true"`. | Same, with `nillable="true"` in the schema. |
+| Omitted earlier string with a later count | Accepted. | Accepted. An absent part takes its default value. |
+| Reordered parameters or an unknown extra part inside a wrapped operation | Accepted by the tested formatter. | Rejected before dispatch. Use the declared sequence, qualified names and namespaces. |
+
+The exported string parameter and result in this example allow omission
+(`minOccurs="0"`) and disallow nil. The global header declaration also disallows
+nil. The adapter's explicit nil form **fails XSD validation for these
+declarations**. The [XSD rule](https://www.w3.org/TR/xmlschema-1/#cvc-elt)
+applies even if the receiver accepts nil. Use stock formatting for operations
+that require omission, or design and validate a nillable contract before
+deploying both peers. An empty string, an absent part and explicit nil can
+produce different application values. The older stock WCF client tests also
+cover a separate empty-element mapping. The adapter retains its established
+explicit-nil behavior for existing consumers.
+
+### Typed faults and metadata
+
+CoreWCF's [fault formatter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Description/XmlSerializerOperationBehavior.cs#L119-L176)
+still owns `FaultException<TDetail>`. For a declared `[FaultContract]`, use
+`[DataContract]` and `[DataMember]` for the default detail formatter.
+With `[XmlSerializerFormat(SupportFaults = true)]`, use the
+[platform XML serializer](https://learn.microsoft.com/en-us/dotnet/api/system.servicemodel.xmlserializerformatattribute.supportfaults)
+attributes. An STX-only attribute cannot change a typed fault or the exported
+schema. The fault contract can specify the detail root name and namespace.
+A typed application fault is independent of a malformed request.
+
+### Binary sessions
+
+The bridge retains up to 2,048 distinct name and namespace atoms in a shared
+process cache. Uncached names can still travel literally. The
+[binary encoder](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/BinaryMessageEncoderFactory.cs#L866-L925)
+manages per-session keys separately. `MaxSessionSize` limits the byte budget
+for new table entries, including their length prefixes. The tested sender
+falls back to literal names as the budget runs out. Use a matching,
+stateful encoder at each end. The binary message tests exercise buffered
+encoding and decoding only. They do not cover Net.TCP framing or negotiation.
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter "FullyQualifiedName~SoapBoundaryTests|FullyQualifiedName~BinarySessionTests"`
+for both HTTP SOAP versions, the published WSDL, null wire forms, typed faults,
+body ordering, binary sessions and cache saturation.

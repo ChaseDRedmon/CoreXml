@@ -26,7 +26,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench), typeof(IntegralWidthBench), typeof(InitRequiredBench), typeof(SuspendedAsyncFlatFlushWriteBench), typeof(DeferredAsyncScalarReadBench), typeof(SuspendedTokenWriteBench), typeof(SuspendedTokenReadBench), typeof(ScalarRootBench), typeof(CaseInsensitiveNestedBench), typeof(EnumValidationBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench), typeof(IntegralWidthBench), typeof(InitRequiredBench), typeof(SuspendedAsyncFlatFlushWriteBench), typeof(DeferredAsyncScalarReadBench), typeof(SuspendedTokenWriteBench), typeof(SuspendedTokenReadBench), typeof(ScalarRootBench), typeof(CaseInsensitiveNestedBench), typeof(EnumValidationBench), typeof(WideAttributeBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         if (summaries.Length == 0 || !summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success))) return 1;
@@ -120,7 +120,8 @@ internal static class BdnSuite
         new ScalarRootBench().Setup();
         foreach (int items in new[] { 3, 256 }) new CaseInsensitiveNestedBench { Items = items }.Setup();
         new EnumValidationBench().Setup();
-        Console.WriteLine("BDN-VERIFY: 58/58 fixture/carrier preflights passed (no timing measurements).");
+        foreach (int count in new[] { 24, 64, 256, 1024, 4096 }) new WideAttributeBench { Count = count }.Setup();
+        Console.WriteLine("BDN-VERIFY: 63/63 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -248,7 +249,7 @@ public abstract class SerializerBench<T> where T : class
         using var input = new StringReader(xml);
         using var reader = XmlReader.Create(input, settings);
         var value = (T)_native.Deserialize(reader)!;
-        if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+        if (!BclDocument.IsComplete(reader))
             throw new InvalidOperationException("Native string reader did not complete the document.");
         return value;
     }
@@ -265,7 +266,7 @@ public abstract class SerializerBench<T> where T : class
     {
         using var reader = XmlReader.Create(stream, settings);
         var value = (T)_native.Deserialize(reader)!;
-        if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+        if (!BclDocument.IsComplete(reader))
             throw new InvalidOperationException("Native reader did not complete the document.");
         return value;
     }

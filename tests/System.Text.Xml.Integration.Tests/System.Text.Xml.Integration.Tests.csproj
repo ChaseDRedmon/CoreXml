@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../benchmarks/System.Text.Xml.IntegrationBenchmarks/DirectorySearchWire.cs" Link="Benchmarks/DirectorySearchWire.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />

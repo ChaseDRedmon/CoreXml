@@ -202,7 +202,7 @@ public static class TefcaSyntheticFixtures
     {
         var objects = new List<EbXmlExtrinsicObject>(entryCount);
         for (int i = 0; i < entryCount; i++)
-            objects.Add(CreateExtrinsicObject(i));
+            objects.Add(CreateBenchmarkExtrinsicObject(i));
 
         return new Iti38AdhocQueryResponse
         {
@@ -252,7 +252,22 @@ public static class TefcaSyntheticFixtures
         };
     }
 
+    /// <summary>Build an ITI-80 example with metadata computed from the attached octets.</summary>
     public static Iti80ProvideAndRegisterDocumentSetRequest CreateIti80Request(int payloadSizeBytes, int documentCount = 1)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(payloadSizeBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(documentCount);
+        byte[] sample = CreateSyntheticClinicalXmlBytes(payloadSizeBytes);
+        var documents = new byte[documentCount][];
+        Array.Fill(documents, sample);
+        return XdsMetadataFixtures.Provide(documents);
+    }
+
+    /// <summary>
+    /// Frozen throughput input only. Includes historical placeholder slots that do not describe
+    /// its bytes. Use <see cref="CreateIti80Request"/> for the metadata and attachment checks.
+    /// </summary>
+    public static Iti80ProvideAndRegisterDocumentSetRequest CreateBenchmarkIti80Request(int payloadSizeBytes, int documentCount = 1)
     {
         byte[] syntheticDoc = CreateSyntheticClinicalXmlBytes(payloadSizeBytes);
         var extrinsics = new List<EbXmlExtrinsicObject>(documentCount);
@@ -263,7 +278,7 @@ public static class TefcaSyntheticFixtures
         for (int i = 0; i < documentCount; i++)
         {
             string docId = string.Create(CultureInfo.InvariantCulture, $"Document{i + 1:D3}");
-            extrinsics.Add(CreateExtrinsicObject(i, explicitId: docId));
+            extrinsics.Add(CreateBenchmarkExtrinsicObject(i, explicitId: docId));
             associations.Add(new EbXmlAssociation
             {
                 Id = string.Create(CultureInfo.InvariantCulture, $"Assoc{i + 1:D3}"),
@@ -388,7 +403,7 @@ public static class TefcaSyntheticFixtures
         LocalizedStrings = [new EbXmlLocalizedString { Value = value, Charset = "UTF-8" }],
     };
 
-    private static EbXmlExtrinsicObject CreateExtrinsicObject(int index, string? explicitId = null)
+    private static EbXmlExtrinsicObject CreateBenchmarkExtrinsicObject(int index, string? explicitId = null)
     {
         string id = explicitId ?? string.Create(CultureInfo.InvariantCulture, $"urn:uuid:00000000-0000-4000-8000-{index + 1:D12}");
         string docUid = string.Create(CultureInfo.InvariantCulture, $"{SyntheticRepositoryOid}.1000.{index + 1}");
