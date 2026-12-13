@@ -267,14 +267,25 @@ public static partial class XmlSerializer
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static ValueTask<object?> DeserializeUtf8TransportAsync(PipeReader reader, Type returnType, XmlSerializerOptions options,
+        XmlSerializerContext? context, CancellationToken cancellationToken)
+    {
+        ValidateRootType(returnType);
+        return StartStreamingFromPipeAsync(reader, returnType, Prepare(context?.Options ?? options), rootInfo: null, context,
+            cancellationToken, utf8Transport: true);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static ValueTask<object?> StartStreamingFromPipeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerOptions options,
-        XmlTypeInfo? rootInfo, XmlSerializerContext? context, CancellationToken cancellationToken)
+        XmlTypeInfo? rootInfo, XmlSerializerContext? context, CancellationToken cancellationToken, bool utf8Transport = false)
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
         if (resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
-            return DeserializeUnionFromPipeAsync(utf8Xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, cancellationToken);
-        return DeserializeFromPipeCoreAsync(utf8Xml, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken);
+            return DeserializeUnionFromPipeAsync(utf8Xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, utf8Transport, cancellationToken);
+        return DeserializeFromPipeCoreAsync(utf8Xml, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken,
+            utf8Transport ? ByteDeclarationMode.Utf8Document : ByteDeclarationMode.None);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

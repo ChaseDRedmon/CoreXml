@@ -1044,6 +1044,7 @@ public static partial class XmlSerializer
         Type returnType,
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
+        bool utf8Transport,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -1080,7 +1081,8 @@ public static partial class XmlSerializer
 
         ms.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
-        using CoreXmlReader reader = options.CreateReader(ms);
+        using var utf8 = utf8Transport ? XmlUtf8TransportStream.Borrow(ms) : null;
+        using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
         return ReadRoot(reader, returnType, options, rootInfo);
     }
 }
