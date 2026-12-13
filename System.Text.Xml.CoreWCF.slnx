@@ -17,6 +17,7 @@
     <Project Path="src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
     <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
+    <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
   </Folder>

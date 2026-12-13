@@ -31,6 +31,21 @@ The retained P8 and P9 `sync-50` CSVs used a separately serialized fixture lengt
 
 Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.py` after a Release build of the integration benchmark project to check suite selection and invalid arguments. Add `--check-fhir-csv` to exercise the timed FHIR reporter locally. This check validates field availability and distinct response sizes without setting a latency threshold.
 
+## Directory compression over Kestrel
+
+For a synthetic 50,000-entry directory, precompressing each entry reduced allocation
+from 487,618 to 57,188 B/GET. Throughput rose from 9.99 to 60.87 GET/s. Streaming
+the entire document through Zstandard produced the smallest response (1,353,878 bytes)
+but took more CPU per request than live serialization. Reusing frames helps when
+entries change infrequently. Dictionary modes require compatible peers.
+
+[The P10 comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/625) used
+the original directory fixture on .NET 11.0.1. Figures are medians of three Release
+processes with four logical CPUs and one concurrent GET. Allocation includes the
+loopback client and server. Snapshot construction and dictionary distribution were
+outside the timing window. Use `--e2e-verify --suite zstd` on the .NET 11 integration
+benchmark host to check exact decompressed bytes and negotiation before timing.
+
 ## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
 
 **Pinned upstream `.NET 11.0.0` GA types (SDK `11.0.100`, runtime `11.0.0`):**
