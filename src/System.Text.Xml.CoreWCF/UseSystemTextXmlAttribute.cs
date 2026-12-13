@@ -22,9 +22,9 @@ namespace System.Text.Xml.CoreWCF
     /// Apply this attribute to an operation method to use the STX serializer for that
     /// operation. CoreWCF discovers IOperationBehavior attributes on the operation method
     /// (not on the contract), so it is applied per operation. The operation must also use
-    /// the XML serializer format (<see cref="XmlSerializerFormatAttribute"/>). Only headers
-    /// with default mustUnderstand/actor/relay settings are supported; contracts declaring
-    /// non-default settings are rejected when the behavior is applied.
+    /// the XML serializer format (<see cref="XmlSerializerFormatAttribute"/>). A single
+    /// application header can declare MustUnderstand, an absolute Actor URI and Relay.
+    /// The binding writes Relay only for SOAP 1.2.
     /// </remarks>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     public sealed class UseSystemTextXmlAttribute : Attribute, IOperationBehavior
@@ -258,9 +258,8 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        // Headers must have default mustUnderstand/actor/relay settings and must not be
-        // repeated or a catch-all collection. Silently dropping a declared setting would
-        // change the SOAP contract, so fail clearly.
+        // The serializer supports one statically declared value per header.
+        // Addressing belongs to the binding, and no receiver assumes role/none.
         private static void ValidateHeaders(MessageDescription message)
         {
             foreach (MessageHeaderDescription header in message.Headers)
@@ -270,11 +269,22 @@ namespace System.Text.Xml.CoreWCF
                     throw new NotSupportedException(
                         $"The STX CoreWCF adapter does not support the repeated or catch-all header '{header.Name}'.");
                 }
-                if (header.MustUnderstand || header.Relay || (header.Actor != null && header.Actor.Length > 0))
+                if (header.TypedHeader)
                 {
                     throw new NotSupportedException(
-                        $"The STX CoreWCF adapter does not support the '{header.Name}' header with non-default " +
-                        $"mustUnderstand/actor/relay settings. Use the stock formatter for such headers.");
+                        $"The STX CoreWCF adapter does not support per-instance processing settings on '{header.Name}'.");
+                }
+                if (!string.IsNullOrEmpty(header.Actor) &&
+                    (!Uri.IsWellFormedUriString(header.Actor, UriKind.Absolute) ||
+                     string.Equals(header.Actor, "http://www.w3.org/2003/05/soap-envelope/role/none", StringComparison.Ordinal)))
+                {
+                    throw new NotSupportedException(
+                        $"The '{header.Name}' header requires an absolute actor URI for a receiving role.");
+                }
+                if (header.Namespace is "http://www.w3.org/2005/08/addressing" or "http://schemas.xmlsoap.org/ws/2004/08/addressing")
+                {
+                    throw new NotSupportedException(
+                        $"The '{header.Name}' WS-Addressing header belongs to the binding.");
                 }
             }
         }

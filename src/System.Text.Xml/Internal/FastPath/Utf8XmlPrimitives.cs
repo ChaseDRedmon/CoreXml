@@ -12,6 +12,17 @@ namespace System.Text.Xml.Internal;
 /// </summary>
 internal static class Utf8XmlPrimitives
 {
+    internal static bool UnsupportedByteSignature(ReadOnlySpan<byte> bytes) => bytes is
+        [0x00, 0x00, 0xFE, 0xFF, ..] or [0xFF, 0xFE, 0x00, 0x00, ..] or
+        [0x00, 0x00, 0xFF, 0xFE, ..] or [0xFE, 0xFF, 0x00, 0x00, ..] or
+        [0x00, 0x00, 0x00, 0x3C, ..] or [0x3C, 0x00, 0x00, 0x00, ..] or
+        [0x00, 0x00, 0x3C, 0x00, ..] or [0x00, 0x3C, 0x00, 0x00, ..] or
+        [0x4C, 0x6F, 0xA7, 0x94, ..];
+
+    internal static string UnsupportedByteDeclaration(bool allowLegacy) => allowLegacy
+        ? "The public byte reader supports only UTF-8, UTF-16, ISO-8859-1 and Windows-1252 encoding declarations."
+        : "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.";
+
     internal static readonly SearchValues<byte> XmlWhitespaceBytes = SearchValues.Create(" \t\r\n"u8);
     internal static readonly SearchValues<char> XmlWhitespaceChars = SearchValues.Create(" \t\r\n");
     internal static readonly SearchValues<byte> AttrSpecialBytes = SearchValues.Create([(byte)'&', (byte)'\r', (byte)'\n', (byte)'\t']);

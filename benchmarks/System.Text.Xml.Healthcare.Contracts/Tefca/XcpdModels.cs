@@ -49,6 +49,11 @@ public sealed class XcpdRequest
     [XmlElement("receiver", Namespace = TefcaNamespaces.Hl7V3, IsUnwrapped = true)]
     public List<XcpdCommunicationFunction>? Receivers { get; set; }
 
+    [BclXmlElement("respondTo", Namespace = TefcaNamespaces.Hl7V3)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    [XmlElement("respondTo", Namespace = TefcaNamespaces.Hl7V3)]
+    public XcpdRespondTo? RespondTo { get; set; }
+
     [BclXmlElement("sender", Namespace = TefcaNamespaces.Hl7V3)]
     [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     [XmlElement("sender", Namespace = TefcaNamespaces.Hl7V3)]

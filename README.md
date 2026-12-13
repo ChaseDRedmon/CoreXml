@@ -138,7 +138,7 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the complete BenchmarkDotNet 
 
 ## Build & Test
 
-`global.json` pins SDK `11.0.100` for `System.Text.Xml.slnx` (building and testing both `net10.0` and `net11.0`):
+`global.json` pins SDK `11.0.101` for `System.Text.Xml.slnx` (building and testing both `net10.0` and `net11.0`):
 
 ```sh
 dotnet build System.Text.Xml.slnx -c Release

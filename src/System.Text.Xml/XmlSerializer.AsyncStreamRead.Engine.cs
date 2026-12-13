@@ -80,6 +80,7 @@ public static partial class XmlSerializer
             Collection,
             Dictionary,
             DictionaryEntry,
+            CapturedElement,
             Skip
         }
 
@@ -135,7 +136,6 @@ public static partial class XmlSerializer
         private readonly XmlTypeInfo? _explicitRootInfo;
         private StreamingReadPlan? _explicitRootPlan;
         private readonly XmlSerializerOptions _options;
-        private readonly Utf16DeclarationMode _utf16Mode;
 
         private ReadFrame[] _frames = new ReadFrame[16];
         private int _depth;
@@ -146,23 +146,25 @@ public static partial class XmlSerializer
         private readonly StringBuilder _textBuffer = new(64);
         private byte[] _tagScratch;
         private int _tagScratchLen;
-        private int _pendingPrefixOff;
         private int _pendingPrefixLen;
-        private int _pendingLocalOff;
         private int _pendingLocalLen;
+        // The element QName is always first in the tag buffer, including
+        // its separator. Only attributes require independent offsets.
+        private int PendingLocalOffset => _pendingPrefixLen == 0 ? 0 : _pendingPrefixLen + 1;
         private bool _hasPendingStart;
         private bool _hasPendingXmlns;
         private bool _rootStarted;
         private bool _rootCompleted;
         private object? _rootResult;
         private long _charCount;
+        private long _namespaceBudget;
         private StreamingBase64Decoder _base64;
 
         internal bool InReaderPhase { get; private set; }
 
         internal void BeginReaderPhase() => InReaderPhase = true;
 
-        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, Utf16DeclarationMode utf16Mode = Utf16DeclarationMode.None)
+        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
         {
             _rootType = rootType;
             _rootName = rootName;
@@ -172,7 +174,7 @@ public static partial class XmlSerializer
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;
-            _utf16Mode = utf16Mode;
+            _namespaceBudget = options.MaxCharactersInDocument;
             _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
         }
 
@@ -223,25 +225,14 @@ public static partial class XmlSerializer
         {
             if (!reader.HasNameSequence)
             {
-                ReadOnlySpan<byte> prefix = reader.PrefixSpan;
-                ReadOnlySpan<byte> local = reader.LocalNameSpan;
-                int total = prefix.Length + local.Length;
-                EnsureTagScratch(total);
+                ReadOnlySpan<byte> name = reader.NameSpan;
+                EnsureTagScratch(name.Length);
                 prefixOff = _tagScratchLen;
-                prefixLen = prefix.Length;
-                if (prefixLen > 0)
-                {
-                    prefix.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
-                    _tagScratchLen += prefixLen;
-                }
-                int localOff = _tagScratchLen;
-                localLen = local.Length;
-                if (localLen > 0)
-                {
-                    local.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
-                    _tagScratchLen += localLen;
-                }
-                return localOff;
+                prefixLen = reader.PrefixSpan.Length;
+                localLen = reader.LocalNameSpan.Length;
+                name.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
+                _tagScratchLen += name.Length;
+                return _tagScratchLen - localLen;
             }
             ReadOnlySequence<byte> nameSeq = reader.NameSequence;
             int fullLen = checked((int)nameSeq.Length);
@@ -292,6 +283,9 @@ public static partial class XmlSerializer
         {
             if (!consumedSlice.IsEmpty)
             {
+                // The BOM, including a transcoded UTF-16 signature, is not document text.
+                if (_charCount == 0 && new SequenceReader<byte>(consumedSlice).IsNext("\uFEFF"u8))
+                    consumedSlice = consumedSlice.Slice(3);
                 _charCount += CountUtf16CharsInUtf8(consumedSlice);
                 if (_charCount > _options.MaxCharactersInDocument)
                     ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
@@ -363,8 +357,6 @@ public static partial class XmlSerializer
                 case XmlTokenType.XmlDeclaration:
                     if (_rootStarted || _rootCompleted)
                         ThrowHelper.ThrowXmlProcessingException("XML declaration is only permitted at the start of the document.");
-                    if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan, _utf16Mode))
-                        ThrowHelper.ThrowXmlProcessingException("Unsupported XML declaration version or encoding.");
                     break;
 
                 case XmlTokenType.StartElement:
@@ -374,7 +366,7 @@ public static partial class XmlSerializer
                     _pendingAttrs.Clear();
                     _hasPendingXmlns = false;
                     InReaderPhase = true;
-                    _pendingLocalOff = AppendNamePartsToScratch(ref reader, out _pendingPrefixOff, out _pendingPrefixLen, out _pendingLocalLen);
+                    AppendNamePartsToScratch(ref reader, out _, out _pendingPrefixLen, out _pendingLocalLen);
                     InReaderPhase = false;
                     _hasPendingStart = true;
                     break;
@@ -448,7 +440,7 @@ public static partial class XmlSerializer
                 }
             }
 
-            ReadOnlySpan<byte> elemPrefix = scratch.Slice(_pendingPrefixOff, _pendingPrefixLen);
+            ReadOnlySpan<byte> elemPrefix = scratch[.._pendingPrefixLen];
             if (_pendingPrefixLen == 5 && elemPrefix.SequenceEqual("xmlns"u8))
                 ThrowHelper.ThrowXmlProcessingException("Element names must not have the reserved 'xmlns' prefix.");
 
@@ -471,7 +463,7 @@ public static partial class XmlSerializer
             if (_depth > 0 && _frames[_depth - 1].IsNil)
                 ThrowHelper.ThrowXmlProcessingException("A nil element must not contain child elements.");
 
-            ReadOnlySpan<byte> elemLocal = scratch.Slice(_pendingLocalOff, _pendingLocalLen);
+            ReadOnlySpan<byte> elemLocal = scratch.Slice(PendingLocalOffset, _pendingLocalLen);
 
             if (!_rootStarted)
             {
@@ -487,6 +479,10 @@ public static partial class XmlSerializer
             int parentIdx = _depth - 1;
             switch (_frames[parentIdx].Kind)
             {
+                case FrameKind.CapturedElement:
+                    AppendCapturedStart((Nodes.XmlElementNode.Builder)_frames[parentIdx].Instance!, root: false);
+                    break;
+
                 case FrameKind.Scalar:
                     ThrowHelper.ThrowXmlProcessingException("A scalar element cannot contain child elements.");
                     break;
@@ -611,13 +607,10 @@ public static partial class XmlSerializer
                     return;
                 }
 
-                if (p.Converter is not null)
-                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
-
                 StreamingReadPlan? childPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
                 PushElementFrame(p.PropertyType, childPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
                     isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
-                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8);
+                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, memberConverter: p.Converter);
                 return;
             }
 
