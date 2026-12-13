@@ -352,6 +352,11 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(p.NilTag);
             return;
         }
+        if (p.IsDerivedList(list))
+        {
+            WriteCollectionProperty(p, list, ref sb, p.NamespaceUri, 0, null, false, ignoreNull, false);
+            return;
+        }
         ReadOnlySpan<string?> span = CollectionsMarshal.AsSpan(list);
         if (span.Length == 0)
         {
@@ -430,6 +435,11 @@ internal static partial class ReflectionFastWrite
         if (list is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(p.NilTag);
+            return;
+        }
+        if (p.IsDerivedList(list))
+        {
+            WriteCollectionProperty(p, list, ref sb, p.NamespaceUri, 0, null, false, ignoreNull, ignoreDefault);
             return;
         }
         ReadOnlySpan<TItem> span = CollectionsMarshal.AsSpan(list);

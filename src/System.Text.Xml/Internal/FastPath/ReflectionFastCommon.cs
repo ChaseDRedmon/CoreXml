@@ -50,9 +50,17 @@ internal static class ReflectionFastCommon
             return cached;
         if (options.TypeInfoResolver is XmlSerializerContext ctx)
         {
-            try { return ctx.GetTypeInfo(childType); }
+            try
+            {
+                var info = ctx.GetTypeInfo(childType);
+                return info?.Type == childType ? info : null;
+            }
             catch { return null; }
         }
+        // An unconfigured cold reflection lookup cannot reproduce option-specific
+        // contracts. Let normal resolution populate the cache without probing user policies.
+        if (options.PropertyNamingPolicy is not null || options.InferClosedTypePolymorphism ||
+            options.PreserveInitOnlyPropertyDefaults) return null;
         if (options.TypeInfoResolver is null)
         {
             if (!XmlSerializerOptions.IsReflectionContractDiscoveryEnabled) return null;

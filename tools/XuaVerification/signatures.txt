@@ -1,0 +1,6 @@
+intact signature valid with own certificate in both namespace contexts
+changed digest rejected in both namespace contexts
+untrusted signature valid with own certificate in both namespace contexts
+expired signature valid with own certificate in both namespace contexts
+audience signature valid with own certificate in both namespace contexts
+{'signxml': '5.4.0', 'cryptography': '51.0.1', 'lxml': '6.2.1'}

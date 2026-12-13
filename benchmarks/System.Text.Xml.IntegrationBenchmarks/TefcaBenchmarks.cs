@@ -204,7 +204,7 @@ internal static class TefcaBenchmarks
         byte[] iti55Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti55Request(), TefcaXmlContext.Default);
         byte[] iti38Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti38Request(), TefcaXmlContext.Default);
         byte[] iti39Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti39Request(), TefcaXmlContext.Default);
-        byte[] iti80Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti80Request(payloadSizeBytes: 250_000), TefcaXmlContext.Default);
+        byte[] iti80Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateBenchmarkIti80Request(payloadSizeBytes: 250_000), TefcaXmlContext.Default);
 
         foreach (string mode in s_modes)
         {
@@ -269,7 +269,7 @@ internal static class TefcaBenchmarks
         byte[] iti55Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti55Request(), TefcaXmlContext.Default);
         byte[] iti38Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti38Request(), TefcaXmlContext.Default);
         byte[] iti39Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti39Request(), TefcaXmlContext.Default);
-        byte[] iti80Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti80Request(payloadSizeBytes: 250_000), TefcaXmlContext.Default);
+        byte[] iti80Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateBenchmarkIti80Request(payloadSizeBytes: 250_000), TefcaXmlContext.Default);
 
         // 1. ASP.NET Core Raw XML
         foreach (string mode in s_modes)

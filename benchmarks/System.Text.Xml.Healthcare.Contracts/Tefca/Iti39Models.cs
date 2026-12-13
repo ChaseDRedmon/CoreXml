@@ -21,7 +21,8 @@ public sealed class Iti39DocumentRequest
 {
     [BclXmlElement("HomeCommunityId", Namespace = TefcaNamespaces.XdsB)]
     [XmlElement("HomeCommunityId", Namespace = TefcaNamespaces.XdsB)]
-    public string HomeCommunityId { get; set; } = "";
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public string? HomeCommunityId { get; set; }
 
     [BclXmlElement("RepositoryUniqueId", Namespace = TefcaNamespaces.XdsB)]
     [XmlElement("RepositoryUniqueId", Namespace = TefcaNamespaces.XdsB)]
@@ -53,7 +54,8 @@ public sealed class Iti39DocumentResponse
 {
     [BclXmlElement("HomeCommunityId", Namespace = TefcaNamespaces.XdsB)]
     [XmlElement("HomeCommunityId", Namespace = TefcaNamespaces.XdsB)]
-    public string HomeCommunityId { get; set; } = "";
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public string? HomeCommunityId { get; set; }
 
     [BclXmlElement("RepositoryUniqueId", Namespace = TefcaNamespaces.XdsB)]
     [XmlElement("RepositoryUniqueId", Namespace = TefcaNamespaces.XdsB)]
@@ -62,6 +64,16 @@ public sealed class Iti39DocumentResponse
     [BclXmlElement("DocumentUniqueId", Namespace = TefcaNamespaces.XdsB)]
     [XmlElement("DocumentUniqueId", Namespace = TefcaNamespaces.XdsB)]
     public string DocumentUniqueId { get; set; } = "";
+
+    [BclXmlElement("NewRepositoryUniqueId", Namespace = TefcaNamespaces.XdsB)]
+    [XmlElement("NewRepositoryUniqueId", Namespace = TefcaNamespaces.XdsB)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public string? NewRepositoryUniqueId { get; set; }
+
+    [BclXmlElement("NewDocumentUniqueId", Namespace = TefcaNamespaces.XdsB)]
+    [XmlElement("NewDocumentUniqueId", Namespace = TefcaNamespaces.XdsB)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public string? NewDocumentUniqueId { get; set; }
 
     [BclXmlElement("mimeType", Namespace = TefcaNamespaces.XdsB)]
     [XmlElement("mimeType", Namespace = TefcaNamespaces.XdsB)]

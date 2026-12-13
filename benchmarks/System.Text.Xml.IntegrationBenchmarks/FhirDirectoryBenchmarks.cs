@@ -58,7 +58,7 @@ internal static class FhirDirectoryBenchmarks
         byte[] b5000 = XmlSerializer.SerializeToUtf8Bytes(FhirDirectoryFixtures.CreateDirectoryBundle(5_000), FhirDirectoryXmlContext.Default);
 
         if (b5000.Length < 7_500_000)
-            throw new InvalidOperationException($"Expected ~10 MiB 5,000-entry FHIR Bundle, got {b5000.Length:N0} B.");
+            throw new InvalidOperationException($"Expected at least 7,500,000 bytes for the 5,000-entry FHIR Bundle, got {b5000.Length:N0} B.");
 
         foreach (string mode in s_modes)
         {
@@ -70,6 +70,16 @@ internal static class FhirDirectoryBenchmarks
             byte[] g5000 = await GetFhirXmlAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=5000", mode).ConfigureAwait(false);
             byte[] p50 = await PostFhirXmlAsync(http, "fhir/Bundle", b50, mode).ConfigureAwait(false);
             byte[] p500 = await PostFhirXmlAsync(http, "fhir/Bundle", b500, mode).ConfigureAwait(false);
+
+            byte[] p5000 = await PostFhirXmlAsync(http, "fhir/Bundle", b5000, mode).ConfigureAwait(false);
+
+            // Inspect every timed GET and echo shape independently of the generated model.
+            DirectorySearchWire.Verify(g50, 50);
+            DirectorySearchWire.Verify(g500, 500);
+            DirectorySearchWire.Verify(g5000, 5_000);
+            DirectorySearchWire.Verify(p50, 50);
+            DirectorySearchWire.Verify(p500, 500);
+            DirectorySearchWire.Verify(p5000, 5_000);
 
             FhirBundle? clientSync50 = await FetchWithClientAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=50", mode).ConfigureAwait(false);
 
@@ -84,12 +94,13 @@ internal static class FhirDirectoryBenchmarks
                 parsedG5000?.Entries?.Count != 5_000 ||
                 parsedP50?.Entries?.Count != 50 ||
                 parsedP500?.Entries?.Count != 500 ||
-                clientSync50?.Entries?.Count != 50)
+                XmlSerializer.Deserialize<FhirBundle>(p5000.AsSpan(), FhirDirectoryXmlContext.Default)?.Entries?.Count != 5_000 ||
+                clientSync50?.Entries?.Count != 50 || clientSync50.Total?.Value != 25)
             {
                 throw new InvalidOperationException($"[fhir/{mode}] semantic verification failed.");
             }
 
-            Console.WriteLine($"  [PASS] fhir-directory/{mode}: get-50 ({g50.Length:N0} B), get-500 ({g500.Length:N0} B), get-5000 ({g5000.Length:N0} B), post-500 ({p500.Length:N0} B), client-sync-50 OK");
+            Console.WriteLine($"  [PASS] fhir-directory/{mode}: get-50 ({g50.Length:N0} B), get-500 ({g500.Length:N0} B), get-5000 ({g5000.Length:N0} B), post-50 ({p50.Length:N0} B), post-500 ({p500.Length:N0} B), post-5000 ({p5000.Length:N0} B), client-sync-50 OK");
         }
     }
 

@@ -52,17 +52,17 @@ internal sealed partial class CoreXmlSubtreeReader
         ProcessNamespaces();
     }
 
-    public override Task<object> ReadContentAsObjectAsync() => ReadContentAsync(_reader.ReadContentAsObjectAsync);
-    public override Task<string> ReadContentAsStringAsync() => ReadContentAsync(_reader.ReadContentAsStringAsync);
+    public override Task<object> ReadContentAsObjectAsync() => ReadContentAsync(static reader => reader.ReadContentAsObjectAsync());
+    public override Task<string> ReadContentAsStringAsync() => ReadContentAsync(static reader => reader.ReadContentAsStringAsync());
     public override Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver) =>
-        ReadContentAsync(() => _reader.ReadContentAsAsync(returnType, namespaceResolver));
+        ReadContentAsync(reader => reader.ReadContentAsAsync(returnType, namespaceResolver));
 
-    private async Task<T> ReadContentAsync<T>(Func<Task<T>> read)
+    private async Task<T> ReadContentAsync<T>(Func<CoreXmlReader, Task<T>> read)
     {
         try
         {
             InitReadContent();
-            T result = await read().ConfigureAwait(false);
+            T result = await read(_reader).ConfigureAwait(false);
             FinishReadContent();
             return result;
         }

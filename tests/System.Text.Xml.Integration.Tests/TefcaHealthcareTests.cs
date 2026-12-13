@@ -144,7 +144,7 @@ public sealed class TefcaHealthcareTests
     [Fact]
     public async Task Iti80_provide_and_register_and_home_community_block_match_native_BCL()
     {
-        var req = TefcaSyntheticFixtures.CreateIti80Request(payloadSizeBytes: 30_000);
+        var req = TefcaSyntheticFixtures.CreateBenchmarkIti80Request(payloadSizeBytes: 30_000);
         var resp = TefcaSyntheticFixtures.CreateSuccessRegistryResponse();
         var header = TefcaSyntheticFixtures.CreateHomeCommunityBlock();
 
@@ -225,7 +225,7 @@ public sealed class TefcaHealthcareTests
         Assert.True(iti39Resp!.DocumentResponses![0].Document!.Length >= 29_000);
 
         // ITI-80
-        var iti80Req = TefcaSyntheticFixtures.CreateIti80Request(payloadSizeBytes: 30_000);
+        var iti80Req = TefcaSyntheticFixtures.CreateBenchmarkIti80Request(payloadSizeBytes: 30_000);
         byte[] iti80RespBytes = await PostXmlAsync(client, "tefca/iti80", StxSerializer.SerializeToUtf8Bytes(iti80Req, TefcaXmlContext.Default));
         var iti80Resp = StxSerializer.Deserialize<EbXmlRegistryResponse>(iti80RespBytes.AsSpan(), TefcaXmlContext.Default);
         Assert.Equal("urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success", iti80Resp!.Status);

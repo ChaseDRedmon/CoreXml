@@ -25,8 +25,8 @@ public sealed class WsseSecurityHeader
 
 public sealed class WsuTimestamp
 {
-    [BclXmlAttribute("Id")]
-    [XmlAttribute("Id")]
+    [BclXmlAttribute("Id", Namespace = CarequalityNamespaces.Wsu, Form = System.Xml.Schema.XmlSchemaForm.Qualified)]
+    [XmlAttribute("Id", Namespace = CarequalityNamespaces.Wsu)]
     public string Id { get; set; } = "";
 
     [BclXmlElement("Created", Namespace = CarequalityNamespaces.Wsu)]
@@ -60,6 +60,7 @@ public sealed class SamlAssertion
 
     [BclXmlElement("Signature", Namespace = CarequalityNamespaces.XmlDsig)]
     [XmlElement("Signature", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public XmlDsigSignature? Signature { get; set; }
 
     [BclXmlElement("Subject", Namespace = CarequalityNamespaces.Saml2)]
@@ -75,8 +76,8 @@ public sealed class SamlAssertion
     public SamlAuthnStatement? AuthnStatement { get; set; }
 
     [BclXmlElement("AttributeStatement", Namespace = CarequalityNamespaces.Saml2)]
-    [XmlElement("AttributeStatement", Namespace = CarequalityNamespaces.Saml2)]
-    public SamlAttributeStatement? AttributeStatement { get; set; }
+    [XmlElement("AttributeStatement", Namespace = CarequalityNamespaces.Saml2, IsUnwrapped = true)]
+    public List<SamlAttributeStatement>? AttributeStatements { get; set; }
 }
 
 public sealed class SamlFormattedValue
@@ -106,6 +107,27 @@ public sealed class SamlSubjectConfirmation
     [BclXmlAttribute("Method")]
     [XmlAttribute("Method")]
     public string Method { get; set; } = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key";
+
+    [BclXmlElement("SubjectConfirmationData", Namespace = CarequalityNamespaces.Saml2)]
+    [XmlElement("SubjectConfirmationData", Namespace = CarequalityNamespaces.Saml2)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public SamlSubjectConfirmationData? SubjectConfirmationData { get; set; }
+}
+
+public sealed class SamlSubjectConfirmationData
+{
+    [BclXmlAttribute("Recipient")]
+    [XmlAttribute("Recipient")]
+    public string? Recipient { get; set; }
+
+    [BclXmlAttribute("NotOnOrAfter")]
+    [XmlAttribute("NotOnOrAfter")]
+    public string? NotOnOrAfter { get; set; }
+
+    [BclXmlElement("KeyInfo", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlElement("KeyInfo", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public XmlDsigKeyInfo? KeyInfo { get; set; }
 }
 
 public sealed class SamlConditions
@@ -140,9 +162,25 @@ public sealed class SamlAuthnStatement
     [XmlAttribute("SessionIndex")]
     public string? SessionIndex { get; set; }
 
+    [BclXmlElement("SubjectLocality", Namespace = CarequalityNamespaces.Saml2)]
+    [XmlElement("SubjectLocality", Namespace = CarequalityNamespaces.Saml2)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public SamlSubjectLocality? SubjectLocality { get; set; }
+
     [BclXmlElement("AuthnContext", Namespace = CarequalityNamespaces.Saml2)]
     [XmlElement("AuthnContext", Namespace = CarequalityNamespaces.Saml2)]
     public SamlAuthnContext? AuthnContext { get; set; }
+}
+
+public sealed class SamlSubjectLocality
+{
+    [BclXmlAttribute("Address")]
+    [XmlAttribute("Address")]
+    public string? Address { get; set; }
+
+    [BclXmlAttribute("DNSName")]
+    [XmlAttribute("DNSName")]
+    public string? DnsName { get; set; }
 }
 
 public sealed class SamlAuthnContext
@@ -174,23 +212,28 @@ public sealed class SamlAttributeEntry
     public List<SamlAttributeValue>? AttributeValues { get; set; }
 }
 
+/// <summary>One display string or one known HL7 code. No authorization semantics.</summary>
+[XmlConverter(typeof(SamlAttributeValueConverter))]
 public sealed class SamlAttributeValue
 {
-    [BclXmlElement("Value", Namespace = CarequalityNamespaces.Saml2)]
-    [XmlElement("Value", Namespace = CarequalityNamespaces.Saml2)]
+    [BclXmlText]
     public string? StringValue { get; set; }
 
     [BclXmlElement("Role", Namespace = CarequalityNamespaces.Hl7V3)]
-    [XmlElement("Role", Namespace = CarequalityNamespaces.Hl7V3)]
     public SamlHl7CodedElement? Role { get; set; }
 
     [BclXmlElement("PurposeOfUse", Namespace = CarequalityNamespaces.Hl7V3)]
-    [XmlElement("PurposeOfUse", Namespace = CarequalityNamespaces.Hl7V3)]
     public SamlHl7CodedElement? PurposeOfUse { get; set; }
 }
 
+[System.Xml.Serialization.XmlType("CE", Namespace = CarequalityNamespaces.Hl7V3)]
 public sealed class SamlHl7CodedElement
 {
+    // The stock XmlSerializer resolves the type name while in namespace scope.
+    [BclXmlAttribute("type", Namespace = SamlAttributeValueConverter.Xsi)]
+    [XmlIgnore]
+    public System.Xml.XmlQualifiedName? ExplicitType { get; set; }
+
     [BclXmlAttribute("code")]
     [XmlAttribute("code")]
     public string Code { get; set; } = "";
@@ -220,6 +263,7 @@ public sealed class XmlDsigSignature
 
     [BclXmlElement("KeyInfo", Namespace = CarequalityNamespaces.XmlDsig)]
     [XmlElement("KeyInfo", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public XmlDsigKeyInfo? KeyInfo { get; set; }
 }
 
@@ -262,8 +306,14 @@ public sealed class XmlDsigReference
 
 public sealed class XmlDsigKeyInfo
 {
+    [BclXmlElement("KeyName", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlElement("KeyName", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public string? KeyName { get; set; }
+
     [BclXmlElement("X509Data", Namespace = CarequalityNamespaces.XmlDsig)]
     [XmlElement("X509Data", Namespace = CarequalityNamespaces.XmlDsig)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public XmlDsigX509Data? X509Data { get; set; }
 }
 

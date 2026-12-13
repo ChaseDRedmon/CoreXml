@@ -83,11 +83,15 @@ public static partial class XmlSerializer
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private void PushElementFrame(Type type, StreamingReadPlan? cachedPlan, StreamingPropertyPlan[]? parentProps, int parentPropSlot,
             XmlTypeInfo? rootInfo, ReadOnlySpan<byte> elemNsUtf8, bool isOperationRoot, int parentPropertyIndex,
-            object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false)
+            object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false,
+            XmlConverter? memberConverter = null)
         {
-            if (cachedPlan is null)
+            bool capture = false;
+            if (cachedPlan is null || memberConverter is not null)
             {
-                if (_options.FindConverter(type, rootInfo) is not null)
+                XmlConverter? converter = memberConverter ?? _options.FindConverter(type, rootInfo);
+                capture = converter is Nodes.XmlElementNodeConverter;
+                if (!capture && converter is not null)
                     ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
             }
             else if (cachedPlan.PlanKind == StreamingReadPlan.Kind.UnsupportedConverter)
@@ -136,6 +140,21 @@ public static partial class XmlSerializer
                 nilFrame.ParentPropertyIndex = parentPropertyIndex;
                 nilFrame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
                 nilFrame.IsOperationRoot = isOperationRoot;
+                return;
+            }
+
+            // Keep xsi:type and other attributes opaque inside a captured member.
+            if (capture)
+            {
+                var builder = new Nodes.XmlElementNode.Builder(_options.MaxDepth - _depth, _options.MaxCharactersInDocument);
+                AppendCapturedStart(builder, root: true);
+                ref ReadFrame frame = ref PushFrameSlot();
+                frame.Kind = FrameKind.CapturedElement;
+                frame.Instance = builder;
+                frame.TargetType = type;
+                frame.ParentPropertyIndex = parentPropertyIndex;
+                frame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
+                frame.IsOperationRoot = isOperationRoot;
                 return;
             }
 
@@ -357,6 +376,14 @@ public static partial class XmlSerializer
 
             ref ReadFrame top = ref _frames[_depth - 1];
             if (top.Kind == FrameKind.Skip) return;
+            if (top.Kind == FrameKind.CapturedElement)
+            {
+                InReaderPhase = true;
+                string value = reader.GetString();
+                InReaderPhase = false;
+                ((Nodes.XmlElementNode.Builder)top.Instance!).Text(value);
+                return;
+            }
 
             if (top.IsNil)
             {
@@ -433,6 +460,9 @@ public static partial class XmlSerializer
                 ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
 
             int topIdx = _depth - 1;
+            if (_frames[topIdx].Kind == FrameKind.CapturedElement &&
+                !((Nodes.XmlElementNode.Builder)_frames[topIdx].Instance!).End())
+                return;
             if (_frames[topIdx].Kind == FrameKind.Skip)
             {
                 _frames[topIdx].SkipDepth--;
@@ -494,6 +524,9 @@ public static partial class XmlSerializer
         {
             switch (frame.Kind)
             {
+                case FrameKind.CapturedElement:
+                    return ((Nodes.XmlElementNode.Builder)frame.Instance!).Finish();
+
                 case FrameKind.Scalar:
                     if (frame.IsNil) return null;
                     if (frame.CollectBase64)
