@@ -132,7 +132,7 @@
       "status": 500,
       "calls": 0,
       "input": "2510bd4db2d993a5647e6410bc02a111528648d062fdfce426e6cd949e86bf8d",
-      "output": "47bc0bbf39b416ca962835382d28e6cfa928355c20e9fab9bc7d7b4f959b6e21"
+      "output": "3e99c4987913e875d8da568d6102619f583c6608ac5227d4ec40f3924123e8de"
     },
     {
       "case": "unknown-namespace",
@@ -140,7 +140,7 @@
       "status": 500,
       "calls": 0,
       "input": "fac588115b97411a3f9bacbd4e5d23da8b48b9fa4d5f54355d849478db14b52e",
-      "output": "47bc0bbf39b416ca962835382d28e6cfa928355c20e9fab9bc7d7b4f959b6e21"
+      "output": "3e99c4987913e875d8da568d6102619f583c6608ac5227d4ec40f3924123e8de"
     }
   ],
   "generated": [
@@ -198,7 +198,7 @@
       "status": 500,
       "calls": 0,
       "input": "2510bd4db2d993a5647e6410bc02a111528648d062fdfce426e6cd949e86bf8d",
-      "output": "47bc0bbf39b416ca962835382d28e6cfa928355c20e9fab9bc7d7b4f959b6e21"
+      "output": "3e99c4987913e875d8da568d6102619f583c6608ac5227d4ec40f3924123e8de"
     },
     {
       "case": "unknown-namespace",
@@ -206,7 +206,7 @@
       "status": 500,
       "calls": 0,
       "input": "fac588115b97411a3f9bacbd4e5d23da8b48b9fa4d5f54355d849478db14b52e",
-      "output": "47bc0bbf39b416ca962835382d28e6cfa928355c20e9fab9bc7d7b4f959b6e21"
+      "output": "3e99c4987913e875d8da568d6102619f583c6608ac5227d4ec40f3924123e8de"
     }
   ]
 }
