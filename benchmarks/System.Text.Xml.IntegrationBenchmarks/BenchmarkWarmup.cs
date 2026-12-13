@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace System.Text.Xml.IntegrationBenchmarks;
 
+[StructLayout(LayoutKind.Auto)]
 internal readonly record struct BenchmarkWarmup(long Requests, double ElapsedMilliseconds)
 {
     internal static async Task<BenchmarkWarmup> RunAsync(
