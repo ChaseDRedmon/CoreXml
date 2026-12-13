@@ -1,0 +1,107 @@
+{
+  "profile": "US Realm C-CDA R2.1 CCD 2.16.840.1.113883.10.20.22.1.2:2015-08-01",
+  "release": {
+    "tag": "2025SEP",
+    "publishedCommit": "2362c8ebd977d49cefbf78e9409900355782eb82",
+    "source": "https://github.com/HL7/CDA-ccda-2.1/releases/tag/2025SEP",
+    "taggedSchForComparisonOnly": {
+      "source": "https://raw.githubusercontent.com/HL7/CDA-ccda-2.1/2362c8ebd977d49cefbf78e9409900355782eb82/validation/Consolidated%20CDA%20Templates%20for%20Clinical%20Notes%20%28US%20Realm%29%20DSTU%20R2.1.sch",
+      "sha256": "8e03f9468daaf4d13540215895f1b8b65e9bbd386a966db8ce92ca0d506487f0",
+      "gitBlob": "86c41619586e049244784c9cc66bae217f4cdb0f",
+      "difference": "Release adds @ on xsi:type in a-1098-28042, line 1256"
+    },
+    "matchingVocabularyGitBlob": "4439d4bd8a5c64b7747026d2c7c8c403f83ecd8c"
+  },
+  "schema": {
+    "tag": "20250108_SDTC",
+    "commit": "d57b362f4aa05ad291580a9781b117f48a6cd03d",
+    "source": "https://github.com/HL7/CDA-core-2.0/releases/tag/20250108_SDTC",
+    "entry": "schema/extensions/SDTC/infrastructure/cda/CDA_SDTC.xsd"
+  },
+  "transform": {
+    "tag": "2020-10-01",
+    "commit": "02f3707b194ce5792bf77b14a66d782c060abba3",
+    "source": "https://github.com/Schematron/schematron/releases/tag/2020-10-01",
+    "entry": "trunk/schematron/code/iso_svrl_for_xslt1.xsl"
+  },
+  "files": {
+    "CDAR2_IG_CCDA_CLINNOTES_R1_DSTU2.1_2025SEP.zip": "9c9a73294fbc4bea2c31e3650184609fa2d8894a848da6240c0916cd1e1c0d23",
+    "Consolidated CDA Templates for Clinical Notes (US Realm) DSTU R2.1.sch": "04be58046a675735616e46cf52053688a2fc9d0c88010f14fd1c5a2f4ca5bd54",
+    "voc.xml": "bc15f23f4f9d4abe8fa98a36eb57e5ade7f9d8f1829e7d0bf6359b2d1b1ced52",
+    "schema/extensions/SDTC/infrastructure/cda/CDA_SDTC.xsd": "d596141f0a457b7b31c1a5b4e97ae55d16bedf8c08356e644475c339263d76e7",
+    "schema/extensions/SDTC/infrastructure/cda/POCD_MT000040_SDTC.xsd": "c1c9589b5519315a891065836dc43af54f376338629acf00621fa8798f84aa42",
+    "schema/extensions/SDTC/infrastructure/cda/SDTC.xsd": "27d7a33dd320a6b3ea25568a6c99e5ef2cf466bd866f1363fa074c83b8bacc39",
+    "schema/extensions/SDTC/processable/coreschemas/NarrativeBlock.xsd": "92a9ec2c6c00d10cd40a9afdf4d70f18c823bdec15db9e8b116cb5076d11f66e",
+    "schema/extensions/SDTC/processable/coreschemas/datatypes-base_SDTC.xsd": "832527e03eac5cb671880b87c9515e55c2089e8ef3fc82634e69c7337adb440f",
+    "schema/extensions/SDTC/processable/coreschemas/datatypes.xsd": "0238ba379eec458d9989ff2c2d9012da2964c9d29d5177cf2d74d4c17a7a6be2",
+    "schema/extensions/SDTC/processable/coreschemas/voc.xsd": "63bacc8e6c0a662fe630b3377950a1bad8fa659242021a5db0d4778762ae8099",
+    "trunk/schematron/code/iso_schematron_skeleton_for_xslt1.xsl": "b5f75949a90b3030ccbebfa3d06375945c93689e39d58cd566b9ac8d507e4254",
+    "trunk/schematron/code/iso_svrl_for_xslt1.xsl": "81e8c328c57965716ecff9f9e2d25294fcda9deee8a82a2b9828ede770b69fd0"
+  },
+  "archive": "https://github.com/HL7/CDA-ccda-2.1/releases/download/2025SEP/CDAR2_IG_CCDA_CLINNOTES_R1_DSTU2.1_2025SEP.zip",
+  "tools": {
+    "xmllint": {
+      "sha256": "48efdab6ba5dfb83c046455c779e5cbc42022b2e09ab9f6b11dcbee49949a411",
+      "version": "xmllint: using libxml version 21504-GITv2.15.4"
+    },
+    "xsltproc": {
+      "sha256": "aa03f828350d437e37dc0fdebabf6f0ca3aecb023362b6e9decf0e6817b5f96c",
+      "version": "Using libxml 21504-GITv2.15.4, libxslt 10145-GITv1.1.45 and libexslt 825-GITv1.1.45"
+    }
+  },
+  "environment": {
+    "XML_CATALOG_FILES": ""
+  },
+  "commands": {
+    "schema": [
+      "xmllint",
+      "--nonet",
+      "--nocatalogs",
+      "--noout",
+      "--schema",
+      "schema/extensions/SDTC/infrastructure/cda/CDA_SDTC.xsd",
+      "{input}"
+    ],
+    "compile": [
+      "xsltproc",
+      "--nonet",
+      "--novalid",
+      "--nodtdattr",
+      "--nowrite",
+      "--nomkdir",
+      "--stringparam",
+      "phase",
+      "{phase}",
+      "--stringparam",
+      "generate-paths",
+      "true",
+      "--stringparam",
+      "generate-fired-rule",
+      "true",
+      "trunk/schematron/code/iso_svrl_for_xslt1.xsl",
+      "Consolidated CDA Templates for Clinical Notes (US Realm) DSTU R2.1.sch"
+    ],
+    "evaluate": [
+      "xsltproc",
+      "--nonet",
+      "--novalid",
+      "--nodtdattr",
+      "--nowrite",
+      "--nomkdir",
+      "{phase}.xsl",
+      "{input}"
+    ]
+  },
+  "phases": {
+    "errors": {
+      "activePatterns": 217,
+      "compiledXslSha256": "5d9d6a66bd5e78a6b68b49e14ed52bdccfe76052de4e1e02111a43e3e13aebfd",
+      "requiredCcdFiredRule": "r-urn-hl7ii-2.16.840.1.113883.10.20.22.1.2-2015-08-01-errors"
+    },
+    "warnings": {
+      "activePatterns": 215,
+      "compiledXslSha256": "9fe4396c825e34fe77e017ee6dad706cb4f64700c78f621605cee02ac30d6ea2",
+      "requiredCcdFiredRule": "r-urn-hl7ii-2.16.840.1.113883.10.20.22.1.2-2015-08-01-warnings"
+    }
+  }
+}

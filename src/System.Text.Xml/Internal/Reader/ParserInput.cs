@@ -116,7 +116,7 @@ internal sealed class ParserInput : IDisposable
         return false;
     }
 
-    // I/O-free XML 1.0 physical text consumption for the synchronous content loop only.
+    // I/O-free XML 1.0 physical text consumption for the sync and async content loops.
     // The buffer was charged on refill. Keep normalization, references, brackets and all
     // other characters in the existing grammar/character path.
     internal bool TryAppendBufferedPrintableText(StringBuilder value)

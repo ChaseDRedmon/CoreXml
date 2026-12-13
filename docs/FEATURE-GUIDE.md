@@ -19,12 +19,40 @@ Core entry points on `System.Text.Xml.XmlSerializer`:
 | Write stream | `void Serialize<T>(Stream utf8Xml, T value, ...)` (also non-generic and async overloads) |
 | Read | `T? Deserialize<T>(string xml, ...)`, span and `(string, Type, options)` forms; streams for the bounded async profile |
 
-Object binding is **not lossless XML**: mixed content, comments, processing instructions and lexical
-structure are not preserved. If you need those, use an independent XML DOM application alongside.
+Ordinary object binding can lose mixed content, comments, processing instructions and lexical
+structure. An [ordered subtree member](#ordered-subtree-members) preserves text and element order
+in a designated part of the document. Use a separate XML model for general document editing.
 Failed serialization can leave partial output — use an application-owned buffer when atomic output
 matters. Errors surface as `XmlProcessingException`, `ArgumentException`, `FormatException`,
 `OverflowException`, `NotSupportedException` or reflected accessor exceptions; uniform error paths
 are pending.
+
+## Ordered subtree members
+
+Use a `System.Text.Xml.Nodes.XmlElementNode` element property for a [CDA narrative block](https://www.hl7.org/cda/stds/core/narrative.html) or a [FHIR R4 narrative](https://hl7.org/fhir/R4/narrative.html) when the application edits other typed fields. For example, a paragraph can contain the sequence `Take `, `<content ID="dose">two</content>` and ` tablets.`. The spaces and child position matter.
+
+```csharp
+using System.Text.Xml.Nodes;
+using System.Text.Xml.Serialization;
+
+[XmlRoot("section", Namespace = "urn:hl7-org:v3")]
+public sealed class Section
+{
+    [XmlElement("text", Namespace = "urn:hl7-org:v3")]
+    public XmlElementNode? Narrative { get; set; }
+
+    [XmlElement("title", Namespace = "urn:hl7-org:v3")]
+    public string? Title { get; set; }
+}
+```
+
+Register the containing type as usual with an `XmlSerializerContext` or use reflection. The built-in converter captures exactly the named element. The snapshot owns its strings and remains usable after the reader and input buffers are released. You can assign it to another member mapped to the same name and namespace or call `WriteTo(CoreXmlWriter)` to emit the entire element. An incompatible mapping fails. A mapped `xsi:nil="true"` still represents null. Custom reader converters retain their usual streaming restrictions.
+
+Use an ordinary element member on the containing type. A direct case that shares a union wrapper cannot own the wrapper's attributes. Structural or custom classifier replay can lose inherited bindings. Reading a snapshot during that replay or using the built-in converter as a direct non-tagged union case throws `NotSupportedException`.
+
+The snapshot records start and end elements, attributes, [namespace bindings](https://www.w3.org/TR/xml-names/) including inherited prefixes used only in values, and text in order. Unprefixed attributes remain unqualified. Indented serializer output adds no layout inside the snapshot. The reader's XML line ending, attribute and character reference normalization applies. CDATA becomes text. Text boundaries, comments, processing instructions, attribute order, namespace declaration placement, quoting and empty element syntax can change or disappear. Map ancestor attributes such as `xml:lang` and `xml:space` on the containing DTO if they matter outside the element.
+
+Capture uses the normal reader's depth, character and DTD policy. Each detached root copies its effective namespace bindings. To bound repeated copies across siblings, one operation shares a separate budget of `MaxCharactersInDocument` units. Each nonempty binding other than the predefined XML binding costs one plus the prefix and URI lengths in UTF-16 code units. Shadowed bindings do not count. A short document that repeats a large ancestor scope can exceed this budget. The complete selected content and scope cost memory proportional to the captured data. Use finite quotas appropriate to the endpoint. Detached output still uses escaped writer operations. A snapshot provides no wildcard binding, document-wide editing, signature preservation, XHTML sanitization or clinical validation. See [the synthetic examples and ordered comparisons](../tests/System.Text.Xml.Tests/OrderedSubtreeTests.cs).
 
 ## Contracts and mapping
 

@@ -144,6 +144,48 @@ namespace System.Text.Xml.Tests.P7FModels
         public TVal Val { get; } = val;
     }
 
+    [XmlConverter(typeof(ConverterFamily<>.NumberConverter<>))]
+    public readonly record struct TaggedNumber<TBase, TItem>(int Value);
+
+    public static class Numbers<T>
+    {
+        public interface ITag { }
+        public readonly record struct Entry(int Value);
+    }
+
+    public static class ConverterFamily<TBase> where TBase : class
+    {
+        public interface ITag { }
+        public interface ITag<T> { }
+
+        public sealed class NumberConverter<TItem> : XmlConverter<TaggedNumber<TBase, TItem>>
+            where TItem : TBase, ITag, ITag<TItem>, Numbers<TItem>.ITag
+        {
+            public override TaggedNumber<TBase, TItem> Read(CoreXmlReader reader, XmlSerializerOptions options) =>
+                new(reader.ReadElementContentAsInt());
+
+            public override void Write(CoreXmlWriter writer, TaggedNumber<TBase, TItem> value, XmlSerializerOptions options) =>
+                writer.WriteValue(value.Value);
+        }
+
+        public sealed class NumberConverter : XmlConverter<Numbers<TBase>.Entry>
+        {
+            public override Numbers<TBase>.Entry Read(CoreXmlReader reader, XmlSerializerOptions options) =>
+                new(reader.ReadElementContentAsInt());
+
+            public override void Write(CoreXmlWriter writer, Numbers<TBase>.Entry value, XmlSerializerOptions options) =>
+                writer.WriteValue(value.Value);
+        }
+    }
+
+    public sealed class NumberTag : ConverterFamily<object>.ITag, ConverterFamily<object>.ITag<NumberTag>, Numbers<NumberTag>.ITag { }
+
+    public sealed class NestedConverterHost
+    {
+        [XmlConverter(typeof(ConverterFamily<>.NumberConverter))]
+        public Numbers<string>.Entry? Number { get; set; }
+    }
+
     public sealed class OverrideOptionIntConverter : XmlConverter<OptionBox<int>>
     {
         public override OptionBox<int> Read(CoreXmlReader reader, XmlSerializerOptions options)
@@ -348,6 +390,8 @@ namespace System.Text.Xml.Tests.P7FModels
     [XmlSerializable(typeof(TypeLevelIgnoreDefaultModel))]
     [XmlSerializable(typeof(OptionBox<int>), TypeInfoPropertyName = "OptionBoxInt")]
     [XmlSerializable(typeof(ConverterHostModel))]
+    [XmlSerializable(typeof(TaggedNumber<object, NumberTag>), TypeInfoPropertyName = "TaggedNumber")]
+    [XmlSerializable(typeof(NestedConverterHost))]
     [XmlSerializable(typeof(NestedConvertedMembersHost))]
     [XmlSerializable(typeof(ReadOnlySetModel))]
     [XmlSerializable(typeof(ReadOnlyDictExtensionModel))]
@@ -494,6 +538,29 @@ namespace System.Text.Xml.Tests
             var precBack = XmlSerializer.Deserialize<ConverterHostModel>(precXml, overrideOpts)!;
             Assert.Equal(7, precBack.TypeAttrBox!.Value);
             Assert.Equal(8, precBack.MemberAttrBox!.Value);
+        }
+
+        [Fact]
+        public void OpenGeneric_Converters_Close_Containing_Types_Outer_First()
+        {
+            var context = P7FContractsContext.Default;
+            var tagged = new TaggedNumber<object, NumberTag>(17);
+            const string rootXml = "<TaggedNumber>17</TaggedNumber>";
+            Assert.IsType<ConverterFamily<object>.NumberConverter<NumberTag>>(context.TaggedNumber.Converter);
+            Assert.Equal(rootXml, XmlSerializer.Serialize(tagged));
+            Assert.Equal(rootXml, XmlSerializer.Serialize(tagged, context));
+            Assert.Equal(tagged, XmlSerializer.Deserialize<TaggedNumber<object, NumberTag>>(rootXml));
+            Assert.Equal(tagged, XmlSerializer.Deserialize<TaggedNumber<object, NumberTag>>(rootXml, context));
+            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new TaggedNumber<int, int>(1)));
+            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new TaggedNumber<string, int>(1)));
+
+            var host = new NestedConverterHost { Number = new Numbers<string>.Entry(23) };
+            const string memberXml = "<NestedConverterHost><Number>23</Number></NestedConverterHost>";
+            Assert.IsType<ConverterFamily<string>.NumberConverter>(Assert.Single(context.NestedConverterHost.Properties).Converter);
+            Assert.Equal(memberXml, XmlSerializer.Serialize(host));
+            Assert.Equal(memberXml, XmlSerializer.Serialize(host, context));
+            Assert.Equal(host.Number, XmlSerializer.Deserialize<NestedConverterHost>(memberXml)!.Number);
+            Assert.Equal(host.Number, XmlSerializer.Deserialize<NestedConverterHost>(memberXml, context)!.Number);
         }
 
         [Fact]
@@ -686,12 +753,51 @@ namespace System.Text.Xml.Tests
             ];
 
             foreach (string bad in badSources)
+                AssertBadContext(bad);
+
+            AssertBadContext("""
+                using System.Text.Xml;
+                using System.Text.Xml.Serialization;
+                public static class Wrapper<T> { public interface ITag { } }
+                public static class Outer<TBase> where TBase : class
+                {
+                    public interface ITag<T> { }
+                    public sealed class Converter<TItem> : XmlConverter<Pair<TBase, TItem>>
+                        where TItem : TBase, ITag<TItem>, Wrapper<TItem>.ITag
+                    {
+                        public override Pair<TBase, TItem>? Read(CoreXmlReader r, XmlSerializerOptions o) => null;
+                        public override void Write(CoreXmlWriter w, Pair<TBase, TItem> v, XmlSerializerOptions o) { }
+                    }
+                }
+                public sealed class WrongBase : Outer<string>.ITag<WrongBase>, Wrapper<WrongBase>.ITag { }
+                public sealed class WrongParent : Outer<string>.ITag<WrongParent>, Wrapper<WrongParent>.ITag { }
+                public sealed class WrongWrapper : Outer<object>.ITag<WrongWrapper>, Wrapper<int>.ITag { }
+                [XmlConverter(typeof(Outer<>.Converter<>))]
+                public sealed class Pair<T, U> { }
+                [XmlConverter(typeof(Outer<>.Converter<>))]
+                public sealed class Single<T> { }
+                [XmlSerializable(typeof(Single<string>))]
+                [XmlSerializable(typeof(Pair<int, int>))]
+                [XmlSerializable(typeof(Pair<string, WrongBase>))]
+                [XmlSerializable(typeof(Pair<object, WrongParent>))]
+                [XmlSerializable(typeof(Pair<object, WrongWrapper>))]
+                public partial class BadCtx : XmlSerializerContext;
+                public sealed class GoodModel { public int Id { get; set; } }
+                [XmlSerializable(typeof(GoodModel))]
+                public partial class GoodCtx : XmlSerializerContext;
+                """, "arity does not match", "'class' constraint on 'TBase'", "constraint 'string' on 'TItem'",
+                "constraint 'Outer<object>.ITag<WrongParent>'", "constraint 'Wrapper<WrongWrapper>.ITag'");
+
+            void AssertBadContext(string bad, params string[] expectedReasons)
             {
                 var comp = CSharpCompilation.Create("P7FNegCheck", [CSharpSyntaxTree.ParseText(bad, parseOptions)], baseRefs,
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
                 GeneratorDriver driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()], parseOptions: parseOptions);
                 driver = driver.RunGeneratorsAndUpdateCompilation(comp, out _, out var diags);
                 Assert.Contains(diags, d => string.Equals(d.Id, "STXG002", StringComparison.Ordinal));
+                foreach (string reason in expectedReasons)
+                    Assert.Contains(diags, d => string.Equals(d.Id, "STXG002", StringComparison.Ordinal) &&
+                        d.GetMessage(CultureInfo.InvariantCulture).Contains(reason, StringComparison.Ordinal));
                 var run = driver.GetRunResult();
                 var generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                 Assert.Contains("partial class GoodCtx", generated);
@@ -706,6 +812,26 @@ namespace System.Text.Xml.Tests
                 using System.Xml.Linq;
 
                 namespace ImportedP7F;
+
+                public static class Values<TKey>
+                {
+                    public readonly record struct Item<TValue>(int Number);
+                }
+
+                public sealed class ItemConverter<TKey, TValue> : XmlConverter<Values<TKey>.Item<TValue>>
+                    where TKey : class where TValue : struct
+                {
+                    public override Values<TKey>.Item<TValue> Read(CoreXmlReader reader, XmlSerializerOptions options) =>
+                        new(reader.ReadElementContentAsInt());
+                    public override void Write(CoreXmlWriter writer, Values<TKey>.Item<TValue> value, XmlSerializerOptions options) =>
+                        writer.WriteValue(value.Number);
+                }
+
+                public sealed class ImportedNumbers
+                {
+                    [XmlConverter(typeof(ItemConverter<,>))]
+                    public Values<string>.Item<int>? Item { get; set; }
+                }
 
                 [XmlNamingPolicy(XmlKnownNamingPolicy.SnakeCaseLower)]
                 [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
@@ -728,6 +854,7 @@ namespace System.Text.Xml.Tests
                 namespace ConsumerP7F;
 
                 [XmlSerializable(typeof(ImportedContract))]
+                [XmlSerializable(typeof(ImportedNumbers))]
                 public partial class ImportedP7FContext : XmlSerializerContext;
 
                 public static class Runner
@@ -739,6 +866,13 @@ namespace System.Text.Xml.Tests
                         var obj = XmlSerializer.Deserialize<ImportedContract>(xml, ctx)!;
                         if (obj.DisplayName != "Ada" || obj.Labels is null || !obj.Labels.Contains("a") || obj.Overflow?.Element("Unknown")?.Value != "u")
                             throw new InvalidOperationException("Imported P7F round-trip failed");
+                        var numbers = new ImportedNumbers { Item = new Values<string>.Item<int>(42) };
+                        const string numbersXml = "<ImportedNumbers><Item>42</Item></ImportedNumbers>";
+                        if (ctx.ImportedNumbers.Properties.Single().Converter is not ItemConverter<string, int> ||
+                            XmlSerializer.Serialize(numbers, ctx) != numbersXml || XmlSerializer.Serialize(numbers) != numbersXml ||
+                            XmlSerializer.Deserialize<ImportedNumbers>(numbersXml, ctx)!.Item != numbers.Item ||
+                            XmlSerializer.Deserialize<ImportedNumbers>(numbersXml)!.Item != numbers.Item)
+                            throw new InvalidOperationException("Imported nested target converter round-trip failed");
                         return "ok";
                     }
                 }

@@ -12,6 +12,42 @@ namespace SystemTextXml.Tests;
 
 public sealed class StreamingDeserializeAsyncTests
 {
+    [Fact]
+    public async Task StreamingDeserializer_interleaved_reads_keep_independent_builders_after_failure()
+    {
+        var outer = new Pipe();
+        await outer.Writer.WriteAsync("<StreamConcurrentRoot><Tag>first</Tag><Tag>las"u8.ToArray());
+        var pending = S.DeserializeAsync<StreamConcurrentRoot>(outer.Reader);
+        Assert.False(pending.IsCompleted);
+
+        // Re-enter on the same thread while the first document owns its workspace.
+        for (int iteration = 0; iteration < 3; iteration++)
+        {
+            using var broken = new ChunkedReadStream(
+                "<StreamConcurrentRoot xmlns:q='urn:stale'><Tag>abandoned</Tag><Child><Sku>42</Sku>"u8.ToArray(), 7);
+            await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                S.DeserializeAsync<StreamConcurrentRoot>(broken).AsTask());
+
+            using var missing = new ChunkedReadStream("<StreamConcurrentRoot><q:Skip/></StreamConcurrentRoot>"u8.ToArray(), 5);
+            await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                S.DeserializeAsync<StreamConcurrentRoot>(missing).AsTask());
+
+            using var nested = new ChunkedReadStream(
+                "<StreamConcurrentRoot><Tag>nested</Tag></StreamConcurrentRoot>"u8.ToArray(), 4);
+            var fresh = await S.DeserializeAsync<StreamConcurrentRoot>(nested);
+            Assert.NotNull(fresh);
+            Assert.Equal(["nested"], fresh.Tags);
+            Assert.Null(fresh.Child);
+        }
+
+        await outer.Writer.WriteAsync("t</Tag></StreamConcurrentRoot>"u8.ToArray());
+        await outer.Writer.CompleteAsync();
+        var result = await pending;
+        await outer.Reader.CompleteAsync();
+        Assert.NotNull(result);
+        Assert.Equal(["first", "last"], result.Tags);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

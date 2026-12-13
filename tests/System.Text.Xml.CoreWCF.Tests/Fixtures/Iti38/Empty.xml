@@ -1,0 +1,6 @@
+<res:AdhocQueryResponse xmlns:res="urn:oasis:names:tc:ebxml-regrep:xsd:query:3.0"
+  xmlns:objects="urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0"
+  xmlns:errors="urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0"
+  status="urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success">
+  <objects:RegistryObjectList/>
+</res:AdhocQueryResponse>

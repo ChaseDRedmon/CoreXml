@@ -206,6 +206,23 @@ namespace System.Text.Xml.Tests.PolymorphismModels
         public int Count { get; set; }
     }
 
+    public static class ConstraintFamily<T>
+    {
+        public interface ITag<TItem> { }
+        public interface IKey<TKey> { }
+    }
+
+    public sealed class NestedTag : ConstraintFamily<NestedTag>.ITag<NestedTag>, ConstraintFamily<NestedTag>.IKey<int> { }
+
+    [XmlDerivedType(typeof(NestedConstraintSub<>), "nestedC")]
+    public abstract class NestedConstraintBase<T>;
+
+    public sealed class NestedConstraintSub<T> : NestedConstraintBase<T>
+        where T : ConstraintFamily<T>.ITag<T>, ConstraintFamily<T>.IKey<int>
+    {
+        public int Count { get; set; }
+    }
+
     public sealed class NoDefaultCtorClass
     {
         public NoDefaultCtorClass(int x) { X = x; }
@@ -235,6 +252,7 @@ namespace System.Text.Xml.Tests.PolymorphismModels
     [XmlSerializable(typeof(NotNullBase<int>), TypeInfoPropertyName = "NotNullIntBase")]
     [XmlSerializable(typeof(NotNullBase<string>), TypeInfoPropertyName = "NotNullStringBase")]
     [XmlSerializable(typeof(ArrayConstraintBase<List<int[]>, int>), TypeInfoPropertyName = "ArrayConstraintIntBase")]
+    [XmlSerializable(typeof(NestedConstraintBase<NestedTag>), TypeInfoPropertyName = "NestedConstraintTagBase")]
     public partial class OpenGenericPolyContext : XmlSerializerContext;
 }
 
@@ -423,6 +441,13 @@ namespace System.Text.Xml.Tests
             ArrayConstraintBase<List<int[]>, int> arrC = new ArrayConstraintSub<List<int[]>, int> { Count = 4 };
             Assert.Equal(XmlSerializer.Serialize(arrC), XmlSerializer.Serialize(arrC, context));
             Assert.Equal(4, Assert.IsType<ArrayConstraintSub<List<int[]>, int>>(XmlSerializer.Deserialize<ArrayConstraintBase<List<int[]>, int>>(XmlSerializer.Serialize(arrC, context), context)).Count);
+
+            // Rebinding a nested constraint must preserve both substituted and fixed local arguments.
+            NestedConstraintBase<NestedTag> nested = new NestedConstraintSub<NestedTag> { Count = 6 };
+            string nestedXml = XmlSerializer.Serialize(nested, context);
+            Assert.Equal(XmlSerializer.Serialize(nested), nestedXml);
+            Assert.Equal(6, Assert.IsType<NestedConstraintSub<NestedTag>>(
+                XmlSerializer.Deserialize<NestedConstraintBase<NestedTag>>(nestedXml, context)).Count);
 
             // 4. Unconstrained open generic derived type MUST still bind Nullable<int> in reflection
             OpenGenBase<int?> nullableUnconstrained = new DirectDerived<int?> { Tag = "n", Payload = 42 };
