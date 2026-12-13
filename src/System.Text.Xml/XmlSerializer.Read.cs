@@ -411,6 +411,23 @@ public static partial class XmlSerializer
         return ReadObject(reader, ref namespaceBudget, type, options, rootInfo, participatingRoot, isOperationRoot);
     }
 
+    // Match the streaming reader's inline mask. Passing this value by ref
+    // keeps attributes, regular elements and delayed setters on the same mask.
+    private struct MemberPresence(int count)
+    {
+        private ulong _mask;
+        private readonly bool[]? _overflow = count > 64 ? new bool[count - 64] : null;
+
+        internal readonly bool this[int index] =>
+            index < 64 ? (_mask & (1UL << index)) != 0 : _overflow![index - 64];
+
+        internal void Mark(int index)
+        {
+            if (index < 64) _mask |= 1UL << index;
+            else _overflow![index - 64] = true;
+        }
+    }
+
     private static object ReadObject(CoreXmlReader reader, ref long? namespaceBudget, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false,
         string? ignoredAttributeName = null, string? ignoredAttributeNs = null)
     {
@@ -421,10 +438,13 @@ public static partial class XmlSerializer
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
-        foreach (var property in info.Properties)
-            if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
-                (property.Converter is not null || options.FindConverter(property.PropertyType) is not null))
-                ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
+        if (info.HasPopulateProperties)
+        {
+            foreach (var property in info.PropertyArray)
+                if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
+                    (property.Converter is not null || options.FindConverter(property.PropertyType) is not null))
+                    ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
+        }
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         var extensionData = info.ExtensionData;
@@ -440,7 +460,7 @@ public static partial class XmlSerializer
             info.OnDeserializing?.Invoke(value);
         }
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
-        var seen = new bool[info.Properties.Count];
+        var seen = new MemberPresence(info.PropertyArray.Length);
         object? extensionBuffer = null;
         List<(string LocalName, string Ns, string Value)>? deferredExtensionAttrs = null;
         List<(System.Xml.Linq.XElement Element, bool IsNil)>? deferredExtensionElems = null;
@@ -457,9 +477,9 @@ public static partial class XmlSerializer
                     if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                     {
                         if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
-                        seen[index] = true;
+                        seen.Mark(index);
                     }
-                    else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, seen, index, gathered, assignmentOrder);
+                    else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, ref seen, index, gathered, assignmentOrder);
                 }
                 else if (options.UseXsiTypeDiscriminator && string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
                 else if (extensionData is { CapturesAttributes: true })
@@ -487,6 +507,10 @@ public static partial class XmlSerializer
             (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
         var text = info.TextIndex >= 0 && !binaryText ? new StringBuilder() : null;
         Base64Accumulator binary = default;
+        // Keep the first unwrapped member inline. Remaining builders retain
+        // their insertion order for the delayed setters at the end of this object.
+        int firstIndex = -1;
+        (CollectionShape Shape, object Builder)? first = null;
         Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
         char[]? valueBuffer = null;
         try
@@ -508,7 +532,7 @@ public static partial class XmlSerializer
                                 {
                                     reader.Skip();
                                     ThrowIfReaderFailed(reader);
-                                    seen[index] = true;
+                                    seen.Mark(index);
                                 }
                                 else
                                 {
@@ -517,8 +541,10 @@ public static partial class XmlSerializer
                                         ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
                                     if (shape.IsAsyncEnumerable)
                                         ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
-                                    unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
-                                    if (!unwrappedBuilders.TryGetValue(index, out var entry))
+                                    (CollectionShape Shape, object Builder) entry;
+                                    if (index == firstIndex && first is { } existing)
+                                        entry = existing;
+                                    else if (unwrappedBuilders is null || !unwrappedBuilders.TryGetValue(index, out entry))
                                     {
                                         object builder;
                                         if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
@@ -531,12 +557,21 @@ public static partial class XmlSerializer
                                             builder = shape.Create!();
                                         }
                                         entry = (shape, builder);
-                                        unwrappedBuilders[index] = entry;
+                                        if (firstIndex < 0)
+                                        {
+                                            firstIndex = index;
+                                            first = entry;
+                                        }
+                                        else
+                                        {
+                                            unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                                            unwrappedBuilders.Add(index, entry);
+                                        }
                                     }
                                     object? item = ReadElement(reader, ref namespaceBudget, shape.ItemType, options, rootInfo);
                                     if (shape.Add is { } add) add(entry.Builder, item);
                                     else ((IList)entry.Builder).Add(item);
-                                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
+                                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen.Mark(index);
                                 }
                             }
                             else if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
@@ -545,7 +580,7 @@ public static partial class XmlSerializer
                                 // Skip through the guarded reader, retaining lexical, depth and quota validation.
                                 reader.Skip();
                                 ThrowIfReaderFailed(reader);
-                                seen[index] = true;
+                                seen.Mark(index);
                             }
                             else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
                             {
@@ -558,13 +593,13 @@ public static partial class XmlSerializer
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                                 ReadCollection(reader, ref namespaceBudget, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
-                                seen[index] = true;
+                                seen.Mark(index);
                             }
                             else
                             {
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                                Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter), reader, options, seen, index, gathered, assignmentOrder);
+                                Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter), reader, options, ref seen, index, gathered, assignmentOrder);
                             }
                         }
                         else if (extensionData is not null)
@@ -621,6 +656,11 @@ public static partial class XmlSerializer
                 reader.ReadEndElement();
                 ThrowIfReaderFailed(reader);
             }
+            if (first is { } single && info.PropertyArray[firstIndex].ObjectCreationHandling != XmlObjectCreationHandling.Populate)
+            {
+                object finalized = single.Shape.Complete is { } complete ? complete(single.Builder) : single.Builder;
+                Assign(value, info.PropertyArray[firstIndex], finalized, reader, options, ref seen, firstIndex, gathered, assignmentOrder);
+            }
             if (unwrappedBuilders is not null)
             {
                 foreach (var (index, (shape, builder)) in unwrappedBuilders)
@@ -628,7 +668,7 @@ public static partial class XmlSerializer
                     var p = info.Properties[index];
                     if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
                     object finalized = shape.Complete is { } complete ? complete(builder) : builder;
-                    Assign(value, p, finalized, reader, options, seen, index, gathered, assignmentOrder);
+                    Assign(value, p, finalized, reader, options, ref seen, index, gathered, assignmentOrder);
                 }
             }
             if (binaryText)
@@ -639,7 +679,7 @@ public static partial class XmlSerializer
                 if (p.PropertyType == typeof(byte[])) content = decoded;
                 else if (p.PropertyType == typeof(Memory<byte>)) content = new Memory<byte>(decoded);
                 else content = new ReadOnlyMemory<byte>(decoded);
-                Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
+                Assign(value, p, content, reader, options, ref seen, info.TextIndex, gathered, assignmentOrder);
             }
             else if (text is not null)
             {
@@ -647,15 +687,18 @@ public static partial class XmlSerializer
                 // Empty text is a present value, including an empty string.
                 object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
                     ? null : Scalar.Parse(text.ToString(), p.PropertyType);
-                Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
+                Assign(value, p, content, reader, options, ref seen, info.TextIndex, gathered, assignmentOrder);
             }
         }
         finally
         {
             binary.Dispose();
         }
-        for (int i = 0; i < seen.Length; i++)
-            if (info.Properties[i].IsRequired && !seen[i]) ThrowError(reader, $"Required member '{info.Properties[i].Name}' is missing.");
+        if (info.HasRequiredProperties)
+        {
+            for (int i = 0; i < info.PropertyArray.Length; i++)
+                if (info.PropertyArray[i].IsRequired && !seen[i]) ThrowError(reader, $"Required member '{info.PropertyArray[i].Name}' is missing.");
+        }
         if (options.RespectRequiredConstructorParameters)
             foreach (int index in info.RequiredConstructorParameterIndices)
                 if (!seen[index]) ThrowError(reader, $"Required constructor parameter member '{info.Properties[index].Name}' is missing.");
@@ -691,15 +734,15 @@ public static partial class XmlSerializer
         return value!;
     }
 
-    private static void Assign(object? target, XmlPropertyInfo property, object? value, CoreXmlReader reader, XmlSerializerOptions options, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
+    private static void Assign(object? target, XmlPropertyInfo property, object? value, CoreXmlReader reader, XmlSerializerOptions options, ref MemberPresence seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
     {
         if (seen[index]) ThrowError(reader, $"Duplicate member '{property.Name}'.");
         if (value is null && options.RespectNullableAnnotations && !property.IsSetNullable)
             ThrowError(reader, $"Member '{property.Name}' does not allow a null input.");
-        if (gathered is not null) { gathered[index] = value; assignmentOrder!.Add(index); seen[index] = true; return; }
+        if (gathered is not null) { gathered[index] = value; assignmentOrder!.Add(index); seen.Mark(index); return; }
         if (property.Set is null) ThrowHelper.ThrowNotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
         property.Set(target!, value);
-        seen[index] = true;
+        seen.Mark(index);
     }
 
     private static object ReadCollection(CoreXmlReader reader, ref long? namespaceBudget, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,

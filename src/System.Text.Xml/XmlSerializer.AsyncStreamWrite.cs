@@ -156,7 +156,7 @@ public static partial class XmlSerializer
             var selected = baseInfo;
             if (value is not null && value.GetType() != type)
             {
-                var registration = rootInfo.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                var registration = FindDerivedContract(rootInfo, value.GetType());
                 selected = registration.Value ?? throw new NotSupportedException("Runtime root type is not explicitly registered.");
                 token = registration.Key;
             }
@@ -332,7 +332,7 @@ public static partial class XmlSerializer
                 var selected = baseInfo;
                 if (value.GetType() != type)
                 {
-                    var registration = polyCandidate.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    var registration = FindDerivedContract(polyCandidate, value.GetType());
                     selected = registration.Value ?? throw new NotSupportedException("Runtime type is not explicitly registered.");
                     discriminator = registration.Key;
                 }
