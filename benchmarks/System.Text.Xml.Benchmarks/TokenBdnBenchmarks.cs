@@ -395,8 +395,10 @@ public class NamespaceTokenBench
         var events = new List<Token>();
         var reader = new Utf8XmlReader(_sequence, isFinalBlock: true, new Utf8XmlReaderState());
         var nsState = new PullNamespaceProjector();
-        while (reader.Read()) nsState.OnToken(ref reader, events.Add);
-        nsState.FlushPending(events.Add);
+        // Match the span path by capturing one callback for the entire document.
+        Action<Token> emit = events.Add;
+        while (reader.Read()) nsState.OnToken(ref reader, emit);
+        nsState.FlushPending(emit);
         if (reader.BytesConsumed != _wire.Length) throw new InvalidOperationException("Incomplete sequence input.");
         return events.ToArray();
     }
