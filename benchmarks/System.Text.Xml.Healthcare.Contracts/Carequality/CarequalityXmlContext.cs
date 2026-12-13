@@ -14,6 +14,8 @@ namespace System.Text.Xml.Healthcare.Contracts.Carequality;
 [XmlSerializable(typeof(SamlFormattedValue))]
 [XmlSerializable(typeof(SamlSubject))]
 [XmlSerializable(typeof(SamlSubjectConfirmation))]
+[XmlSerializable(typeof(SamlSubjectConfirmationData))]
+[XmlSerializable(typeof(SamlSubjectLocality))]
 [XmlSerializable(typeof(SamlConditions))]
 [XmlSerializable(typeof(SamlAudienceRestriction))]
 [XmlSerializable(typeof(SamlAuthnStatement))]
