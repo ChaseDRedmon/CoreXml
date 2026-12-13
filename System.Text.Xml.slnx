@@ -17,11 +17,13 @@
     <Project Path="src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
     <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
+    <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj" />
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
