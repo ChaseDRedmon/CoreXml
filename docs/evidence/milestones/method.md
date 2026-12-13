@@ -29,6 +29,7 @@ python3 -I -B "$proof/await/compare.py"
 python3 -I -B "$proof/await/http.py"
 python3 -I -B "$proof/await/extended.py"
 python3 -I -B "$proof/await/code.py"
+python3 -I -B "$proof/await/coverage/verify.py"
 python3 -I -B "$proof/stream/gates.py"
 python3 -I -B "$proof/stream/http.py" --project "$PWD"
 python3 -I -B "$proof/stream/probe.py"
@@ -636,6 +637,40 @@ including its line ending. Capture compares all four original files
 per runtime before storing one copy. It stops if those differ.
 The SHA-256 of the [eight receipts](await/code/receipts) is
 `f12b92600ef1d176ca3bcfffb1ad01215401d86cf7fd9643e4be11c10338dca0`.
+
+### Task call counts
+
+The [untimed diagnostic](await/coverage/README.md) uses the eight child
+directories from `task-series`. It runs the same benchmark and fixture
+code first with the measured core DLL, then with a separately compiled
+counter in a copy of the serializer. Use the evidence checkout at
+`$proof` and start from `$box`. Use Python 3.12 or later, SDK 11.0.101
+and CPUs 2–5. The probe expects the runtime to report one processor on
+CPU 2 and four on CPUs 2–5.
+
+```bash
+(
+  source helpers/common.sh
+  unset DOTNET_PROCESSOR_COUNT EnableNet11Benchmarks UseRuntimeAsync
+  unset STX_BENCHMARK_PACKAGE_VERSION CustomBeforeMicrosoftCommonProps
+  test "$(dotnet --version)" = 11.0.101
+  ulimit -c 0
+  python3 -I -B "$proof/await/coverage/collect.py" task-series task-sites
+  cd task-sites
+  cp "$proof/await/Lowering.cs" .
+  dotnet run --file Lowering.cs -- \
+    {10,11}-{bool-1,enum-1,bool-2,enum-2}-count-2/System.Text.Xml.dll >metadata.csv
+  sha256sum visits.json metadata.csv cases.txt *.log >receipts
+  sha256sum --check --quiet receipts
+)
+```
+
+Compare `visits.json` in the fresh directory with the published counts.
+Scheduling and regenerated assembly hashes can differ. Keep all files
+in their own directory. The archive verifier checks the original
+[visits](await/coverage/visits.json) and [metadata](await/coverage/metadata.csv).
+The SHA-256 of its [receipts](await/coverage/receipts) is
+`6fd5c3509634f02ac1ebf56b6922d263198bb842d05069e3bc4cf4850c20b965`.
 
 ### Reversing the P7/P12 and Task host order
 

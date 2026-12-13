@@ -300,6 +300,17 @@ took another path. Fourteen other changed serializer methods had no
 standalone listing in these checks. See the [capture method](../method.md#optimized-serializer-listings)
 and [per-launch receipts](code/receipts).
 
+### Which streaming cases exercised these calls?
+
+In [separate diagnostic launches](coverage/README.md), four scalar
+reads and three deferred flushes reached a changed Task call on CPU 2.
+Across those seven cases on both runtimes and both warmup settings,
+27 of 28 comparisons had equal median B/op. One fell by 0.5 B/op.
+All measured increases occurred in cases where the diagnostic recorded
+no visit. This narrows the allocation question. The timing uncertainty
+remains. On four CPUs some flushes completed before the writer needed
+the Task overload.
+
 ### HTTP, ASP.NET Core and CoreWCF
 
 The [six host builds](http/receipts.json) cover the historical and updated
