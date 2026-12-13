@@ -6,6 +6,7 @@
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DocumentStreaming" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
