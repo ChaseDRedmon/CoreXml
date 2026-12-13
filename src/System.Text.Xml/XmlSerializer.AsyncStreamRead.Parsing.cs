@@ -45,8 +45,12 @@ public static partial class XmlSerializer
                     if (consumed > 0)
                     {
                         _outLen += written;
-                        if (span[consumed - 1] == (byte)'=')
-                            _sawPadding = true;
+                        // The decoder can consume XML whitespace after padding.
+                        // A later segment must not resume a completed value.
+                        int end = consumed;
+                        while (end > 0 && span[end - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                            end--;
+                        _sawPadding = end > 0 && span[end - 1] == (byte)'=';
                         span = span[consumed..];
                     }
                     if (status == OperationStatus.Done && span.IsEmpty)
@@ -399,7 +403,7 @@ public static partial class XmlSerializer
             return false;
         }
 
-        private ReadOnlySpan<byte> ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        private byte[] ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
         {
             if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
                 return s_xmlNamespaceUtf8;
@@ -408,14 +412,14 @@ public static partial class XmlSerializer
                 if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
                     return _nsBindings[i].UriUtf8;
             }
-            if (prefixUtf8.IsEmpty) return ReadOnlySpan<byte>.Empty;
+            if (prefixUtf8.IsEmpty) return [];
             ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
-            return ReadOnlySpan<byte>.Empty;
+            return [];
         }
 
-        private ReadOnlySpan<byte> ResolveAttributeNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        private byte[] ResolveAttributeNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
         {
-            if (prefixUtf8.IsEmpty) return ReadOnlySpan<byte>.Empty;
+            if (prefixUtf8.IsEmpty) return [];
             if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
                 return s_xmlNamespaceUtf8;
             if (prefixUtf8.Length == 5 && prefixUtf8.SequenceEqual("xmlns"u8))
@@ -426,15 +430,11 @@ public static partial class XmlSerializer
                     return _nsBindings[i].UriUtf8;
             }
             ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
-            return ReadOnlySpan<byte>.Empty;
+            return [];
         }
 
-        private string FormatPendingFullName()
-        {
-            string local = Encoding.UTF8.GetString(_tagScratch, _pendingLocalOff, _pendingLocalLen);
-            if (_pendingPrefixLen == 0) return local;
-            return $"{Encoding.UTF8.GetString(_tagScratch, _pendingPrefixOff, _pendingPrefixLen)}:{local}";
-        }
+        private string FormatPendingFullName() =>
+            Encoding.UTF8.GetString(_tagScratch, 0, PendingLocalOffset + _pendingLocalLen);
 
         private string FormatAttrFullName(PendingAttrSlice attr)
         {

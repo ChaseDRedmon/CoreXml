@@ -196,8 +196,9 @@ static Scenario Create(string name, Sample value, int divisor)
         new("BCL read", false, () => {
             using var text = new StringReader(wire);
             using var reader = readerOptions.CreateReader(text);
-            var result = bcl.Deserialize(new CoreXmlFrameworkReader(reader));
-            if (reader.MoveToContent() != CoreXmlNodeType.None) throw new XmlException("Content after the root element.");
+            using var view = new CoreXmlFrameworkReader(reader);
+            var result = bcl.Deserialize(view);
+            if (!P4Performance.BclDocument.IsComplete(view)) throw new XmlException("Content after the root element.");
             return result;
         })
     ]);

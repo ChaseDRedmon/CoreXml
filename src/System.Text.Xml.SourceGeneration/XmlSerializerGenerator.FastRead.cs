@@ -6,6 +6,30 @@ namespace System.Text.Xml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
+    // Namespaces in XML binds this prefix implicitly and forbids aliases.
+    // This permits a literal qualified name in the byte reader and writer.
+    private const string ReservedXmlNamespace = "http://www.w3.org/XML/1998/namespace";
+
+    private static bool IsXmlLanguage(IAssemblySymbol coreAssembly, IPropertySymbol property) =>
+        property.Type.SpecialType == SpecialType.System_String &&
+        string.Equals(GetMemberName(coreAssembly, property), "lang", StringComparison.Ordinal) &&
+        string.Equals(GetNamespace(coreAssembly, property), ReservedXmlNamespace, StringComparison.Ordinal);
+
+    private static string FastAttributeName(IAssemblySymbol coreAssembly, IPropertySymbol property) =>
+        IsXmlLanguage(coreAssembly, property) ? "xml:lang" : GetMemberName(coreAssembly, property);
+
+    private static bool CanGenerateIgnoreCondition(IAssemblySymbol coreAssembly, IPropertySymbol property, string kind) =>
+        GetIgnoreCondition(coreAssembly, property) switch
+        {
+            null or 0 => true,
+            // WhenWritingNull changes only the null branch of optional reference elements.
+            3 => string.Equals(kind, "Element", StringComparison.Ordinal) && property.Type.IsReferenceType &&
+                 Find(coreAssembly, property, Required) is null &&
+                 (property.Type.SpecialType == SpecialType.System_String || property.Type is not INamedTypeSymbol type ||
+                  !IsWriteSupportedScalar(coreAssembly, type, extendedWriteScalars: true)),
+            _ => false,
+        };
+
     // Emits a one-pass deserializer for each model whose entire type graph is supported by the fast
     // path (scalars, nested objects, arrays, and List<T> collections). Returns the supported models so
     // Generate can emit the TryDeserialize override; reports a warning for each unsupported model.
@@ -100,14 +124,14 @@ public sealed partial class XmlSerializerGenerator
             if (kind is null) continue; // ignored member: not part of the serialized shape
             if (string.Equals(kind, "Text", StringComparison.Ordinal)) continue; // text member validated above
             if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !string.Equals(kind, "Attribute", StringComparison.Ordinal)) return $"property '{p.Name}' is not an element or attribute member";
-            if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
+            if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0 && !IsXmlLanguage(coreAssembly, p)) return $"property '{p.Name}' has a namespace";
             if (p.IsRequired) return $"property '{p.Name}' is required";
             if (p.SetMethod is null) return $"property '{p.Name}' has no setter";
             if (p.SetMethod!.DeclaredAccessibility != Accessibility.Public) return $"property '{p.Name}' has a non-public setter";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
             if (p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";
-            if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
+            if (!CanGenerateIgnoreCondition(coreAssembly, p, kind)) return $"property '{p.Name}' has an ignore condition";
             if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
             if (GetUnwrappedCollectionError(coreAssembly, module, p, kind) is { } unwrappedError) return unwrappedError;
             if (kind is "Attribute")
@@ -805,7 +829,7 @@ public sealed partial class XmlSerializerGenerator
         if (attrProps.Length > 0)
         {
             for (int i = 0; i < attrProps.Length; i++)
-                b.Append("var __a").Append(i).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");").AppendLine();
+                b.Append("var __a").Append(i).Append(" = r.ReadAttribute(").Append(Literal(FastAttributeName(coreAssembly, attrProps[i]))).Append(");").AppendLine();
             b.Append("if (r.StructuralError) ").Append(failStmt);
             b.AppendLine();
             for (int i = 0; i < attrProps.Length; i++)

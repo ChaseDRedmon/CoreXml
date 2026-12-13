@@ -1,5 +1,7 @@
 **/bin/
 **/obj/
+BenchmarkDotNet.Artifacts/
+/benchmarks/System.Text.Xml.Benchmarks/.bdn/
 .vs/
 .idea/
 .serena/

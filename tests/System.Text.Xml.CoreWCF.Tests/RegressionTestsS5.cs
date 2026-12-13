@@ -320,7 +320,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             const string xml = """<p:Order xmlns:p="http://tempuri.org/" xmlns="" id="42"><p:Id>1</p:Id><p:Empty xmlns="" a="2"/></p:Order>""";
             using var reader = CreateTextReaderAtRoot(xml);
-            string copied = StxXmlSerializer.ReadElementToString(reader);
+            string copied = LegacyElementCopy.ReadElementToString(reader);
             Assert.Equal(XmlNodeType.None, reader.NodeType);
 
             var doc = new XmlDocument();
@@ -945,7 +945,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             const string xml = "<n>&#xD;\n</n>";
             using var reader = CreateTextReaderAtRoot(xml);
-            string copied = StxXmlSerializer.ReadElementToString(reader);
+            string copied = LegacyElementCopy.ReadElementToString(reader);
             var doc = new XmlDocument { PreserveWhitespace = true };
             doc.LoadXml(copied);
             Assert.True(string.Equals(doc.DocumentElement!.InnerText, "\r\n", StringComparison.Ordinal), $"ReadElementToString CrLf mismatch: got {Escape(doc.DocumentElement.InnerText)}, xml={Escape(copied)}");
@@ -956,7 +956,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             const string xml = """<p:Order xmlns:p="http://tempuri.org/" xmlns="" xmlns:q="http://q.org/" q:attr="qv"><p:Id>1</p:Id><Local>x</Local><Nested xmlns="http://nested.org/" xmlns:r="http://r.org/" r:k="rv" xml:space="preserve"/><LocalEmpty xmlns="" a="2"/></p:Order>""";
             using var reader = CreateTextReaderAtRoot(xml);
-            string copied = StxXmlSerializer.ReadElementToString(reader);
+            string copied = LegacyElementCopy.ReadElementToString(reader);
             Assert.Equal(XmlNodeType.None, reader.NodeType);
 
             var doc = new XmlDocument { PreserveWhitespace = true };
