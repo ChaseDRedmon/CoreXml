@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- The build and verification workflows select .NET SDK 11.0.101 with the 11.0.1 runtime. The dual-target smoke consumer checks the exact patch on deployment.
+
 ### Added
 - **Milestone P7A — `.NET 11` multi-targeting & Runtime Async V2 (`#130`):**
   - Pinned `.NET 11.0.100` GA SDK in `global.json` and multi-targeted all four runtime packages (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0` with `runtime-async=on` scoped strictly to `net11.0` (`117` runtime-async methods and `0` compiler `AsyncStateMachineAttribute` structs in `System.Text.Xml.dll`, reducing assembly size by `-18.2%`; `-28.0%` in `System.Net.Http.Xml.dll`; `-12.5%` in `System.Text.Xml.AspNetCore.dll`).
