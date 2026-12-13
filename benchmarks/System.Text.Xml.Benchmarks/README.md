@@ -1,6 +1,6 @@
 # BenchmarkDotNet: comparable public serializer operations (P4)
 
-The `--bdn` mode uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
+The default `net10.0` target uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
 exports. It compares warm public reflection, generated Default and generated
 Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serialization.XmlSerializer`.
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
@@ -174,8 +174,7 @@ native is the baseline within comparable synchronous native/library categories
 and the token owned-output category (including the completed-memory public async
 Stream adapter) and separate synthetic suspended async token write/read pairs;
 span is the token push baseline and reflection is the dictionary baseline.
-`--bdn-verify` only executes the fifty-seven preflights, and is the portable CI gate in both configurations;
-it produces **no timing acceptance**. The timing mode requires Release. Preserve
+`--bdn-verify` checks fixture and carrier correctness in both configurations. It skips timing. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
 SHA-256, configuration and machine/affinity. BenchmarkDotNet rebuilds child projects;
@@ -202,6 +201,64 @@ separate timer or physical I/O rate. The parent assembly informational version a
 file hash identify the observed parent; the preflight identifies the observed child
 Core file. They do not attest a clean checkout or source-to-binary provenance.
 Retain the exact commit/working patch and generated child artifacts separately.
+
+### Running on .NET 11
+
+The default target is still `net10.0`. From the repository root, set the MSBuild
+property as an environment variable for the entire run so that BenchmarkDotNet
+also receives it when it rebuilds the project. The `net11.0` target enables Runtime
+Async in both the benchmark and library. The analyzer stays on `net10.0`.
+
+```bash
+(
+  set -eu
+  unset STX_BENCHMARK_PACKAGE_VERSION
+  export EnableNet11Benchmarks=true
+  bench=benchmarks/System.Text.Xml.Benchmarks
+  out=$(mktemp -d)
+  echo "$out"
+  dotnet build "$bench" -c Release
+  host="$bench/bin/Release/net11.0/System.Text.Xml.Benchmarks.dll"
+  dotnet "$host" --bdn-verify
+  dotnet "$host" --bdn --filter 'P4Performance.FlatBench.GeneratedDefaultWrite' \
+    --job Dry --keepFiles --noOverwrite --artifacts "$out/smoke"
+  dotnet "$host" --bdn --filter '*' --keepFiles --noOverwrite --artifacts "$out/warm" \
+    --warmupCount 24 --iterationCount 24 --iterationTime 250 --outliers DontRemove
+  for name in cold-flat cold-nested nested-retention token-peak-memory; do
+    python3 -I -B "$bench/run-$name.py" --framework net11.0 --output "$out/$name"
+  done
+)
+```
+
+The whole-document BCL controls [handle the top-level closing tag](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.Xml/src/System/Xml/Serialization/XmlSerializationReader.cs#L1791-L1809)
+when deserialization leaves it on the cursor. They still require EOF after
+permitted trailing whitespace, comments or processing instructions. This applies
+to the benchmark paths that pass an explicit reader. It leaves the framework
+serializer's own Stream overload and production reader behavior unchanged.
+
+The scripts require a clean committed checkout. They record the target and check
+the actual child runtime as well as the library identity. Generated sources for
+this target use `obj/generated-net11.0/Release`, separate from `obj/generated/Release`
+for .NET 10. Switching back to the default target requires a fresh restore and
+build. Use separate clean worktrees for conventional lowering (`export UseRuntimeAsync=false`)
+and Runtime Async. Retain the child build outputs and full log for each.
+With `--keepFiles`, 0.16 places generated projects in `$bench/.bdn/`. Git and
+the benchmark project exclude those outputs from source inputs. Archive them
+alongside the external results before starting another job.
+
+On .NET 11, the [0.15.8 SDK validator](https://github.com/dotnet/BenchmarkDotNet/blob/v0.15.8/src/BenchmarkDotNet/Validators/DotNetSdkValidator.cs)
+fails with `GetRuntimeVersion not implemented for NotRecognized` before it launches
+a benchmark, even when the fixture checks pass. Only the opt-in target uses
+[0.16.0-preview.2](https://www.nuget.org/packages/BenchmarkDotNet/0.16.0-preview.2),
+which [recognizes .NET 11](https://github.com/dotnet/BenchmarkDotNet/blob/v0.16.0-preview.2/src/BenchmarkDotNet/Environments/Runtimes/CoreRuntime.cs).
+Keep before and after measurements on the same runtime and BenchmarkDotNet version.
+Cross-target results also reflect the different measurement engines.
+
+Check the `// Runtime=` lines for every
+child and the loaded core hashes in the fixture preflights. A successful dry run
+checks execution only. Report warmup, measured intervals, variation and allocations
+with the runtime patch version. Fixed warmup counts do not establish that tiered
+compilation has stabilized for every case.
 
 ### Compiler and runtime capture (#156)
 
