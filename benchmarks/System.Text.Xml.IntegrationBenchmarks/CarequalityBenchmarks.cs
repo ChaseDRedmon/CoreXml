@@ -146,7 +146,7 @@ public sealed class CarequalityBenchSoapImpl :
 
     private static void EnsureXua(WsseSecurityHeader? security)
     {
-        if (security?.Assertion?.AttributeStatement?.Attributes is not { Count: 7 })
+        if (security?.Assertion?.AttributeStatements is not [{ Attributes.Count: 7 }])
             throw new InvalidOperationException("Missing Carequality XUA SAML 2.0 assertion.");
     }
 

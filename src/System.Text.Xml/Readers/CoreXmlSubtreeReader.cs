@@ -305,27 +305,27 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         ProcessNamespaces();
     }
 
-    public override object ReadContentAsObject() => ReadContent(_reader.ReadContentAsObject);
-    public override bool ReadContentAsBoolean() => ReadContent(_reader.ReadContentAsBoolean);
-    public override DateTime ReadContentAsDateTime() => ReadContent(_reader.ReadContentAsDateTime);
-    public override DateTimeOffset ReadContentAsDateTimeOffset() => ReadContent(_reader.ReadContentAsDateTimeOffset);
-    public override double ReadContentAsDouble() => ReadContent(_reader.ReadContentAsDouble);
-    public override float ReadContentAsFloat() => ReadContent(_reader.ReadContentAsFloat);
-    public override decimal ReadContentAsDecimal() => ReadContent(_reader.ReadContentAsDecimal);
-    public override int ReadContentAsInt() => ReadContent(_reader.ReadContentAsInt);
-    public override long ReadContentAsLong() => ReadContent(_reader.ReadContentAsLong);
-    public override string ReadContentAsString() => ReadContent(_reader.ReadContentAsString);
+    public override object ReadContentAsObject() => ReadContent(static reader => reader.ReadContentAsObject());
+    public override bool ReadContentAsBoolean() => ReadContent(static reader => reader.ReadContentAsBoolean());
+    public override DateTime ReadContentAsDateTime() => ReadContent(static reader => reader.ReadContentAsDateTime());
+    public override DateTimeOffset ReadContentAsDateTimeOffset() => ReadContent(static reader => reader.ReadContentAsDateTimeOffset());
+    public override double ReadContentAsDouble() => ReadContent(static reader => reader.ReadContentAsDouble());
+    public override float ReadContentAsFloat() => ReadContent(static reader => reader.ReadContentAsFloat());
+    public override decimal ReadContentAsDecimal() => ReadContent(static reader => reader.ReadContentAsDecimal());
+    public override int ReadContentAsInt() => ReadContent(static reader => reader.ReadContentAsInt());
+    public override long ReadContentAsLong() => ReadContent(static reader => reader.ReadContentAsLong());
+    public override string ReadContentAsString() => ReadContent(static reader => reader.ReadContentAsString());
     public override object ReadContentAs(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver) =>
-        ReadContent(() => _reader.ReadContentAs(returnType, namespaceResolver));
+        ReadContent(reader => reader.ReadContentAs(returnType, namespaceResolver));
 
-    private T ReadContent<T>(Func<T> read)
+    private T ReadContent<T>(Func<CoreXmlReader, T> read)
     {
         try
         {
             InitReadContent();
             // Deliberately delegate even on a synthetic xmlns attribute/value:
             // the authority uses the parent's actual cursor, not its synthetic string.
-            T result = read();
+            T result = read(_reader);
             FinishReadContent();
             return result;
         }

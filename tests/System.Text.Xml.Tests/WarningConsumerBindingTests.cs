@@ -119,6 +119,8 @@ public sealed class WarningConsumerBindingTests
 
         foreach (var (index, before, after) in new[] {
             (0, "Prepare(options)", "Prepare(null)"),
+            (0, "combined?.ToString() ?? single ?? string.Empty", "single ?? string.Empty"),
+            (0, "value.Length > options.MaxCharactersInDocument - length", "value.Length > options.MaxCharactersInDocument"),
             (0, "options.CreatePublicByteReader(xml)", "options.CreateCandidateReader(xml)"),
             (1, "options.CreatePublicByteReader(input)", "options.CreateCandidateReader(input)"),
             (2, "CanWriteFlatCandidate(info, options, out int maxAttributes)",
@@ -217,6 +219,8 @@ public sealed class WarningConsumerBindingTests
 
         // Registration-count selection now excludes generated handlers, not owned writers.
         foreach (var (before, after) in new[] {
+            ("registration.Value.Type == runtimeType", "registration.Value.Type != runtimeType"),
+            ("FindDerivedContract(rootInfo, value.GetType())", "FindDerivedContract(rootInfo, type)"),
             ("options.Converters.Count == 0", "options.Converters.Count != 0"),
             ("VerifySelectedEditionName(name.Name, options)", "VerifySelectedEditionName(name.Name, DefaultOptions)") })
         {
@@ -497,7 +501,7 @@ string.Equals(calls[0].OriginalDefinition.GetDocumentationCommentId(), sourceSym
                     "WriteFlatRootAsync" or "CanWriteFlatCandidate" or "VerifyAsyncMetadataBounds" or "StageAsync" or
                     "CreateOwnedWriter" or "WriteRoot" or
                     "ValidateRootContract" or "WriteElement" or "VerifySelectedEditionName" or
-                    "ValidatePolymorphicConverter" => "System.Text.Xml.XmlSerializer",
+                    "ValidatePolymorphicConverter" or "FindDerivedContract" => "System.Text.Xml.XmlSerializer",
                     "CreateCandidateReader" or "CreatePublicByteReader" or
                     "CreateCandidateWriter" or "FindConverter" or "GetTypeInfoCore" or "GetCollection" =>
                         "System.Text.Xml.XmlSerializerOptions",
@@ -709,6 +713,7 @@ string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,Asyn
                 chain.Add(Definition(helpers[0], MethodKey(helpers[0])));
             }
             chain.Add(Definition(Local("WriteRoot"), MethodKey(Local("WriteRoot"))));
+            chain.Add(Definition(Local("FindDerivedContract"), MethodKey(Local("FindDerivedContract"))));
         }
 
         private JsonArray AsyncChain(MethodDeclarationSyntax entry)

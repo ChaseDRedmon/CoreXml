@@ -75,8 +75,8 @@ public sealed class SamlAssertion
     public SamlAuthnStatement? AuthnStatement { get; set; }
 
     [BclXmlElement("AttributeStatement", Namespace = CarequalityNamespaces.Saml2)]
-    [XmlElement("AttributeStatement", Namespace = CarequalityNamespaces.Saml2)]
-    public SamlAttributeStatement? AttributeStatement { get; set; }
+    [XmlElement("AttributeStatement", Namespace = CarequalityNamespaces.Saml2, IsUnwrapped = true)]
+    public List<SamlAttributeStatement>? AttributeStatements { get; set; }
 }
 
 public sealed class SamlFormattedValue
@@ -174,23 +174,28 @@ public sealed class SamlAttributeEntry
     public List<SamlAttributeValue>? AttributeValues { get; set; }
 }
 
+/// <summary>One display string or one known HL7 code. No authorization semantics.</summary>
+[XmlConverter(typeof(SamlAttributeValueConverter))]
 public sealed class SamlAttributeValue
 {
-    [BclXmlElement("Value", Namespace = CarequalityNamespaces.Saml2)]
-    [XmlElement("Value", Namespace = CarequalityNamespaces.Saml2)]
+    [BclXmlText]
     public string? StringValue { get; set; }
 
     [BclXmlElement("Role", Namespace = CarequalityNamespaces.Hl7V3)]
-    [XmlElement("Role", Namespace = CarequalityNamespaces.Hl7V3)]
     public SamlHl7CodedElement? Role { get; set; }
 
     [BclXmlElement("PurposeOfUse", Namespace = CarequalityNamespaces.Hl7V3)]
-    [XmlElement("PurposeOfUse", Namespace = CarequalityNamespaces.Hl7V3)]
     public SamlHl7CodedElement? PurposeOfUse { get; set; }
 }
 
+[System.Xml.Serialization.XmlType("CE", Namespace = CarequalityNamespaces.Hl7V3)]
 public sealed class SamlHl7CodedElement
 {
+    // The stock XmlSerializer resolves the type name while in namespace scope.
+    [BclXmlAttribute("type", Namespace = SamlAttributeValueConverter.Xsi)]
+    [XmlIgnore]
+    public System.Xml.XmlQualifiedName? ExplicitType { get; set; }
+
     [BclXmlAttribute("code")]
     [XmlAttribute("code")]
     public string Code { get; set; } = "";

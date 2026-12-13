@@ -31,6 +31,23 @@ internal static class ScalarCalendar
             + offset.Minutes.ToString("D2", CultureInfo.InvariantCulture);
     }
 
+    internal static TimeOnly ParseTimeOnly(string text)
+    {
+        var value = text.AsSpan().Trim(" \t\r\n");
+        if (value.StartsWith("24:", StringComparison.Ordinal))
+        {
+            if (!IsEndOfDay(value)) ThrowBadFormat(text);
+            return TimeOnly.MinValue;
+        }
+        return TimeOnly.ParseExact(value, value.Length > 8 ? "HH:mm:ss.FFFFFFF" : "HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
+    // Check every digit before rounding to ticks. A tiny nonzero fraction
+    // cannot turn an invalid 24:00:00.000000001 into the next midnight.
+    private static bool IsEndOfDay(ReadOnlySpan<char> value) =>
+        value.StartsWith("24:00:00", StringComparison.Ordinal) &&
+        (value.Length == 8 || (value.Length > 9 && value[8] == '.' && !value[9..].ContainsAnyExcept('0')));
+
     internal static DateTime ParseDateTime(string s)
     {
         DateTime value = Parse(s, out int zone, out TimeSpan offset);
@@ -137,6 +154,12 @@ internal static class ScalarCalendar
         {
             ReadOnlySpan<char> time = text[timeStart..];
             hour = Digits(time, 0, 2);
+            if (hour == 24)
+            {
+                if (!IsEndOfDay(time)) ThrowBadFormat(s);
+                if (timeOnly) return DateTime.SpecifyKind(DateTime.Now.Date, DateTimeKind.Unspecified);
+                return new DateTime(year, month, day).AddDays(1);
+            }
             minute = Digits(time, 3, 2);
             second = Digits(time, 6, 2);
             if (time.Length < 8 || time[2] != ':' || time[5] != ':'
@@ -306,6 +329,16 @@ internal static class ScalarCalendar
         {
             ReadOnlySpan<byte> time = text[timeStart..];
             hour = DigitsUtf8(time, 0, 2);
+            if (hour == 24)
+            {
+                if (!time.StartsWith("24:00:00"u8) ||
+                    (time.Length != 8 && (time.Length <= 9 || time[8] != (byte)'.' || time[9..].ContainsAnyExcept((byte)'0'))))
+                    return false;
+                if (year == 9999 && month == 12 && day == 31) return false;
+                result = timeOnly ? DateTime.SpecifyKind(DateTime.Now.Date, DateTimeKind.Unspecified)
+                                  : new DateTime(year, month, day).AddDays(1);
+                return true;
+            }
             minute = DigitsUtf8(time, 3, 2);
             second = DigitsUtf8(time, 6, 2);
             if (time.Length < 8 || time[2] != (byte)':' || time[5] != (byte)':'

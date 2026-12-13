@@ -212,22 +212,19 @@ namespace SystemTextXml.Tests
         [Fact]
         public async Task Contract_cache_first_publication_is_thread_safe()
         {
-            // Test-exclusive types; the first eight arrivals rendezvous at FIRST use so the contract build
-            // genuinely races. The wait is bounded and only those eight synchronize: a worker that throws
-            // on defect fails instead of leaving survivors blocked forever at the barrier (re-review).
-            // Eight dedicated tasks guarantee real concurrency (index-conditioned barriers can deadlock
-            // under range partitioning - observed). Each arrival is bounded, so a defect fails the fact
-            // instead of hanging it.
-            var go = new ManualResetEventSlim(false);
+            // All racers must reach first use together. Blocking a shared thread-pool
+            // worker here can starve the very tasks needed to open the gate.
+            const int RacerCount = 8;
+            using var go = new ManualResetEventSlim(false);
             int arrived = 0;
-            Task[] racers = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+            Task[] racers = Enumerable.Range(0, RacerCount).Select(_ => Task.Factory.StartNew(() =>
             {
-                if (Interlocked.Increment(ref arrived) == 8) go.Set();
+                if (Interlocked.Increment(ref arrived) == RacerCount) go.Set();
                 Assert.True(go.Wait(TimeSpan.FromSeconds(30)), "First-publication rendezvous timed out.");
                 Assert.Contains("<P>B A C</P>", XmlOf(new ConcHolderW { P = (ConcPerm)3 }));
                 Assert.Equal((ConcPerm)3, Serializer.Deserialize<ConcHolderW>("<ConcHolderW><P>A B C</P></ConcHolderW>")!.P);
-            })).ToArray();
-            await Task.WhenAll(racers); // each racer is bounded internally; a defect fails the fact here
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+            await Task.WhenAll(racers);
         }
 
         [Fact]
