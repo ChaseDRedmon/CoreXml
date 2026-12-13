@@ -85,13 +85,8 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < attrs.Length; i++)
             {
                 FastWriteAttr a = attrs[i];
-                object? val = a.Getter(value);
+                object? val = a.GetAttributeValue(value, ignoreDefault);
                 if (val is null) continue;
-                if (a.AutoProp is null && !a.ActualType.IsInstanceOfType(val))
-                {
-                    ThrowHelper.ThrowValueNotAssignable(a.PropertyType);
-                }
-                if (ignoreDefault && !a.IsNullableValueType && IsDefaultScalar(a.Scalar, val)) continue;
                 if (a.Scalar == FastScalarKind.String)
                 {
                     CoreXmlFastHelper.WriteStringAttribute(writer, a.Name, (string)val);
@@ -240,6 +235,24 @@ internal static partial class ReflectionFastWrite
             return;
         }
 
+        if (p.IsDerivedList(collectionObj))
+        {
+            if (!p.IsUnwrapped) writer.WriteStartElement(p.Name, p.NamespaceUri);
+            Type itemType = p.MemberType.GetGenericArguments()[0];
+            Type itemActual = Nullable.GetUnderlyingType(itemType) ?? itemType;
+            foreach (object? item in (IEnumerable)collectionObj)
+            {
+                ValidateListItem(itemType, item);
+                if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
+                else if (p.Kind == FastPropKind.ScalarList)
+                    WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                else
+                    WriteObjectToCoreWriter(p.ChildPlan!, p.ItemName, p.ItemNamespace, item, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
+            }
+            if (!p.IsUnwrapped) writer.WriteEndElement();
+            return;
+        }
+
         var list = (IList)collectionObj;
         int listCount = list.Count;
         if (listCount == 0)
@@ -288,7 +301,7 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
             return plan.CompiledCoreWriter;
 
-        if (plan.TextProp is not null || !plan.AllAutoProperties) return null;
+        if (plan.TextProp is not null || !plan.CanPrecompute) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
@@ -553,6 +566,11 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
             return;
         }
+        if (p.IsDerivedList(listObj))
+        {
+            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, ignoreDefault, legacyIgnoreNull: false);
+            return;
+        }
         var list = (IList)listObj;
         int count = list.Count;
         if (count == 0)
@@ -613,6 +631,11 @@ internal static partial class ReflectionFastWrite
         if (listObj is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        if (p.IsDerivedList(listObj))
+        {
+            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
             return;
         }
         var list = (List<string?>)listObj;

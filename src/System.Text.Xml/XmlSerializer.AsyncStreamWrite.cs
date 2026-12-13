@@ -185,7 +185,7 @@ public static partial class XmlSerializer
             }
             if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
-                if (!options.WriteIndented && fastPlan!.AllAutoProperties)
+                if (!options.WriteIndented && fastPlan!.CanPrecompute)
                 {
                     try
                     {
@@ -263,7 +263,7 @@ public static partial class XmlSerializer
                         return Task.CompletedTask;
                     }
                     if (Internal.ReflectionFastWrite.TrySerializeToStream(
-                        utf8Xml, value, prepared.EffectiveType, options, prepared.RootInfo))
+                        utf8Xml, value, prepared.EffectiveType, options, prepared.RootInfo, allowCollections: !cancellationToken.CanBeCanceled))
                     {
                         return Task.CompletedTask;
                     }
