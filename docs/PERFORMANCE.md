@@ -1,5 +1,28 @@
 # Performance probes
 
+## P7 and P12 on the original HTTP workloads
+
+[The first nine changes](https://github.com/ChaseDRedmon/System.Text.Xml/pull/601) ended at tree `93d1f06bb862`.
+We ran 38 loopback workloads on Linux x64, including ASP.NET Core MVC, CoreWCF SOAP 1.1
+and 1.2, and an HTTP client. Each figure compares source generation with the same
+mode and requests at the earlier revision. We used three runs per workload and
+the geometric mean of the 38 ratios of medians. Rates include both ends of the
+connection. Small differences can reflect host variation.
+
+| Runtime | Comparison | Managed bytes/request | Requests/s |
+| --- | --- | ---: | ---: |
+| .NET 11.0.1 | Before #584 → through #587 | −17.58% | +4.24% |
+| .NET 11.0.1 | Through #587 → P7/P12 | −0.50% | +4.75% |
+| .NET 10.0.8 | Before #584 → through #587 | −17.60% | +4.56% |
+| .NET 10.0.8 | Through #587 → P7/P12 | +0.04% | +2.05% |
+
+The biggest savings appeared in a separate HTTP client test with one advertised CPU.
+On .NET 11, reading a 500-entry directory with a known content length went from
+9,254,512 to 2,287,448 B/op for UTF-8 and from 11,840,262 to 2,287,624 B/op for
+Windows-1252. Pool reuse varies with CPU count. With 24 advertised CPUs the
+isolated [collection buffer change](https://github.com/ChaseDRedmon/System.Text.Xml/pull/593)
+added 5,128 B/op to the UTF-8 read.
+
 ## Interpreting FHIR client results
 
 The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.
