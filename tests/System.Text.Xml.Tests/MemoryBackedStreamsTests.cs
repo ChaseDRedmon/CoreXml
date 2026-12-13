@@ -330,7 +330,7 @@ public sealed partial class MemoryBackedStreamsTests
             AssertOrderEqual(expected, asyncMsActual);
         }
 
-        // Async 1-byte chunked stream (exercises TryCheckUtf16Prefix needMoreBytes loop)
+        // Async 1-byte chunked stream (exercises DetectEncoding needMoreBytes loop)
         using (var chunked = new BoundedChunkRecordingStream(utf16Bytes, maxChunkSize: 1))
         {
             P7BOrder? asyncChunkedActual = useSourceGen

@@ -1553,3 +1553,44 @@ were inspected (the 1998 document required Latin-1 decoding rather than UTF-8).
 Pinned DTD and catalog metadata were inspected directly. No SDK, build, test or
 processor run was performed for this source handoff. Compilation, integration,
 behavioral classification checks and fresh independent review remain coordinator gates.
+
+## Async byte admission
+
+For [#611](https://github.com/ChaseDRedmon/System.Text.Xml/issues/611) the public
+document byte profile applies to owned synchronous reads and asynchronous
+`Stream` and `PipeReader` reads, including generated contexts and explicit
+metadata. It follows the physical signatures in [XML 1.0 Appendix F](https://www.w3.org/TR/xml/#sec-guessing)
+and the encoding rules in [section 4.3.3](https://www.w3.org/TR/xml/#charencoding).
+The accepted names are deliberately a subset of the
+[IANA registry](https://www.iana.org/assignments/character-sets/character-sets.xhtml).
+
+|Input|Declaration names, case-insensitive|
+|---|---|
+|Default UTF-8, with or without BOM|Omit or use `UTF-8`|
+|UTF-16 with BOM|Omit or use `UTF-16` or a matching endian-specific name|
+|BOM-less UTF-16 with an initial encoded `<?xml`|Require `UTF-16LE` or `UTF-16BE` matching the byte order|
+|No BOM, `AllowLatin1AndWindows1252 = true`|Declare `ISO-8859-1`, `latin1`, `windows-1252` or `cp1252` to select that decoder|
+|UTF-32, unusual UCS-4 orders and EBCDIC signatures|Unsupported|
+
+The public UTF-8 token reader accepts only `UTF-8`. The former acceptance of
+`utf8` without the hyphen in a declaration has been removed. `US-ASCII` and
+`ascii` declarations remain outside the public byte profile even for an
+ASCII-only document. HTTP MIME labels have their own policy. `charset=utf8`
+selects the ordinary UTF-8 path with its declaration checks. Explicit
+`charset=us-ascii` and `charset=ascii` select strict ASCII transport decoding.
+Already decoded characters do not trigger another code-page selection.
+
+Streaming object reads and pipes select a strict decoder before binding.
+The optional code pages require a real declaration at the beginning.
+The original markup stays intact for validation and quota accounting.
+A single-byte decoder can pass an ASCII block through directly. Otherwise
+pooled byte and character blocks convert input to UTF-8 incrementally. The
+adapter does not close the input. Default UTF-8 stays on the original path.
+The incremental decoder has fixed staging space. The parser can retain an
+incomplete token or declaration. Union replay, resulting strings and the
+destination graph remain separately sized. The existing scalar stream and
+scalar enumeration reader already supports the same optional code pages.
+
+See `MemoryBackedStreamsTests.Encoding.cs` and `ByteDeclarationProfileTests.cs`
+for split input, physical order, declaration grammar, decoder failure,
+cancellation, ownership, option and transport coverage.
