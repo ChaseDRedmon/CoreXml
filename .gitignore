@@ -6,3 +6,4 @@
 artifacts/
 corpus/
 /tools/stx-workflow/target/
+BenchmarkDotNet.Artifacts/
