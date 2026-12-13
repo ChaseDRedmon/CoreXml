@@ -172,7 +172,7 @@ public sealed class CarequalitySoap12Tests
         var iti38Resp = StxSerializer.Deserialize<Iti38AdhocQueryResponse>(r38Body, CarequalityXmlContext.Default);
         Assert.Equal(5, iti38Resp.RegistryObjectList.ExtrinsicObjects.Count);
 
-        // 3. ITI-39 + XUA SAML 2.0 -> unwrap real C-CDA R2.1 ClinicalDocument
+        // 3. ITI-39 + XUA SAML 2.0 -> unwrap the synthetic C-CDA-shaped benchmark document
         var iti39Req = TefcaSyntheticFixtures.CreateIti39Request();
         string r39Body = ExtractSoap12BodyXml(await PostSoap12Async(http, path, toUrl, TefcaNamespaces.Iti39Action, wsseHeader, StxSerializer.Serialize(iti39Req, CarequalityXmlContext.Default)));
         var iti39Resp = StxSerializer.Deserialize<Iti39RetrieveDocumentSetResponse>(r39Body, CarequalityXmlContext.Default);

@@ -1,8 +1,6 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Xml.Compression;
 using System.Text.Xml.Healthcare.Contracts.Fhir;
-using System.Xml;
 
 namespace System.Text.Xml.IntegrationBenchmarks;
 
@@ -16,7 +14,7 @@ internal sealed record ZstdFixture(int Count, string Path, long XmlBytes, string
     {
         FhirBundle bundle = FhirDirectoryFixtures.CreateDirectoryBundle(count);
         byte[] xml = XmlSerializer.SerializeToUtf8Bytes(bundle, FhirDirectoryXmlContext.Default);
-        ValidateXml(xml, count);
+        DirectorySearchWire.Verify(xml, count);
         var reader = new Utf8XmlReader(xml);
         var offsets = new List<int>(count + 1);
         int end = -1;
@@ -47,27 +45,6 @@ internal sealed record ZstdFixture(int Count, string Path, long XmlBytes, string
         for (int i = 0; i < count; i++)
             Write(output, xml.AsSpan(offsets[i], offsets[i + 1] - offsets[i]));
         return (new ZstdFixture(count, path, xml.Length, Convert.ToHexString(SHA256.HashData(xml))), xml);
-    }
-
-    private static void ValidateXml(byte[] xml, int count)
-    {
-        using var stream = new MemoryStream(xml);
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-        reader.MoveToContent();
-        if (!reader.IsStartElement("Bundle", FhirNamespaces.Fhir)) throw new InvalidDataException("Unexpected FHIR root.");
-        int entries = 0, organizations = 0, endpoints = 0, total = -1;
-        while (reader.Read())
-        {
-            if (reader.NodeType != XmlNodeType.Element) continue;
-            if (reader.NamespaceURI != FhirNamespaces.Fhir) throw new InvalidDataException("Unexpected namespace.");
-            if (reader.Depth == 1 && reader.LocalName == "total")
-                total = int.Parse(reader.GetAttribute("value")!, CultureInfo.InvariantCulture);
-            if (reader.Depth == 1 && reader.LocalName == "entry") entries++;
-            if (reader.Depth == 3 && reader.LocalName == "Organization") organizations++;
-            if (reader.Depth == 3 && reader.LocalName == "Endpoint") endpoints++;
-        }
-        if (total != count || entries != count || organizations != count / 2 || endpoints != count / 2)
-            throw new InvalidDataException("Incorrect searchset contents.");
     }
 
     internal ZstdXmlDirectoryStore<int> Load(ZstdXmlDictionary? dictionary)
@@ -121,6 +98,7 @@ internal sealed record ZstdFixture(int Count, string Path, long XmlBytes, string
             {
                 FullUrl = new FhirUri { Value = "https://example.invalid/fhir/" + id },
                 Resource = resource,
+                Search = new() { Mode = new() { Value = resource.Organization is null ? "include" : "match" } },
             };
             long before = samples.Length;
             XmlSerializer.Serialize(samples, entry, FhirDirectoryXmlContext.Default);
