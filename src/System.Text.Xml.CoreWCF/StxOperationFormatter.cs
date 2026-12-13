@@ -14,7 +14,7 @@ namespace System.Text.Xml.CoreWCF
 {
     // Operation formatter that serializes the body and header of the XMLSerializer
     // message format with System.Text.Xml. It inherits the stock CoreWCF message
-    // layout (envelope, body wrapping, RPC, stream handling) and only replaces the
+    // layout (envelope, body wrapping, stream handling) and only replaces the
     // body/header XML serialization.
     // The binding owns addressing, SOAP processing attributes and protocol faults.
     internal sealed class StxOperationFormatter : OperationFormatter
@@ -53,8 +53,30 @@ namespace System.Text.Xml.CoreWCF
         protected override object DeserializeBody(XmlDictionaryReader reader, MessageVersion version, string action, MessageDescription messageDescription, object[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
-            return serializer!.DeserializeBody(reader, parameters);
+            try
+            {
+                return serializer!.DeserializeBody(reader, parameters, isRequest);
+            }
+            catch (Exception ex) when (isRequest && IsInputFailure(ex))
+            {
+                throw RequestFault(version, ex);
+            }
         }
+
+        private static NetDispatcherFaultException RequestFault(MessageVersion version, Exception error)
+        {
+            // CoreWCF 1.9.2 writes a nested subcode as SOAP 1.1 faultcode.
+            // Omit it there to emit Client. Keep values out of the wire reason.
+            const string reason = "Invalid SOAP request content.";
+            return Equals(version.Envelope, EnvelopeVersion.Soap11)
+                ? new NetDispatcherFaultException(reason, FaultCode.CreateSenderFaultCode(null), error)
+                : NetDispatcherFaultException.CreateDeserializationFailedFault(reason, error);
+        }
+
+        private static bool IsInputFailure(Exception ex) =>
+            ex is XmlException or XmlProcessingException or OverflowException or FormatException
+                or InvalidOperationException { InnerException: XmlProcessingException }
+                or (ArgumentException and not ArgumentNullException);
 
         protected override void AddHeadersToMessage(Message message, MessageDescription messageDescription, object[] parameters, bool isRequest)
         {
@@ -80,14 +102,18 @@ namespace System.Text.Xml.CoreWCF
                 try
                 {
                     using XmlDictionaryReader reader = headers.GetReaderAtHeader(index);
-                    parameters[part.Index] = StxXmlSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext);
+                    parameters[part.Index] = StxXmlSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest);
                 }
                 catch (Exception ex) when ((part.MustUnderstand || part.Relay || part.Actor.Length != 0) &&
-                    ex is FormatException or OverflowException or XmlException or XmlProcessingException or InvalidOperationException)
+                    (IsInputFailure(ex) || ex is InvalidOperationException))
                 {
                     // The stock XML formatter surfaces malformed declared headers as
-                    // communication failures. Preserve the existing default path.
+                    // communication failures for explicitly targeted headers.
                     throw new CommunicationException("Unable to deserialize a declared SOAP header.", ex);
+                }
+                catch (Exception ex) when (isRequest && IsInputFailure(ex))
+                {
+                    throw RequestFault(message.Version, ex);
                 }
 
                 MessageHeaderInfo selected = headers[index];

@@ -64,7 +64,7 @@ def body(data):
     return only(envelope, ENV + "Body")
 
 
-def inspect(wire, index, case, schema):
+def inspect(wire, index, case, schema, mode):
     incoming = (wire / f"{index:02}.in.xml").read_bytes()
     outgoing = (wire / f"{index:02}.out.xml").read_bytes()
     action, status, calls = (wire / f"{index:02}.txt").read_text().splitlines()
@@ -97,6 +97,12 @@ def inspect(wire, index, case, schema):
             problem = only(failure.find("detail"), ERROR + "Problem")
             schema.assertValid(problem)
             require(only(problem, ERROR + "code").text == "BAD_NUMBER", "Unexpected fault detail")
+        elif mode in ("reflection", "generated"):
+            require([child.tag for child in failure] == ["faultcode", "faultstring"],
+                    "Expected a request fault without detail")
+            code, reason = failure
+            require(qname(code, code.text) == ENV + "Client", "Wrong request fault code")
+            require(reason.text == "Invalid SOAP request content.", "Unexpected request fault reason")
         else:
             require(failure.find("detail/" + ERROR + "Problem") is None, "Unexpected application fault")
     else:
@@ -149,7 +155,7 @@ def exercise(host, clients, out):
         require(len(list(wire.glob("*.in.xml"))) == len(cases), "Unexpected exchange count")
         report[mode] = []
         for index, case in enumerate(cases, 1):
-            record = inspect(wire, index, case, schema)
+            record = inspect(wire, index, case, schema, mode)
             print(mode, case, record["status"], flush=True)
             report[mode].append(record)
     (out / "results.json").write_text(json.dumps(report, indent=2) + "\n")

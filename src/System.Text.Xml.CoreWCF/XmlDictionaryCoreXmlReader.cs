@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using System.Xml;
 
@@ -25,25 +24,74 @@ namespace System.Text.Xml.CoreWCF
         private string _stripContractNamespace;
         private bool _eof;
         private bool _readingRootElementBase64;
+        private int _maxArrayLength;
+        private int _binaryBytes;
+        private int _maxDepth;
+        private long _remainingText;
+        private bool _failed;
+        private bool _valueCharged;
 
-        internal void Reset(XmlDictionaryReader inner, string rootNameOverride, string stripContractNamespace)
+        internal void Reset(XmlDictionaryReader inner, string rootNameOverride, string stripContractNamespace, XmlSerializerOptions options = null)
         {
             _inner = inner;
             _baseDepth = inner.Depth;
+            _maxArrayLength = inner.Quotas.MaxArrayLength;
+            _binaryBytes = 0;
+            _maxDepth = options?.MaxDepth ?? int.MaxValue;
+            _remainingText = options?.MaxCharactersInDocument ?? long.MaxValue;
             _rootNameOverride = rootNameOverride;
             _stripContractNamespace = stripContractNamespace;
-            _eof = false;
+            _eof = _failed = false;
             _readingRootElementBase64 = false;
+            CheckNode();
         }
 
         internal void Detach()
         {
             _inner = null;
             _baseDepth = 0;
+            _maxArrayLength = _binaryBytes = _maxDepth = 0;
+            _remainingText = 0;
             _rootNameOverride = null;
             _stripContractNamespace = null;
             _eof = true;
+            _failed = _valueCharged = false;
             _readingRootElementBase64 = false;
+        }
+
+        private void FailQuota(string message)
+        {
+            // An atomic read may already have advanced the dictionary reader
+            // onto a sibling. No part of that node belongs to this adapter.
+            _failed = _eof = true;
+            CoreWcfThrowHelper.ThrowXmlException(message);
+        }
+
+        private void ChargeText(int length)
+        {
+            if (length > _remainingText) FailQuota("SOAP part text exceeds the character limit.");
+            _remainingText -= length;
+        }
+
+        private void CheckNode()
+        {
+            _valueCharged = false;
+            if (_inner.NodeType != XmlNodeType.Element) return;
+            if (_inner.Depth - _baseDepth >= _maxDepth)
+                FailQuota("SOAP part exceeds the depth limit.");
+            // Account attributes once on arrival, independent of lookups,
+            // repeated reads or cursor movement between attributes.
+            if (_remainingText != long.MaxValue)
+            {
+                for (int i = 0; i < _inner.AttributeCount; i++)
+                    ChargeText(_inner.GetAttribute(i).Length);
+            }
+        }
+
+        private void AfterElement(bool root)
+        {
+            if (root) _eof = true;
+            else CheckNode();
         }
 
         public override CoreXmlNodeType NodeType => _eof ? CoreXmlNodeType.None : (CoreXmlNodeType)(int)_inner.NodeType;
@@ -113,7 +161,22 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        public override string Value => _eof ? string.Empty : _inner.Value;
+        public override string Value
+        {
+            get
+            {
+                if (_eof) return string.Empty;
+                string text = _inner.Value;
+                if (!_valueCharged && _remainingText != long.MaxValue && _inner.NodeType != XmlNodeType.Attribute)
+                {
+                    // Dictionary readers return the remaining suffix after
+                    // ReadValueChunk. Earlier chunks have already been charged.
+                    ChargeText(text.Length);
+                    _valueCharged = true;
+                }
+                return text;
+            }
+        }
         public override string BaseURI => _eof ? string.Empty : _inner.BaseURI;
         public override int Depth => _eof ? 0 : Math.Max(0, _inner.Depth - _baseDepth);
         public override int AttributeCount => _eof ? 0 : _inner.AttributeCount;
@@ -125,11 +188,11 @@ namespace System.Text.Xml.CoreWCF
         public override string XmlLang => _eof ? string.Empty : _inner.XmlLang;
         public override CoreXmlSpace XmlSpace => _eof ? CoreXmlSpace.None : (CoreXmlSpace)(int)_inner.XmlSpace;
         public override bool EOF => _eof || _inner.EOF;
-        public override CoreXmlReadState ReadState => _eof ? CoreXmlReadState.EndOfFile : (CoreXmlReadState)(int)_inner.ReadState;
+        public override CoreXmlReadState ReadState => _failed ? CoreXmlReadState.Error : _eof ? CoreXmlReadState.EndOfFile : (CoreXmlReadState)(int)_inner.ReadState;
         public override CoreXmlNameTable NameTable => s_nameTable;
         public override bool CanReadBinaryContent => !_eof && _inner.CanReadBinaryContent;
         public override bool CanReadValueChunk => !_eof && _inner.CanReadValueChunk;
-        public override bool CanResolveEntity => !_eof && _inner.CanResolveEntity;
+        public override bool CanResolveEntity => false;
 
         public override int LineNumber => _inner is IXmlLineInfo li && li.HasLineInfo() ? li.LineNumber : 0;
         public override int LinePosition => _inner is IXmlLineInfo li && li.HasLineInfo() ? li.LinePosition : 0;
@@ -137,34 +200,76 @@ namespace System.Text.Xml.CoreWCF
 
         public override string GetAttribute(string name) => _eof ? null : _inner.GetAttribute(name);
         public override string GetAttribute(string name, string namespaceURI) => _eof ? null : _inner.GetAttribute(name, namespaceURI);
-        public override string GetAttribute(int i) => _inner.GetAttribute(i);
+        public override string GetAttribute(int i) =>
+            _eof ? throw new ArgumentOutOfRangeException(nameof(i)) : _inner.GetAttribute(i);
         public override bool MoveToAttribute(string name) => !_eof && _inner.MoveToAttribute(name);
         public override bool MoveToAttribute(string name, string ns) => !_eof && _inner.MoveToAttribute(name, ns);
-        public override void MoveToAttribute(int i) => _inner.MoveToAttribute(i);
+        public override void MoveToAttribute(int i)
+        {
+            if (_eof) throw new ArgumentOutOfRangeException(nameof(i));
+            _inner.MoveToAttribute(i);
+        }
         public override bool MoveToFirstAttribute() => !_eof && _inner.MoveToFirstAttribute();
         public override bool MoveToNextAttribute() => !_eof && _inner.MoveToNextAttribute();
         public override bool MoveToElement() => !_eof && _inner.MoveToElement();
-        public override bool ReadAttributeValue() => !_eof && _inner.ReadAttributeValue();
-        public override void ResolveEntity() => _inner.ResolveEntity();
+        public override bool ReadAttributeValue()
+        {
+            if (_eof || !_inner.ReadAttributeValue()) return false;
+            // Attribute values were counted on entry to the owning element.
+            _valueCharged = true;
+            return true;
+        }
+        public override void ResolveEntity() => throw new NotSupportedException("SOAP does not allow entity declarations.");
 
-        public override int ReadValueChunk(char[] buffer, int index, int count) =>
-            _eof ? 0 : _inner.ReadValueChunk(buffer, index, count);
+        public override int ReadValueChunk(char[] buffer, int index, int count)
+        {
+            if (_eof) return 0;
+            int read = _inner.ReadValueChunk(buffer, index, count);
+            if (!_valueCharged && _remainingText != long.MaxValue && _inner.NodeType != XmlNodeType.Attribute)
+            {
+                ChargeText(read);
+            }
+            return read;
+        }
 
-        public override int ReadContentAsBase64(byte[] buffer, int index, int count) =>
-            _eof ? 0 : _inner.ReadContentAsBase64(buffer, index, count);
+        // The whole-value dictionary reader overload checks MaxArrayLength.
+        // The chunk overloads delegate that responsibility to the caller.
+        private int CountBinary(int read)
+        {
+            if (read == 0) _binaryBytes = 0;
+            else if (_maxArrayLength > 0)
+            {
+                if (read > _maxArrayLength - _binaryBytes)
+                    FailQuota("Binary SOAP value exceeds the MaxArrayLength quota.");
+                _binaryBytes += read;
+            }
+            return read;
+        }
+
+        public override int ReadContentAsBase64(byte[] buffer, int index, int count)
+        {
+            if (_eof || count == 0) return 0;
+            int read = _inner.ReadContentAsBase64(buffer, index, count);
+            // One [XmlText] value cannot be split by an ignored child to
+            // restart the array quota. SOAP binary content is simple content.
+            if (_inner.NodeType == XmlNodeType.Element)
+                FailQuota("A binary SOAP value cannot contain child elements.");
+            if (read == 0 && _inner.NodeType != XmlNodeType.EndElement) return 0;
+            return CountBinary(read);
+        }
 
         public override int ReadElementContentAsBase64(byte[] buffer, int index, int count)
         {
-            if (_eof) return 0;
+            if (_eof || count == 0) return 0;
             if (!_readingRootElementBase64 && _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element)
             {
                 _readingRootElementBase64 = true;
             }
-            int read = _inner.ReadElementContentAsBase64(buffer, index, count);
-            if (read == 0 && _readingRootElementBase64)
+            int read = CountBinary(_inner.ReadElementContentAsBase64(buffer, index, count));
+            if (read == 0)
             {
+                AfterElement(_readingRootElementBase64);
                 _readingRootElementBase64 = false;
-                _eof = true;
             }
             return read;
         }
@@ -174,76 +279,53 @@ namespace System.Text.Xml.CoreWCF
             if (_eof) return string.Empty;
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             string result = _inner.ReadElementContentAsString();
-            if (atRoot) _eof = true;
+            if (_remainingText != long.MaxValue) ChargeText(result.Length);
+            AfterElement(atRoot);
             return result;
         }
 
         public override int ReadElementContentAsInt()
         {
+            if (_remainingText != long.MaxValue && !_eof)
+                return XmlConvert.ToInt32(ReadElementContentAsString());
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
-            try
-            {
-                int result = _inner.ReadElementContentAsInt();
-                if (atRoot) _eof = true;
-                return result;
-            }
-            catch (XmlException ex) when (ex.InnerException is FormatException or OverflowException)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
-            }
+            int result = _inner.ReadElementContentAsInt();
+            AfterElement(atRoot);
+            return result;
         }
 
         public override long ReadElementContentAsLong()
         {
+            if (_remainingText != long.MaxValue && !_eof)
+                return XmlConvert.ToInt64(ReadElementContentAsString());
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
-            try
-            {
-                long result = _inner.ReadElementContentAsLong();
-                if (atRoot) _eof = true;
-                return result;
-            }
-            catch (XmlException ex) when (ex.InnerException is FormatException or OverflowException)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
-            }
+            long result = _inner.ReadElementContentAsLong();
+            AfterElement(atRoot);
+            return result;
         }
 
         public override bool ReadElementContentAsBoolean()
         {
+            if (_remainingText != long.MaxValue && !_eof)
+                return XmlConvert.ToBoolean(ReadElementContentAsString());
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
-            try
-            {
-                bool result = _inner.ReadElementContentAsBoolean();
-                if (atRoot) _eof = true;
-                return result;
-            }
-            catch (XmlException ex) when (ex.InnerException is FormatException or OverflowException)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
-            }
+            bool result = _inner.ReadElementContentAsBoolean();
+            AfterElement(atRoot);
+            return result;
         }
 
         public override decimal ReadElementContentAsDecimal()
         {
+            if (_remainingText != long.MaxValue && !_eof)
+                return XmlConvert.ToDecimal(ReadElementContentAsString());
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
-            try
-            {
-                decimal result = _inner.ReadElementContentAsDecimal();
-                if (atRoot) _eof = true;
-                return result;
-            }
-            catch (XmlException ex) when (ex.InnerException is FormatException or OverflowException)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
-            }
+            decimal result = _inner.ReadElementContentAsDecimal();
+            AfterElement(atRoot);
+            return result;
         }
 
         public override void Skip()
@@ -251,8 +333,16 @@ namespace System.Text.Xml.CoreWCF
             if (_eof) return;
             _inner.MoveToElement();
             bool atRoot = _inner.Depth == _baseDepth;
+            // A stricter per-part depth limit also applies to ignored subtrees.
+            if (_maxDepth < _inner.Quotas.MaxDepth && _inner.NodeType == XmlNodeType.Element && !_inner.IsEmptyElement)
+            {
+                int start = _inner.Depth;
+                while (Read() && _inner.Depth > start) { }
+                if (!_eof && _inner.NodeType == XmlNodeType.EndElement) Read();
+                return;
+            }
             _inner.Skip();
-            if (atRoot) _eof = true;
+            AfterElement(atRoot);
         }
 
         public override bool Read()
@@ -268,6 +358,7 @@ namespace System.Text.Xml.CoreWCF
                 _eof = true;
                 return false;
             }
+            CheckNode();
             return true;
         }
 

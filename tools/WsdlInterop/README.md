@@ -41,7 +41,7 @@ OFFLINE
 
 ## Results
 
-[Exports and hashes](../../docs/evidence/p13/wsdl/exports.txt) and [expanded metadata](../../docs/evidence/p13/wsdl/contract.json) match in all three modes. [HTTP statuses, invocation counts and wire digests](../../docs/evidence/p13/wsdl/results.json) were identical between Release and Debug. Each configuration had 24 exchanges, including 12 generated-client calls. The CoreWCF suite passed 588 test executions across both configurations on .NET 10 and 11. Live generation, schema validation and service calls used .NET 11. The network was isolated during export, generation and exercise.
+[Exports and hashes](../../docs/evidence/p13/wsdl/exports.txt) and [expanded metadata](../../docs/evidence/p13/wsdl/contract.json) match in all three modes. [HTTP statuses, invocation counts and wire digests](../../docs/evidence/p13/wsdl/results.json) were identical between Release and Debug. Each configuration had 24 exchanges, including 12 generated-client calls. The standalone [#606](https://github.com/ChaseDRedmon/System.Text.Xml/pull/606) suite passed 588 CoreWCF test executions across both configurations on .NET 10 and 11. Live generation, schema validation and service calls used .NET 11. The network was isolated during export, generation and exercise.
 
 | Witness per endpoint | Stock | Reflection | Generated |
 | --- | --- | --- | --- |
@@ -51,6 +51,21 @@ OFFLINE
 | Unknown type, then correct local name with unrelated namespace | 2 × 500 | 2 × 500 | 2 × 500 |
 
 [exercise.py](exercise.py) validates each generated request body, successful reply and typed fault detail against the independent libxml2 schema set. It checks element order, expanded names, the distinction between absent `optional`, explicit `xsi:nil="true"` and empty string, and the application fault QName and code. All success and declared-fault cases enter the operation once. It then changes just the nested `xsi:type` binding in the actual proxy request. Both prefixes resolve to `{urn:example:records}Counted` at the element. Both unrecognized QNames fail schema validation and receive faults without entering the operation. The host invocation counter assumes the sequential calls used here. Operation dispatch checks HTTP SOAPAction. The generated fault contract carries `urn:example:dispatch/Problem`. The binding has no WS-Addressing response action and the received `FaultException<Problem>.Action` is absent.
+
+### Unknown request types after #641
+
+The [original report](https://github.com/ChaseDRedmon/System.Text.Xml/blob/7ca6a34033fc7d72e4a721f1998707861eccdc43/docs/evidence/p13/wsdl/results.json)
+predates [#641](https://github.com/ChaseDRedmon/System.Text.Xml/pull/641).
+Both unknown-type requests previously returned CoreWCF’s generic
+`InternalServiceFault` in all modes. The stock control still does.
+The [formatter](../../src/System.Text.Xml.CoreWCF/StxOperationFormatter.cs)
+now maps invalid request content to SOAP 1.1 `Client` in reflection and
+generated mode. The exercise checks the expanded fault code, the fixed
+reason `Invalid SOAP request content.` and the absence of detail.
+Only these four output digests changed. All request digests, status codes,
+invocation counts, successful replies and declared faults are unchanged.
+
+### Ordering and scope
 
 The first capture exposed a model difference. Ordering only the stock annotations made both opt-in replies write `count` before the inherited `name`. The XSD extension requires the opposite order. [Models.cs](Host/Models.cs) specifies `XmlPropertyOrder` on the hierarchy, preserving the same export and proxy. The harness also forwards response bytes as CoreWCF writes them, because copying a buffered reply after the binding finishes can leave the client with no response.
 

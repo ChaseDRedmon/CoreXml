@@ -32,7 +32,6 @@ namespace System.Text.Xml.CoreWCF
     internal sealed partial class StxXmlSerializer
     {
         internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
-        internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
         internal const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
         private const int MaxPooledHelpers = 32;
         private static readonly ConcurrentQueue<XmlDictionaryCoreXmlWriter> s_coreWriterPool = new();
@@ -171,7 +170,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        public object DeserializeBody(XmlDictionaryReader reader, object[] parameters)
+        public object DeserializeBody(XmlDictionaryReader reader, object[] parameters, bool isRequest = false)
         {
             ArgumentNullException.ThrowIfNull(reader);
             ArgumentNullException.ThrowIfNull(parameters);
@@ -205,7 +204,7 @@ namespace System.Text.Xml.CoreWCF
                     results[i] = DefaultValue(part.Type);
                     continue;
                 }
-                results[i] = DeserializePart(reader, part, _serializerContext);
+                results[i] = DeserializePart(reader, part, _serializerContext, isRequest);
             }
 
             if (_rootName != null)
@@ -435,6 +434,7 @@ namespace System.Text.Xml.CoreWCF
 
         private static XmlDictionaryCoreXmlReader RentCoreReader(
             XmlDictionaryReader inner,
+            XmlSerializerContext context,
             string rootNameOverride,
             string stripContractNamespace)
         {
@@ -447,8 +447,16 @@ namespace System.Text.Xml.CoreWCF
             {
                 coreReader = new XmlDictionaryCoreXmlReader();
             }
-            coreReader.Reset(inner, rootNameOverride, stripContractNamespace);
-            return coreReader;
+            try
+            {
+                coreReader.Reset(inner, rootNameOverride, stripContractNamespace, context?.Options);
+                return coreReader;
+            }
+            catch
+            {
+                ReturnCoreReader(coreReader);
+                throw;
+            }
         }
 
         private static void ReturnCoreReader(XmlDictionaryCoreXmlReader coreReader)
@@ -548,11 +556,21 @@ namespace System.Text.Xml.CoreWCF
             return options;
         }
 
-        private static XmlSerializerOptions GetContextCollectionOptions(XmlSerializerContext context)
+        private static void ApplyReadLimits(XmlSerializerOptions target, XmlSerializerContext context)
+        {
+            if (context is null) return;
+            XmlSerializerOptions source = context.Options;
+            target.MaxDepth = source.MaxDepth;
+            target.MaxCharactersInDocument = source.MaxCharactersInDocument;
+            target.MaxCharactersFromEntities = source.MaxCharactersFromEntities;
+        }
+
+        internal static XmlSerializerOptions GetContextCollectionOptions(XmlSerializerContext context)
         {
             return _contextCollectionOptionsCache.GetOrAdd(context, static ctx =>
             {
                 var options = new XmlSerializerOptions { TypeInfoResolver = ctx, UseXsiTypeDiscriminator = true };
+                ApplyReadLimits(options, ctx);
                 options.MakeReadOnly();
                 return options;
             });
