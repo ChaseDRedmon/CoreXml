@@ -16,10 +16,7 @@ namespace System.Text.Xml.CoreWCF
     // message format with System.Text.Xml. It inherits the stock CoreWCF message
     // layout (envelope, body wrapping, RPC, stream handling) and only replaces the
     // body/header XML serialization.
-    //
-    // Headers are written with the STX serializer. Only headers with default
-    // mustUnderstand/actor/relay settings are supported; unsupported settings are
-    // rejected when the operation behavior is applied (see UseSystemTextXmlAttribute).
+    // The binding owns addressing, SOAP processing attributes and protocol faults.
     internal sealed class StxOperationFormatter : OperationFormatter
     {
         private readonly XmlSerializerContext _serializerContext;
@@ -62,75 +59,39 @@ namespace System.Text.Xml.CoreWCF
         protected override void AddHeadersToMessage(Message message, MessageDescription messageDescription, object[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestHeaderSerializer : _replyHeaderSerializer;
-            if (serializer is null || messageDescription.Headers.Count == 0)
-            {
-                return;
-            }
-
-            int headerCount = 0;
-            foreach (MessageHeaderDescription headerDescription in messageDescription.Headers)
-            {
-                if (!IsUnknownHeaderCollection(headerDescription))
-                {
-                    headerCount++;
-                }
-            }
-            object[] headerValues = new object[headerCount];
-            int headerIndex = 0;
-            foreach (MessageHeaderDescription headerDescription in messageDescription.Headers)
-            {
-                if (!IsUnknownHeaderCollection(headerDescription))
-                {
-                    headerValues[headerIndex++] = parameters[headerDescription.Index];
-                }
-            }
-
-            foreach (MessageHeader header in serializer.CreateMessageHeaders(headerValues))
-            {
-                message.Headers.Add(header);
-            }
+            serializer?.AddMessageHeaders(message.Headers, parameters);
         }
 
         protected override void GetHeadersFromMessage(Message message, MessageDescription messageDescription, object[] parameters, bool isRequest)
         {
-            if (messageDescription.Headers.Count == 0)
-            {
-                return;
-            }
+            var serializer = isRequest ? _requestHeaderSerializer : _replyHeaderSerializer;
+            if (serializer is null || serializer.HeaderParts.IsEmpty) return;
 
             MessageHeaders headers = message.Headers;
-            foreach (MessageHeaderDescription headerDescription in messageDescription.Headers)
+            foreach (StxXmlSerializer.PartInfo part in serializer.HeaderParts)
             {
-                if (IsUnknownHeaderCollection(headerDescription))
+                int index = part.FindHeader(headers);
+                if (index < 0)
                 {
+                    parameters[part.Index] = StxXmlSerializer.DefaultValue(part.Type);
                     continue;
                 }
 
-                // The received header is a MessageHeaderInfo (its content was already
-                // consumed by CoreWCF), so read the content through the header reader.
-                int matchedIndex = -1;
-                for (int i = 0; i < headers.Count; i++)
+                try
                 {
-                    MessageHeaderInfo info = headers[i];
-                    if (string.Equals(info.Name, headerDescription.Name, StringComparison.Ordinal) && string.Equals(info.Namespace, headerDescription.Namespace, StringComparison.Ordinal))
-                    {
-                        matchedIndex = i;
-                        break;
-                    }
+                    using XmlDictionaryReader reader = headers.GetReaderAtHeader(index);
+                    parameters[part.Index] = StxXmlSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext);
+                }
+                catch (Exception ex) when ((part.MustUnderstand || part.Relay || part.Actor.Length != 0) &&
+                    ex is FormatException or OverflowException or XmlException or XmlProcessingException or InvalidOperationException)
+                {
+                    // The stock XML formatter surfaces malformed declared headers as
+                    // communication failures. Preserve the existing default path.
+                    throw new CommunicationException("Unable to deserialize a declared SOAP header.", ex);
                 }
 
-                if (matchedIndex < 0)
-                {
-                    parameters[headerDescription.Index] = StxXmlSerializer.DefaultValue(headerDescription.Type);
-                    continue;
-                }
-
-                using (XmlDictionaryReader readerAtHeader = headers.GetReaderAtHeader(matchedIndex))
-                {
-                    object value = StxXmlSerializer.DeserializePart(readerAtHeader, headerDescription.Type, headerDescription.Name, headerDescription.Namespace, _serializerContext);
-                    parameters[headerDescription.Index] = value;
-                    headers.UnderstoodHeaders.Add(headers[matchedIndex]);
-                }
+                MessageHeaderInfo selected = headers[index];
+                if (!headers.IsUnderstood(index)) headers.UnderstoodHeaders.Add(selected);
             }
         }
 
@@ -177,7 +138,8 @@ namespace System.Text.Xml.CoreWCF
                 {
                     continue;
                 }
-                headerPartInfos.Add(new StxXmlSerializer.PartInfo(header.Name, header.Type, header.Index, header.Namespace, header.Namespace));
+                headerPartInfos.Add(new StxXmlSerializer.PartInfo(header.Name, header.Type, header.Index, header.Namespace, header.Namespace,
+                    header.Actor, header.MustUnderstand, header.Relay));
             }
             return new StxXmlSerializer(operationName, string.Empty, false, Array.Empty<StxXmlSerializer.PartInfo>(), headerPartInfos.ToArray(), false, serializerContext);
         }
