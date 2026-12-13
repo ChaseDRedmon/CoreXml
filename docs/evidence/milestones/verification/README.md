@@ -33,6 +33,16 @@ parents, the continuity of each file's history and the final difference from
 tree. The portable check verifies the resulting files and commits. It does not
 reconstruct that temporary tree or prove behavioral equivalence.
 
+### Why a fresh clone may print different patch hashes
+
+Git can choose longer object names as the repository grows. The original
+review diffs printed seven hexadecimal digits in text file index lines
+and all 40 for binary patches. A fresh clone printed eight for text
+files. The [patch reader](patch.py) requests full IDs, restores the
+original width only in text index headers and leaves patch contents
+intact. The checks use full commit, tree and blob IDs for file identity.
+The recorded SHA-256 values are unchanged.
+
 ## Changes that needed combined tests
 
 - The directory workloads now include entries that belong in a search result

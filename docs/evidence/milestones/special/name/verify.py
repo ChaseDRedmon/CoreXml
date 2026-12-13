@@ -6,10 +6,12 @@ from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 import re
+import runpy
 import subprocess
 from xml.etree import ElementTree
 
 HERE = Path(__file__).resolve().parent
+review_patch = runpy.run_path(str(HERE.parents[1] / "verification/patch.py"))["review_patch"]
 ROOT = HERE.parents[1]
 REPO = HERE.parents[4]
 BASE = "265c075087c2a3818509a5fd5ec43dbf5c27bfdc"
@@ -157,7 +159,7 @@ if __name__ == "__main__":
         raise SystemExit("Assertions required")
     assert git("rev-parse", COMMIT + "^").decode().strip() == BASE
     assert git("rev-parse", COMMIT + ":src") == git("rev-parse", EARLIER + ":src")
-    change = git("diff", "--no-ext-diff", "--no-textconv", "--binary", "--abbrev=7", BASE, COMMIT)
+    change = review_patch(REPO, BASE, COMMIT)
     assert sha256(change).hexdigest() == PATCH
     before_after()
     check_storage()

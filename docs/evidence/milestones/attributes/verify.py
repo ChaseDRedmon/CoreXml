@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+review_patch = runpy.run_path(str(HERE.parent / "verification/patch.py"))["review_patch"]
 PIPE = HERE.parent / 'pipelines'
 V = runpy.run_path(str(PIPE / 'verify.py'))
 BASE = ['fc8ac49ef908607ea04024d0a2dcb13aba44cc1f', '726b107214f0ec722178087eb2444150d6772676']
@@ -23,7 +24,7 @@ def git_check(project):
     changes = command('diff', '--name-only', BASE[0], PATCH[0]).decode().splitlines()
     assert changes == ['src/System.Text.Xml.CoreWCF/XmlDictionaryCoreXmlReader.cs',
                        'tests/System.Text.Xml.CoreWCF.Tests/ChargedAttributeTests.cs']
-    data = command('diff', '--no-ext-diff', '--no-textconv', '--binary', BASE[0], PATCH[0])
+    data = review_patch(project, BASE[0], PATCH[0])
     assert hashlib.sha256(data).hexdigest() == DIFF
     print('PASS adapter patch', DIFF)
 

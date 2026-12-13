@@ -471,6 +471,9 @@ Use clean worktrees at the hashes in `verify.py`. Its `QUOTA` pair gives
 `quota_commit` and `quota_tree`. The `LITERAL` pair gives `literal_commit`
 and `literal_tree`. Keep the probes from this directory
 and its siblings constant, including when measuring older worktrees.
+The archived `known.py` checks a Git patch whose index lines used seven
+digits. Set that width for just those two commands so a fresh clone can
+reproduce the checksum.
 
 ```bash
 # From docs/evidence/p15/reader-state, set worktree and output paths first.
@@ -487,12 +490,14 @@ python3 -I -B calls.py ../encoding "$bulk" "$reuse" "$new_calls" 2 > "$new_calls
 python3 -I -B background.py ../segments/gc "$new_calls" "$new_bg" > "$new_bg.csv"
 bash ../segments/pressure.sh "$tail" "$reuse" "$new_pressure" 2
 python3 -I -B ../segments/pressure.py "$new_pressure" > "$new_pressure.csv"
-python3 -I -B known.py ../encoding "$bulk" "$quota" "$known" 2 "$quota_commit" "$quota_tree" > "$known.csv"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.abbrev GIT_CONFIG_VALUE_0=7 \
+  python3 -I -B known.py ../encoding "$bulk" "$quota" "$known" 2 "$quota_commit" "$quota_tree" > "$known.csv"
 bash ../segments/pressure.sh "$tail" "$quota" "$new_final" 2
 python3 -I -B ../segments/pressure.py "$new_final" > "$new_final.csv"
 python3 -I -B quota.py ../segments "$new_pressure" "$new_final" "$perms" > "$perms.csv"
 python3 -I -B heap.py .. "$bulk" "$tail" "$quota" "$new_heap" > "$new_heap.csv"
-python3 -I -B known.py ../encoding "$bulk" "$quota" "$new_literal" 2 "$quota_commit" "$quota_tree" \
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.abbrev GIT_CONFIG_VALUE_0=7 \
+  python3 -I -B known.py ../encoding "$bulk" "$quota" "$new_literal" 2 "$quota_commit" "$quota_tree" \
   "$literal" "$literal_commit" "$literal_tree" > "$new_literal.csv"
 python3 -I -B literal_gc.py "$new_literal/literal.json" "$new_lgc" > "$new_lgc.csv"
 python3 -I -B diagnose.py ../segments/gc "$new_pressure" "$new_gc" 2

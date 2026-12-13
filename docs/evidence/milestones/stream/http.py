@@ -26,7 +26,7 @@ def git_check(project):
     for rev, tree in [(BEFORE[0], '277b924c822be8538a5b097da654666ebfbe916f'),
                       (PATCH[0], 'f50194e694cfc4d3c9eafc9be4c19f883c4b7a42')]:
         assert command('rev-parse', rev + ':src').decode().strip() == tree
-    data = command('diff', '--no-ext-diff', '--no-textconv', '--binary', BEFORE[0], PATCH[0])
+    data = A['review_patch'](project, BEFORE[0], PATCH[0])
     assert hashlib.sha256(data).hexdigest() == DIFF
     print('PASS streaming reader', DIFF)
 

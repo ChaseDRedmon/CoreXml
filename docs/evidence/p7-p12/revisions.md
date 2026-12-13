@@ -14,7 +14,7 @@ The direct diagnostics also pair [c5c7766](https://github.com/ChaseDRedmon/Syste
 
 ## Reconstruct the combined tree
 
-The [component receipts](components.csv) record the exact commits in application order and the SHA-256 of each binary Git patch relative to `f11b2b4`. Each component owns disjoint files. We checked each patch again at those same paths in the final tree. This allows a comparison even if PR head branches change. Fetch the listed commits first, for example via each PR's head ref. From a clone with the commits available, give `candidate` a new path.
+The [component receipts](components.csv) record the exact commits in application order and the SHA-256 of each binary Git patch relative to `f11b2b4`. Each component owns disjoint files. We checked each patch again at those same paths in the final tree. This allows a comparison even if PR head branches change. Fetch the listed commits first, for example via each PR's head ref. Use Python 3.11 or later for the [original patch format](../milestones/verification/README.md#why-a-fresh-clone-may-print-different-patch-hashes). From a clone with the commits available, give `candidate` a new path.
 
 ```bash
 set -euo pipefail
@@ -24,7 +24,9 @@ git worktree add --detach "$candidate" f11b2b47c57c547773fb96b993651ffe81dc36b8
   cd "$candidate"
   while IFS=, read -r pr rev sha; do
     if [[ "$pr" == pull_request ]]; then continue; fi
-    test "$(git diff --no-ext-diff --no-textconv --binary f11b2b47c57c547773fb96b993651ffe81dc36b8 "$rev" | sha256sum | cut -d ' ' -f 1)" = "$sha"
+    patch=$(python3 -I -B "$source_root/docs/evidence/milestones/verification/patch.py" "$PWD" \
+      f11b2b47c57c547773fb96b993651ffe81dc36b8 "$rev" | sha256sum | cut -d ' ' -f 1)
+    test "$patch" = "$sha"
     git cherry-pick "$rev"
   done < "$source_root/docs/evidence/p7-p12/components.csv"
   test "$(git rev-parse 'HEAD^{tree}')" = 93d1f06bb8628384b75532f3dae9df3101fbf0a0

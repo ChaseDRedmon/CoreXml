@@ -128,7 +128,9 @@ distinguishes the submitted blobs from the applied ones. The Git verifier
 recomputes each path-qualified diff, parent chain and tree. The classification
 of conflicts and the hashes of edits to transient merge results come from
 the original integration run. Git does not retain those transient trees as
-merge parents.
+merge parents. The [patch reader](verification/README.md#why-a-fresh-clone-may-print-different-patch-hashes)
+reproduces the original text index widths independently of Git's local
+object abbreviation settings.
 
 For the microbenchmarks .NET 10 uses BenchmarkDotNet 0.15.8. .NET 11 uses
 0.16.0-preview.2 with the [benchmark-only changes in #651](https://github.com/ChaseDRedmon/System.Text.Xml/pull/651).
@@ -166,7 +168,8 @@ proof=$repo/docs/evidence/milestones
 product=$(head -1 "$proof/micro/product.txt")
 box=$(mktemp -d)
 cp -R "$proof/runner" "$box/helpers"
-mkdir -p "$box/analysis"/{micro/data,pipelines,tiers,special}
+mkdir -p "$box/analysis"/{micro/data,pipelines,tiers,special,verification}
+cp "$proof/verification/patch.py" "$box/analysis/verification/"
 cp "$proof/micro/"{*.py,product.txt} "$box/analysis/micro/"
 cp "$proof/pipelines/"*.py "$box/analysis/pipelines/"
 cp -R "$proof/tiers/"{*.py,ReadTiers} "$box/analysis/tiers/"
@@ -414,7 +417,7 @@ or `post` in place of `combined` and set the full count to 367. Give every
 output including the archive and default job a new stage-specific directory.
 
 ```bash
-git -C "$repo" diff --no-ext-diff --no-textconv --binary \
+python3 -I -B "$proof/verification/patch.py" "$repo" \
   f11b2b47c57c547773fb96b993651ffe81dc36b8 28dd1e277293352a75c9fc398456b04792d9a549 > driver.patch
 echo 'b3fb01ecced44a04008076d1f444e32a948bf72d267041c2bffee7d5d29be926  driver.patch' | sha256sum --check
 for stage in prior post; do

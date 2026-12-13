@@ -30,7 +30,7 @@ def git_check(project):
     for parent, child in ((A['PATCH'], CORRECTED), (CORRECTED, FIRST), (FIRST, PATCH)):
         assert command('rev-parse', child[0] + '^', child[0] + '^{tree}').decode().splitlines() == [parent[0], child[1]]
     for before, after, digest in CUTS:
-        payload = command('diff', '--no-ext-diff', '--no-textconv', '--binary', before[0], after[0])
+        payload = A['review_patch'](project, before[0], after[0])
         assert hashlib.sha256(payload).hexdigest() == digest
     changes = command('diff', '--name-only', BASE[0], PATCH[0]).decode().splitlines()
     assert changes == ['src/System.Text.Xml.CoreWCF/XmlDictionaryCoreXmlReader.cs',

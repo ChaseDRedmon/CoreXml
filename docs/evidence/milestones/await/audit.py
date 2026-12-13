@@ -6,9 +6,11 @@ from hashlib import sha256
 import io
 from pathlib import Path
 import re
+import runpy
 import subprocess
 
 HERE = Path(__file__).resolve().parent
+review_patch = runpy.run_path(str(HERE.parent / "verification/patch.py"))["review_patch"]
 REVS = {'prior': 'f11b2b47c57c547773fb96b993651ffe81dc36b8', 'base': '455eb8ba0467fb7cbd071b701c91100fd97f3f2e', 'new': '2d8eb59cc187990a8738171961dec2440981c214'}
 PATCH = '97c85f02e71264b765e6e1c307f8024b57d7899ac890ef7b05f27a5b9f41200d'
 KINDS = ('Task', 'Task`1', 'ValueTask', 'ValueTask`1', 'IAsyncDisposable', 'IAsyncEnumerable`1')
@@ -20,7 +22,7 @@ def inspect(project, record):
         return subprocess.check_output(['git', *args], cwd=project)
 
     assert git('rev-parse', REVS['new'] + '^').decode().strip() == REVS['base']
-    assert sha256(git('diff', '--no-ext-diff', '--no-textconv', '--binary', REVS['base'], REVS['new'])).hexdigest() == PATCH
+    assert sha256(review_patch(project, REVS['base'], REVS['new'])).hexdigest() == PATCH
     tables = {}
     stats = []
     for label, rev in REVS.items():

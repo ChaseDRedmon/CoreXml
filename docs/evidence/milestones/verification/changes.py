@@ -4,9 +4,11 @@ import csv
 import hashlib
 from pathlib import Path
 import re
+import runpy
 import subprocess
 
 HERE = Path(__file__).resolve().parent
+review_patch = runpy.run_path(str(HERE / "patch.py"))["review_patch"]
 BASE = 'f11b2b47c57c547773fb96b993651ffe81dc36b8'
 GIT = ['git', '--no-pager', '--no-replace-objects', '--literal-pathspecs',
        '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
@@ -51,10 +53,9 @@ def changes(a, b):
 
 
 def patch(a, b, paths, expected):
-    args = ['diff', '--no-ext-diff', '--no-textconv', '--binary', a, b, '--']
     assert paths and re.fullmatch('[0-9a-f]{64}', expected)
-    assert hashlib.sha256(command(*args, *sorted(paths))).hexdigest() == expected, (a, b)
-    assert hashlib.sha256(command(*args)).hexdigest() == expected, (a, b)
+    assert hashlib.sha256(review_patch(".", a, b, *sorted(paths))).hexdigest() == expected, (a, b)
+    assert hashlib.sha256(review_patch(".", a, b)).hexdigest() == expected, (a, b)
 
 
 def verify(folder, product):

@@ -10,6 +10,7 @@ from statistics import median
 import subprocess
 
 HERE = Path(__file__).resolve().parent
+review_patch = runpy.run_path(str(HERE.parent / "verification/patch.py"))["review_patch"]
 M = runpy.run_path(str(HERE / 'measure.py'))
 B, V, DLL, digest = (M[k] for k in ('B', 'V', 'DLL', 'digest'))
 FAMILIES = runpy.run_path(str(HERE.parent / 'balanced/verify.py'))['FAMILIES']
@@ -56,7 +57,7 @@ def check_git(project):
     assert git('rev-parse', new + '^{tree}').decode().strip() == TREE
     assert git('rev-parse', new + ':src') == git('rev-parse', old + ':src')
     git('merge-base', '--is-ancestor', old, new)
-    patch = git('diff', '--no-ext-diff', '--no-textconv', '--binary', old, new)
+    patch = review_patch(project, old, new)
     assert V['digest'](patch) == PATCH
     print('PASS benchmark patch', PATCH)
 
