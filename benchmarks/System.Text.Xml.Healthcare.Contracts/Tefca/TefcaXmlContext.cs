@@ -50,6 +50,7 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 [XmlSerializable(typeof(EbXmlSlot))]
 [XmlSerializable(typeof(EbXmlValueList))]
 [XmlSerializable(typeof(EbXmlRegistryObjectList))]
+[XmlSerializable(typeof(EbXmlObjectRef))]
 [XmlSerializable(typeof(EbXmlExtrinsicObject))]
 [XmlSerializable(typeof(EbXmlRegistryPackage))]
 [XmlSerializable(typeof(EbXmlAssociation))]
