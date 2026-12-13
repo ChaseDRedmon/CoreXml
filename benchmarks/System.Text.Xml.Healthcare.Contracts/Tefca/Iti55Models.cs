@@ -6,7 +6,7 @@ using BclXmlRoot = System.Xml.Serialization.XmlRootAttribute;
 namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 
 /// <summary>
-/// Clean-room dual-attributed DTO for IHE ITI-55 XCPD Cross-Gateway Patient Discovery Request
+/// Historical fast-path benchmark DTO for IHE ITI-55 XCPD Cross-Gateway Patient Discovery Request
 /// (<c>PRPA_IN201305UV02</c> in <c>urn:hl7-org:v3</c>). 100% synthetic test/benchmark contract.
 /// </summary>
 [BclXmlRoot("PRPA_IN201305UV02", Namespace = TefcaNamespaces.Hl7V3)]
@@ -55,7 +55,7 @@ public sealed class Iti55PatientDiscoveryRequest
 }
 
 /// <summary>
-/// Clean-room dual-attributed DTO for IHE ITI-55 XCPD Cross-Gateway Patient Discovery Response
+/// Historical fast-path benchmark DTO for IHE ITI-55 XCPD Cross-Gateway Patient Discovery Response
 /// (<c>PRPA_IN201306UV02</c> in <c>urn:hl7-org:v3</c>). 100% synthetic test/benchmark contract.
 /// </summary>
 [BclXmlRoot("PRPA_IN201306UV02", Namespace = TefcaNamespaces.Hl7V3)]
@@ -111,7 +111,7 @@ public sealed class Hl7Identifier
 {
     [BclXmlAttribute("root")]
     [XmlAttribute("root")]
-    public string Root { get; set; } = "";
+    public string? Root { get; set; }
 
     [BclXmlAttribute("extension")]
     [XmlAttribute("extension")]
@@ -126,14 +126,14 @@ public sealed class Hl7ValueElement
 {
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set; }
 }
 
 public sealed class Hl7CodeElement
 {
     [BclXmlAttribute("code")]
     [XmlAttribute("code")]
-    public string Code { get; set; } = "";
+    public string? Code { get; set; }
 
     [BclXmlAttribute("codeSystem")]
     [XmlAttribute("codeSystem")]
@@ -148,7 +148,7 @@ public sealed class Hl7CommunicationFunction
 {
     [BclXmlAttribute("typeCode")]
     [XmlAttribute("typeCode")]
-    public string TypeCode { get; set; } = "RCV";
+    public string? TypeCode { get; set; }
 
     [BclXmlElement("device", Namespace = TefcaNamespaces.Hl7V3)]
     [XmlElement("device", Namespace = TefcaNamespaces.Hl7V3)]
@@ -407,7 +407,7 @@ public sealed class Hl7Telecom
 
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set; }
 }
 
 public sealed class Iti55ResponseControlActProcess

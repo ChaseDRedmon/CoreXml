@@ -184,6 +184,16 @@ public sealed class IndependentCalendarScalarTests
     }
 
     [Theory]
+    [InlineData("2024-02-29T24:00:00")]
+    [InlineData("2024-02-29T24:00:00.000000000")]
+    public void End_of_day_rolls_to_next_date_before_applying_the_offset(string text)
+    {
+        CheckParsed(text, _ => new DateTime(2024, 3, 1), "", 0);
+        CheckParsed(text, _ => new DateTime(2024, 3, 1), "Z", 0);
+        CheckParsed(text, _ => new DateTime(2024, 3, 1), "-03:30", -210);
+    }
+
+    [Theory]
     [InlineData("2023-02-29")]
     [InlineData("1900-02-29")]
     [InlineData("2024-04-31")]
@@ -191,7 +201,10 @@ public sealed class IndependentCalendarScalarTests
     [InlineData("0000-01-01")]
     [InlineData("--02-30")]
     [InlineData("---32")]
-    [InlineData("2024-02-29T24:00:00")]
+    [InlineData("2024-02-29T24:01:00")]
+    [InlineData("2024-02-29T24:00:01")]
+    [InlineData("2024-02-29T24:00:00.000000001")]
+    [InlineData("2024-02-29T24:00:00.")]
     [InlineData("2024-02-29T12:60:00")]
     [InlineData("2024-02-29T12:34:60")]
     [InlineData("2024-02-29T12:34:56.")]

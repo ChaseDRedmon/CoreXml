@@ -286,7 +286,7 @@ public static partial class XmlSerializer
         _ = ValidateRootType(returnType);
         if (options.AllowDtd || options.MaxCharactersInDocument <= 0 || options.MaxCharactersFromEntities <= 0)
             ThrowHelper.ThrowNotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
-        if (options.FindConverter(returnType, rootInfo) is not null)
+        if (options.FindConverter(returnType, rootInfo) is not null and not Nodes.XmlElementNodeConverter)
             ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
         ValidateRootContract(options, rootInfo);
         if (options.GetCollection(returnType).IsAsyncEnumerable)
