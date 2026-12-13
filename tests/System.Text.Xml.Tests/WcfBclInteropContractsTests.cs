@@ -12,7 +12,7 @@ using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
 
-public sealed class WcfBclInteropContractsTests
+public sealed partial class WcfBclInteropContractsTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
@@ -771,7 +771,7 @@ public sealed class WcfBclInteropContractsTests
         protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
     }
 
-    private sealed class BinaryCapableXmlReaderAdapter(System.Xml.XmlReader inner) : CoreXmlReader
+    private class BinaryCapableXmlReaderAdapter(System.Xml.XmlReader inner) : CoreXmlReader
     {
         private readonly CoreXmlNameTable _nameTable = new System.Text.Xml.Internal.Reader.ReaderAtomTable();
         public int ReadElementBase64Calls { get; private set; }

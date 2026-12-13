@@ -1,0 +1,13 @@
+<res:AdhocQueryResponse xmlns:res="urn:oasis:names:tc:ebxml-regrep:xsd:query:3.0"
+  xmlns:objects="urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0"
+  xmlns:errors="urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0"
+  status="urn:ihe:iti:2007:ResponseStatusType:PartialSuccess">
+  <errors:RegistryErrorList highestSeverity="urn:oasis:names:tc:ebxml-regrep:ErrorSeverityType:Error">
+    <errors:RegistryError errorCode="XDSRegistryError" codeContext="Community 3 query failed &amp; was rolled back."
+      severity="urn:oasis:names:tc:ebxml-regrep:ErrorSeverityType:Error" location="urn:oid:2.16.840.1.113883.3.99999.3"/>
+  </errors:RegistryErrorList>
+  <objects:RegistryObjectList>
+    <objects:ObjectRef id="urn:uuid:20000001-1100-4000-8000-000000000001" home="urn:oid:2.16.840.1.113883.3.99999.1"/>
+    <objects:ObjectRef id="urn:uuid:20000002-1100-4000-8000-000000000002" home="urn:oid:2.16.840.1.113883.3.99999.2"/>
+  </objects:RegistryObjectList>
+</res:AdhocQueryResponse>
