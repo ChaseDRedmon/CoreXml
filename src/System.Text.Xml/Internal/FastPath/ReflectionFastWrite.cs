@@ -36,6 +36,9 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasCollections;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
+        internal readonly bool HasRequiredAttributes;
+        internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes;
+        internal readonly WeakReference<XmlSerializerOptions>? ContextOptions;
         internal readonly FastWriteAttr? TextProp;
         internal readonly FastWriteProp[] StringElements;
         internal readonly byte[] RootOpenTag;         // "<Root>" or "<Root xmlns=\"...\">"
@@ -57,6 +60,7 @@ internal static partial class ReflectionFastWrite
         internal FastWritePlan(
             Type type, string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
             bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasTextProp, bool allAutoProperties,
+            bool hasRequiredAttributes, XmlSerializerOptions options,
             FastWriteAttr? textProp, FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
             byte[][] literals, FastWritePlan?[] childPlans)
         {
@@ -71,6 +75,9 @@ internal static partial class ReflectionFastWrite
             HasCollections = hasCollections;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
+            HasRequiredAttributes = hasRequiredAttributes;
+            if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext)
+                ContextOptions = new WeakReference<XmlSerializerOptions>(options);
             TextProp = textProp;
             Attributes = attributes;
             Elements = elements;
@@ -97,9 +104,10 @@ internal static partial class ReflectionFastWrite
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
         internal AttributeWriter? WriteDirect { get; init; }
+        private readonly bool _isRequired;
         internal readonly byte[] Prefix; // " name=\""
 
-        internal FastWriteAttr(Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type propertyType, FastScalarKind scalar, bool isNullable, string name)
+        internal FastWriteAttr(Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type propertyType, FastScalarKind scalar, bool isNullable, string name, bool isRequired = false)
         {
             Name = name;
             Getter = getter;
@@ -108,7 +116,22 @@ internal static partial class ReflectionFastWrite
             PropertyType = propertyType;
             Scalar = scalar;
             IsNullableValueType = isNullable;
+            _isRequired = isRequired;
             Prefix = Encoding.UTF8.GetBytes(" " + name + "=\"");
+        }
+
+        internal object? GetAttributeValue(object instance, bool ignoreDefault)
+        {
+            object? value = Getter(instance);
+            if (value is null)
+            {
+                if (_isRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{Name}' is null.");
+                return null;
+            }
+            if (AutoProp is null && !ActualType.IsInstanceOfType(value))
+                ThrowHelper.ThrowValueNotAssignable(PropertyType);
+            return ignoreDefault && !_isRequired && !IsNullableValueType && IsDefaultScalar(Scalar, value)
+                ? null : value;
         }
     }
 
@@ -143,6 +166,11 @@ internal static partial class ReflectionFastWrite
         internal readonly string ItemNamespace;
         internal readonly byte[] ItemNsDecl;
         internal readonly int LiteralBase;          // Index into FastWritePlan.Literals for DynamicMethod
+
+        // Only exact List<T> guarantees that indexing or borrowing the backing
+        // span yields the same items as the non-generic IEnumerable contract.
+        internal bool IsDerivedList(object value) =>
+            Kind is FastPropKind.ScalarList or FastPropKind.NestedList && value.GetType() != MemberType;
 
         internal FastWriteProp(
             FastPropKind kind, FastScalarKind scalar, bool isNullable,
@@ -236,7 +264,8 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static bool TrySerializeToStream(Stream stream, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
+    internal static bool TrySerializeToStream(Stream stream, object? value, Type type, XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo, bool allowCollections = true)
     {
         // Only buffer into FastUtf8Buffer for exact BCL in-memory writable streams (MemoryStream, and
         // WritableMemoryStream on net11.0+) with pure compiler-generated auto-property getters, so custom
@@ -244,8 +273,11 @@ internal static partial class ReflectionFastWrite
         // contracts on the general CoreUtf8XmlWriter path.
         if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
             return false;
-        if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.AllAutoProperties)
+        if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return false;
+        // A List<T> property may hold a subclass whose enumerator cancels the
+        // operation. Let the async writer check its token between items.
+        if (!allowCollections && plan.HasCollections) return false;
         Span<byte> init = stackalloc byte[512];
         var sb = new FastUtf8Buffer(init);
         try
@@ -306,7 +338,7 @@ internal static partial class ReflectionFastWrite
     {
         if (maxBytes <= 0 || options.WriteIndented)
             return false;
-        if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.AllAutoProperties)
+        if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return false;
         if (!IsPlanWithinBudget(plan, value!, maxBytes))
             return false;
@@ -319,7 +351,7 @@ internal static partial class ReflectionFastWrite
     {
         if (maxBytes <= 0 || options.WriteIndented)
             return false;
-        if (!TryGetEligiblePlan(value, type, options, rootInfo: null, out FastWritePlan? plan) || !plan!.AllAutoProperties)
+        if (!TryGetEligiblePlan(value, type, options, rootInfo: null, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return false;
         int remaining = maxBytes;
         return EstimateWithinBudget(plan, value!, ref remaining);
@@ -431,6 +463,7 @@ internal static partial class ReflectionFastWrite
                 case FastPropKind.ScalarList:
                     if (p.Getter(instance) is ICollection scalarCol)
                     {
+                        if (p.IsDerivedList(scalarCol)) return false;
                         int count = scalarCol.Count;
                         if (count > 256) return false;
                         int itemOverhead = Math.Max(
@@ -474,6 +507,7 @@ internal static partial class ReflectionFastWrite
                 case FastPropKind.NestedList:
                     if (p.Getter(instance) is ICollection nestedCol)
                     {
+                        if (p.IsDerivedList(nestedCol)) return false;
                         int count = nestedCol.Count;
                         if (count > 256 || p.ChildPlan is null) return false;
                         int itemOverhead = Math.Max(
@@ -533,7 +567,19 @@ internal static partial class ReflectionFastWrite
     private static FastWritePlan? GetOrBuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type>? visiting)
     {
         object? cached = Volatile.Read(ref info.FastWritePlan);
-        if (cached is FastWritePlan existing) return existing;
+        if (cached is FastWritePlan existing)
+        {
+            // Two contexts can share the same root definition and map its children
+            // differently. Never inherit another context's nested member rules.
+            if (existing.ContextOptions is { } owner)
+            {
+                if (!owner.TryGetTarget(out var source) || !ReferenceEquals(source, options)) return null;
+            }
+            else if (existing.HasNestedChildren && options.TypeInfoResolver is XmlSerializerContext) return null;
+            if (existing.HasRequiredAttributes && options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
+                return null;
+            return existing;
+        }
         if (ReferenceEquals(cached, s_ineligibleSentinel)) return null;
 
         FastWritePlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>());
@@ -575,6 +621,7 @@ internal static partial class ReflectionFastWrite
             bool hasCollections = false;
             bool hasTextProp = false;
             bool allAutoProps = true;
+            bool hasRequiredAttributes = false;
             int requiredMaxDepth = 1;
             FastWriteAttr? textProp = null;
             var attrs = new List<FastWriteAttr>();
@@ -587,8 +634,14 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < props.Length; i++)
             {
                 XmlPropertyInfo p = props[i];
-                if (p.ShouldSerialize is not null || p.IsRequired || p.DefaultValueTest is not null || p.Converter is not null) return null;
+                if (p.ShouldSerialize is not null || p.DefaultValueTest is not null || p.Converter is not null) return null;
                 if (p.IgnoreCondition is not null) return null;
+                if (p.IsRequired)
+                {
+                    if (p.Kind != XmlMemberKind.Attribute || p.ClrProperty is null ||
+                        options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver)) return null;
+                    hasRequiredAttributes = true;
+                }
 
                 PropertyInfo? autoProp = RuntimeFeature.IsDynamicCodeSupported ? ResolveAutoProperty(type, p) : null;
                 if (autoProp is null) allAutoProps = false;
@@ -600,9 +653,9 @@ internal static partial class ReflectionFastWrite
                     valid4e &= attr4e;
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
-                    attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name)
+                    attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired)
                     {
-                        WriteDirect = RuntimeFeature.IsDynamicCodeSupported && p.PropertyType.IsValueType && !p.IsNullableValueType
+                        WriteDirect = !p.IsRequired && RuntimeFeature.IsDynamicCodeSupported && p.PropertyType.IsValueType && !p.IsNullableValueType
                             ? TryCreateAttributeWriter(type, p, autoProp)
                             : null
                     });
@@ -684,6 +737,7 @@ internal static partial class ReflectionFastWrite
                         hasCollections = true;
                         hasTextProp |= cp.HasTextProp;
                         allAutoProps &= cp.AllAutoProperties;
+                        hasRequiredAttributes |= cp.HasRequiredAttributes;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedArray, FastScalarKind.None, false,
@@ -735,6 +789,7 @@ internal static partial class ReflectionFastWrite
                         hasCollections = true;
                         hasTextProp |= cp.HasTextProp;
                         allAutoProps &= cp.AllAutoProperties;
+                        hasRequiredAttributes |= cp.HasRequiredAttributes;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedList, FastScalarKind.None, false,
@@ -763,6 +818,7 @@ internal static partial class ReflectionFastWrite
                     hasCollections |= cp.HasCollections;
                     hasTextProp |= cp.HasTextProp;
                     allAutoProps &= cp.AllAutoProperties;
+                    hasRequiredAttributes |= cp.HasRequiredAttributes;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                     var fp = new FastWriteProp(FastPropKind.NestedElement, FastScalarKind.None, false,
@@ -777,14 +833,32 @@ internal static partial class ReflectionFastWrite
             }
 
             if (textProp is not null && elems.Count > 0) return null;
+            // Custom getters can cancel or throw between attributes. Preserve the
+            // general writer's ordering and cancellation checks for those graphs.
+            if (hasRequiredAttributes && !allAutoProps) return null;
 
             return new FastWritePlan(type, rootName, rootNs, valid4e, requiredMaxDepth, hasNamespaces,
-                hasNestedChildren, hasCollections, hasTextProp, allAutoProps, textProp, attrs.ToArray(), elems.ToArray(),
+                hasNestedChildren, hasCollections, hasTextProp, allAutoProps, hasRequiredAttributes, options,
+                textProp, attrs.ToArray(), elems.ToArray(),
                 stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray());
         }
         finally
         {
             visiting.Remove(type);
+        }
+    }
+
+    // An explicit non-generic enumerator can yield values outside its declared T.
+    private static void ValidateListItem(Type itemType, object? value)
+    {
+        if (value is null)
+        {
+            if (itemType.IsValueType && Nullable.GetUnderlyingType(itemType) is null)
+                ThrowHelper.ThrowInvalidOperationException($"Null cannot represent '{itemType}'.");
+        }
+        else if (!itemType.IsInstanceOfType(value))
+        {
+            ThrowHelper.ThrowValueNotAssignable(itemType, nameof(value));
         }
     }
 
