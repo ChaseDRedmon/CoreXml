@@ -76,7 +76,7 @@ internal static class AspNetCoreBenchmarks
         }
     }
 
-    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync()
+    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync(BenchmarkMetrics metrics)
     {
         var results = new List<E2eBenchmarkRow>();
         byte[] flatPayload = XmlSerializer.SerializeToUtf8Bytes(E2eFixtures.Flat, E2eXmlContext.Default);
@@ -92,48 +92,48 @@ internal static class AspNetCoreBenchmarks
             using HttpClient client = CreateClient(app.Urls.Single());
 
             // 1. Small flat RPC POST (c=1 and c=4)
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "flat", "POST", mode, concurrency: 1, flatPayload.Length,
                 warmupCount: 300, measureCount: 2_000,
                 () => SendPostDrainAsync(client, "api/flat", flatPayload)).ConfigureAwait(false));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "flat", "POST", mode, concurrency: 4, flatPayload.Length,
                 warmupCount: 400, measureCount: 4_000,
                 () => SendPostDrainAsync(client, "api/flat", flatPayload)).ConfigureAwait(false));
 
             // 2. Medium nested DTO: Order(10) POST + GET
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-10", "POST", mode, concurrency: 1, order10Payload.Length,
                 warmupCount: 200, measureCount: 1_500,
                 () => SendPostDrainAsync(client, "api/order", order10Payload)).ConfigureAwait(false));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-10", "GET", mode, concurrency: 1, 0,
                 warmupCount: 200, measureCount: 1_500,
                 () => SendGetDrainAsync(client, "api/order/10")).ConfigureAwait(false));
 
             // 3. Medium nested DTO: Order(256) POST + GET
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-256", "POST", mode, concurrency: 1, order256Payload.Length,
                 warmupCount: 100, measureCount: 600,
                 () => SendPostDrainAsync(client, "api/order", order256Payload)).ConfigureAwait(false));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-256", "GET", mode, concurrency: 1, 0,
                 warmupCount: 100, measureCount: 600,
                 () => SendGetDrainAsync(client, "api/order/256")).ConfigureAwait(false));
 
             // 4. Large streaming 1 MiB POST + GET (with separate isolated peak RSS per operation)
             long rss1MbPost = await BenchmarkMetrics.MeasureIsolatedPeakRssKiBAsync("aspnetcore", mode, "1mb", "POST").ConfigureAwait(false);
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-1mb", "POST", mode, concurrency: 1, order1MbPayload.Length,
                 warmupCount: 5, measureCount: 30,
                 () => SendPostDrainAsync(client, "api/order", order1MbPayload),
                 isolatedPeakRssKiB: rss1MbPost).ConfigureAwait(false));
 
             long rss1MbGet = await BenchmarkMetrics.MeasureIsolatedPeakRssKiBAsync("aspnetcore", mode, "1mb", "GET").ConfigureAwait(false);
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-1mb", "GET", mode, concurrency: 1, 0,
                 warmupCount: 5, measureCount: 30,
                 () => SendGetDrainAsync(client, "api/order/1mb"),
@@ -141,14 +141,14 @@ internal static class AspNetCoreBenchmarks
 
             // 5. Large streaming 10 MiB GET + POST (with separate isolated peak RSS per operation)
             long rss10MbGet = await BenchmarkMetrics.MeasureIsolatedPeakRssKiBAsync("aspnetcore", mode, "10mb", "GET").ConfigureAwait(false);
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-10mb", "GET", mode, concurrency: 1, 0,
                 warmupCount: 2, measureCount: 10,
                 () => SendGetDrainAsync(client, "api/order/10mb"),
                 isolatedPeakRssKiB: rss10MbGet).ConfigureAwait(false));
 
             long rss10MbPost = await BenchmarkMetrics.MeasureIsolatedPeakRssKiBAsync("aspnetcore", mode, "10mb", "POST").ConfigureAwait(false);
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "aspnetcore", "order-10mb", "POST", mode, concurrency: 1, order10MbPayload.Length,
                 warmupCount: 1, measureCount: 5,
                 () => SendPostDrainAsync(client, "api/order", order10MbPayload),

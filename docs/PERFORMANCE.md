@@ -15,6 +15,44 @@ The fresh measurements cover the product before #584, the merged #587 baseline a
 
 The current [steady-state suite](evidence/p7-p12/pre-to-post.csv) has 367 paired .NET 10 cases and uses a longer warmup. For the historical comparison we also ran [16 unchanged DefaultJob cases](evidence/p7-p12/default-comparison.csv). Timing flags, early failure behavior and allocations that still grow with document size are described in the [results](evidence/p7-p12/README.md). These measurements use local source builds. The verified tree and the list of proposed changes are part of the evidence.
 
+## Checking HTTP warmup sensitivity
+
+The ASP.NET Core, CoreWCF and healthcare loopback benchmarks normally warm
+up each row with a fixed number of requests. For a second run, use
+`--min-warmup-ms` with a positive whole number of milliseconds. The
+driver then requires **both** the usual number of warmup requests and
+the elapsed warmup time. For example, the following commands exercise
+the same SOAP operations in two fresh processes.
+
+```bash
+bench=benchmarks/System.Text.Xml.IntegrationBenchmarks
+dotnet build "$bench" -c Release -p:EnableNet11Benchmarks=true
+app=$bench/bin/Release/net11.0/System.Text.Xml.IntegrationBenchmarks.dll
+dotnet "$app" --run-all --suite corewcf --csv corewcf-default.csv
+dotnet "$app" --run-all --suite corewcf --min-warmup-ms 2000 --csv corewcf-extended.csv
+```
+
+Use fresh CSV paths. Run the two settings in both orders. For .NET 10,
+build without `EnableNet11Benchmarks` and use `net10.0` in the path.
+The default schema is unchanged. The extended CSV appends
+`min_warmup_ms`, `warmup_requests` and `warmup_elapsed_ms`. These values
+describe the entire row across all workers. The measured count stays
+in `requests`. All warmup calls finish before the GC and measurement
+boundary. Dedicated RSS child processes still use the original peak
+memory probe.
+
+A two-second minimum means at least 228 seconds of total warmup across
+the 114 rows of `--suite all`. Compare allocation per request, throughput and
+tail latency separately. A longer warmup can change tiered compilation,
+connection reuse and scheduling. No fixed duration guarantees stable
+results. Verification alone, the Zstandard directory suite and the
+separate FHIR transcoding driver have their own protocols and reject
+this option.
+
+After a Release build, run `python3 -I -B "$bench/verify_cli.py" --framework net11.0 --check-warmup`
+to check argument handling, the original CSV, both warmup minima and
+concurrency one and four. Use `--framework net10.0` for the .NET 10 build.
+
 ## Interpreting FHIR client results
 
 The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.

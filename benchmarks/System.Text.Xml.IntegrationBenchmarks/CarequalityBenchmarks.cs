@@ -241,7 +241,7 @@ internal static class CarequalityBenchmarks
         }
     }
 
-    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync()
+    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync(BenchmarkMetrics metrics)
     {
         var results = new List<E2eBenchmarkRow>();
         byte[] ccda30k = XmlSerializer.SerializeToUtf8Bytes(CarequalitySyntheticFixtures.CreateCcdaDocument(10), CarequalityXmlContext.Default);
@@ -256,13 +256,13 @@ internal static class CarequalityBenchmarks
             await using WebApplication app = await StartAspNetHostAsync(mode).ConfigureAwait(false);
             using HttpClient http = CreateHttpClient(app.Urls.Single());
 
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-aspnetcore", "ccda-30k", "POST", mode, 1, ccda30k.Length, 40, 200,
+            results.Add(await metrics.MeasureAsync("cq-aspnetcore", "ccda-30k", "POST", mode, 1, ccda30k.Length, 40, 200,
                 () => SendRawPostDrainAsync(http, "carequality/ccda", ccda30k)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-aspnetcore", "ccda-250k", "POST", mode, 1, ccda250k.Length, 15, 60,
+            results.Add(await metrics.MeasureAsync("cq-aspnetcore", "ccda-250k", "POST", mode, 1, ccda250k.Length, 15, 60,
                 () => SendRawPostDrainAsync(http, "carequality/ccda", ccda250k)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-aspnetcore", "ccda-1.5mb", "POST", mode, 1, ccda1500k.Length, 5, 15,
+            results.Add(await metrics.MeasureAsync("cq-aspnetcore", "ccda-1.5mb", "POST", mode, 1, ccda1500k.Length, 5, 15,
                 () => SendRawPostDrainAsync(http, "carequality/ccda", ccda1500k)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-aspnetcore", "iti39-unwrap-ccda250k", "POST", mode, 1, iti39Ccda250k.Length, 15, 50,
+            results.Add(await metrics.MeasureAsync("cq-aspnetcore", "iti39-unwrap-ccda250k", "POST", mode, 1, iti39Ccda250k.Length, 15, 50,
                 () => SendRawPostDrainAsync(http, $"carequality/unwrap-iti39/{mode}", iti39Ccda250k)).ConfigureAwait(false));
         }
 
@@ -285,11 +285,11 @@ internal static class CarequalityBenchmarks
             byte[] s38 = BuildSoap12Envelope(TefcaNamespaces.Iti38Action, toUrl, wsseHeader, iti38Body);
             byte[] s39 = BuildSoap12Envelope(TefcaNamespaces.Iti39Action, toUrl, wsseHeader, iti39Body);
 
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-corewcf", "xua-iti55", "SOAP12", mode, 1, s55.Length, 80, 300,
+            results.Add(await metrics.MeasureAsync("cq-corewcf", "xua-iti55", "SOAP12", mode, 1, s55.Length, 80, 300,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti55Action, s55)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-corewcf", "xua-iti38-50", "SOAP12", mode, 1, s38.Length, 40, 150,
+            results.Add(await metrics.MeasureAsync("cq-corewcf", "xua-iti38-50", "SOAP12", mode, 1, s38.Length, 40, 150,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti38Action, s38)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("cq-corewcf", "xua-iti39-ccda250k", "SOAP12", mode, 1, s39.Length, 25, 100,
+            results.Add(await metrics.MeasureAsync("cq-corewcf", "xua-iti39-ccda250k", "SOAP12", mode, 1, s39.Length, 25, 100,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti39Action, s39)).ConfigureAwait(false));
         }
 

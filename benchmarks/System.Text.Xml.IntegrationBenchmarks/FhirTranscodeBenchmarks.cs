@@ -52,6 +52,7 @@ internal static class FhirTranscodeBenchmarks
             Timeout = TimeSpan.FromSeconds(30),
         };
 
+        var metrics = new BenchmarkMetrics();
         var results = new List<(int Trial, E2eBenchmarkRow Row)>();
         foreach (int count in new[] { 50, 500 })
         {
@@ -86,7 +87,7 @@ internal static class FhirTranscodeBenchmarks
                         // In five fresh processes, 60 warmups left the first
                         // 50-entry trial well below subsequent throughput.
                         // Give both paths time to tier before each window.
-                        E2eBenchmarkRow row = await BenchmarkMetrics.MeasureAsync(
+                        E2eBenchmarkRow row = await metrics.MeasureAsync(
                             "fhir-transcode", $"bundle-{count}", operation, mode, 1, input.Length,
                             count == 50 ? 1_250 : 256, count == 50 ? 3_000 : 512,
                             () => ExchangeAsync(client, mode, input, fromXml, wire[mode])).ConfigureAwait(false);
