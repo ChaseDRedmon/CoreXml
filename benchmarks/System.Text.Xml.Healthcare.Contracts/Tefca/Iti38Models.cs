@@ -1,6 +1,7 @@
 using System.Text.Xml.Serialization;
 using BclXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
+using BclXmlText = System.Xml.Serialization.XmlTextAttribute;
 using BclXmlRoot = System.Xml.Serialization.XmlRootAttribute;
 
 namespace System.Text.Xml.Healthcare.Contracts.Tefca;
@@ -13,6 +14,24 @@ namespace System.Text.Xml.Healthcare.Contracts.Tefca;
 [XmlRoot("AdhocQueryRequest", Namespace = TefcaNamespaces.EbXmlQuery)]
 public sealed class Iti38AdhocQueryRequest
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set; }
+
+    // Preserve optional XML Schema integer lexemes without adding attributes when omitted.
+    [BclXmlAttribute("startIndex")]
+    [XmlAttribute("startIndex")]
+    public string? StartIndex { get; set; }
+
+    [BclXmlAttribute("maxResults")]
+    [XmlAttribute("maxResults")]
+    public string? MaxResults { get; set; }
+
+    [BclXmlElement("RequestSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlElement("RequestSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public EbXmlSlotList? RequestSlotList { get; set; }
+
     [BclXmlElement("ResponseOption", Namespace = TefcaNamespaces.EbXmlQuery)]
     [XmlElement("ResponseOption", Namespace = TefcaNamespaces.EbXmlQuery)]
     public EbXmlResponseOption? ResponseOption { get; set; }
@@ -30,12 +49,30 @@ public sealed class Iti38AdhocQueryRequest
 [XmlRoot("AdhocQueryResponse", Namespace = TefcaNamespaces.EbXmlQuery)]
 public sealed class Iti38AdhocQueryResponse
 {
+    [BclXmlAttribute("requestId")]
+    [XmlAttribute("requestId")]
+    public string? RequestId { get; set; }
+
+    [BclXmlAttribute("startIndex")]
+    [XmlAttribute("startIndex")]
+    public string? StartIndex { get; set; }
+
+    [BclXmlAttribute("totalResultCount")]
+    [XmlAttribute("totalResultCount")]
+    public string? TotalResultCount { get; set; }
+
     [BclXmlAttribute("status")]
     [XmlAttribute("status")]
     public string Status { get; set; } = "urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success";
 
+    [BclXmlElement("ResponseSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlElement("ResponseSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public EbXmlSlotList? ResponseSlotList { get; set; }
+
     [BclXmlElement("RegistryErrorList", Namespace = TefcaNamespaces.EbXmlRs)]
     [XmlElement("RegistryErrorList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlRegistryErrorList? RegistryErrorList { get; set; }
 
     [BclXmlElement("RegistryObjectList", Namespace = TefcaNamespaces.EbXmlRim)]
@@ -69,6 +106,13 @@ public sealed class EbXmlAdhocQuery
     public List<EbXmlSlot>? Slots { get; set; }
 }
 
+public sealed class EbXmlSlotList
+{
+    [BclXmlElement("Slot", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlElement("Slot", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
+    public List<EbXmlSlot>? Slots { get; set; }
+}
+
 public sealed class EbXmlSlot
 {
     [BclXmlAttribute("name")]
@@ -89,6 +133,10 @@ public sealed class EbXmlValueList
 
 public sealed class EbXmlRegistryObjectList
 {
+    [BclXmlElement("ObjectRef", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlElement("ObjectRef", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
+    public List<EbXmlObjectRef>? ObjectRefs { get; set; }
+
     [BclXmlElement("ExtrinsicObject", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("ExtrinsicObject", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
     public List<EbXmlExtrinsicObject>? ExtrinsicObjects { get; set; }
@@ -100,6 +148,27 @@ public sealed class EbXmlRegistryObjectList
     [BclXmlElement("Association", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Association", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
     public List<EbXmlAssociation>? Associations { get; set; }
+
+    [BclXmlElement("Classification", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlElement("Classification", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
+    public List<EbXmlClassification>? Classifications { get; set; }
+
+    [BclXmlElement("ExternalIdentifier", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlElement("ExternalIdentifier", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
+    public List<EbXmlExternalIdentifier>? ExternalIdentifiers { get; set; }
+}
+
+/// <summary>A registry object identity and its optional origin on the XML wire.</summary>
+/// <remarks>ITI-38 gateway policy checks for a missing home after binding.</remarks>
+public sealed class EbXmlObjectRef
+{
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string Id { get; set; } = "";
+
+    [BclXmlAttribute("home")]
+    [XmlAttribute("home")]
+    public string? Home { get; set; }
 }
 
 public sealed class EbXmlExtrinsicObject
@@ -130,10 +199,12 @@ public sealed class EbXmlExtrinsicObject
 
     [BclXmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlInternationalString? Name { get; set; }
 
     [BclXmlElement("Description", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Description", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlInternationalString? Description { get; set; }
 
     [BclXmlElement("Classification", Namespace = TefcaNamespaces.EbXmlRim)]
@@ -151,13 +222,27 @@ public sealed class EbXmlRegistryPackage
     [XmlAttribute("id")]
     public string Id { get; set; } = "";
 
+    [BclXmlAttribute("status")]
+    [XmlAttribute("status")]
+    public string? Status { get; set; }
+
+    [BclXmlAttribute("objectType")]
+    [XmlAttribute("objectType")]
+    public string? ObjectType { get; set; }
+
     [BclXmlElement("Slot", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Slot", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
     public List<EbXmlSlot>? Slots { get; set; }
 
     [BclXmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlInternationalString? Name { get; set; }
+
+    [BclXmlElement("Description", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlElement("Description", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public EbXmlInternationalString? Description { get; set; }
 
     [BclXmlElement("Classification", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Classification", Namespace = TefcaNamespaces.EbXmlRim, IsUnwrapped = true)]
@@ -207,17 +292,29 @@ public sealed class EbXmlLocalizedString
     [BclXmlAttribute("charset")]
     [XmlAttribute("charset")]
     public string? Charset { get; set; }
+
+    [BclXmlAttribute("lang", Namespace = "http://www.w3.org/XML/1998/namespace")]
+    [XmlAttribute("lang", Namespace = "http://www.w3.org/XML/1998/namespace")]
+    public string? Language { get; set; }
 }
 
 public sealed class EbXmlClassification
 {
+    [BclXmlAttribute("objectType")]
+    [XmlAttribute("objectType")]
+    public string? ObjectType { get; set; }
+
     [BclXmlAttribute("id")]
     [XmlAttribute("id")]
     public string Id { get; set; } = "";
 
     [BclXmlAttribute("classificationScheme")]
     [XmlAttribute("classificationScheme")]
-    public string ClassificationScheme { get; set; } = "";
+    public string? ClassificationScheme { get; set; }
+
+    [BclXmlAttribute("classificationNode")]
+    [XmlAttribute("classificationNode")]
+    public string? ClassificationNode { get; set; }
 
     [BclXmlAttribute("classifiedObject")]
     [XmlAttribute("classifiedObject")]
@@ -233,11 +330,16 @@ public sealed class EbXmlClassification
 
     [BclXmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlInternationalString? Name { get; set; }
 }
 
 public sealed class EbXmlExternalIdentifier
 {
+    [BclXmlAttribute("objectType")]
+    [XmlAttribute("objectType")]
+    public string? ObjectType { get; set; }
+
     [BclXmlAttribute("id")]
     [XmlAttribute("id")]
     public string Id { get; set; } = "";
@@ -256,6 +358,7 @@ public sealed class EbXmlExternalIdentifier
 
     [BclXmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("Name", Namespace = TefcaNamespaces.EbXmlRim)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlInternationalString? Name { get; set; }
 }
 
@@ -263,7 +366,7 @@ public sealed class EbXmlRegistryErrorList
 {
     [BclXmlAttribute("highestSeverity")]
     [XmlAttribute("highestSeverity")]
-    public string HighestSeverity { get; set; } = "urn:oasis:names:tc:ebxml-regrep:ErrorSeverityType:Error";
+    public string? HighestSeverity { get; set; }
 
     [BclXmlElement("RegistryError", Namespace = TefcaNamespaces.EbXmlRs)]
     [XmlElement("RegistryError", Namespace = TefcaNamespaces.EbXmlRs, IsUnwrapped = true)]
@@ -278,7 +381,8 @@ public sealed class EbXmlRegistryError
 
     [BclXmlAttribute("codeContext")]
     [XmlAttribute("codeContext")]
-    public string CodeContext { get; set; } = "";
+    [XmlRequired]
+    public string CodeContext { get; set; } = null!;
 
     [BclXmlAttribute("severity")]
     [XmlAttribute("severity")]
@@ -287,4 +391,8 @@ public sealed class EbXmlRegistryError
     [BclXmlAttribute("location")]
     [XmlAttribute("location")]
     public string? Location { get; set; }
+
+    [BclXmlText]
+    [XmlText]
+    public string Text { get; set; } = "";
 }

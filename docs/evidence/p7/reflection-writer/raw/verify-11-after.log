@@ -1,5 +1,0 @@
-[e2e-verify] Sequoia FHIR R4 Directory: verifying GET/POST application/fhir+xml (50/500/5000 entries) & HttpClient sync...
-  [PASS] fhir-directory/native: get-50 (134,479 B), get-500 (1,342,304 B), get-5000 (13,442,614 B), post-500 (1,342,304 B), client-sync-50 OK
-  [PASS] fhir-directory/stx-reflection: get-50 (134,380 B), get-500 (1,342,205 B), get-5000 (13,442,515 B), post-500 (1,342,205 B), client-sync-50 OK
-  [PASS] fhir-directory/stx-sourcegen: get-50 (134,380 B), get-500 (1,342,205 B), get-5000 (13,442,515 B), post-500 (1,342,205 B), client-sync-50 OK
-[e2e-verify] ALL PASSED in 2.98s.

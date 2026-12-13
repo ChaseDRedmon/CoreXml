@@ -1,0 +1,316 @@
+using System.Buffers;
+using System.Text.Unicode;
+using System.Text.Xml.Internal;
+
+namespace System.Text.Xml;
+
+public static partial class XmlSerializer
+{
+    private sealed partial class StreamingDeserializer
+    {
+        // A token with an immediately following close tag is the final string.
+        // Size it over validated text, then decode into that one allocation.
+        // Interrupted text still uses pages until the containing frame ends.
+        private string? ReadTextBlocks(ref Utf8XmlReader reader, bool complete, bool base64)
+        {
+            var sequence = reader.ValueSequence;
+            long size = reader.HasValueSequence ? sequence.Length : reader.ValueSpan.Length;
+            int capacity = reader.ValueIsEscaped ? (int)Math.Min(size, 2048) : 4;
+            Span<byte> scratch = stackalloc byte[capacity];
+            Span<byte> output = reader.ValueIsEscaped ? stackalloc byte[capacity] : default;
+            var blocks = new TextBlocks(sequence, reader.HasValueSequence ? default : reader.ValueSpan,
+                reader.TokenType, scratch, output);
+            if (complete)
+            {
+                int length = reader.ValueIsEscaped
+                    ? blocks.CountChars()
+                    : checked((int)CountUtf16CharsInUtf8(sequence));
+                return string.Create(length, blocks, static (destination, input) =>
+                {
+                    while (input.TryRead(out var bytes))
+                    {
+                        OperationStatus status = Utf8.ToUtf16(bytes, destination, out _, out int written,
+                            replaceInvalidSequences: false);
+                        if (status != OperationStatus.Done) ThrowHelper.ThrowFormatException("Invalid XML text.");
+                        destination = destination[written..];
+                    }
+                    if (!destination.IsEmpty) ThrowHelper.ThrowFormatException("Incorrect XML text length.");
+                });
+            }
+
+            while (blocks.TryRead(out var block))
+            {
+                if (base64) _base64.AppendUtf8(block);
+                else _textBuffer.AppendUtf8(block);
+            }
+            return null;
+        }
+
+        private ref struct TextBlocks
+        {
+            private SequenceReader<byte> _cursor;
+            private ReadOnlySpan<byte> _span;
+            private readonly XmlTokenType _type;
+            private readonly Span<byte> _scratch;
+            private readonly Span<byte> _output;
+
+            public TextBlocks(ReadOnlySequence<byte> sequence, ReadOnlySpan<byte> span, XmlTokenType type,
+                Span<byte> scratch, Span<byte> output)
+            {
+                _cursor = new SequenceReader<byte>(sequence);
+                _span = span;
+                _type = type;
+                _scratch = scratch;
+                _output = output;
+            }
+
+            public readonly int CountChars()
+            {
+                var copy = this;
+                int count = 0;
+                while (copy.TryRead(out var bytes))
+                    count = checked(count + (int)CountUtf16CharsInUtf8(bytes));
+                return count;
+            }
+
+            public bool TryRead(out ReadOnlySpan<byte> bytes)
+            {
+                if (_cursor.End && _span.IsEmpty)
+                {
+                    bytes = default;
+                    return false;
+                }
+                bytes = _output.IsEmpty ? ReadPlain() : ReadNormalized();
+                return true;
+            }
+
+            // At most one scalar straddles the end of a segment. Its trailing
+            // bytes may each reside in a different segment.
+            private ReadOnlySpan<byte> ReadPlain()
+            {
+                ReadOnlySpan<byte> span = _cursor.UnreadSpan;
+                int used = span.Length;
+                if (span[^1] >= 0x80 && Rune.DecodeLastFromUtf8(span, out _, out _) != OperationStatus.Done)
+                {
+                    used = LastScalarStart(span);
+                    if (used == 0)
+                    {
+                        Span<byte> prefix = _scratch[..(int)Math.Min(_cursor.Remaining, 4)];
+                        if (!_cursor.TryCopyTo(prefix))
+                            ThrowHelper.ThrowFormatException("Invalid XML text.");
+                        if (Rune.DecodeFromUtf8(prefix, out _, out used) != OperationStatus.Done)
+                            ThrowHelper.ThrowFormatException("Invalid XML text.");
+                        span = prefix;
+                    }
+                }
+                _cursor.Advance(used);
+                return span[..used];
+            }
+
+            // The reader caps entity bodies at 64 bytes. A full 2 KiB block
+            // always has a non-empty prefix ending before any split reference,
+            // CRLF or scalar. CDATA does not expand references.
+            private ReadOnlySpan<byte> ReadNormalized()
+            {
+                bool segmented = !_cursor.End;
+                long remaining = segmented ? _cursor.Remaining : _span.Length;
+                int count = (int)Math.Min(remaining, _output.Length);
+                ReadOnlySpan<byte> raw;
+                if (segmented && _cursor.UnreadSpan.Length < count)
+                {
+                    if (!_cursor.TryCopyTo(_scratch[..count]))
+                        ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    raw = _scratch[..count];
+                }
+                else raw = (segmented ? _cursor.UnreadSpan : _span)[..count];
+
+                if (count < remaining)
+                {
+                    if (raw[^1] == (byte)'\r') count--;
+                    else if (raw[^1] >= 0x80) count = LastScalarStart(raw);
+                    else if (_type == XmlTokenType.Text)
+                    {
+                        int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
+                        if (marker >= 0 && raw[marker] == (byte)'&') count = marker;
+                    }
+                    if (count == 0) ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    raw = raw[..count];
+                }
+
+                if (segmented) _cursor.Advance(count);
+                else _span = _span[count..];
+                if (!raw.ContainsAny((byte)'\r', (byte)'&')) return raw;
+                int written = Utf8XmlReader.UnescapeToUtf8(raw, _type, _output);
+                return _output[..written];
+            }
+
+            private static int LastScalarStart(ReadOnlySpan<byte> span)
+            {
+                int start = span.Length - 1;
+                while (start > 0 && (span[start] & 0xC0) == 0x80) start--;
+                return start;
+            }
+        }
+
+        // Text may cross pipe reads, entity and CDATA boundaries, or nested
+        // object frames. Store only unfinished values. A frame owns the suffix
+        // starting at its TextStart, and releases it when its element closes.
+        private struct FrameTextBuffer : IDisposable
+        {
+            private const int FirstSize = 4096;
+            private const int PageSize = 32768;
+            private char[]? _first;
+            private Array[]? _pages;
+            private int _count;
+            public int Length { get; private set; }
+
+            public void AppendUtf8(ReadOnlySpan<byte> bytes)
+            {
+                while (!bytes.IsEmpty)
+                {
+                    if (Length >= FirstSize)
+                    {
+                        int copied = AppendAscii(bytes);
+                        if (copied != 0)
+                        {
+                            bytes = bytes[copied..];
+                            continue;
+                        }
+                    }
+                    Span<char> target = Tail();
+                    OperationStatus status = Utf8.ToUtf16(bytes, target, out int used, out int written, replaceInvalidSequences: false);
+                    if (status is not (OperationStatus.Done or OperationStatus.DestinationTooSmall))
+                        ThrowHelper.ThrowFormatException("Invalid UTF-8 in XML text.");
+                    if (used == 0)
+                    {
+                        // A supplementary character won't fit in one UTF-16 slot.
+                        if (Rune.DecodeFromUtf8(bytes, out var rune, out used) != OperationStatus.Done || target.Length != 1)
+                            ThrowHelper.ThrowFormatException("Invalid UTF-8 in XML text.");
+                        AppendPair(rune);
+                    }
+                    else Length = checked(Length + written);
+                    bytes = bytes[used..];
+                }
+            }
+
+            private void AppendPair(Rune rune)
+            {
+                Span<char> pair = stackalloc char[2];
+                if (rune.EncodeToUtf16(pair) != 2) ThrowHelper.ThrowFormatException("Invalid UTF-8 in XML text.");
+                Tail()[0] = pair[0];
+                Length = checked(Length + 1);
+                Tail()[0] = pair[1];
+                Length = checked(Length + 1);
+            }
+
+            // Keep an interrupted ASCII page in bytes. Promote only when a
+            // later chunk introduces a non-ASCII scalar into the same page.
+            private int AppendAscii(ReadOnlySpan<byte> bytes)
+            {
+                int page = (Length - FirstSize) / PageSize;
+                if (page < _count && _pages![page] is char[]) return 0;
+                int offset = (Length - FirstSize) % PageSize;
+                int count = Math.Min(bytes.Length, PageSize - offset);
+                if (!Ascii.IsValid(bytes[..count])) return 0;
+                if (page == _count)
+                {
+                    EnsureDirectory();
+                    _pages![page] = ArrayPool<byte>.Shared.Rent(PageSize);
+                    _count++;
+                }
+                bytes[..count].CopyTo(((byte[])_pages![page]).AsSpan(offset));
+                Length = checked(Length + count);
+                return count;
+            }
+
+            private void EnsureDirectory()
+            {
+                if (_pages is not null && _count < _pages.Length) return;
+                Array[] next = ArrayPool<Array>.Shared.Rent(Math.Max(4, _count * 2));
+                if (_pages is not null)
+                {
+                    _pages.AsSpan(0, _count).CopyTo(next);
+                    ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
+                }
+                _pages = next;
+            }
+
+            private Span<char> Tail()
+            {
+                if (Length < FirstSize)
+                {
+                    _first ??= ArrayPool<char>.Shared.Rent(FirstSize);
+                    return _first.AsSpan(Length, FirstSize - Length);
+                }
+
+                int page = (Length - FirstSize) / PageSize;
+                int offset = (Length - FirstSize) % PageSize;
+                if (page == _count)
+                {
+                    EnsureDirectory();
+                    _pages![page] = ArrayPool<char>.Shared.Rent(PageSize);
+                    _count++;
+                }
+                else if (_pages![page] is byte[] ascii)
+                {
+                    char[] chars = ArrayPool<char>.Shared.Rent(PageSize);
+                    _pages[page] = chars;
+                    try { Widen(ascii.AsSpan(0, offset), chars); }
+                    finally { ArrayPool<byte>.Shared.Return(ascii, clearArray: true); }
+                }
+                return ((char[])_pages![page]).AsSpan(offset, PageSize - offset);
+            }
+
+            private static void Widen(ReadOnlySpan<byte> ascii, Span<char> target)
+            {
+                if (Ascii.ToUtf16(ascii, target, out _) != OperationStatus.Done)
+                    ThrowHelper.ThrowFormatException("Invalid ASCII in XML text.");
+            }
+
+            internal string Extract(int start)
+            {
+                if (start == Length) return string.Empty;
+                string value = string.Create(Length - start, (Buffer: this, Start: start), static (output, state) =>
+                {
+                    int pos = state.Start;
+                    while (!output.IsEmpty)
+                    {
+                        Array page = pos < FirstSize
+                            ? state.Buffer._first!
+                            : state.Buffer._pages![(pos - FirstSize) / PageSize];
+                        int offset = pos < FirstSize ? pos : (pos - FirstSize) % PageSize;
+                        int copy = Math.Min((pos < FirstSize ? FirstSize : PageSize) - offset, output.Length);
+                        if (page is byte[] ascii) Widen(ascii.AsSpan(offset, copy), output);
+                        else ((char[])page).AsSpan(offset, copy).CopyTo(output);
+                        output = output[copy..];
+                        pos += copy;
+                    }
+                });
+                Length = start;
+                // Keep only the small scratch page for the next value.
+                int keep = start <= FirstSize ? 0 : 1 + (start - FirstSize - 1) / PageSize;
+                ReturnPages(keep);
+                return value;
+            }
+
+            private void ReturnPages(int keep)
+            {
+                while (_count > keep)
+                {
+                    Array page = _pages![--_count];
+                    _pages[_count] = null!;
+                    if (page is byte[] ascii) ArrayPool<byte>.Shared.Return(ascii, clearArray: true);
+                    else ArrayPool<char>.Shared.Return((char[])page, clearArray: true);
+                }
+            }
+
+            public void Dispose()
+            {
+                ReturnPages(0);
+                if (_pages is not null) ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
+                if (_first is not null) ArrayPool<char>.Shared.Return(_first, clearArray: true);
+                this = default;
+            }
+        }
+    }
+}

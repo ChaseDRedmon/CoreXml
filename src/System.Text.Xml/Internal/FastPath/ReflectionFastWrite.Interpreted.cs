@@ -419,6 +419,11 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < attrs.Length; i++)
         {
             FastWriteAttr a = attrs[i];
+            if (a.WriteDirect is { } direct)
+            {
+                direct(value, a.Prefix, ref sb, ignoreDefault);
+                continue;
+            }
             object? val = a.GetAttributeValue(value, ignoreDefault);
             if (val is null) continue;
             sb.WriteBytes(a.Prefix);

@@ -3,6 +3,7 @@
 This is a synthetic, synchronous XCPD profile for #619. The historical ITI-55
 benchmark retains its narrower DTOs and generated UTF-8 fast-path assertions.
 Use the new `XcpdRequest`, `XcpdResponse` and `XcpdFixtures` for these wire cases.
+For the optional synthetic WS-Security header and SAML subject checks, see the [XUA wire cases](../xua/README.md).
 
 ## What the exchange establishes
 
@@ -48,8 +49,8 @@ runs `xmllint --nonet` against its message schema. This checks structure
 and datatypes. Profile-specific assertions are in `XcpdContractTests`.
 
 The [pinned IHE inputs](https://github.com/IHE/ITI-Info/tree/adeba8ef11df9b59cd1def7aece4538b6b17eadc)
-include the responding WSDL and 58 schema files. [Debug](data/validated-Debug.txt)
-and [Release](data/validated-Release.txt) record 96 successful body and action checks
+include the responding WSDL and 58 schema files. Debug and Release runs
+recorded 96 successful body and action checks
 on .NET 10.0.8 and 11.0.1 with libxml2 2.15.4. Ports and message IDs vary.
 Use only trusted local test data. From this folder with a new external path,
 run the following commands on Linux with Python 3.10+, Git, the SDK and xmllint.
@@ -66,38 +67,3 @@ for cfg in Release Debug; do
     python3 -I -B verify.py "$run/ihe" "$run/wire/$cfg"/*
 done
 ~~~
-
-## End-to-end measurements
-
-Median allocated bytes per exchange and requests/s across three fresh processes
-at `f50b11c`. These include the in-process client and Kestrel/CoreWCF pipeline.
-
-|Runtime|Outcome|Stock B / req/s|Reflection B / req/s|Generated B / req/s|
-|---|---|---:|---:|---:|
-|10.0.8|Match|54,063 / 2,631|60,987 / 1,546|61,153 / 1,581|
-|10.0.8|No match|47,615 / 2,389|53,259 / 1,432|53,246 / 1,490|
-|10.0.8|Unknown community|49,820 / 2,345|55,700 / 1,555|56,225 / 1,510|
-|10.0.8|Busy|49,326 / 2,512|55,270 / 1,753|55,469 / 1,638|
-|11.0.1|Match|54,248 / 2,427|61,020 / 1,460|60,968 / 1,549|
-|11.0.1|No match|47,712 / 2,003|53,198 / 1,212|53,173 / 1,236|
-|11.0.1|Unknown community|49,500 / 1,910|55,626 / 1,292|55,600 / 1,332|
-|11.0.1|Busy|49,204 / 2,044|55,282 / 1,496|55,295 / 1,509|
-
-Stock used fewer managed bytes and served more requests per second in all eight
-cells. The qualified profile exercises converter and metadata paths. These
-measurements are distinct from the fixed historical README transactions.
-The 72 measured intervals totaled 73,728 exchanges, 210 Gen 0 collections
-and no Gen 1 or 2 collections. Short cells are sensitive to JIT promotion.
-
-Linux x64, Ryzen 9 5900X, SDK 11.0.101, Release, CPU affinity 4–7, four
-advertised processors, tiered PGO and workstation GC. One in-flight request,
-loopback HTTP, rotating mode order. Each process runs the four cases in
-table order. Each case performs one parsed preflight, 512 warmups and 1,024
-measurements. The client reuses a prebuilt request body with a fresh GUID,
-reads all bytes and checks the complete response against its preflight with
-the new WS-Addressing correlation ID. Verification contributes to throughput
-time and occurs outside the per-request latency sample. Allocation uses
-`GC.GetTotalAllocatedBytes(precise: true)`. Run `python3 -I -B summary.py` to
-check the published samples, p95 latencies and GC results. To repeat on a
-clean checkout run `bash measure.sh "$source_root" "$run/results" 4-7`
-and `python3 -I -B summary.py "$run/results"`.
