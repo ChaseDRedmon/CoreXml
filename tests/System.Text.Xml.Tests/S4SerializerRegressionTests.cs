@@ -825,23 +825,41 @@ public sealed class S4SerializerRegressionTests
         var rtDict = S.Deserialize<CycleDictHolder>(dictCycleXml)!;
         Assert.Null(rtDict.Map["self"]);
 
-        // Flat root (HasNonScalarElement == false) skips HashSet<object> allocation on Serialize
         var flat = new FlatEmptyRoot();
         var nonFlat = new NonFlatRoot();
-        var opts = new XmlSerializerOptions();
-        opts.MakeReadOnly();
-        _ = S.SerializeToUtf8Bytes(flat, opts);
-        _ = S.SerializeToUtf8Bytes(nonFlat, opts);
+        var defaults = new XmlSerializerOptions();
+        Assert.Equal("<FlatEmptyRoot><X>0</X></FlatEmptyRoot>"u8.ToArray(), S.SerializeToUtf8Bytes(flat, defaults));
+        Assert.Equal("""<NonFlatRoot><X>0</X><Child xsi:nil="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" /></NonFlatRoot>"""u8.ToArray(),
+            S.SerializeToUtf8Bytes(nonFlat, defaults));
 
-        long fb = GC.GetAllocatedBytesForCurrentThread();
-        _ = S.SerializeToUtf8Bytes(flat, opts);
-        long fa = GC.GetAllocatedBytesForCurrentThread();
+        // The default reflection fast plans bypass WriteElementCore entirely.
+        // Exercise the actual cycle-tracking branch. Omit the null child so
+        // the nil element and namespace do not account for the difference.
+        var opts = new XmlSerializerOptions { IgnoreReferenceCycles = true, IgnoreNullValues = true };
+        var flatInfo = opts.GetTypeInfo(typeof(FlatEmptyRoot));
+        var nestedInfo = opts.GetTypeInfo(typeof(NonFlatRoot));
+        Assert.False(flatInfo.HasNonScalarElement);
+        Assert.True(nestedInfo.HasNonScalarElement);
+        Assert.Equal("<NonFlatRoot><X>0</X></NonFlatRoot>"u8.ToArray(), S.SerializeToUtf8Bytes(nonFlat, opts));
+        const int iterations = 64;
+        for (int i = 0; i < 16; i++)
+        {
+            _ = S.SerializeToUtf8Bytes(flat, opts);
+            _ = S.SerializeToUtf8Bytes(nonFlat, opts);
+        }
+        long flatBytes = Measure(flat, opts);
+        long nestedBytes = Measure(nonFlat, opts);
+        Assert.Null(flatInfo.FastWritePlan);
+        Assert.Null(nestedInfo.FastWritePlan);
+        Assert.True(nestedBytes - flatBytes >= 100L * iterations,
+            $"Expected flat root to skip HashSet<object> allocation (flat={flatBytes / iterations}, nonFlat={nestedBytes / iterations}).");
 
-        long nb = GC.GetAllocatedBytesForCurrentThread();
-        _ = S.SerializeToUtf8Bytes(nonFlat, opts);
-        long na = GC.GetAllocatedBytesForCurrentThread();
-
-        Assert.True((na - nb) - (fa - fb) >= 100, $"Expected flat root to skip HashSet<object> allocation (flat={fa - fb}, nonFlat={na - nb}).");
+        static long Measure<T>(T value, XmlSerializerOptions options)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < iterations; i++) _ = S.SerializeToUtf8Bytes(value, options);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
     }
 
     public sealed class FlatEmptyRoot { public int X { get; set; } }
