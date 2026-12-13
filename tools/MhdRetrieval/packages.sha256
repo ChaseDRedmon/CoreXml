@@ -1,0 +1,14 @@
+7614377a54db343e48a9b3b862114f9f63ad1d5f746f6f0f7af68e55ac81c6f7  hl7.fhir.r4.core#4.0.1/package/package.json
+1ca79cdf8f0f9a4e21bc357956a6d111ec987cd715ef40940f2970ce01480c13  hl7.fhir.uv.extensions#5.4.1/package/package.json
+7fef4480c841c7aecf84e77bf6e56a3c5a7467871c1b35a354c16cbfb571a08c  hl7.fhir.uv.extensions.r4#5.2.0/package/package.json
+ab1c3a03af21de41af05c61a404232267d312eea9884ec5488a5d12b0f7a97a6  hl7.fhir.uv.extensions.r4#5.3.0/package/package.json
+2ce40df2dedad091a02b59570ed7fc481fad328561098e969baa7ba64f955ed2  hl7.fhir.xver-extensions#0.1.0/package/package.json
+537b4f66c20026997cc136de543354fd4beb0514d5ae96d66eb9e04a34912524  hl7.terminology#7.5.0/package/package.json
+cce8775698113f25ac134fef93d6a51a3afd7faf5dd5178a3962ae8697a993fa  hl7.terminology.r4#6.2.0/package/package.json
+27b1c430b3caf1e070e2921af32c9b820b5065ee2cdd231f69a65dd1ad5f74c5  hl7.terminology.r4#6.5.0/package/package.json
+0347a23516c4f36ae8686e48b09fc2bcf74abeedd4efb7ead3b403a6448ad640  hl7.terminology.r4#7.1.0/package/package.json
+54fb8ba38068a8da57a63c999a9c3f8c39ab7cca396f5e2dee4fedd893fc6774  hl7.terminology.r4#7.3.0/package/package.json
+657b7f2bfdafaf5547058e2b359cb84d1bcecedba9b20674a281b6c46ee543ff  hl7.terminology.r4#7.4.0/package/package.json
+731e3532c0ff98060aaaae4507aefbbed00e7e04adff449b8c6fa7f05eebd65a  hl7.terminology.r5#7.5.0/package/package.json
+b9d09c6cbe0f04c1a2158e80eee5aa15bf4b9cc98aa400fd75b2cfc3e78e547b  ihe.formatcode.fhir#1.6.0/package/package.json
+82c2985c0bd83becbcd82a7212f42337b48deb2eccf66ef87ee07eebef7b4a58  ihe.iti.balp#1.1.4/package/package.json
