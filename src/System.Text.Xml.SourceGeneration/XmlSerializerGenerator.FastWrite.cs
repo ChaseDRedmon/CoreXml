@@ -90,12 +90,12 @@ public sealed partial class XmlSerializerGenerator
             if (kind is null) continue;
             if (string.Equals(kind, "Text", StringComparison.Ordinal)) continue;
             if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !string.Equals(kind, "Attribute", StringComparison.Ordinal)) return $"property '{p.Name}' is not an element or attribute member";
-            if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
+            if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0 && !IsXmlLanguage(coreAssembly, p)) return $"property '{p.Name}' has a namespace";
             if (p.GetMethod is null) return $"property '{p.Name}' has no getter";
             if (p.IsRequired) return $"property '{p.Name}' is required";
             if (contextPreserveInitOnly && p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
-            if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
+            if (!CanGenerateIgnoreCondition(coreAssembly, p, kind)) return $"property '{p.Name}' has an ignore condition";
             if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
             if (GetUnwrappedCollectionError(coreAssembly, module, p, kind) is { } unwrappedError) return unwrappedError;
             if (kind is "Attribute")
@@ -480,7 +480,7 @@ public sealed partial class XmlSerializerGenerator
         {
             var p = attrs[i];
             var prop = Escape(p.Name);
-            var xmlName = GetMemberName(coreAssembly, p);
+            var xmlName = FastAttributeName(coreAssembly, p);
             var t = UnwrapNullable(coreAssembly, p.Type);
             var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
             var isRequired = Find(coreAssembly, p, Required) is not null;
@@ -514,6 +514,34 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine();
     }
 
+    private static void EmitNullElement(StringBuilder b, string xmlName, string? childNs, INamedTypeSymbol model,
+        HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals, bool supportIndentation, bool neverIgnore, bool omitNull)
+    {
+        if (omitNull) return;
+        if (!neverIgnore)
+        {
+            b.Append("    if (!ignoreNull) {");
+            b.AppendLine();
+        }
+        if (supportIndentation)
+        {
+            b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
+            b.AppendLine();
+        }
+        EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
+        b.AppendLine();
+        if (supportIndentation)
+        {
+            b.Append("    __wrote = true;");
+            b.AppendLine();
+        }
+        if (!neverIgnore)
+        {
+            b.Append("    }");
+            b.AppendLine();
+        }
+    }
+
     private static void EmitWriteProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, int memberIndex, bool supportIndentation, bool supportsUtf8Literals)
     {
@@ -521,7 +549,9 @@ public sealed partial class XmlSerializerGenerator
         var xmlName = GetMemberName(coreAssembly, p);
         var t = UnwrapNullable(coreAssembly, p.Type);
         var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
-        var neverIgnore = Find(coreAssembly, p, Required) is not null || GetIgnoreCondition(coreAssembly, p) == 0;
+        var condition = GetIgnoreCondition(coreAssembly, p);
+        var neverIgnore = Find(coreAssembly, p, Required) is not null || condition == 0;
+        var omitNull = condition == 3;
         var childNs = PropertyNamespace(coreAssembly, p);
         if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
         {
@@ -530,28 +560,7 @@ public sealed partial class XmlSerializerGenerator
                 var local = "__m" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is null) {");
                 b.AppendLine();
-                if (!neverIgnore)
-                {
-                    b.Append("    if (!ignoreNull) {");
-                    b.AppendLine();
-                }
-                if (supportIndentation)
-                {
-                    b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
-                    b.AppendLine();
-                }
-                EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
-                b.AppendLine();
-                if (supportIndentation)
-                {
-                    b.Append("    __wrote = true;");
-                    b.AppendLine();
-                }
-                if (!neverIgnore)
-                {
-                    b.Append("    }");
-                    b.AppendLine();
-                }
+                EmitNullElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals, supportIndentation, neverIgnore, omitNull);
                 b.Append("} else {");
                 b.AppendLine();
                 if (supportIndentation)
@@ -631,28 +640,7 @@ public sealed partial class XmlSerializerGenerator
             var local = "__m" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
             b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is null) {");
             b.AppendLine();
-            if (!neverIgnore)
-            {
-                b.Append("    if (!ignoreNull) {");
-                b.AppendLine();
-            }
-            if (supportIndentation)
-            {
-                b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
-                b.AppendLine();
-            }
-            EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
-            b.AppendLine();
-            if (supportIndentation)
-            {
-                b.Append("    __wrote = true;");
-                b.AppendLine();
-            }
-            if (!neverIgnore)
-            {
-                b.Append("    }");
-                b.AppendLine();
-            }
+            EmitNullElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals, supportIndentation, neverIgnore, omitNull);
             b.Append("} else {");
             b.AppendLine();
             if (supportIndentation)
@@ -687,28 +675,7 @@ public sealed partial class XmlSerializerGenerator
                     var cnVar = "__cn" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     b.Append("var ").Append(cnVar).Append(" = o.").Append(prop).Append("; if (").Append(cnVar).Append(" is null) {");
                     b.AppendLine();
-                    if (!neverIgnore)
-                    {
-                        b.Append("    if (!ignoreNull) {");
-                        b.AppendLine();
-                    }
-                    if (supportIndentation)
-                    {
-                        b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
-                        b.AppendLine();
-                    }
-                    EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
-                    b.AppendLine();
-                    if (supportIndentation)
-                    {
-                        b.Append("    __wrote = true;");
-                        b.AppendLine();
-                    }
-                    if (!neverIgnore)
-                    {
-                        b.Append("    }");
-                        b.AppendLine();
-                    }
+                    EmitNullElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals, supportIndentation, neverIgnore, omitNull);
                     b.Append("} else {");
                     b.AppendLine();
                     EmitIdentityGuard(b, cnVar, nested, "__idT");
@@ -747,28 +714,7 @@ public sealed partial class XmlSerializerGenerator
                 var local = "__m" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is null) {");
                 b.AppendLine();
-                if (!neverIgnore)
-                {
-                    b.Append("    if (!ignoreNull) {");
-                    b.AppendLine();
-                }
-                if (supportIndentation)
-                {
-                    b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
-                    b.AppendLine();
-                }
-                EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
-                b.AppendLine();
-                if (supportIndentation)
-                {
-                    b.Append("    __wrote = true;");
-                    b.AppendLine();
-                }
-                if (!neverIgnore)
-                {
-                    b.Append("    }");
-                    b.AppendLine();
-                }
+                EmitNullElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals, supportIndentation, neverIgnore, omitNull);
                 b.Append("} else {");
                 b.AppendLine();
                 EmitIdentityGuard(b, local, nested, "__idG");
@@ -837,28 +783,7 @@ public sealed partial class XmlSerializerGenerator
                 var cvVar = "__cv" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 b.Append("var ").Append(cvVar).Append(" = o.").Append(prop).Append("; if (").Append(cvVar).Append(" is null) {");
                 b.AppendLine();
-                if (!neverIgnore)
-                {
-                    b.Append("    if (!ignoreNull) {");
-                    b.AppendLine();
-                }
-                if (supportIndentation)
-                {
-                    b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
-                    b.AppendLine();
-                }
-                EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
-                b.AppendLine();
-                if (supportIndentation)
-                {
-                    b.Append("    __wrote = true;");
-                    b.AppendLine();
-                }
-                if (!neverIgnore)
-                {
-                    b.Append("    }");
-                    b.AppendLine();
-                }
+                EmitNullElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals, supportIndentation, neverIgnore, omitNull);
                 b.Append("} else {");
                 b.AppendLine();
                 if (supportIndentation)
