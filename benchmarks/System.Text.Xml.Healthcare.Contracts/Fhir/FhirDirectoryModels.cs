@@ -1,6 +1,7 @@
 using System.Text.Xml.Serialization;
 using BclXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
+using BclXmlIgnore = System.Xml.Serialization.XmlIgnoreAttribute;
 using BclXmlRoot = System.Xml.Serialization.XmlRootAttribute;
 
 namespace System.Text.Xml.Healthcare.Contracts.Fhir;
@@ -9,67 +10,222 @@ namespace System.Text.Xml.Healthcare.Contracts.Fhir;
 // Core FHIR R4 XML Value-in-Attribute Primitive Wrappers (<field value="..."/>)
 // -------------------------------------------------------------------------
 
+// Keep the primitive shape finite so generated reads and writes can handle the
+// entire bundle. A primitive can omit value when an extension supplies the reason.
+internal static class FhirLexical
+{
+    internal static string? Optional(string? value)
+    {
+        if (value is not null) ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        return value;
+    }
+}
+
 public sealed class FhirString
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirId
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirUri
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirUrl
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirCode
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirInstant
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public string Value { get; set; } = "";
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirBoolean
 {
-    [BclXmlAttribute("value")]
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlIgnore]
     [XmlAttribute("value")]
-    public bool Value { get; set; }
+    public bool? Value { get; set; }
+
+    // System.Xml.Serialization does not support nullable value types as attributes.
+    [BclXmlAttribute("value")]
+    [XmlIgnore]
+    public string? AttributeValue
+    {
+        get => Value is { } v ? System.Xml.XmlConvert.ToString(v) : null;
+        set => Value = value is null ? null : System.Xml.XmlConvert.ToBoolean(value);
+    }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirDecimal
 {
-    [BclXmlAttribute("value")]
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlIgnore]
     [XmlAttribute("value")]
-    public decimal Value { get; set; }
+    public decimal? Value { get; set; }
+
+    // System.Xml.Serialization does not support nullable value types as attributes.
+    [BclXmlAttribute("value")]
+    [XmlIgnore]
+    public string? AttributeValue
+    {
+        get => Value is { } v ? System.Xml.XmlConvert.ToString(v) : null;
+        set => Value = value is null ? null : System.Xml.XmlConvert.ToDecimal(value);
+    }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 }
 
 public sealed class FhirUnsignedInt
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlIgnore]
+    [XmlAttribute("value")]
+    public int? Value
+    {
+        get;
+        set
+        {
+            if (value is < 0) throw new ArgumentOutOfRangeException(nameof(value));
+            field = value;
+        }
+    }
+
+    // System.Xml.Serialization does not support nullable value types as attributes.
+    [BclXmlAttribute("value")]
+    [XmlIgnore]
+    public string? AttributeValue
+    {
+        get => Value is { } v ? System.Xml.XmlConvert.ToString(v) : null;
+        set => Value = value is null ? null : System.Xml.XmlConvert.ToInt32(value);
+    }
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
+}
+
+// Terminal primitive extension values avoid a recursive DTO graph. This subset
+// includes data-absent-reason (valueCode), text and URI values.
+public sealed class FhirPrimitiveExtension
+{
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
+    [BclXmlAttribute("url")]
+    [XmlAttribute("url")]
+    [XmlRequired]
+    public string Url { get; set => field = FhirLexical.Optional(value) ?? throw new ArgumentNullException(nameof(value)); } = null!;
+
+    [BclXmlElement("valueCode", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueCode", Namespace = FhirNamespaces.Fhir)]
+    public FhirExtensionValue? ValueCode { get; set; }
+
+    [BclXmlElement("valueString", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueString", Namespace = FhirNamespaces.Fhir)]
+    public FhirExtensionValue? ValueString { get; set; }
+
+    [BclXmlElement("valueUri", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueUri", Namespace = FhirNamespaces.Fhir)]
+    public FhirExtensionValue? ValueUri { get; set; }
+}
+
+public sealed class FhirExtensionValue
+{
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("value")]
     [XmlAttribute("value")]
-    public int Value { get; set; }
+    public string? Value { get; set => field = FhirLexical.Optional(value); }
 }
 
 // -------------------------------------------------------------------------
@@ -119,6 +275,10 @@ public sealed class FhirIdentifier
     [XmlElement("use", Namespace = FhirNamespaces.Fhir)]
     public FhirCode? Use { get; set; }
 
+    [BclXmlElement("type", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("type", Namespace = FhirNamespaces.Fhir)]
+    public FhirCodeableConcept? Type { get; set; }
+
     [BclXmlElement("system", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("system", Namespace = FhirNamespaces.Fhir)]
     public FhirUri? System { get; set; }
@@ -145,9 +305,17 @@ public sealed class FhirContactPoint
 
 public sealed class FhirAddress
 {
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirExtension>? Extensions { get; set; }
+
     [BclXmlElement("use", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("use", Namespace = FhirNamespaces.Fhir)]
     public FhirCode? Use { get; set; }
+
+    [BclXmlElement("text", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("text", Namespace = FhirNamespaces.Fhir)]
+    public FhirString? Text { get; set; }
 
     [BclXmlElement("line", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("line", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
@@ -194,9 +362,14 @@ public sealed class FhirPosition
 
 public sealed class FhirExtension
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("url")]
     [XmlAttribute("url")]
-    public string Url { get; set; } = "";
+    [XmlRequired]
+    public string Url { get; set => field = FhirLexical.Optional(value) ?? throw new ArgumentNullException(nameof(value)); } = null!;
 
     [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
@@ -221,13 +394,30 @@ public sealed class FhirExtension
     [BclXmlElement("valueCodeableConcept", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("valueCodeableConcept", Namespace = FhirNamespaces.Fhir)]
     public FhirCodeableConcept? ValueCodeableConcept { get; set; }
+
+    [BclXmlElement("valueCoding", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueCoding", Namespace = FhirNamespaces.Fhir)]
+    public FhirCoding? ValueCoding { get; set; }
+
+    [BclXmlElement("valueReference", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueReference", Namespace = FhirNamespaces.Fhir)]
+    public FhirReference? ValueReference { get; set; }
 }
 
 public sealed class FhirSubExtension
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set => field = FhirLexical.Optional(value); }
+
     [BclXmlAttribute("url")]
     [XmlAttribute("url")]
-    public string Url { get; set; } = "";
+    [XmlRequired]
+    public string Url { get; set => field = FhirLexical.Optional(value) ?? throw new ArgumentNullException(nameof(value)); } = null!;
+
+    [BclXmlElement("extension", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("extension", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirPrimitiveExtension>? Extensions { get; set; }
 
     [BclXmlElement("valueString", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("valueString", Namespace = FhirNamespaces.Fhir)]
@@ -248,11 +438,83 @@ public sealed class FhirSubExtension
     [BclXmlElement("valueCodeableConcept", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("valueCodeableConcept", Namespace = FhirNamespaces.Fhir)]
     public FhirCodeableConcept? ValueCodeableConcept { get; set; }
+
+    [BclXmlElement("valueCoding", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueCoding", Namespace = FhirNamespaces.Fhir)]
+    public FhirCoding? ValueCoding { get; set; }
+
+    [BclXmlElement("valueReference", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("valueReference", Namespace = FhirNamespaces.Fhir)]
+    public FhirReference? ValueReference { get; set; }
 }
 
 // -------------------------------------------------------------------------
 // Sequoia Project Healthcare Directory FHIR R4 Resources
 // -------------------------------------------------------------------------
+
+public sealed class FhirPeriod
+{
+    [BclXmlElement("start", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("start", Namespace = FhirNamespaces.Fhir)]
+    public FhirString? Start { get; set; }
+
+    [BclXmlElement("end", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("end", Namespace = FhirNamespaces.Fhir)]
+    public FhirString? End { get; set; }
+}
+
+public sealed class FhirHumanName
+{
+    [BclXmlElement("use", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("use", Namespace = FhirNamespaces.Fhir)]
+    public FhirCode? Use { get; set; }
+
+    [BclXmlElement("text", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("text", Namespace = FhirNamespaces.Fhir)]
+    public FhirString? Text { get; set; }
+}
+
+public sealed class FhirOrganizationContact
+{
+    [BclXmlElement("purpose", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("purpose", Namespace = FhirNamespaces.Fhir)]
+    public FhirCodeableConcept? Purpose { get; set; }
+
+    [BclXmlElement("name", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("name", Namespace = FhirNamespaces.Fhir)]
+    public FhirHumanName? Name { get; set; }
+
+    [BclXmlElement("telecom", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("telecom", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirContactPoint>? Telecoms { get; set; }
+
+    [BclXmlElement("address", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("address", Namespace = FhirNamespaces.Fhir)]
+    public FhirAddress? Address { get; set; }
+}
+
+// Synthetic Directory narratives use a single XHTML div with plain text.
+public sealed class FhirNarrative
+{
+    [BclXmlElement("status", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("status", Namespace = FhirNamespaces.Fhir)]
+    public FhirCode? Status { get; set; }
+
+    [BclXmlElement("div", Namespace = FhirNamespaces.Xhtml)]
+    [XmlElement("div", Namespace = FhirNamespaces.Xhtml)]
+    public string? Div { get; set; }
+}
+
+public sealed class FhirEntrySearch
+{
+    [BclXmlElement("mode", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("mode", Namespace = FhirNamespaces.Fhir)]
+    public FhirCode? Mode { get; set; }
+
+    [BclXmlElement("score", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("score", Namespace = FhirNamespaces.Fhir)]
+    public FhirDecimal? Score { get; set; }
+}
 
 [BclXmlRoot("Location", Namespace = FhirNamespaces.Fhir)]
 [XmlRoot("Location", Namespace = FhirNamespaces.Fhir)]
@@ -311,6 +573,14 @@ public sealed class FhirEndpoint
     [XmlElement("managingOrganization", Namespace = FhirNamespaces.Fhir)]
     public FhirReference? ManagingOrganization { get; set; }
 
+    [BclXmlElement("contact", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("contact", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirContactPoint>? Contacts { get; set; }
+
+    [BclXmlElement("period", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("period", Namespace = FhirNamespaces.Fhir)]
+    public FhirPeriod? Period { get; set; }
+
     [BclXmlElement("payloadType", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("payloadType", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
     public List<FhirCodeableConcept>? PayloadTypes { get; set; }
@@ -322,6 +592,10 @@ public sealed class FhirEndpoint
     [BclXmlElement("address", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("address", Namespace = FhirNamespaces.Fhir)]
     public FhirUrl? Address { get; set; }
+
+    [BclXmlElement("header", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("header", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirString>? Headers { get; set; }
 }
 
 public sealed class FhirContainedResource
@@ -346,6 +620,10 @@ public sealed class FhirOrganization
     [BclXmlElement("meta", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("meta", Namespace = FhirNamespaces.Fhir)]
     public FhirMeta? Meta { get; set; }
+
+    [BclXmlElement("text", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("text", Namespace = FhirNamespaces.Fhir)]
+    public FhirNarrative? Text { get; set; }
 
     [BclXmlElement("contained", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("contained", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
@@ -387,6 +665,10 @@ public sealed class FhirOrganization
     [XmlElement("partOf", Namespace = FhirNamespaces.Fhir)]
     public FhirReference? PartOf { get; set; }
 
+    [BclXmlElement("contact", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("contact", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
+    public List<FhirOrganizationContact>? Contacts { get; set; }
+
     [BclXmlElement("endpoint", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("endpoint", Namespace = FhirNamespaces.Fhir, IsUnwrapped = true)]
     public List<FhirReference>? Endpoints { get; set; }
@@ -407,6 +689,10 @@ public sealed class FhirBundle
     [BclXmlElement("type", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("type", Namespace = FhirNamespaces.Fhir)]
     public FhirCode? Type { get; set; }
+
+    [BclXmlElement("timestamp", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("timestamp", Namespace = FhirNamespaces.Fhir)]
+    public FhirInstant? Timestamp { get; set; }
 
     [BclXmlElement("total", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("total", Namespace = FhirNamespaces.Fhir)]
@@ -441,6 +727,10 @@ public sealed class FhirBundleEntry
     [BclXmlElement("resource", Namespace = FhirNamespaces.Fhir)]
     [XmlElement("resource", Namespace = FhirNamespaces.Fhir)]
     public FhirBundleResource? Resource { get; set; }
+
+    [BclXmlElement("search", Namespace = FhirNamespaces.Fhir)]
+    [XmlElement("search", Namespace = FhirNamespaces.Fhir)]
+    public FhirEntrySearch? Search { get; set; }
 }
 
 public sealed class FhirBundleResource
