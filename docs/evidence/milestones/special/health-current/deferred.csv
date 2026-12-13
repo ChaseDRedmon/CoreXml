@@ -1,0 +1,7 @@
+runtime,mode,B_per_discovery,discoveries_per_s,p95_pair_ms,total_gen0,total_gen1,total_gen2
+10.0.8,stock,389063.87,609.476,3.84,70,0,0
+10.0.8,reflection,435391.53,394.405,5.68,78,0,0
+10.0.8,generated,436070.69,399.87,5.806,78,0,0
+11.0.1,stock,388723.14,531.956,4.567,70,0,0
+11.0.1,reflection,434746.27,326.574,6.981,78,0,0
+11.0.1,generated,434747.62,378.395,6.208,78,0,0

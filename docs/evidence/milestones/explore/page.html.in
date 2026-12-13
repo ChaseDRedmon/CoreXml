@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>XML pipeline benchmarks · System.Text.Xml</title>
+<style>
+:root{color-scheme:light;--ink:#142d3d;--sub:#536578;--edge:#d6dee3;--green:#03675e;--red:#aa3e18;--mint:#d8f2ed;--orange:#ffdfd1}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 clamp(12px,4vw,66px) 38px;max-width:1510px;background:#f4f6f7;color:var(--ink);font:15px/1.48 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{padding:32px 0 19px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.kicker{color:var(--green);font-size:12px;font-weight:740;letter-spacing:1.5px;text-transform:uppercase}
+h1{font-size:clamp(24px,3.1vw,40px);line-height:1.22;margin:5px 0 7px;letter-spacing:-1.2px}
+p{color:var(--sub);margin:5px 0}
+code{font:13px ui-monospace,monospace}
+#revision{text-align:right;white-space:nowrap;font-size:13px;color:var(--sub);padding-top:5px}
+#revision code{display:block;letter-spacing:1px;color:var(--ink);padding-top:6px}
+fieldset{border:0;min-width:0;padding:0;display:grid;gap:13px;margin:0}
+.primary{grid-template-columns:1fr 2fr 1.25fr}
+.secondary{grid-template-columns:1.37fr 1fr 1fr 1fr;margin-top:20px}
+label{font-size:12px;font-weight:665;display:block;min-width:0;color:#455968}
+input,select,button{color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+input,select{font-weight:500;height:42px;display:block;min-width:0;width:100%;padding:7px 10px;background:#fff;border:1px solid #c3cdd6;border-radius:7px;margin-top:4px}
+input{cursor:text}
+:focus-visible{outline:3px solid #067dba;outline-offset:1px}
+.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#142d3d;color:white;border-radius:11px;margin:22px 0 9px;padding:20px 0}
+.summary div{padding:0 clamp(12px,2.2vw,30px);border-left:1px solid #495e6b}
+.summary div:first-child{border:none}
+.summary strong{display:block;font-size:clamp(26px,2.4vw,37px);font-weight:580;line-height:1.4;letter-spacing:-.6px}
+.summary span{font-size:13px;color:#dae3eb}
+.summary .better{color:#7ae1ce}
+.summary .worse{color:#ffb089}
+.meta{display:flex;justify-content:space-between;align-items:center;gap:18px;margin:16px 0 10px;flex-wrap:wrap}
+small,.meta,#context{font-size:13px;color:var(--sub)}
+#context{margin:10px 0 15px}
+#reset{background:none;border:none;color:var(--green);font-size:13px;padding:0;text-decoration:underline;text-underline-offset:3px}
+#view{background:white;border-radius:9px;border:1px solid var(--edge);overflow:auto}
+table{width:100%;text-align:right;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{border-bottom:1px solid #e2e8ec;padding:12px}
+th{color:#415669;font-size:12.5px;line-height:1.5;background:#eaf0f3}
+td:first-child,th:first-child{text-align:left}td small{color:#435e70}
+tr:last-child td{border-bottom:0}
+tr.item:hover td,tr.open td{background:#f4f9fb}
+tr.item{cursor:pointer}
+td b{font-weight:655}
+td small{display:block;font-size:12px;margin-top:2px}
+button.expand{padding:0;background:none;border:0;display:flex;text-align:left;align-items:center;font-size:14px}
+button.expand:before{content:'+';color:#11645f;font-size:17px;font-weight:650;margin-right:15px;display:inline-block;width:10px}
+button[aria-expanded="true"]:before{content:'−'}
+.better{color:var(--green)}
+.worse{color:var(--red)}
+.score{font-weight:640;display:flex;gap:10px;align-items:center;justify-content:flex-end}
+.score b{min-width:71px}
+.track{display:inline-block;position:relative;width:100px;height:13px;background:linear-gradient(to right,#f1f5f7 49%,#8a9daa 49%,#8a9daa 51%,#f1f5f7 51%);border-radius:2px;overflow:hidden}
+.track i{position:absolute;top:2px;height:9px;background:currentColor}
+.child>td{background:#f6fafc;padding:17px 24px;border-bottom:2px solid #cdd9de}
+.child table{font-size:13px;background:#fff}
+.child :is(td,th){padding:8px 10px}
+.child p{margin:8px 0 0;white-space:normal;font-size:13px}
+.budget{display:flex;align-items:center;gap:12px;margin:12px 0 0;white-space:normal}
+.budget label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.budget input{width:104px;font-size:13px;margin:0;height:34px}
+.budget output{font-size:13px;max-width:680px;line-height:1.6}
+details{border-top:1px solid var(--edge);margin:24px 0 0;padding:16px 0}
+summary{font-weight:650;cursor:pointer}
+details p{max-width:1020px;margin:9px 0;font-size:14px}
+@media(max-width:1050px){.track{display:none}th,td{padding:10px}.secondary{grid-template-columns:1fr 1fr}}
+@media(max-width:780px){.primary,.summary{grid-template-columns:1fr 1fr}#revision{display:none}.primary label:nth-child(2){grid-row:2;grid-column:span 2}
+.summary div:nth-child(3){border:0}.summary{row-gap:19px}header{padding-top:24px}.meta{gap:7px}.meta span{max-width:80%}}
+@media(max-width:500px){input,select{font-size:13px;padding:6px}.summary span{font-size:12px}.summary div{padding:0 11px}}
+@media print{body{padding:0}.meta button{display:none}.summary{color:var(--ink);background:transparent}.summary span{color:var(--ink)}.summary .better{color:var(--green)}.summary .worse{color:var(--red)}.track{display:none}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div><div class="kicker">System.Text.Xml &nbsp; / &nbsp; Kestrel</div>
+<h1>XML pipeline benchmarks</h1><p>ASP.NET Core, CoreWCF and healthcare messages · Ryzen 9 5900X · Linux x64</p>
+</div><div id="revision">Selected revisions<code id="hash"></code></div></header>
+<main>
+<fieldset class="primary" aria-label="Comparison">
+<label>Runtime<select id="runtime"><option value="11">.NET 11.0.1</option><option value="10">.NET 10.0.8</option></select></label>
+<label>Comparison<select id="pair"></select></label>
+<label>Serializer<select id="mode"><option value="2">Source generation</option><option value="1">Reflection</option><option value="0">Native</option></select></label>
+</fieldset>
+<section class="summary" aria-label="Visible workload summary" aria-live="polite">
+<div><span>Managed B / request</span><strong id="alloc"></strong></div>
+<div><span>Throughput · req / s</span><strong id="rate"></strong></div>
+<div><span>Lower allocations</span><strong id="less"></strong></div>
+<div><span>Higher throughput</span><strong id="more"></strong></div></section>
+<p id="context"></p>
+<fieldset class="secondary" aria-label="Workload filters">
+<label>Workloads<select id="suite"><option value="">All workloads</option><option value="soap">All SOAP / CoreWCF</option><option value="addressing">SOAP 1.2 with WS-Addressing</option><option value="healthcare">All healthcare workloads</option><option value="mvc">All ASP.NET Core MVC</option></select></label>
+<label>Find a workload<input id="search" placeholder="e.g. ITI55 or order" type="search"></label>
+<label>Results<select id="filter"><option value="">All changes</option><option value="increase">Allocated more</option><option value="less">Allocated less</option><option value="slower">Lower throughput</option><option value="tail">Higher p99</option></select></label>
+<label>Order<select id="sort"><option value="original">By suite</option><option value="savings">Most bytes saved</option><option value="growth">Most bytes added</option><option value="bigger">Largest allocations</option><option value="slower">Largest slowdown</option><option value="latency">Largest p99 increase</option></select></label>
+</fieldset>
+<div class="meta"><span id="shown"></span><button id="reset">Reset filters</button></div>
+<div id="view" tabindex="0" aria-label="Comparison results">
+<table><thead><tr><th>Workload · concurrency</th><th id="headA"></th><th id="headB"></th><th>Change in B / req</th><th>Requests / s</th><th>Change in rate</th><th>p99 · ms</th></tr></thead><tbody id="results"></tbody></table></div>
+<details><summary>How to read the numbers</summary>
+<p>Matched runs hold the compiled host constant. The controls show background variation. Each row measures the Kestrel server and client together in one process, including serialization or deserialization. Managed bytes per request are allocations during the measured interval. Peak RSS is process memory in a separate run for selected large orders. GC counts are per 1,000 requests and include higher-generation collections. A dash marks a missing measurement.</p>
+<p>Expand a row to estimate managed allocation traffic at an assumed rate. Multiply the measured bytes per request by requests per second and divide by 1,048,576 for MiB/s. This estimate holds bytes per request constant. Neither resident memory nor sustainable throughput can be inferred from it.</p>
+<p>For narrow screens, scroll the results horizontally. The first two summary values are geometric means of the ratios for the visible rows, one vote per workload. Lower allocations and higher throughput appear in teal. Horizontal allocation bars show changes up to ±100%. The text gives the full change. Small differences can reflect run-to-run noise.</p>
+<p>The matched adapter runs use six trials per metric. The alternating-order comparison uses four trials per build on original inputs. The HTTP warmup comparison uses four trials per policy on updated inputs. P9 is a single run. All other medians use three trials per metric. Combined covers the milestone changes at fc8ac49. The prototype at 0204610 reuses SOAP attributes. The corrected adapter at e3d4525 fixes a cursor issue after malformed input. The numeric reader at 455eb8b also reuses a small buffer for numeric text. Explicit Task await options arrived at 2d8eb59. The streaming reader at 42e0f4a parses complete UTF-8 numbers directly. The HTTP warmup study uses the same application assemblies and a new driver at 265c075. Original inputs use the earlier workload definitions. Updated inputs reflect contract changes in the healthcare messages. Comparisons across revisions use matching definitions.</p>
+<p>The concurrency number follows ×. SOAP denotes SOAP 1.1, and SOAP12 denotes SOAP 1.2 with WS-Addressing. The FHIR client GET includes deserialization. Its response length and time to response headers are unavailable. The payloads are synthetic. The .NET 10.0.8 runtime is a historical comparison point.</p>
+<p>Off means conventional async lowering, Core enables runtime async for the core library alone, and Both enables it for the serializer, ASP.NET Core and HTTP adapters and the benchmark host. The compiler comparisons run on .NET 11. For the full method and raw observations see the repository’s benchmark evidence.</p>
+</details></main>
+<script>const data=__DATA__</script>
+<script>
+'use strict'
+const el=id=>document.getElementById(id)
+const dim=['Native','Reflection','Source gen']
+const versions={default:'Count only',extended:'At least 2 s',repeatpost:'After P7/P12',repeatlatest:'Task awaits',finalpost:'After P7/P12',finallatest:'Latest',p9:'P9',prior:'Before #584',pre:'At #587',post:'After P7/P12',fixed:'Combined',current:'Combined',off:'Off',core:'Core',
+ task:'Task awaits',taskOld:'Task awaits',taskOff:'Off',taskCore:'Core',
+ latest:'Latest',patched:'Latest',newOff:'Off',newCore:'Core',
+ numbers:'Numeric',numericOld:'Numeric',numericOff:'Off',numericCore:'Core',
+ proto:'Prototype',protoOld:'Prototype',protoOff:'Off',protoCore:'Core',
+ matched:'Combined',matchedA:'Corrected',matchedN:'Numeric'}
+const fmt=(n,places=0)=>n===null?'—':n.toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places})
+const pct=f=>!Number.isFinite(f)?'—':(f<0?'−':f>0?'+':'')+fmt(Math.abs(f)*100,2)+'%'
+const tone=(v,positive)=>v===0||!Number.isFinite(v)?'':(v>0)===positive?'better':'worse'
+const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const gm=(list,field)=>!list.length?NaN:Math.exp(list.reduce((acc,r)=>acc+Math.log(r.b[field]/r.a[field]),0)/list.length)-1
+const option=(parent,value,label)=>el(parent).add(new Option(label,value))
+const series=[
+ ['latest','latest','Latest · Updated inputs · Native → library',true],
+ ['default','extended','HTTP warmup · Count only → At least 2 s'],
+ ['extended','extended','HTTP warmup · At least 2 s · Native → library',true],
+ ['default','default','HTTP warmup · Count only · Native → library',true],
+ ['current','latest','Combined → Latest · Updated inputs'],
+ ['fixed','patched','Combined → Latest · Original inputs'],
+ ['post','patched','After P7/P12 → Latest'],
+ ['finalpost','finallatest','After P7/P12 → Latest · Alternating order'],
+ ['task','latest','Streaming reads · Updated inputs'],
+ ['taskOld','patched','Streaming reads · Original inputs'],
+ ['repeatpost','repeatlatest','After P7/P12 → Task awaits · Alternating order'],
+ ['prior','patched','Before #584 → Latest'],
+ ['pre','patched','At #587 → Latest'],
+ ['p9','patched','Historical P9 → Latest'],
+ ['patched','patched','Latest · Original inputs · Native → library',true],
+ ['newOff','newCore','Latest · Runtime async · Off → Core'],
+ ['newCore','latest','Latest · Runtime async · Core → Both'],
+ ['newOff','latest','Latest · Runtime async · Off → Both'],
+ ['matched','matchedN','Adapter only · Combined → Numeric'],
+ ['matchedA','matchedN','Adapter only · Numeric reuse'],
+ ['matched','matchedA','Adapter only · Attribute reuse'],
+ ['numbers','task','Task awaits · Updated inputs'],
+ ['numericOld','taskOld','Task awaits · Original inputs'],
+ ['task','task','Task awaits · Updated inputs · Native → library',true],
+ ['taskOld','taskOld','Task awaits · Original inputs · Native → library',true],
+ ['taskOff','taskCore','Task awaits · Runtime async · Off → Core'],
+ ['taskCore','task','Task awaits · Runtime async · Core → Both'],
+ ['taskOff','task','Task awaits · Runtime async · Off → Both'],
+ ['current','numbers','Combined → Numeric · Updated inputs'],
+ ['fixed','numericOld','Combined → Numeric · Original inputs'],
+ ['proto','numbers','Prototype → Numeric · Updated inputs'],
+ ['protoOld','numericOld','Prototype → Numeric · Original inputs'],
+ ['numbers','numbers','Numeric · Updated inputs · Native → library',true],
+ ['numericOld','numericOld','Numeric · Original inputs · Native → library',true],
+ ['numericOff','numericCore','Numeric · Runtime async · Off → Core'],
+ ['numericCore','numbers','Numeric · Runtime async · Core → Both'],
+ ['numericOff','numbers','Numeric · Runtime async · Off → Both'],
+ ['proto','latest','Prototype → Latest · Updated inputs'],
+ ['protoOld','patched','Prototype → Latest · Original inputs'],
+ ['current','proto','Combined → Prototype · Updated inputs'],
+ ['fixed','protoOld','Combined → Prototype · Original inputs'],
+ ['protoOff','protoCore','Prototype · Runtime async · Off → Core'],
+ ['protoCore','proto','Prototype · Runtime async · Core → Both'],
+ ['protoOff','proto','Prototype · Runtime async · Off → Both'],
+ ['current','current','Combined · Updated inputs · Native → library',true],
+ ['prior','pre','Before #584 → At #587'],
+ ['pre','post','At #587 → After P7/P12'],
+ ['prior','post','Before #584 → After P7/P12'],
+ ['post','fixed','After P7/P12 → Combined'],
+ ['pre','fixed','At #587 → Combined'],
+ ['prior','fixed','Before #584 → Combined'],
+ ['p9','prior','Historical P9 → Before #584'],
+ ['p9','pre','Historical P9 → At #587'],
+ ['p9','post','Historical P9 → After P7/P12'],
+ ['p9','fixed','Historical P9 → Combined'],
+ ['fixed','fixed','Combined · Original inputs · Native → library',true],
+ ['post','post','After P7/P12 · Native → library',true],
+ ['off','core','Combined · Runtime async · Off → Core'],
+ ['core','current','Combined · Runtime async · Core → Both'],
+ ['off','current','Combined · Runtime async · Off → Both']
+]
+const openRows=new Set(),targets=new Map()
+function pressure(row,rps){
+ if(!(rps>0)||!Number.isFinite(Math.max(row.a[0],row.b[0])*rps))return 'Enter a positive request rate.'
+ const mib=bytes=>fmt(bytes*rps/1048576,3)
+ const delta=row.b[0]-row.a[0]
+ const diff=delta===0?'same allocation rate':mib(Math.abs(delta))+(delta<0?' MiB/s less':' MiB/s more')
+ const limit=rps>Math.min(row.a[1],row.b[1])?' This exceeds at least one measured request rate.':''
+ return 'Estimated allocations · '+mib(row.a[0])+' → '+mib(row.b[0])+' MiB/s ('+diff+').'+limit
+}
+let visible=[],l1='',l2=''
+function selectRuntime(){
+ const n=el('runtime').value,before=el('pair').value
+ el('pair').replaceChildren()
+ const groups=new Map()
+ series.forEach(([a,b,caption],i)=>{
+  if(!data.rows[a+n]||!data.rows[b+n])return
+  const group=caption.startsWith('HTTP warmup')?'HTTP warmup'
+      :caption.includes('Runtime async')?'Runtime async'
+      :caption.includes('Alternating order')?'Alternating order'
+      :a.startsWith('matched')?'CoreWCF adapter only'
+      :caption.startsWith('Streaming reads')||caption.includes('Latest')?'Latest revision'
+      :caption.startsWith('Task awaits')?'Task awaits'
+      :caption.includes('Numeric')||caption.includes('Prototype')?'SOAP reader revisions'
+      :'Earlier milestones'
+  if(!groups.has(group)){
+   const node=document.createElement('optgroup')
+   node.label=group
+   groups.set(group,node)
+   el('pair').append(node)
+  }
+  groups.get(group).append(new Option(caption,String(i)))
+ })
+ if([...el('pair').options].some(o=>o.value===before))el('pair').value=before
+ selectPair()
+}
+function selectPair(){
+ const [a,b,caption,native]=series[+el('pair').value]
+ el('mode').options[2].disabled=!!native
+ if(native&&el('mode').value==='0')el('mode').value='2'
+ openRows.clear()
+ render()
+}
+function showMetric(id,amount,wantUp){
+ el(id).textContent=pct(amount)
+ el(id).className=tone(amount,wantUp)
+}
+function details(row){
+ let grid='<tr><th>Run</th><th>B / req · range</th><th>Req / s · range</th><th>p50 / p95 / p99 ms</th><th>Gen 0 / 1 / 2 per 1k</th><th>RSS MiB</th></tr>'
+ let notes=[]
+ for(const [i,v] of [row.a,row.b].entries()){
+  const label=i===0?l1:l2
+  grid+=`<tr><td><b>${label}</b></td><td>${fmt(v[12])} – ${fmt(v[13])}</td><td>${fmt(v[14],1)} – ${fmt(v[15],1)}</td><td>${[2,3,4].map(j=>fmt(v[j],3)).join(' / ')}</td><td>${[5,6,7].map(j=>fmt(v[j],3)).join(' / ')}</td><td>${v[8]===null?'—':fmt(v[8]/1024,1)}</td></tr>`
+  notes.push(`<b>${label}</b> &nbsp; ${fmt(v[11])} requests per trial · ${fmt(v[9])} B sent · ${fmt(v[10])} B received · ${fmt(v[16],3)} ms median to response headers`)
+ }
+ const target=targets.get(row.i)??1000
+ return `<tr class="child"><td colspan="7"><table>${grid}</table><p>${notes.join('<br>')}</p>
+  <div class="budget"><label>Assumed req/s<input type="number" id="rps-${row.i}" data-index="${row.i}" min="0" step="any" value="${target}"></label>
+  <output for="rps-${row.i}">${pressure(row,target)}</output></div></td></tr>`
+}
+function render(){
+ const n=el('runtime').value
+ const [a,b,caption,native]=series[+el('pair').value]
+ const mode=+el('mode').value,first=native?0:mode
+ l1=native?'Native':versions[a]
+ l2=native?dim[mode]:(['core','newCore','off','newOff','taskCore','taskOff','protoCore','protoOff','numericCore','numericOff'].includes(a)&&['current','latest','task','proto','numbers'].includes(b)?'Both':versions[b])
+ const head=x=>data.heads[x].slice(0,7)
+ el('hash').textContent=head(a)===head(b)?head(b):head(a)+' → '+head(b)
+ const current=['current','latest','task','taskCore','core','newCore','proto','protoCore','numbers','numericCore'].includes(b)
+ const matched=b.startsWith('matched')
+ const group=el('suite').value,search=el('search').value.trim().toLowerCase(),filter=el('filter').value
+ const left=data.rows[a+n][first],right=data.rows[b+n][mode]
+ const result=[]
+ data.order.forEach(([suite,name,op,c],i)=>{
+  if(matched&&(!left[i]||!right[i]))return
+  const include=group==='soap'?suite.endsWith('corewcf')
+      :group==='addressing'?op==='SOAP12'
+      :group==='healthcare'?suite!=='aspnetcore'&&suite!=='corewcf'
+      :group==='mvc'?suite.endsWith('aspnetcore')
+      :!group||suite===group
+  if(!include)return
+  if(search&&![suite,data.suites[suite],name,op].join(' ').toLowerCase().includes(search))return
+  const x=left[i],y=right[i],diff=y[0]-x[0],ratio=diff/x[0],speed=(y[1]-x[1])/x[1],tail=(y[4]-x[4])/x[4]
+  if(filter&&!({increase:diff>0,less:diff<0,slower:speed<0,tail:tail>0}[filter]))return
+  result.push({i,a:x,b:y,diff,ratio,speed,tail,work:safe(name+' · '+op+' ×'+c),suite:safe(data.suites[suite])})
+ })
+ const order={original:r=>r.i,savings:r=>r.diff,growth:r=>-r.diff,bigger:r=>-r.b[0],slower:r=>r.speed,latency:r=>-r.tail}[el('sort').value]
+ result.sort((x,y)=>order(x)-order(y)||x.i-y.i)
+ visible=result
+ const size=result.length
+ showMetric('alloc',gm(result,0),false)
+ showMetric('rate',gm(result,1),true)
+ el('less').textContent=size?result.filter(x=>x.diff<0).length+' / '+size:'—'
+ el('more').textContent=size?result.filter(x=>x.speed>0).length+' / '+size:'—'
+ el('headA').innerHTML=l1+'<br>B / request'
+ el('headB').innerHTML=l2+'<br>B / request'
+ el('context').textContent=caption.startsWith('HTTP warmup')?'Updated inputs and identical host. Each value is a median of four trials. The extended policy keeps the usual request minimum and warms up for at least two seconds per row.':['repeatlatest','finallatest'].includes(b)?'Original workload definitions. Each value is the median of four runs. Each build ran first in two rounds per runtime.':matched?'Only the CoreWCF adapter changes. Six trials use the same compiled host with the original SOAP and healthcare inputs. Native and non-SOAP rows are controls.':(current?'Updated contracts. ':'Original workload definitions. ')+(a==='p9'?'P9 is a single run. Other values are medians of three runs. ':'Each value is the median of three runs. ')+'Summary changes are geometric means over the selected workloads.'
+ el('shown').textContent=size+' of '+(matched?28:38)+' workloads · Select a row for GC, sizes, latency and allocations at your request rate.'
+ const html=result.map(r=>{
+  const open=openRows.has(r.i)
+  const at=r.ratio<0?50-Math.min(50,-50*r.ratio):50
+  const len=Math.min(50,Math.abs(50*r.ratio))
+  const sign=r.diff<0?'−':r.diff>0?'+':''
+  const main=`<tr class="item ${open?'open':''}" data-idx="${r.i}"><td><button class="expand" aria-expanded="${open}"><span><b>${r.work}</b><small>${r.suite}</small></span></button></td>
+   <td>${fmt(r.a[0],Number.isInteger(r.a[0])?0:1)}</td><td><b>${fmt(r.b[0],Number.isInteger(r.b[0])?0:1)}</b></td>
+   <td><div class="score ${tone(r.diff,false)}"><span class="track"><i style="left:${at}%;width:${len}%"></i></span><b>${pct(r.ratio)}</b></div><small>${sign}${fmt(Math.abs(r.diff),Number.isInteger(r.diff)?0:1)} B</small></td>
+   <td><b>${fmt(r.b[1],1)}</b><small>from ${fmt(r.a[1],1)}</small></td>
+   <td class="${tone(r.speed,true)}"><b>${pct(r.speed)}</b></td>
+   <td>${fmt(r.b[4],3)}<small>from ${fmt(r.a[4],3)}</small></td></tr>`
+  return main+(open?details(r):'')
+ }).join('')
+ el('results').innerHTML=html||'<tr><td colspan="7">No matching workloads. Change the filters or reset them.</td></tr>'
+}
+el('results').addEventListener('input',e=>{
+ if(!e.target.matches('.budget input'))return
+ const i=Number(e.target.dataset.index),rps=e.target.valueAsNumber
+ if(Number.isFinite(rps)&&rps>0)targets.set(i,rps)
+ else targets.delete(i)
+ e.target.closest('.budget').querySelector('output').textContent=pressure(visible.find(row=>row.i===i),rps)
+})
+el('results').addEventListener('click',e=>{
+ const tr=e.target.closest('tr.item')
+ if(!tr)return
+ const i=+tr.dataset.idx
+ if(openRows.has(i))openRows.delete(i)
+ else openRows.add(i)
+ render()
+ document.querySelector('tr[data-idx="'+i+'"] button').focus({preventScroll:true})
+})
+for(const [key,suite] of Object.entries(data.suites))option('suite',key,suite)
+el('runtime').onchange=selectRuntime
+el('pair').onchange=selectPair
+for(const id of ['mode','suite','filter','sort'])el(id).onchange=render
+el('search').oninput=render
+el('reset').onclick=()=>{
+ for(const id of ['suite','filter','search'])el(id).value=''
+ el('sort').value='original'
+ targets.clear()
+ openRows.clear()
+ render()
+}
+selectRuntime()
+</script>
+</body></html>

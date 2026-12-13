@@ -230,7 +230,7 @@ Async in both the benchmark and library. The analyzer stays on `net10.0`.
 )
 ```
 
-The whole-document BCL controls [handle the top-level closing tag](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.Xml/src/System/Xml/Serialization/XmlSerializationReader.cs#L1791-L1809)
+The whole-document BCL controls [handle the top-level closing tag](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.Xml/src/System/Xml/Serialization/XmlSerializationReader.cs#L1900-L1921)
 when deserialization leaves it on the cursor. They still require EOF after
 permitted trailing whitespace, comments or processing instructions. This applies
 to the benchmark paths that pass an explicit reader. It leaves the framework

@@ -1,0 +1,1370 @@
+{
+  "product": "2d8eb59cc187990a8738171961dec2440981c214",
+  "tree": "74196f53ee3f5c72b48245c923064f950fc7aceb",
+  "hosts": {
+    "fixed10": {
+      "identity": [
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "74196f53ee3f5c72b48245c923064f950fc7aceb",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "10",
+        "off"
+      ],
+      "projects": [
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Net.Http.Xml",
+          "target": "net10.0",
+          "sha256": "7c1486a145a2d74d36aa37fe3aa830ad36d7c2b8c37bb1b8910cef866b32a228",
+          "methods": "137",
+          "async_flags": "0",
+          "method_il": "2D57C2F1AA72713413D0A1F7515B87E7EAFAF04921248F917E318E3F6EE12D26"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml",
+          "target": "net10.0",
+          "sha256": "172d3b0109a71e71fea4b376854bdd553a445921e1441b3dbf2ae3f4520916b9",
+          "methods": "4372",
+          "async_flags": "0",
+          "method_il": "B821F76C0E0D718CE176A202155164AA5D10E16D3960A479C5249BC86AC555B8"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.AspNetCore",
+          "target": "net10.0",
+          "sha256": "0601cfcf2de2ca1ae47c9c08363db64065654a0898d776e5bd6ed536c94837bc",
+          "methods": "88",
+          "async_flags": "0",
+          "method_il": "ED1D88DFC8977477128D08A8D9003365C383474DBAA16249BA2A4161A0F48549"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.CoreWCF",
+          "target": "net10.0",
+          "sha256": "78dcf5a6d95d06fb5ae7a6583f282256e2fb6c3d2bc6f4c13dc2bf17b9b15037",
+          "methods": "247",
+          "async_flags": "0",
+          "method_il": "9A8D6C90161F9C7584193E2B1D69E4DC60F4CCD2AB5CCE658D65CEDDF748021B"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.Healthcare.Contracts",
+          "target": "net10.0",
+          "sha256": "4d5319d13f53484b06aff3e40310dc4f9d6d606e961107f9cfaabec1024e2674",
+          "methods": "4942",
+          "async_flags": "0",
+          "method_il": "6D55019D2ED72633481C6A6DC1E8D0FCFBE82F272ED3314AADE09C07261DF88C"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.IntegrationBenchmarks",
+          "target": "net10.0",
+          "sha256": "9795abccd0587f16e43a7421f6de1b2e454b65d67711cfb4e1a72f8e6317bead",
+          "methods": "811",
+          "async_flags": "0",
+          "method_il": "F12680CE05C11C2F857D2C899BD2A2C6428F11A43A038D181DF75263A7DA71F3"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.SourceGeneration",
+          "target": "net10.0",
+          "sha256": "b5bc6390cf36f04a01e3454a292bc846710f4ea5de63636c8bbd05f9e969aef8",
+          "methods": "",
+          "async_flags": "",
+          "method_il": ""
+        }
+      ],
+      "trees": [
+        "277b924c822be8538a5b097da654666ebfbe916f",
+        "aa6d99b6c8f0671e67f1d23dc2ea20bbeeb7c307",
+        "f748340e2d7f87e55a2253464abf93b882f48ca8"
+      ],
+      "assemblies": {
+        "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+        "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+        "Microsoft.Bcl.AsyncInterfaces": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+        "Microsoft.Bcl.Cryptography": "09ecb24ecbdb6c9a4cb27961661d2618e653b5f8324200c1b5b1067ec0af8ad8",
+        "Microsoft.Bcl.HashCode": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+        "Microsoft.IdentityModel.Abstractions": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+        "Microsoft.IdentityModel.Logging": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+        "Microsoft.IdentityModel.Tokens.Saml": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+        "Microsoft.IdentityModel.Tokens": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+        "Microsoft.IdentityModel.Xml": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+        "System.DirectoryServices.Protocols": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+        "System.DirectoryServices": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+        "System.Net.Http.Xml": "7c1486a145a2d74d36aa37fe3aa830ad36d7c2b8c37bb1b8910cef866b32a228",
+        "System.Security.Cryptography.ProtectedData": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+        "System.ServiceModel.Duplex": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+        "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+        "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+        "System.ServiceModel.Security": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+        "System.ServiceModel": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+        "System.Text.Xml.AspNetCore": "0601cfcf2de2ca1ae47c9c08363db64065654a0898d776e5bd6ed536c94837bc",
+        "System.Text.Xml.CoreWCF": "78dcf5a6d95d06fb5ae7a6583f282256e2fb6c3d2bc6f4c13dc2bf17b9b15037",
+        "System.Text.Xml.Healthcare.Contracts": "4d5319d13f53484b06aff3e40310dc4f9d6d606e961107f9cfaabec1024e2674",
+        "System.Text.Xml.IntegrationBenchmarks": "9795abccd0587f16e43a7421f6de1b2e454b65d67711cfb4e1a72f8e6317bead",
+        "System.Text.Xml": "172d3b0109a71e71fea4b376854bdd553a445921e1441b3dbf2ae3f4520916b9",
+        "System.Web.Services.Description": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+      },
+      "source_manifest": "a5742dca8c460c6074b51404c5fe9d49e6a296773d5e9ff995a13b3d17d42dba",
+      "host_manifest": "ac19efe2b55cb171c4fadff065fcb792b2174ce2b4abd06b25b35c0ddecc15a7",
+      "preflight": "f1f5714f85f7aaebae85fcaee9560a176f2c98f2e35d3503bfaca100e487a677"
+    },
+    "fixed11": {
+      "identity": [
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "74196f53ee3f5c72b48245c923064f950fc7aceb",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "11",
+        "both"
+      ],
+      "projects": [
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Net.Http.Xml",
+          "target": "net11.0",
+          "sha256": "1707aad88ecae24328a9cd1f22c6ab2dd3a283b94bc1e6f5ccf4fa9426efbf85",
+          "methods": "113",
+          "async_flags": "12",
+          "method_il": "D92D233FB36C8C2E601955297AF72489EFA48A400D16FC817EEBDBFFA5C39CDE"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml",
+          "target": "net11.0",
+          "sha256": "b4d510cd5a7ff99f29c2cfb75bd5da0bca93c25ad9fe5dbb997cb424a0a14a6d",
+          "methods": "4119",
+          "async_flags": "128",
+          "method_il": "AE948C08D718C420330071C260B7DBD160F5742E4F777B0D1A39F79B3CCE666A"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.AspNetCore",
+          "target": "net11.0",
+          "sha256": "c77b822bb8a99c43646c04af24f189fb85d6fd848dacd7c9669694dd9ce5ce63",
+          "methods": "76",
+          "async_flags": "6",
+          "method_il": "51B0ECB56FC73BA9544A84E427D0D87C7F7E10F43528C3B056A2668FFEFD2DF5"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.CoreWCF",
+          "target": "net11.0",
+          "sha256": "29065427c94e34a1df68ca46f5be148779a7ff6a03ac30f65d0cd771de3870df",
+          "methods": "247",
+          "async_flags": "0",
+          "method_il": "9A8D6C90161F9C7584193E2B1D69E4DC60F4CCD2AB5CCE658D65CEDDF748021B"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Healthcare.Contracts",
+          "target": "net11.0",
+          "sha256": "33496c0c5af841587281eb809ea4db4f2958b52e5cb453c3478c2394a8026b4a",
+          "methods": "4538",
+          "async_flags": "202",
+          "method_il": "7AD2C4603A68391A8F2B3342B7E5C2A1B7A34D27DABD7A2A29E22B8EEC3B6028"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.IntegrationBenchmarks",
+          "target": "net11.0",
+          "sha256": "3f96fbf224f2e77be68ecb31997d90aa9111579b30c3391b8f7b043fcf47edda",
+          "methods": "713",
+          "async_flags": "49",
+          "method_il": "E0B6B5E06352F9C2BBED8E353460A5D384B7559ACE5BDBEC787F0C4341C68F99"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+          "stage": "fixed",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.SourceGeneration",
+          "target": "net10.0",
+          "sha256": "a744f274d6f58d1cae225ded99b0097a9e7c4dfdefea37c63d80a769ef533f1e",
+          "methods": "",
+          "async_flags": "",
+          "method_il": ""
+        }
+      ],
+      "trees": [
+        "277b924c822be8538a5b097da654666ebfbe916f",
+        "aa6d99b6c8f0671e67f1d23dc2ea20bbeeb7c307",
+        "f748340e2d7f87e55a2253464abf93b882f48ca8"
+      ],
+      "assemblies": {
+        "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+        "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+        "Microsoft.Bcl.AsyncInterfaces": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+        "Microsoft.Bcl.Cryptography": "a4f0012100c59bfce18af93353df6ca5bf0f097617c220045ad46e73c40b4728",
+        "Microsoft.Bcl.HashCode": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+        "Microsoft.IdentityModel.Abstractions": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+        "Microsoft.IdentityModel.Logging": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+        "Microsoft.IdentityModel.Tokens.Saml": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+        "Microsoft.IdentityModel.Tokens": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+        "Microsoft.IdentityModel.Xml": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+        "System.DirectoryServices.Protocols": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+        "System.DirectoryServices": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+        "System.Net.Http.Xml": "1707aad88ecae24328a9cd1f22c6ab2dd3a283b94bc1e6f5ccf4fa9426efbf85",
+        "System.Security.Cryptography.ProtectedData": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+        "System.ServiceModel.Duplex": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+        "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+        "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+        "System.ServiceModel.Security": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+        "System.ServiceModel": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+        "System.Text.Xml.AspNetCore": "c77b822bb8a99c43646c04af24f189fb85d6fd848dacd7c9669694dd9ce5ce63",
+        "System.Text.Xml.CoreWCF": "29065427c94e34a1df68ca46f5be148779a7ff6a03ac30f65d0cd771de3870df",
+        "System.Text.Xml.Healthcare.Contracts": "33496c0c5af841587281eb809ea4db4f2958b52e5cb453c3478c2394a8026b4a",
+        "System.Text.Xml.IntegrationBenchmarks": "3f96fbf224f2e77be68ecb31997d90aa9111579b30c3391b8f7b043fcf47edda",
+        "System.Text.Xml": "b4d510cd5a7ff99f29c2cfb75bd5da0bca93c25ad9fe5dbb997cb424a0a14a6d",
+        "System.Web.Services.Description": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+      },
+      "source_manifest": "74f03eabed5fd2c734f40962fd145e606939cae71dbf93fe20e716647c1d42c5",
+      "host_manifest": "17dc439598551c3448b789e53383f3096c435f9a5c62bfbe164b6dd1b18cb2c1",
+      "preflight": "6334c54c9bc9b9603bcbaeb9117a274bbcda0cc73a395e5d3a10661e21f59585"
+    },
+    "current10": {
+      "identity": [
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "74196f53ee3f5c72b48245c923064f950fc7aceb",
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "current",
+        "10",
+        "off"
+      ],
+      "projects": [
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Net.Http.Xml",
+          "target": "net10.0",
+          "sha256": "551d29774c099623aa80d99a91c6089f3c3904ea59e7521f2f3f292a11074259",
+          "methods": "137",
+          "async_flags": "0",
+          "method_il": "2D57C2F1AA72713413D0A1F7515B87E7EAFAF04921248F917E318E3F6EE12D26"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml",
+          "target": "net10.0",
+          "sha256": "5787d220638708b37e70efaf995d24ffd07930c191f4149b78e83f79cd5125e6",
+          "methods": "4372",
+          "async_flags": "0",
+          "method_il": "B821F76C0E0D718CE176A202155164AA5D10E16D3960A479C5249BC86AC555B8"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.AspNetCore",
+          "target": "net10.0",
+          "sha256": "7cf4228c122333b57a2fe21d947eb4b2d8840ad32023a6ed77cd0a23498d7b32",
+          "methods": "88",
+          "async_flags": "0",
+          "method_il": "ED1D88DFC8977477128D08A8D9003365C383474DBAA16249BA2A4161A0F48549"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.CoreWCF",
+          "target": "net10.0",
+          "sha256": "4b3cc78976242a45548f920a1d5be24830361b86578cde4667f20e2cd3df3112",
+          "methods": "247",
+          "async_flags": "0",
+          "method_il": "9A8D6C90161F9C7584193E2B1D69E4DC60F4CCD2AB5CCE658D65CEDDF748021B"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.Healthcare.Contracts",
+          "target": "net10.0",
+          "sha256": "381792047b7ff0f6fcac401703d1f64811d34c3319e72d3ac14ce42d946ca988",
+          "methods": "7334",
+          "async_flags": "0",
+          "method_il": "FE660E451C4699A296746F24409222D458E58CBAF8D067F331289A9E0A2F3DFF"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.IntegrationBenchmarks",
+          "target": "net10.0",
+          "sha256": "b318619d681a637cbec61287fecadbcf6cab06d37db7307998d5e613e3507310",
+          "methods": "880",
+          "async_flags": "0",
+          "method_il": "98E231B9B04B09BEB999A92A476FCEF93333F369506FCBE01AF32768B3B226A3"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.Json",
+          "target": "net10.0",
+          "sha256": "0a1247c919c9066927822a6f5c2359e319a18c514cb615d8809ed4606a10b135",
+          "methods": "328",
+          "async_flags": "0",
+          "method_il": "DBCFE7463BD07CA20EDFB579A93EBCE6D523C8F3114D1736143FB6D29503CDB5"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.Json.AspNetCore",
+          "target": "net10.0",
+          "sha256": "bae4109ce4c1a1f439cff737e74b7b2b2e2679e1f8dadc8ec9858ce80a0c673b",
+          "methods": "5",
+          "async_flags": "0",
+          "method_il": "A65932379AF1EC8320D208C4115EE54239275983780B423E7964930B0D726ED8"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net10.0",
+          "project": "System.Text.Xml.SourceGeneration",
+          "target": "net10.0",
+          "sha256": "e2b266710f4699403eb11752bc7ad23a2bb1ed534d7bbd84123dade6e87d4a40",
+          "methods": "",
+          "async_flags": "",
+          "method_il": ""
+        }
+      ],
+      "trees": [
+        "277b924c822be8538a5b097da654666ebfbe916f",
+        "9e71bf087717cd549eb301dd1f2dc322e4a12cb5",
+        "14995e2777d83a1ac3c4025b812f4aadfe00ff4f"
+      ],
+      "assemblies": {
+        "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+        "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+        "Microsoft.Bcl.AsyncInterfaces": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+        "Microsoft.Bcl.Cryptography": "09ecb24ecbdb6c9a4cb27961661d2618e653b5f8324200c1b5b1067ec0af8ad8",
+        "Microsoft.Bcl.HashCode": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+        "Microsoft.IdentityModel.Abstractions": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+        "Microsoft.IdentityModel.Logging": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+        "Microsoft.IdentityModel.Tokens.Saml": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+        "Microsoft.IdentityModel.Tokens": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+        "Microsoft.IdentityModel.Xml": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+        "System.DirectoryServices.Protocols": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+        "System.DirectoryServices": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+        "System.Net.Http.Xml": "551d29774c099623aa80d99a91c6089f3c3904ea59e7521f2f3f292a11074259",
+        "System.Security.Cryptography.ProtectedData": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+        "System.ServiceModel.Duplex": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+        "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+        "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+        "System.ServiceModel.Security": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+        "System.ServiceModel": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+        "System.Text.Xml.AspNetCore": "7cf4228c122333b57a2fe21d947eb4b2d8840ad32023a6ed77cd0a23498d7b32",
+        "System.Text.Xml.CoreWCF": "4b3cc78976242a45548f920a1d5be24830361b86578cde4667f20e2cd3df3112",
+        "System.Text.Xml.Healthcare.Contracts": "381792047b7ff0f6fcac401703d1f64811d34c3319e72d3ac14ce42d946ca988",
+        "System.Text.Xml.IntegrationBenchmarks": "b318619d681a637cbec61287fecadbcf6cab06d37db7307998d5e613e3507310",
+        "System.Text.Xml.Json.AspNetCore": "bae4109ce4c1a1f439cff737e74b7b2b2e2679e1f8dadc8ec9858ce80a0c673b",
+        "System.Text.Xml.Json": "0a1247c919c9066927822a6f5c2359e319a18c514cb615d8809ed4606a10b135",
+        "System.Text.Xml": "5787d220638708b37e70efaf995d24ffd07930c191f4149b78e83f79cd5125e6",
+        "System.Web.Services.Description": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+      },
+      "source_manifest": "7b66a7f14a83a37c5745bc8a3edbacc4eae7bd7c625e9b3aa9abb83a128f84ef",
+      "host_manifest": "cc2a70794bf620b72e1954a151344c1303ffe7d6faac7b8c8d563963a6bc5a15",
+      "preflight": "9c25c5b4573b3f6ba6a372ca3c3a015018b83f15eee6fdb6dcede6273059b6b8"
+    },
+    "current11": {
+      "identity": [
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "74196f53ee3f5c72b48245c923064f950fc7aceb",
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "current",
+        "11",
+        "both"
+      ],
+      "projects": [
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Net.Http.Xml",
+          "target": "net11.0",
+          "sha256": "fd49d138d98d5ac2615507d0f18642f70e1edcd3330ace6f01aa0844f1bf7fc2",
+          "methods": "113",
+          "async_flags": "12",
+          "method_il": "D92D233FB36C8C2E601955297AF72489EFA48A400D16FC817EEBDBFFA5C39CDE"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml",
+          "target": "net11.0",
+          "sha256": "2bfa7079e1212d4c1194b2bb7364ff5faf76e688fd60c4e566171c8af2b5b85f",
+          "methods": "4119",
+          "async_flags": "128",
+          "method_il": "AE948C08D718C420330071C260B7DBD160F5742E4F777B0D1A39F79B3CCE666A"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.AspNetCore",
+          "target": "net11.0",
+          "sha256": "bc133c358e5779cf31f22716b48c948fdde9a3cd84f27e04fd507c5b60a7d1bc",
+          "methods": "76",
+          "async_flags": "6",
+          "method_il": "51B0ECB56FC73BA9544A84E427D0D87C7F7E10F43528C3B056A2668FFEFD2DF5"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Compression",
+          "target": "net11.0",
+          "sha256": "6fbd02458129befde3558ecd6259a856f3c4acd2461a413d4b1687f257922d61",
+          "methods": "129",
+          "async_flags": "0",
+          "method_il": "6C648DBEFA07E1D4D3E702517DF5DD9EC757C73425D70C5F7946DFDFB536C620"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.CoreWCF",
+          "target": "net11.0",
+          "sha256": "d6d8a3e1911c91be1a720fe4d067b6a6b77fc4c1faa784b736907a93a84358c7",
+          "methods": "247",
+          "async_flags": "0",
+          "method_il": "9A8D6C90161F9C7584193E2B1D69E4DC60F4CCD2AB5CCE658D65CEDDF748021B"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Healthcare.Contracts",
+          "target": "net11.0",
+          "sha256": "f2f4fb15dedfa8e53bc664ccc44de7b4c1e33f8251b8b3742b741b798f1bf079",
+          "methods": "6778",
+          "async_flags": "278",
+          "method_il": "BD0F97313068FD4EAFB68BB949357DE43207D1A5FFCF1BD24438EEBB03627F3F"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.IntegrationBenchmarks",
+          "target": "net11.0",
+          "sha256": "1abcde2d8d95eb643a3e234d1c573eb33463b26e9019f45ccd08b06cd3c54574",
+          "methods": "883",
+          "async_flags": "63",
+          "method_il": "16B78CC7F759449EB539588984495DFF8B1D5F345104EAA1D0E01B927F550AF0"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Json",
+          "target": "net10.0",
+          "sha256": "9039fa1215414234a9338ceb77399f36f74a3ab9bdf6fb7a2d221837dbaa0c68",
+          "methods": "328",
+          "async_flags": "0",
+          "method_il": "DBCFE7463BD07CA20EDFB579A93EBCE6D523C8F3114D1736143FB6D29503CDB5"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Json.AspNetCore",
+          "target": "net10.0",
+          "sha256": "2b4e3b69c7d63856ef731e013e734dc1efdcfacd89bd7ba1a7404ebaa50601be",
+          "methods": "5",
+          "async_flags": "0",
+          "method_il": "A65932379AF1EC8320D208C4115EE54239275983780B423E7964930B0D726ED8"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "both",
+          "host": "net11.0",
+          "project": "System.Text.Xml.SourceGeneration",
+          "target": "net10.0",
+          "sha256": "abbbce794802b97d45dcb8c1ccdd19c147a0d670ce589d6ddd161bfb5c67f69e",
+          "methods": "",
+          "async_flags": "",
+          "method_il": ""
+        }
+      ],
+      "trees": [
+        "277b924c822be8538a5b097da654666ebfbe916f",
+        "9e71bf087717cd549eb301dd1f2dc322e4a12cb5",
+        "14995e2777d83a1ac3c4025b812f4aadfe00ff4f"
+      ],
+      "assemblies": {
+        "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+        "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+        "Microsoft.Bcl.AsyncInterfaces": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+        "Microsoft.Bcl.Cryptography": "a4f0012100c59bfce18af93353df6ca5bf0f097617c220045ad46e73c40b4728",
+        "Microsoft.Bcl.HashCode": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+        "Microsoft.IdentityModel.Abstractions": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+        "Microsoft.IdentityModel.Logging": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+        "Microsoft.IdentityModel.Tokens.Saml": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+        "Microsoft.IdentityModel.Tokens": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+        "Microsoft.IdentityModel.Xml": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+        "System.DirectoryServices.Protocols": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+        "System.DirectoryServices": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+        "System.Net.Http.Xml": "fd49d138d98d5ac2615507d0f18642f70e1edcd3330ace6f01aa0844f1bf7fc2",
+        "System.Security.Cryptography.ProtectedData": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+        "System.ServiceModel.Duplex": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+        "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+        "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+        "System.ServiceModel.Security": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+        "System.ServiceModel": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+        "System.Text.Xml.AspNetCore": "bc133c358e5779cf31f22716b48c948fdde9a3cd84f27e04fd507c5b60a7d1bc",
+        "System.Text.Xml.Compression": "6fbd02458129befde3558ecd6259a856f3c4acd2461a413d4b1687f257922d61",
+        "System.Text.Xml.CoreWCF": "d6d8a3e1911c91be1a720fe4d067b6a6b77fc4c1faa784b736907a93a84358c7",
+        "System.Text.Xml.Healthcare.Contracts": "f2f4fb15dedfa8e53bc664ccc44de7b4c1e33f8251b8b3742b741b798f1bf079",
+        "System.Text.Xml.IntegrationBenchmarks": "1abcde2d8d95eb643a3e234d1c573eb33463b26e9019f45ccd08b06cd3c54574",
+        "System.Text.Xml.Json.AspNetCore": "2b4e3b69c7d63856ef731e013e734dc1efdcfacd89bd7ba1a7404ebaa50601be",
+        "System.Text.Xml.Json": "9039fa1215414234a9338ceb77399f36f74a3ab9bdf6fb7a2d221837dbaa0c68",
+        "System.Text.Xml": "2bfa7079e1212d4c1194b2bb7364ff5faf76e688fd60c4e566171c8af2b5b85f",
+        "System.Web.Services.Description": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+      },
+      "source_manifest": "7b66a7f14a83a37c5745bc8a3edbacc4eae7bd7c625e9b3aa9abb83a128f84ef",
+      "host_manifest": "a8a89ae0ea3c236a252747c6fe2d608aef132b709716403aa53b0f3602cca00c",
+      "preflight": "e5707103f980828a49c41497eaeb4a6c56bc13ede498011fe0974d1229c95cff"
+    },
+    "core11": {
+      "identity": [
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "74196f53ee3f5c72b48245c923064f950fc7aceb",
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "current",
+        "11",
+        "core"
+      ],
+      "projects": [
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Net.Http.Xml",
+          "target": "net11.0",
+          "sha256": "fed8508b96cddaeb1edd3f5950d69414f18737baeec5590482308f2e87ec68bb",
+          "methods": "137",
+          "async_flags": "0",
+          "method_il": "2D57C2F1AA72713413D0A1F7515B87E7EAFAF04921248F917E318E3F6EE12D26"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml",
+          "target": "net11.0",
+          "sha256": "4b906837d80fa25f4c89fd8561c84c7249b4d48aff9eb09a74bcb631f048ed2e",
+          "methods": "4119",
+          "async_flags": "128",
+          "method_il": "AE948C08D718C420330071C260B7DBD160F5742E4F777B0D1A39F79B3CCE666A"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.AspNetCore",
+          "target": "net11.0",
+          "sha256": "ec4c7e5e570cef900bf4906bc5c89a3c4c118ed30acf791e82cbcbf7cfaddb95",
+          "methods": "88",
+          "async_flags": "0",
+          "method_il": "ED1D88DFC8977477128D08A8D9003365C383474DBAA16249BA2A4161A0F48549"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Compression",
+          "target": "net11.0",
+          "sha256": "bb1156af9dd57a058588052a5b2f6afaa43c623d85d6c85acc51d8446cb90ad1",
+          "methods": "129",
+          "async_flags": "0",
+          "method_il": "6C648DBEFA07E1D4D3E702517DF5DD9EC757C73425D70C5F7946DFDFB536C620"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.CoreWCF",
+          "target": "net11.0",
+          "sha256": "a6ea9f71f1f26c3ec91343f6f4ee4f7802c7ef7d42619a10cb56eea31d0cff4b",
+          "methods": "247",
+          "async_flags": "0",
+          "method_il": "9A8D6C90161F9C7584193E2B1D69E4DC60F4CCD2AB5CCE658D65CEDDF748021B"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Healthcare.Contracts",
+          "target": "net11.0",
+          "sha256": "6adb64dbc39d18319e622f30356e817e9538959cc0b91d62862c4c732016623b",
+          "methods": "7334",
+          "async_flags": "0",
+          "method_il": "FE660E451C4699A296746F24409222D458E58CBAF8D067F331289A9E0A2F3DFF"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.IntegrationBenchmarks",
+          "target": "net11.0",
+          "sha256": "2dca7e775cad5aa960e86618d83d23c90537710ec7ec9faa11390ac8363ecc94",
+          "methods": "1009",
+          "async_flags": "0",
+          "method_il": "0214BC2870A4DF4E1901DCA60B33AEDE653B1162B8808685920DE5F3DA77DBFF"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Json",
+          "target": "net10.0",
+          "sha256": "e43a9da75669c33d81ff2c64db9dbedc1e033e9deeafa193b9cb75a6f593ab63",
+          "methods": "328",
+          "async_flags": "0",
+          "method_il": "DBCFE7463BD07CA20EDFB579A93EBCE6D523C8F3114D1736143FB6D29503CDB5"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Json.AspNetCore",
+          "target": "net10.0",
+          "sha256": "e3405a8f813ab37b3f9a2108501ff200be004fe1885642a8aac1ce2387e8c11d",
+          "methods": "5",
+          "async_flags": "0",
+          "method_il": "A65932379AF1EC8320D208C4115EE54239275983780B423E7964930B0D726ED8"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "core",
+          "host": "net11.0",
+          "project": "System.Text.Xml.SourceGeneration",
+          "target": "net10.0",
+          "sha256": "f63cdb95820bc089033c6cf708ce0c909d7ab9fec44c461d6443a2b052e469e5",
+          "methods": "",
+          "async_flags": "",
+          "method_il": ""
+        }
+      ],
+      "trees": [
+        "277b924c822be8538a5b097da654666ebfbe916f",
+        "9e71bf087717cd549eb301dd1f2dc322e4a12cb5",
+        "14995e2777d83a1ac3c4025b812f4aadfe00ff4f"
+      ],
+      "assemblies": {
+        "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+        "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+        "Microsoft.Bcl.AsyncInterfaces": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+        "Microsoft.Bcl.Cryptography": "a4f0012100c59bfce18af93353df6ca5bf0f097617c220045ad46e73c40b4728",
+        "Microsoft.Bcl.HashCode": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+        "Microsoft.IdentityModel.Abstractions": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+        "Microsoft.IdentityModel.Logging": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+        "Microsoft.IdentityModel.Tokens.Saml": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+        "Microsoft.IdentityModel.Tokens": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+        "Microsoft.IdentityModel.Xml": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+        "System.DirectoryServices.Protocols": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+        "System.DirectoryServices": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+        "System.Net.Http.Xml": "fed8508b96cddaeb1edd3f5950d69414f18737baeec5590482308f2e87ec68bb",
+        "System.Security.Cryptography.ProtectedData": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+        "System.ServiceModel.Duplex": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+        "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+        "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+        "System.ServiceModel.Security": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+        "System.ServiceModel": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+        "System.Text.Xml.AspNetCore": "ec4c7e5e570cef900bf4906bc5c89a3c4c118ed30acf791e82cbcbf7cfaddb95",
+        "System.Text.Xml.Compression": "bb1156af9dd57a058588052a5b2f6afaa43c623d85d6c85acc51d8446cb90ad1",
+        "System.Text.Xml.CoreWCF": "a6ea9f71f1f26c3ec91343f6f4ee4f7802c7ef7d42619a10cb56eea31d0cff4b",
+        "System.Text.Xml.Healthcare.Contracts": "6adb64dbc39d18319e622f30356e817e9538959cc0b91d62862c4c732016623b",
+        "System.Text.Xml.IntegrationBenchmarks": "2dca7e775cad5aa960e86618d83d23c90537710ec7ec9faa11390ac8363ecc94",
+        "System.Text.Xml.Json.AspNetCore": "e3405a8f813ab37b3f9a2108501ff200be004fe1885642a8aac1ce2387e8c11d",
+        "System.Text.Xml.Json": "e43a9da75669c33d81ff2c64db9dbedc1e033e9deeafa193b9cb75a6f593ab63",
+        "System.Text.Xml": "4b906837d80fa25f4c89fd8561c84c7249b4d48aff9eb09a74bcb631f048ed2e",
+        "System.Web.Services.Description": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+      },
+      "source_manifest": "7b66a7f14a83a37c5745bc8a3edbacc4eae7bd7c625e9b3aa9abb83a128f84ef",
+      "host_manifest": "ae40249747d2b8b80aee29480c7544049b382099280b1f3a8fd70c58c0cb34aa",
+      "preflight": "c9bfcf995507f0b8ebc7c34784aa64e5ce0e50c17c3c18965940eecd5f953fbe"
+    },
+    "off11": {
+      "identity": [
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "74196f53ee3f5c72b48245c923064f950fc7aceb",
+        "2d8eb59cc187990a8738171961dec2440981c214",
+        "current",
+        "11",
+        "off"
+      ],
+      "projects": [
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Net.Http.Xml",
+          "target": "net11.0",
+          "sha256": "c44ee6065efe2598bd8fd959dc11de3ca93f6c6113d5e441b3d15052a510caa1",
+          "methods": "137",
+          "async_flags": "0",
+          "method_il": "2D57C2F1AA72713413D0A1F7515B87E7EAFAF04921248F917E318E3F6EE12D26"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml",
+          "target": "net11.0",
+          "sha256": "ff8d1f87eb61bcde2258364ea5dc357dbb3576682f727207a6c5aeec5edae699",
+          "methods": "4376",
+          "async_flags": "0",
+          "method_il": "C7EF1C6E1A9AB0C45018FD87541B5D9EBA14A365A334EDD52BB861735D265CB6"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.AspNetCore",
+          "target": "net11.0",
+          "sha256": "69ae771b6910f1f55b9dbd713bf25acc43b8821fff429dc9b30f90b3b4ef3aba",
+          "methods": "88",
+          "async_flags": "0",
+          "method_il": "ED1D88DFC8977477128D08A8D9003365C383474DBAA16249BA2A4161A0F48549"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Compression",
+          "target": "net11.0",
+          "sha256": "1ad8f428898e3c4d960a09d1577f2f977a929ac59f3bbe64fefb26c63bbbdc9e",
+          "methods": "129",
+          "async_flags": "0",
+          "method_il": "6C648DBEFA07E1D4D3E702517DF5DD9EC757C73425D70C5F7946DFDFB536C620"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.CoreWCF",
+          "target": "net11.0",
+          "sha256": "15413e49d70113d504e949ebc99c3aa62cbb86d5ecec153b145c6725559dd199",
+          "methods": "247",
+          "async_flags": "0",
+          "method_il": "9A8D6C90161F9C7584193E2B1D69E4DC60F4CCD2AB5CCE658D65CEDDF748021B"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Healthcare.Contracts",
+          "target": "net11.0",
+          "sha256": "3c7b9344edc29f18bc9d97e9a1d74c471911265776f95f8e85579078c47c18bf",
+          "methods": "7334",
+          "async_flags": "0",
+          "method_il": "FE660E451C4699A296746F24409222D458E58CBAF8D067F331289A9E0A2F3DFF"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.IntegrationBenchmarks",
+          "target": "net11.0",
+          "sha256": "a0e334301486540dcf135170d610b1d571706c640ab18fa6af064003520f0668",
+          "methods": "1009",
+          "async_flags": "0",
+          "method_il": "0214BC2870A4DF4E1901DCA60B33AEDE653B1162B8808685920DE5F3DA77DBFF"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Json",
+          "target": "net10.0",
+          "sha256": "11d55eb419a951dda68e902cac318b3968b9016afd40267d1fc57979471c067c",
+          "methods": "328",
+          "async_flags": "0",
+          "method_il": "DBCFE7463BD07CA20EDFB579A93EBCE6D523C8F3114D1736143FB6D29503CDB5"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.Json.AspNetCore",
+          "target": "net10.0",
+          "sha256": "7573664710c5fabd60b629908bc319f759afe06b183695219a7eba8b79a3c346",
+          "methods": "5",
+          "async_flags": "0",
+          "method_il": "A65932379AF1EC8320D208C4115EE54239275983780B423E7964930B0D726ED8"
+        },
+        {
+          "product": "2d8eb59cc187990a8738171961dec2440981c214",
+          "harness": "2d8eb59cc187990a8738171961dec2440981c214",
+          "stage": "current",
+          "mode": "off",
+          "host": "net11.0",
+          "project": "System.Text.Xml.SourceGeneration",
+          "target": "net10.0",
+          "sha256": "0e8966ded20c273a1e0a0612ed89ce9bb42149d21d13eeadda1d391793733d8b",
+          "methods": "",
+          "async_flags": "",
+          "method_il": ""
+        }
+      ],
+      "trees": [
+        "277b924c822be8538a5b097da654666ebfbe916f",
+        "9e71bf087717cd549eb301dd1f2dc322e4a12cb5",
+        "14995e2777d83a1ac3c4025b812f4aadfe00ff4f"
+      ],
+      "assemblies": {
+        "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+        "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+        "Microsoft.Bcl.AsyncInterfaces": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+        "Microsoft.Bcl.Cryptography": "a4f0012100c59bfce18af93353df6ca5bf0f097617c220045ad46e73c40b4728",
+        "Microsoft.Bcl.HashCode": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+        "Microsoft.IdentityModel.Abstractions": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+        "Microsoft.IdentityModel.Logging": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+        "Microsoft.IdentityModel.Tokens.Saml": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+        "Microsoft.IdentityModel.Tokens": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+        "Microsoft.IdentityModel.Xml": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+        "System.DirectoryServices.Protocols": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+        "System.DirectoryServices": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+        "System.Net.Http.Xml": "c44ee6065efe2598bd8fd959dc11de3ca93f6c6113d5e441b3d15052a510caa1",
+        "System.Security.Cryptography.ProtectedData": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+        "System.ServiceModel.Duplex": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+        "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+        "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+        "System.ServiceModel.Security": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+        "System.ServiceModel": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+        "System.Text.Xml.AspNetCore": "69ae771b6910f1f55b9dbd713bf25acc43b8821fff429dc9b30f90b3b4ef3aba",
+        "System.Text.Xml.Compression": "1ad8f428898e3c4d960a09d1577f2f977a929ac59f3bbe64fefb26c63bbbdc9e",
+        "System.Text.Xml.CoreWCF": "15413e49d70113d504e949ebc99c3aa62cbb86d5ecec153b145c6725559dd199",
+        "System.Text.Xml.Healthcare.Contracts": "3c7b9344edc29f18bc9d97e9a1d74c471911265776f95f8e85579078c47c18bf",
+        "System.Text.Xml.IntegrationBenchmarks": "a0e334301486540dcf135170d610b1d571706c640ab18fa6af064003520f0668",
+        "System.Text.Xml.Json.AspNetCore": "7573664710c5fabd60b629908bc319f759afe06b183695219a7eba8b79a3c346",
+        "System.Text.Xml.Json": "11d55eb419a951dda68e902cac318b3968b9016afd40267d1fc57979471c067c",
+        "System.Text.Xml": "ff8d1f87eb61bcde2258364ea5dc357dbb3576682f727207a6c5aeec5edae699",
+        "System.Web.Services.Description": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+      },
+      "source_manifest": "7b66a7f14a83a37c5745bc8a3edbacc4eae7bd7c625e9b3aa9abb83a128f84ef",
+      "host_manifest": "ee9e5079ee0e6e65c7df7817cf1d05a61436a40d299e2b8ee75eae7f980d63e5",
+      "preflight": "b257736bd6ec188799412ba35dbb65172d6fe0a2de7fd3a824fe37d524c35a26"
+    }
+  },
+  "sessions": [
+    {
+      "job": "fixed10-e2e-10-1-healthcare",
+      "start": "2026-12-12T20:16:16-05:00",
+      "end": "2026-12-12T20:16:45-05:00",
+      "log_sha256": "f55c41273ba9de694eff76a2c4f951c8c7e53213408ba943227c344c44168975",
+      "csv_sha256": "e52ff2444365683072c0745d1208f3b70a58d371fde3579c17108468481fae08"
+    },
+    {
+      "job": "fixed10-e2e-10-1-aspnetcore",
+      "start": "2026-12-12T20:16:45-05:00",
+      "end": "2026-12-12T20:17:11-05:00",
+      "log_sha256": "2142e62b25964dabdb9d88ee423e86eff3c956ecd7bff51067349ed18171b481",
+      "csv_sha256": "7402f8321943dc37951b9fcd940367c530208047caaeb6b76f6ad76bbdee15e3"
+    },
+    {
+      "job": "fixed10-e2e-10-1-corewcf",
+      "start": "2026-12-12T20:17:11-05:00",
+      "end": "2026-12-12T20:17:18-05:00",
+      "log_sha256": "ea4d50887a851c00dd77eae2b6831a900c6cd14c2ff6588b7d2a3ca823698a46",
+      "csv_sha256": "d08a731dee8828a4aed79d8e3a2b0d6bea64401628d0194b6eb702c4342207a9"
+    },
+    {
+      "job": "fixed10-e2e-10-2-healthcare",
+      "start": "2026-12-12T20:17:18-05:00",
+      "end": "2026-12-12T20:17:46-05:00",
+      "log_sha256": "c79bb1912c4af3261e61b94a4e629edc6c8057c2b1d1d34596b6ccf6cb51ce5f",
+      "csv_sha256": "0c9834ee7986b522750886a3a7b4a6713efb03c4a9f8040b8f3ca734657c93de"
+    },
+    {
+      "job": "fixed10-e2e-10-2-aspnetcore",
+      "start": "2026-12-12T20:17:46-05:00",
+      "end": "2026-12-12T20:18:12-05:00",
+      "log_sha256": "b3f3c2c6c6ac5db8df51166133c7121436dd7bb8770aaf7c03df6941cd8c2bae",
+      "csv_sha256": "0a425d8ae58676c6eda1385063f15e24dff838c88ee0b457bf8ae33fad5922a0"
+    },
+    {
+      "job": "fixed10-e2e-10-2-corewcf",
+      "start": "2026-12-12T20:18:12-05:00",
+      "end": "2026-12-12T20:18:19-05:00",
+      "log_sha256": "bbe7dd2a5bb47bd0be0f4585132ac015914759de6eeb19501fbea6b5b646986d",
+      "csv_sha256": "188f53650bba4f5d9116cc1da40f8a7137b45c6abb4a1ae84f0d2e16a3975727"
+    },
+    {
+      "job": "fixed10-e2e-10-3-healthcare",
+      "start": "2026-12-12T20:18:19-05:00",
+      "end": "2026-12-12T20:18:48-05:00",
+      "log_sha256": "df337248f8eb5505bff9074c7e73c3a7c925ab8b295fd3ab607befe3d44df205",
+      "csv_sha256": "84b9436473fecf9e7d3fd9ea313e0714841d3da61ca44e9d77b48b53c984b8cf"
+    },
+    {
+      "job": "fixed10-e2e-10-3-aspnetcore",
+      "start": "2026-12-12T20:18:48-05:00",
+      "end": "2026-12-12T20:19:14-05:00",
+      "log_sha256": "44a6c22a328552580565c278af70808939ac8991958c106479e9a5b46877eecf",
+      "csv_sha256": "c3c69fe8405003b239617f9f555dc6db233cabd0df1c4b19304edae0d52474f3"
+    },
+    {
+      "job": "fixed10-e2e-10-3-corewcf",
+      "start": "2026-12-12T20:19:14-05:00",
+      "end": "2026-12-12T20:19:21-05:00",
+      "log_sha256": "43a60686128a2d7e7b0dc3a47abca295226c43032466dbbb43156f91088cb469",
+      "csv_sha256": "0c722be27fcc0cc24125f67fd3dfe53c445c92dc6b12333c29a83ba0287ba45a"
+    },
+    {
+      "job": "fixed11-e2e-11-1-healthcare",
+      "start": "2026-12-12T20:19:21-05:00",
+      "end": "2026-12-12T20:19:50-05:00",
+      "log_sha256": "50bd2932d4ccdb1c55d857fec4561ce2f270dd0c491a7fcbf3204c8e34d88520",
+      "csv_sha256": "c6c5a31fb8301c080cdce06d88977f037cb618bec55762538ad941fd27308e9a"
+    },
+    {
+      "job": "fixed11-e2e-11-1-aspnetcore",
+      "start": "2026-12-12T20:19:50-05:00",
+      "end": "2026-12-12T20:20:17-05:00",
+      "log_sha256": "b7817c2d314b75cc6cd5cf9569a03f2abd8015bfdb4d1b7852c503fee6c6ef43",
+      "csv_sha256": "c8310df2cf9be743ad6de606f42a3e0a568aa18db770caf4f30e5cab6db04f1d"
+    },
+    {
+      "job": "fixed11-e2e-11-1-corewcf",
+      "start": "2026-12-12T20:20:17-05:00",
+      "end": "2026-12-12T20:20:25-05:00",
+      "log_sha256": "f11e6e657acc71ae3765da34e666c5b46bf9daf4a6fdbd5722da403993d03214",
+      "csv_sha256": "c774278edc5ac9caa01d93e624a9469aac723b2a6d44f43ce62d65fd8cbda914"
+    },
+    {
+      "job": "fixed11-e2e-11-2-healthcare",
+      "start": "2026-12-12T20:20:25-05:00",
+      "end": "2026-12-12T20:20:53-05:00",
+      "log_sha256": "6ce84bae2c87da40be385b603c2305d88452db741758cbf84a4720e73f7571c1",
+      "csv_sha256": "2fa320f7431cb643c64c4585f7d0879470656c70d5cddecaac9a03b5c0b0b767"
+    },
+    {
+      "job": "fixed11-e2e-11-2-aspnetcore",
+      "start": "2026-12-12T20:20:53-05:00",
+      "end": "2026-12-12T20:21:20-05:00",
+      "log_sha256": "26c53073489ed56b2e06ddf6c941bc887243a6a6c61102cf83b87d1461ea8217",
+      "csv_sha256": "e778740e599957bb7e290047abf748aa252270019510094e1c7824a227bd4164"
+    },
+    {
+      "job": "fixed11-e2e-11-2-corewcf",
+      "start": "2026-12-12T20:21:20-05:00",
+      "end": "2026-12-12T20:21:28-05:00",
+      "log_sha256": "dfd9b5c6c6ba012a7bd28b7b8fe7330151033e9687e51f5be36b4e88eedf37b2",
+      "csv_sha256": "9dc7956079ed885212a1a7c8196717406a88d5c0aab26b59011b85c4f247fca2"
+    },
+    {
+      "job": "fixed11-e2e-11-3-healthcare",
+      "start": "2026-12-12T20:21:28-05:00",
+      "end": "2026-12-12T20:21:57-05:00",
+      "log_sha256": "6f48741594b4d0cc9805e8c33d7ae5e300a92b8ce178dec6fae08d833ff75f23",
+      "csv_sha256": "6e51b7eb83928f78893a366519a520245f4b69fc8820a99d79c2e3b63c28c7ed"
+    },
+    {
+      "job": "fixed11-e2e-11-3-aspnetcore",
+      "start": "2026-12-12T20:21:57-05:00",
+      "end": "2026-12-12T20:22:24-05:00",
+      "log_sha256": "49cda79257d1f22de3d07d876fc10887e90a7203577030b7902513930c9507d0",
+      "csv_sha256": "8c20736b2bab5730bb492e8c9ec97e5110dab7caddb5a98dcf0760c77a647792"
+    },
+    {
+      "job": "fixed11-e2e-11-3-corewcf",
+      "start": "2026-12-12T20:22:24-05:00",
+      "end": "2026-12-12T20:22:32-05:00",
+      "log_sha256": "5365dc067596a1cdb700c4d537d7b9b6d716be2be5accdd29694aea71f42518e",
+      "csv_sha256": "d71d6cc98249d575a418a9463b117848daedc8a4476d495e9434a08229bb23aa"
+    },
+    {
+      "job": "current10-e2e-10-1-healthcare",
+      "start": "2026-12-12T20:22:32-05:00",
+      "end": "2026-12-12T20:23:11-05:00",
+      "log_sha256": "3a76a87acbb1d1a650ceb1ea9173440dc8fe80db65f5fd658b5ded5ea73eb961",
+      "csv_sha256": "a91f0db9af0c539eca68d2af3f939538bf98197b571f82e704096bcae6802da4"
+    },
+    {
+      "job": "current10-e2e-10-1-aspnetcore",
+      "start": "2026-12-12T20:23:11-05:00",
+      "end": "2026-12-12T20:23:37-05:00",
+      "log_sha256": "7795752dd96c1759645830b277af12a66826174bc42ca22c9dcfb3399a0cd18a",
+      "csv_sha256": "00f4324a7e78ec285d342e669da9038b231f96350080becadcc34b6792de6fe3"
+    },
+    {
+      "job": "current10-e2e-10-1-corewcf",
+      "start": "2026-12-12T20:23:37-05:00",
+      "end": "2026-12-12T20:23:44-05:00",
+      "log_sha256": "207a81004df5659c13fb7fd2086ad827056cff5aed0f17257976216686a817cd",
+      "csv_sha256": "11cfeccae5b687c03acfac64691ddb50dc93519cc21444a9b4dec2b747962812"
+    },
+    {
+      "job": "current10-e2e-10-2-healthcare",
+      "start": "2026-12-12T20:23:44-05:00",
+      "end": "2026-12-12T20:24:23-05:00",
+      "log_sha256": "e751fccf5bff82d8ed216f6347b8d8e251511d08630b43d6c6ebfbe79362448a",
+      "csv_sha256": "939440b3a4b2203e986e813881b5460df188640d4f6e75efe4ffff8b2908f11c"
+    },
+    {
+      "job": "current10-e2e-10-2-aspnetcore",
+      "start": "2026-12-12T20:24:23-05:00",
+      "end": "2026-12-12T20:24:49-05:00",
+      "log_sha256": "ece0caca66ae1c3413cdf318f9bd1bc6e803626be59ebf6fed773c4d1c066af9",
+      "csv_sha256": "e7c9d709416263804b2c238ea1e89f35862e65469b1543e528f91ca13a9d5981"
+    },
+    {
+      "job": "current10-e2e-10-2-corewcf",
+      "start": "2026-12-12T20:24:49-05:00",
+      "end": "2026-12-12T20:24:56-05:00",
+      "log_sha256": "0f3fcaa913af0222db68f3de41639c3a27ccba2a159ea9c44cad7a3590b33068",
+      "csv_sha256": "e840cd763904497909778c2ba236e37f374fbd3d2526e52d4ec476fb350029ec"
+    },
+    {
+      "job": "current10-e2e-10-3-healthcare",
+      "start": "2026-12-12T20:24:56-05:00",
+      "end": "2026-12-12T20:25:35-05:00",
+      "log_sha256": "8eb69ae969364a642d78917f75a5441fdffdad0bae6553b11d58c5ca8cb6f303",
+      "csv_sha256": "d6d0ed08e216a51434995d4062ba22d3151771a3d1e8a9f3bd702ce9d96edcfe"
+    },
+    {
+      "job": "current10-e2e-10-3-aspnetcore",
+      "start": "2026-12-12T20:25:35-05:00",
+      "end": "2026-12-12T20:26:01-05:00",
+      "log_sha256": "32d5ea06fc5476d931adeadfc2db3f0a7f91611cab003871fa0021f61bb8b488",
+      "csv_sha256": "a2a8c8ea7b08be0891ad5a3041245875ab412bcb0845fde0de9e4a9fb35324ce"
+    },
+    {
+      "job": "current10-e2e-10-3-corewcf",
+      "start": "2026-12-12T20:26:01-05:00",
+      "end": "2026-12-12T20:26:08-05:00",
+      "log_sha256": "f2aa7d210b9e1ceefdad812182e5747f024a90c7c288073828f5ab5d77352f8d",
+      "csv_sha256": "329248e29db305a0552f3be59f5f292fbb59995a459160607822043dfc22c35d"
+    },
+    {
+      "job": "current11-e2e-11-1-healthcare",
+      "start": "2026-12-12T20:26:08-05:00",
+      "end": "2026-12-12T20:26:46-05:00",
+      "log_sha256": "0972aa55abdcccfe7779a1d534fcbdde9934a1ee2da21706c3c6397c4e9dbb36",
+      "csv_sha256": "e80c4528db507313c9b45c82fe9099319b3297430fe17da94edf5f8fb5eb5daf"
+    },
+    {
+      "job": "current11-e2e-11-1-aspnetcore",
+      "start": "2026-12-12T20:26:46-05:00",
+      "end": "2026-12-12T20:27:14-05:00",
+      "log_sha256": "c41512834e0f0ec85b20c4ffcc62d36e20ec4b4292dca74bdad55f4f16998157",
+      "csv_sha256": "a74cf64629944de7b93bda9775e343ed90650e1e310177b1a4369ae0ad152dd5"
+    },
+    {
+      "job": "current11-e2e-11-1-corewcf",
+      "start": "2026-12-12T20:27:14-05:00",
+      "end": "2026-12-12T20:27:22-05:00",
+      "log_sha256": "d65ee0cf309d60acc0de0c577eab59b5903c63540954fa159636bbc13cebaa75",
+      "csv_sha256": "2e5a144aacfd3701b414457f637941d8d6bb1fd49db05fb560b4cacc6a5e6b76"
+    },
+    {
+      "job": "core11-e2e-11-1-healthcare",
+      "start": "2026-12-12T20:27:22-05:00",
+      "end": "2026-12-12T20:28:01-05:00",
+      "log_sha256": "12b22268818cc5e4f82984ce01a4e24cdb7db55470c3e04af2f18c0f46dd2468",
+      "csv_sha256": "8607991ce04005b188c7548cebf2165349a28273e84cfc18abff0a8af42fb18a"
+    },
+    {
+      "job": "core11-e2e-11-1-aspnetcore",
+      "start": "2026-12-12T20:28:01-05:00",
+      "end": "2026-12-12T20:28:28-05:00",
+      "log_sha256": "8f80eee6a1f6fb5e355cf3e1cf5f0a30a12acbda6c934c5fa013173e348c53c0",
+      "csv_sha256": "9f37c395ff8ecd786a1262711006f7bc0e9a9739744e722d8e1aa35116f6d56c"
+    },
+    {
+      "job": "core11-e2e-11-1-corewcf",
+      "start": "2026-12-12T20:28:28-05:00",
+      "end": "2026-12-12T20:28:36-05:00",
+      "log_sha256": "ddf48d9136367b72bfae00b6bc22046b15166b9efa8e52bf2cebd1c23d474587",
+      "csv_sha256": "b6d6f4c638ab0fd0a31294bc61afd382fd6f1e0736c4b9242f3abdceacc0fa26"
+    },
+    {
+      "job": "off11-e2e-11-1-healthcare",
+      "start": "2026-12-12T20:28:36-05:00",
+      "end": "2026-12-12T20:29:15-05:00",
+      "log_sha256": "be4e7f7f93817f2ec48e504c672cb47b7df8cee41250da4b544a5d8a49eff6a3",
+      "csv_sha256": "88aadb2d3a9621442ebe0a4c0d4b7921b766280c27430612f8314a9c0058eba9"
+    },
+    {
+      "job": "off11-e2e-11-1-aspnetcore",
+      "start": "2026-12-12T20:29:15-05:00",
+      "end": "2026-12-12T20:29:43-05:00",
+      "log_sha256": "d5e4df01b407372e8cb07ea8235789926cf4f5f289377ef97721dcae28bcf5ce",
+      "csv_sha256": "7aa1fdcc4eab7ff77d9c03169e0947e05f9abe9d3d5193bfc22341a0b40c6821"
+    },
+    {
+      "job": "off11-e2e-11-1-corewcf",
+      "start": "2026-12-12T20:29:43-05:00",
+      "end": "2026-12-12T20:29:51-05:00",
+      "log_sha256": "c0cc391dce3449046ea34da63aa8f4871c3407a525236b41d19cd852d71690e8",
+      "csv_sha256": "b206eab023ffb92d2a4c45ca0abd6c589fa2c157071f7dd69c4a9c48948f8d5e"
+    },
+    {
+      "job": "core11-e2e-11-2-healthcare",
+      "start": "2026-12-12T20:29:51-05:00",
+      "end": "2026-12-12T20:30:29-05:00",
+      "log_sha256": "44101ea871b31f5af48cd7997c4ac7553a9b4732dade2426751877b2f1a3fbc0",
+      "csv_sha256": "443f8cda8c516a7f247d7c7c7e7da371bc1cbf3cbef3e822475680b7518c415e"
+    },
+    {
+      "job": "core11-e2e-11-2-aspnetcore",
+      "start": "2026-12-12T20:30:29-05:00",
+      "end": "2026-12-12T20:30:56-05:00",
+      "log_sha256": "d5935e720d3a625afc8f35def6244745c79aa370ec3008a4f3c9a5bf44d44fa6",
+      "csv_sha256": "4e0550ad335764191951c5160c583c74a2f2a91966d07b3cb2cdfd074dc6328e"
+    },
+    {
+      "job": "core11-e2e-11-2-corewcf",
+      "start": "2026-12-12T20:30:56-05:00",
+      "end": "2026-12-12T20:31:04-05:00",
+      "log_sha256": "8b1f9d22b805f55b885bf28904bc86e51b6e60e463cf8bf78917916f288f7f45",
+      "csv_sha256": "dba8ea34a775fd03f1371a245063663dc52b371c47b1f393782af8e81f1b7b07"
+    },
+    {
+      "job": "off11-e2e-11-2-healthcare",
+      "start": "2026-12-12T20:31:04-05:00",
+      "end": "2026-12-12T20:31:43-05:00",
+      "log_sha256": "526610d6bc4e444eb6139d35d11961c85baba61f05c559af56decfb409e40520",
+      "csv_sha256": "5e0064c5075fae97da60452d3eee47b71c8e87663d5dd6f282b27af435726972"
+    },
+    {
+      "job": "off11-e2e-11-2-aspnetcore",
+      "start": "2026-12-12T20:31:43-05:00",
+      "end": "2026-12-12T20:32:10-05:00",
+      "log_sha256": "9c3e3d2fe81c5ea443893c4eb7bf47b8b5799d5bc3008a60e0835a3a9931466f",
+      "csv_sha256": "a8bbf8826a3dc35f0141165dff45d3547937fd93656dc1d395fcbe92c1b3c87f"
+    },
+    {
+      "job": "off11-e2e-11-2-corewcf",
+      "start": "2026-12-12T20:32:10-05:00",
+      "end": "2026-12-12T20:32:18-05:00",
+      "log_sha256": "5ee390b7561cb1e16cd97d13edef4987540d6ce633abfb711e07e53aab9d43a6",
+      "csv_sha256": "ce0e4cc3997b2190e5bcf2f5e8c8a637a77d5f45c782393010d657fc09010aaf"
+    },
+    {
+      "job": "current11-e2e-11-2-healthcare",
+      "start": "2026-12-12T20:32:18-05:00",
+      "end": "2026-12-12T20:32:56-05:00",
+      "log_sha256": "eb19976dbb7eebef8928e67937ce76d8aeab837bd1abf3713535aede19f49939",
+      "csv_sha256": "816f6e655658217a6752326554574c60eb652eccd47b9bd4630d8e3b599df6a2"
+    },
+    {
+      "job": "current11-e2e-11-2-aspnetcore",
+      "start": "2026-12-12T20:32:56-05:00",
+      "end": "2026-12-12T20:33:23-05:00",
+      "log_sha256": "bc9d05fdf7a9aff4438a92ee06b9dd7cfaec3a2b4d62f3edd9ec65f38ac13ea3",
+      "csv_sha256": "c650d5e872deb6113c6c4af498f2e4e81738e3ecc519444ffa1754aaddfa815a"
+    },
+    {
+      "job": "current11-e2e-11-2-corewcf",
+      "start": "2026-12-12T20:33:23-05:00",
+      "end": "2026-12-12T20:33:31-05:00",
+      "log_sha256": "742fc26a4e1e4a54ce71e5d0fc543ec9b7dcd86fdd36832fcb01d830bc6e558d",
+      "csv_sha256": "32ffc8a5ef30a33f242d8d81ea2eb1441c14ccec1e0647a2b287fbdb5c045ae5"
+    },
+    {
+      "job": "off11-e2e-11-3-healthcare",
+      "start": "2026-12-12T20:33:31-05:00",
+      "end": "2026-12-12T20:34:10-05:00",
+      "log_sha256": "17cd526589448a1f078e3f138f7087cef596e1f158bbb0295b9b61e040d893e7",
+      "csv_sha256": "6b2276e0e985fff41ab7675c8e4911a35280303687a956604e10cd436c687c94"
+    },
+    {
+      "job": "off11-e2e-11-3-aspnetcore",
+      "start": "2026-12-12T20:34:10-05:00",
+      "end": "2026-12-12T20:34:37-05:00",
+      "log_sha256": "aeb93af25dd4af1601a46286c265244ba13a28efdf1f6910eb00d9a2021cec7e",
+      "csv_sha256": "3f69a02168870f12296d63ddf7c241394d0515f5aff0160d3759afe674814304"
+    },
+    {
+      "job": "off11-e2e-11-3-corewcf",
+      "start": "2026-12-12T20:34:37-05:00",
+      "end": "2026-12-12T20:34:45-05:00",
+      "log_sha256": "6351ac817a6a6627e337313f3674efef9b30cd2b595ce3ac1b935598d381f724",
+      "csv_sha256": "5dcdd54941a616a17f8ad774b174924ec93e0d81c1f8c0b817645d4cab544949"
+    },
+    {
+      "job": "current11-e2e-11-3-healthcare",
+      "start": "2026-12-12T20:34:45-05:00",
+      "end": "2026-12-12T20:35:23-05:00",
+      "log_sha256": "994c61b74f184d54c0f99a79c1b84558642c67612371340b813c8ab3444abcff",
+      "csv_sha256": "a6cf6b3dc86194bef9bee72f9256fc21d0ca9173350f5c18df1ec2c4e2ebe380"
+    },
+    {
+      "job": "current11-e2e-11-3-aspnetcore",
+      "start": "2026-12-12T20:35:23-05:00",
+      "end": "2026-12-12T20:35:51-05:00",
+      "log_sha256": "33ccc6b37e292aeda5e0da88ef757feba498f56d7b9e713d0a65819926ef27c3",
+      "csv_sha256": "c385ff4f9f21826a757d9f5a948f913436f9281e8aa7b0f8c982bf8e29a4f001"
+    },
+    {
+      "job": "current11-e2e-11-3-corewcf",
+      "start": "2026-12-12T20:35:51-05:00",
+      "end": "2026-12-12T20:35:58-05:00",
+      "log_sha256": "8101e01731934c6fd9423e25c70e1e8e3dd5017533ca74ee3731fe3e4b5bf21d",
+      "csv_sha256": "e72eacded5ccf3f0deb032406180ed207f09dad6476f56be2ec7981b65d14d31"
+    },
+    {
+      "job": "core11-e2e-11-3-healthcare",
+      "start": "2026-12-12T20:35:58-05:00",
+      "end": "2026-12-12T20:36:37-05:00",
+      "log_sha256": "c922ecd3862724c8787f8ddedb91c628ea43ce0e8e6f4fe9c7904f1399424120",
+      "csv_sha256": "a77b157ef4953133c2459cef84532755e878ab88e74d00576f0805b37978a519"
+    },
+    {
+      "job": "core11-e2e-11-3-aspnetcore",
+      "start": "2026-12-12T20:36:37-05:00",
+      "end": "2026-12-12T20:37:04-05:00",
+      "log_sha256": "8c7ba26285e475e45fe75846fe3aaa86387115cdd310d41a2cbe193b9289837d",
+      "csv_sha256": "fe00c2d39093b0578485657205c9de41907fa0b10ba9f25d64dbae95f9f80639"
+    },
+    {
+      "job": "core11-e2e-11-3-corewcf",
+      "start": "2026-12-12T20:37:04-05:00",
+      "end": "2026-12-12T20:37:12-05:00",
+      "log_sha256": "a251d36a7a04a0e4286d8db474fa8c66e4ca37ee27472ef629c343c8a5b82726",
+      "csv_sha256": "dd5e275b33970f916351fb25abaf3081c9a45b50a5b3406eb23b158263128d2a"
+    }
+  ],
+  "timing_manifest": "75b9f0f86c3d7e2d6ae425925d716e7924ef54d709d0a243ed2a5d8e15e9bf0f",
+  "loader_manifest": "68c32b3eb315120a1c030172c2d55e3c611d55e6518c495c1ebd935158eece4b"
+}

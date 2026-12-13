@@ -1,0 +1,17 @@
+18abeef26295067cd7354d45fbdcedb257cc5ab8bebb4b41bf22ca75ee1f7a6a  System.Text.Xml.Healthcare.Contracts.dll
+XcpdPersonName::set_Parts
+IL_0000: ldarg.0
+IL_0001: ldarg.1
+IL_0002: dup
+IL_0003: brtrue.s IL_000b
+IL_0005: pop
+IL_0006: call !!0[] [System.Runtime]System.Array::Empty<object>()
+IL_000b: stfld object[] System.Text.Xml.Healthcare.Contracts.Tefca.XcpdPersonName::'<Parts>k__BackingField'
+IL_0010: ret
+XcpdPersonName::.ctor
+IL_0000: ldarg.0
+IL_0001: call !!0[] [System.Runtime]System.Array::Empty<object>()
+IL_0006: stfld object[] System.Text.Xml.Healthcare.Contracts.Tefca.XcpdPersonName::'<Parts>k__BackingField'
+IL_000b: ldarg.0
+IL_000c: call instance void [System.Runtime]System.Object::.ctor()
+IL_0011: ret

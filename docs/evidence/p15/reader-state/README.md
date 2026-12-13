@@ -179,13 +179,13 @@ can overlap many calls. Unchanged counters alone cannot exclude GC activity.
 
 ### What the thread counter includes
 
-In CoreCLR [11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/vm/comutilnative.cpp#L799-L807)
-and [10.0.8](https://github.com/dotnet/runtime/blob/v10.0.8/src/coreclr/vm/comutilnative.cpp#L860-L863),
+In CoreCLR [11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/vm/comutilnative.cpp#L858-L868)
+and [10.0.8](https://github.com/dotnet/runtime/blob/v10.0.8/src/coreclr/vm/comutilnative.cpp#L919-L929),
 `GC.GetAllocatedBytesForCurrentThread` subtracts the unused part of the current
-allocation context. At the end of [background marking](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/background.cpp#L2083-L2085)
-the GC [clears the allocation pointers](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/allocation.cpp#L1057-L1072).
-The corresponding .NET 10 code is in [the marker](https://github.com/dotnet/runtime/blob/v10.0.8/src/coreclr/gc/gc.cpp#L36228-L36230)
-and [the allocation context visitor](https://github.com/dotnet/runtime/blob/v10.0.8/src/coreclr/gc/gc.cpp#L7424-L7439).
+allocation context. At the end of [background marking](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/background.cpp#L2272-L2280)
+the GC [clears the allocation pointers](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/gc/allocation.cpp#L1149-L1165).
+The corresponding .NET 10 code is in [the marker](https://github.com/dotnet/runtime/blob/v10.0.8/src/coreclr/gc/gc.cpp#L39332-L39338)
+and [the allocation context visitor](https://github.com/dotnet/runtime/blob/v10.0.8/src/coreclr/gc/gc.cpp#L8025-L8041).
 After that change the counter no longer subtracts the unused space. This provides a
 possible explanation for excess bytes on individual calls. A counter difference cannot
 identify an allocated object. Losing unused space also carries a real cost.
@@ -410,8 +410,8 @@ The [strict decoder](../../../../src/System.Text.Xml/Internal/FastPath/Utf8XmlPr
 already checks whether all bytes lie in `0x20–0x7F`. In that subset,
 [UTF-8](https://www.rfc-editor.org/rfc/rfc3629#section-3) has one byte per
 character, with the same code points as Latin-1. We use the runtime's exact-length
-widening operation for just that subset. [CoreCLR 10.0.8](https://github.com/dotnet/runtime/blob/v10.0.8/src/libraries/System.Private.CoreLib/src/System/Text/Latin1Encoding.cs#L495-L552)
-and [11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.CoreLib/src/System/Text/Latin1Encoding.cs#L496-L553)
+widening operation for just that subset. [CoreCLR 10.0.8](https://github.com/dotnet/runtime/blob/v10.0.8/src/libraries/System.Private.CoreLib/src/System/Text/Latin1Encoding.cs#L549-L615)
+and [11.0.1](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.CoreLib/src/System/Text/Latin1Encoding.cs#L550-L616)
 can allocate the result with the known length. All other bytes still require
 the UTF-8 and XML checks. This change does not enable a legacy charset on the wire.
 

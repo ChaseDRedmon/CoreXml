@@ -36,8 +36,8 @@ Failures before the body formatter, explicitly targeted headers, reply readers
 and converters that throw arbitrary application exceptions are outside this matrix.
 
 The former dictionary chunk path could bypass the value limit.
-The [whole-value reader](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.DataContractSerialization/src/System/Xml/XmlDictionaryReader.cs#L315)
-and [chunk reader](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.DataContractSerialization/src/System/Xml/XmlBaseReader.cs#L1050)
+The [whole-value reader](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.DataContractSerialization/src/System/Xml/XmlDictionaryReader.cs#L381-L446)
+and [chunk reader](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.DataContractSerialization/src/System/Xml/XmlBaseReader.cs#L1126-L1152)
 have different responsibilities. Tests also cover binary input, repeated chunks,
 partial reads, sibling boundaries, reader reuse, skipped depth, text and attribute
 accounting, rebuilt and collection options and forbidden writer markup.

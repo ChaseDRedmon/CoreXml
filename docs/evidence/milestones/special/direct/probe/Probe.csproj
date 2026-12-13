@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks><AssemblyName>System.Text.Xml.CoreWCF.Tests</AssemblyName>
+<OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><LangVersion>latest</LangVersion></PropertyGroup>
+<ItemGroup>
+<FrameworkReference Include="Microsoft.AspNetCore.App"/>
+<ProjectReference Include="models/Model.fsproj" />
+<ProjectReference Include="$(Tree)/src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+<ProjectReference Include="$(Tree)/src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj"/>
+<ProjectReference Include="$(Tree)/src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj"/>
+<ProjectReference Include="$(Tree)/src/System.Text.Xml/System.Text.Xml.csproj"/>
+</ItemGroup>
+</Project>

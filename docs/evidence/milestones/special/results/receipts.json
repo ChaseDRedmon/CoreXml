@@ -1,0 +1,220 @@
+{
+  "product": [
+    "fc8ac49ef908607ea04024d0a2dcb13aba44cc1f",
+    "726b107214f0ec722178087eb2444150d6772676"
+  ],
+  "suites": {
+    "frames": {
+      "csv": "2b8fcfeb6c4bf826bf70f87564b8bb75d4c1a0cc19c923ad45a9f0d7a0706c27",
+      "rows": 24,
+      "base": null,
+      "artifacts": "64ae780f106f8c3ff1e37e621d89d743ba1835bb19a8a8c935a5fb615462f170",
+      "status": [
+        "2026-12-13T14:52:30-05:00 START frames",
+        "2026-12-13T14:53:20-05:00 PASS frames"
+      ]
+    },
+    "pipes": {
+      "csv": "413afa21b8cd1434bc6c1541f06bae67b75b5a490229159e192c2077c9c7eedc",
+      "rows": 60,
+      "base": null,
+      "artifacts": "8af7bba74b51a9ae5926ab71e2138d538aa3fa0515b8202ad03e43b4a945fc7d",
+      "status": [
+        "2026-12-13T14:53:20-05:00 START pipes",
+        "2026-12-13T14:55:19-05:00 PASS pipes"
+      ]
+    },
+    "stream": {
+      "csv": "9b18e13a5a6cff8de3ce1bd3c906b2d79dd6cd477294acbda4422947729319d0",
+      "rows": 36,
+      "base": null,
+      "artifacts": "c9b6001449bb6de1bf2ebaad51b7c9c2982480c2db42256f6631e954f11165ec",
+      "status": [
+        "2026-12-13T14:55:19-05:00 START streaming",
+        "2026-12-13T14:59:24-05:00 PASS streaming"
+      ]
+    },
+    "interop": {
+      "csv": "e2f17f71847ac53b8000fc6d5ae8c30b991622c542e21b3eb319d342dd883c69",
+      "rows": 64,
+      "base": null,
+      "artifacts": "7d9cd83f64cccb32dbd7300e36a66cf33db9e3029db45df493361dfb241917db",
+      "status": [
+        "2026-12-13T14:59:25-05:00 START first",
+        "2026-12-13T14:59:58-05:00 PASS first",
+        "2026-12-13T14:59:58-05:00 START reverse",
+        "2026-12-13T15:00:32-05:00 PASS reverse"
+      ]
+    },
+    "mvc": {
+      "csv": "f9f2f814d5ef1af678a74f7c92bfe21ba2bd0f529927854a104a320de599a0bc",
+      "rows": 72,
+      "base": "6886f6183e07a16044ca901ca066e39a55807505",
+      "artifacts": "7a6c7c50fc28f6359e5c5d9e0b41554f2b78ab9c54cce532b59e40c49a0536fe",
+      "status": [
+        "2026-12-13T15:00:33-05:00 START 1-base",
+        "2026-12-13T15:00:59-05:00 PASS 1-base",
+        "2026-12-13T15:00:59-05:00 START 1-candidate",
+        "2026-12-13T15:01:31-05:00 PASS 1-candidate",
+        "2026-12-13T15:01:31-05:00 START 2-candidate",
+        "2026-12-13T15:02:00-05:00 PASS 2-candidate",
+        "2026-12-13T15:02:00-05:00 START 2-base",
+        "2026-12-13T15:02:22-05:00 PASS 2-base",
+        "2026-12-13T15:02:22-05:00 START 3-base",
+        "2026-12-13T15:02:43-05:00 PASS 3-base",
+        "2026-12-13T15:02:43-05:00 START 3-candidate",
+        "2026-12-13T15:03:11-05:00 PASS 3-candidate",
+        "2026-12-13T15:03:11-05:00 START 4-candidate",
+        "2026-12-13T15:03:38-05:00 PASS 4-candidate",
+        "2026-12-13T15:03:38-05:00 START 4-base",
+        "2026-12-13T15:04:04-05:00 PASS 4-base"
+      ]
+    },
+    "core": {
+      "csv": "9ef01316b527fb985e82ac661d8b1ad3a5f52db857b6b971643f73da5f905df3",
+      "rows": 80,
+      "base": "f11b2b47c57c547773fb96b993651ffe81dc36b8",
+      "artifacts": "251b0b25ce2491833bd9ce5164b2dd956dc50082b26fd38353f85e634743385e",
+      "status": [
+        "2026-12-13T15:04:04-05:00 START pair",
+        "2026-12-13T15:05:24-05:00 PASS pair"
+      ]
+    },
+    "read": {
+      "csv": "e0448b67982cf0d52377006f392294c4ef707c5f9804f0c2a479d68251b5192d",
+      "rows": 252,
+      "base": "2700259e03b7e5249808c1904925bc8e0b1df56d",
+      "artifacts": "9a5ee9ff1a9af4491b46d466549dd3c4614102a4ae734a8de741193e3491b463",
+      "status": [
+        "2026-12-13T15:05:24-05:00 START pair",
+        "2026-12-13T15:09:26-05:00 PASS pair"
+      ]
+    },
+    "write": {
+      "csv": "27c1642ac950fe463f0de4e60b70da6c7eea51e3b8cac5d5f9b841af92dddeb8",
+      "rows": 224,
+      "base": "b070f45b3cf88cceec92ad87d080202a980e2ce5",
+      "artifacts": "8b22eaa6a4bd4017ebf282ed5698368cd6dd611f18f47772f96264b1a2451aee",
+      "status": [
+        "2026-12-13T15:21:45-05:00 START pair",
+        "2026-12-13T15:24:10-05:00 PASS pair"
+      ],
+      "write-base.csv": "e9c5aba9e53d564d5d0190655cf583c452b0440bab0060448e350ef6e0cfa68e",
+      "write-candidate.csv": "e9c5aba9e53d564d5d0190655cf583c452b0440bab0060448e350ef6e0cfa68e"
+    },
+    "pressure": {
+      "csv": "e0844f70c73492e66d23a693f627938834cad359687b938c693b9c338d3bd563",
+      "rows": 32,
+      "base": "00b42f18577075bbb9bc726929b36f092f219f25",
+      "artifacts": "4b9fe98ea1f79f651263147babc373d0f79250b5b367e53a10db24bc2071a26a",
+      "status": [
+        "2026-12-13T15:15:16-05:00 START pressure",
+        "2026-12-13T15:19:44-05:00 PASS pressure"
+      ]
+    },
+    "mhd": {
+      "csv": "cccfdab67650e6b05f466e6ee66c001be560a12d4ab19bcef3f269006a3da70d",
+      "rows": 24,
+      "base": null,
+      "artifacts": "174544a850a6cadfa2364be934cfc1c1d709596148e50df941c4bed7f21003ba",
+      "status": [
+        "2026-12-13T15:19:44-05:00 START measure-net10.0",
+        "2026-12-13T15:19:53-05:00 PASS measure-net10.0",
+        "2026-12-13T15:19:53-05:00 START measure-net11.0",
+        "2026-12-13T15:20:03-05:00 PASS measure-net11.0"
+      ]
+    },
+    "documents": {
+      "csv": "0b3c24b6e95f082e6b1349f4d0d482fa8d5927e53b94756d56b1d8dfae1ed9be",
+      "rows": 144,
+      "base": null,
+      "artifacts": "dc52738cab9669340d3fbf9c0c2d3c7186dd00f5694f78630d1765682c7f6b84",
+      "status": [
+        "2026-12-13T14:48:41-05:00 START build",
+        "2026-12-13T14:48:45-05:00 PASS build",
+        "2026-12-13T14:48:45-05:00 START verify-net11.0",
+        "2026-12-13T14:48:46-05:00 PASS verify-net11.0",
+        "2026-12-13T14:48:46-05:00 START verify-net10.0",
+        "2026-12-13T14:48:48-05:00 PASS verify-net10.0",
+        "2026-12-13T14:48:48-05:00 START trial-1-net11.0",
+        "2026-12-13T14:48:51-05:00 PASS trial-1-net11.0",
+        "2026-12-13T14:48:51-05:00 START trial-1-net10.0",
+        "2026-12-13T14:48:55-05:00 PASS trial-1-net10.0",
+        "2026-12-13T14:48:55-05:00 START trial-2-net10.0",
+        "2026-12-13T14:48:58-05:00 PASS trial-2-net10.0",
+        "2026-12-13T14:48:58-05:00 START trial-2-net11.0",
+        "2026-12-13T14:49:01-05:00 PASS trial-2-net11.0",
+        "2026-12-13T14:49:01-05:00 START trial-3-net11.0",
+        "2026-12-13T14:49:05-05:00 PASS trial-3-net11.0",
+        "2026-12-13T14:49:05-05:00 START trial-3-net10.0",
+        "2026-12-13T14:49:10-05:00 PASS trial-3-net10.0"
+      ]
+    },
+    "bridge-10": {
+      "csv": "3c8c14c77ea24ed3cb3f7c9747d0b8c638c7f7b5cd423e0e01cd1a251cadb54b",
+      "rows": 24,
+      "base": null,
+      "artifacts": "356be977069f2fcb34b82f256c9eb6381ab06c5bd3c4357832d222a1154207c3",
+      "status": [
+        "2026-12-13T14:40:37-05:00 START bridge-10-verify",
+        "2026-12-13T14:40:37-05:00 PASS bridge-10-verify",
+        "2026-12-13T14:40:37-05:00 START bridge-10",
+        "2026-12-13T14:43:09-05:00 PASS bridge-10",
+        "2026-12-13T14:43:09-05:00 START bridge-11-verify",
+        "2026-12-13T14:43:10-05:00 PASS bridge-11-verify",
+        "2026-12-13T14:43:10-05:00 START bridge-11",
+        "2026-12-13T14:45:39-05:00 PASS bridge-11",
+        "2026-12-13T14:45:39-05:00 START zstd-verify",
+        "2026-12-13T14:45:46-05:00 PASS zstd-verify",
+        "2026-12-13T14:45:46-05:00 START zstd",
+        "2026-12-13T14:48:41-05:00 PASS zstd",
+        "2026-12-13T14:48:41-05:00 START zstd-control",
+        "2026-12-13T14:48:41-05:00 PASS zstd-control"
+      ]
+    },
+    "bridge-11": {
+      "csv": "0e471a58b8108f92947447ab057798b5f01354311acb2aac9053fa28770d9fc9",
+      "rows": 24,
+      "base": null,
+      "artifacts": "356be977069f2fcb34b82f256c9eb6381ab06c5bd3c4357832d222a1154207c3",
+      "status": [
+        "2026-12-13T14:40:37-05:00 START bridge-10-verify",
+        "2026-12-13T14:40:37-05:00 PASS bridge-10-verify",
+        "2026-12-13T14:40:37-05:00 START bridge-10",
+        "2026-12-13T14:43:09-05:00 PASS bridge-10",
+        "2026-12-13T14:43:09-05:00 START bridge-11-verify",
+        "2026-12-13T14:43:10-05:00 PASS bridge-11-verify",
+        "2026-12-13T14:43:10-05:00 START bridge-11",
+        "2026-12-13T14:45:39-05:00 PASS bridge-11",
+        "2026-12-13T14:45:39-05:00 START zstd-verify",
+        "2026-12-13T14:45:46-05:00 PASS zstd-verify",
+        "2026-12-13T14:45:46-05:00 START zstd",
+        "2026-12-13T14:48:41-05:00 PASS zstd",
+        "2026-12-13T14:48:41-05:00 START zstd-control",
+        "2026-12-13T14:48:41-05:00 PASS zstd-control"
+      ]
+    },
+    "zstd": {
+      "csv": "2951d922d99eddbb6fab6a6f4e00da3641be60ce1e9551ce6dea1928907c7dcf",
+      "rows": 54,
+      "base": null,
+      "artifacts": "356be977069f2fcb34b82f256c9eb6381ab06c5bd3c4357832d222a1154207c3",
+      "status": [
+        "2026-12-13T14:40:37-05:00 START bridge-10-verify",
+        "2026-12-13T14:40:37-05:00 PASS bridge-10-verify",
+        "2026-12-13T14:40:37-05:00 START bridge-10",
+        "2026-12-13T14:43:09-05:00 PASS bridge-10",
+        "2026-12-13T14:43:09-05:00 START bridge-11-verify",
+        "2026-12-13T14:43:10-05:00 PASS bridge-11-verify",
+        "2026-12-13T14:43:10-05:00 START bridge-11",
+        "2026-12-13T14:45:39-05:00 PASS bridge-11",
+        "2026-12-13T14:45:39-05:00 START zstd-verify",
+        "2026-12-13T14:45:46-05:00 PASS zstd-verify",
+        "2026-12-13T14:45:46-05:00 START zstd",
+        "2026-12-13T14:48:41-05:00 PASS zstd",
+        "2026-12-13T14:48:41-05:00 START zstd-control",
+        "2026-12-13T14:48:41-05:00 PASS zstd-control"
+      ]
+    }
+  }
+}

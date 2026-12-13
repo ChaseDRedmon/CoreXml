@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>System.Text.Xml.Tests</AssemblyName><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="System.Text.Xml" HintPath="$(Cores)/bin/System.Text.Xml/release_$(TargetFramework)/System.Text.Xml.dll"/>
+    <Analyzer Include="$(Cores)/bin/System.Text.Xml.SourceGeneration/release/System.Text.Xml.SourceGeneration.dll"/>
+  </ItemGroup>
+</Project>

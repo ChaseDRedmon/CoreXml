@@ -1,0 +1,218 @@
+{
+  "product": "42e0f4ae15cdff92b66fd3214c0cf559b7fe0a82",
+  "tree": "4f4c54afa4edf9eafae779c52b70f8b9a8229849",
+  "flags": {
+    "DOTNET_TieredCompilation": "1",
+    "DOTNET_TieredPGO": "1",
+    "DOTNET_TC_QuickJit": "1",
+    "DOTNET_TC_QuickJitForLoops": "0",
+    "DOTNET_ReadyToRun": "1"
+  },
+  "build": {
+    "sdk": "11.0.101",
+    "before": "66ad745d1af4f9053ec3fff21544d3d4c3affcaa160438b16f4640535e8ccd63",
+    "after": "1bc96aac69659062939d4f501d313135577133483e7e5779a5e5ceb6baee267d",
+    "log": "df464a91349ad417ff580fc2347e1691992607cb83c1c3edd926babab9da020a"
+  },
+  "counts": {
+    "unmodified": 50,
+    "short": 50,
+    "long": 2048
+  },
+  "unmodified": {
+    "CoreWCF.Http.dll": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+    "CoreWCF.Primitives.dll": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+    "Microsoft.Bcl.AsyncInterfaces.dll": "136d5965cf4768e8420b547a8bddea882921f426c371833d558a858a2f0c235a",
+    "Microsoft.Bcl.Cryptography.dll": "a4f0012100c59bfce18af93353df6ca5bf0f097617c220045ad46e73c40b4728",
+    "Microsoft.Bcl.HashCode.dll": "cba1991e35612990ab7c130b77d1ad8d5c8280f3aaad094cf81c3adabc38da43",
+    "Microsoft.IdentityModel.Abstractions.dll": "fcbcb3e679cb5a14f26bcf1e367f11d96680f7de124d0a619a4524c21fb202b1",
+    "Microsoft.IdentityModel.Logging.dll": "08a9cc259e6f3280bb7474b4a3778dc5bc8be01e1c0b6546e590b4290f775128",
+    "Microsoft.IdentityModel.Tokens.Saml.dll": "355280ab477528ce06d7483176f7a07e9da5b59b7f9a520a37640a6667a65f3e",
+    "Microsoft.IdentityModel.Tokens.dll": "d3f14ea7ecf67bda56690c0abc6645ddd41e3564bd9e179b5cba44e2b8940f15",
+    "Microsoft.IdentityModel.Xml.dll": "da8264d9881612b3bd1514aae903c5f6703d3f26b2a378177fc6da923c5f7f6f",
+    "System.DirectoryServices.Protocols.dll": "096102bad94746479987ffc4fc6c9faafb9e1ae6ed1c74c9a7dccae0e4f3ea9f",
+    "System.DirectoryServices.dll": "d7cd68e06f392e08d5dc51422b3cfa6447090495ea7c247053ff28dcadb002b3",
+    "System.Net.Http.Xml.dll": "fad78ab52f0ca06cf34b004bc4bfa49da9161cc705f306200cd54cd6b7a83b2e",
+    "System.Security.Cryptography.ProtectedData.dll": "5e04d6cff3b6fe9706908970cd594861f0c08b3824f7827b2331b5f4fcee1bd1",
+    "System.ServiceModel.Duplex.dll": "8cde3443ef4d0360d7d392a353d91b1270ded64345e3ccf611e152d4b25a9978",
+    "System.ServiceModel.Http.dll": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+    "System.ServiceModel.Primitives.dll": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+    "System.ServiceModel.Security.dll": "0d1336b177798ac63c13e0b22acd40cb16199bb255eddf7c1c1dea12660a85f1",
+    "System.ServiceModel.dll": "7b25feeecf406c6fd00fea3be98e5b0173506da4749b67010fd47ebdc5b05d4d",
+    "System.Text.Xml.AspNetCore.dll": "90bbe8e37c98d8a11e344b21a264056e11aad89fdb2ffb0f2ef8510e3139b715",
+    "System.Text.Xml.Compression.dll": "57dd05c8a216970148c7afbcf696f81373399241717ba2d413030ddd8f8e55a3",
+    "System.Text.Xml.CoreWCF.dll": "dd2f52f475cd3e60afbc3f0baf4b153dbd764a13298a847100a52d0ec5885e39",
+    "System.Text.Xml.Healthcare.Contracts.dll": "47cc072cfc45a4db67c5afb4425f4a1de31dcaf6e97bbb7a589ed821f12b0633",
+    "System.Text.Xml.IntegrationBenchmarks.deps.json": "9e42e8a1e0408c26f738f5672b5f1aa89b8b83698e657e66a280a09199f0baea",
+    "System.Text.Xml.IntegrationBenchmarks.dll": "6f235765106a053b90afef3d8d099ca6cb674fd21d35f12f9af4358dce247625",
+    "System.Text.Xml.IntegrationBenchmarks.runtimeconfig.json": "1c1d530a0c5048f8086c8d8289aab7513c02a9f836e1c1ba733b312cda3122a6",
+    "System.Text.Xml.Json.AspNetCore.dll": "62e57bb3f3c84325d3ceddabfa9595df7e8d564b518886361e5ff1bf1c6fc5a9",
+    "System.Text.Xml.Json.dll": "a21f6ba09e1659e27db5f48c13ea3ccee1edc715d4a1f7aaad2f63fc2dfae5a5",
+    "System.Text.Xml.dll": "e08a316deccb2d4501d24839d4aaee10e81f8a2a20cb525f82230be14fa204d2",
+    "System.Web.Services.Description.dll": "2243b61900d3b7b30ab6751970aadf04d490507ad0d74dbec05db5f86de0cbfc"
+  },
+  "changed": "f2fb30f8affc09a1207b9a0a720a8b2d731bc1fb633726c139f2aafe5f6d323e",
+  "checks": {
+    "unmodified": {
+      "start": "2026-12-13T05:21:50.319214+00:00",
+      "end": "2026-12-13T05:22:03.953459+00:00",
+      "log": "24cc68829d0a1887031df8ebffa01532d3f09c2473ea356e433efeca98f30b53"
+    },
+    "short": {
+      "start": "2026-12-13T05:22:03.974513+00:00",
+      "end": "2026-12-13T05:22:17.357527+00:00",
+      "log": "3d4bc5a5b9b04860a559c04a2f77e85f696bbbb3e0410f9a22795ca21f381302"
+    },
+    "long": {
+      "start": "2026-12-13T05:22:17.376948+00:00",
+      "end": "2026-12-13T05:22:30.961354+00:00",
+      "log": "61a883b5e62cbbc59e739d2d46400d1bcaca33e4c8ddc3c00df8d786e1026b1b"
+    }
+  },
+  "runs": [
+    {
+      "trial": 1,
+      "arm": "unmodified",
+      "csv": "30a3d91c2fb29711be58114b1a62850db04df8abb672274a78a8d11cfe475019",
+      "start": "2026-12-13T05:22:30.982497+00:00",
+      "end": "2026-12-13T05:23:08.951585+00:00",
+      "log": "7c0cbac72b8c297a342fa71e93eb54efcdbf96ab6faa800e97e7923e7b47e752"
+    },
+    {
+      "trial": 1,
+      "arm": "short",
+      "csv": "a9f0581b950be03561930efcd06a16a49e5c413e63e1e74cb107b5e8f301d972",
+      "start": "2026-12-13T05:23:08.981052+00:00",
+      "end": "2026-12-13T05:23:47.600472+00:00",
+      "log": "e0fbb849dc3cf1672f3b42e99fc9ba2ea26d4164dad3a585f16a9c9f6828e78c"
+    },
+    {
+      "trial": 1,
+      "arm": "long",
+      "csv": "e8dec54124b049959447259657e143374a449f4a00f6f20166f68ad738c711bb",
+      "start": "2026-12-13T05:23:47.614383+00:00",
+      "end": "2026-12-13T05:24:29.238288+00:00",
+      "log": "b9f22313e0c46bdb86f47d6d1f8f1b3e9f4ebb2d3b0645154e3cfa8aed56d107"
+    },
+    {
+      "trial": 2,
+      "arm": "unmodified",
+      "csv": "79d0c3788b9367734c6110ea524c1925b52ed3c7f88b1b4c1f1d074cb0fc84c1",
+      "start": "2026-12-13T05:24:29.251943+00:00",
+      "end": "2026-12-13T05:25:07.520925+00:00",
+      "log": "33bd4977a4885a6eaa320d787519f2b9bcea77ae748ed4131636b41e83490c7b"
+    },
+    {
+      "trial": 2,
+      "arm": "long",
+      "csv": "3ee11926c58d0d2c419ae9e9be2d9ba7fb4ed25ff86abb49470223130e5adeca",
+      "start": "2026-12-13T05:25:07.534751+00:00",
+      "end": "2026-12-13T05:25:49.658118+00:00",
+      "log": "ee06c0a5fef78e2a1119162c699bc5fc5fef229cb2b07b6fd8175e9cbafa96f3"
+    },
+    {
+      "trial": 2,
+      "arm": "short",
+      "csv": "726d8e03a4e9ac0e96e103a7b79a6b231493725d55f68c28001ee2b5ef82c331",
+      "start": "2026-12-13T05:25:49.671995+00:00",
+      "end": "2026-12-13T05:26:27.590107+00:00",
+      "log": "4ead83425f59e89b858effa45da84b7abf46c02f91fce6cfacea50c51859f357"
+    },
+    {
+      "trial": 3,
+      "arm": "short",
+      "csv": "b8c980a0013683a2afb1657d850e895fbcb3a462f73f7d2a41c1ec474cb513e3",
+      "start": "2026-12-13T05:26:27.604277+00:00",
+      "end": "2026-12-13T05:27:05.873541+00:00",
+      "log": "a0eaf3eff98c081fcf4b146ba6cf8f91688fffa7dab661e72311194397eab93d"
+    },
+    {
+      "trial": 3,
+      "arm": "unmodified",
+      "csv": "fedf82d6ae26b87637a2fd786a78d9d9ce92dcfb7ab3269e5d678977e775d823",
+      "start": "2026-12-13T05:27:05.887488+00:00",
+      "end": "2026-12-13T05:27:44.155119+00:00",
+      "log": "5f946bd564538c6bafb697de5de0fceda7a8b5b8bf466eb9cfc33db81abc0b54"
+    },
+    {
+      "trial": 3,
+      "arm": "long",
+      "csv": "9063983c689da8dc0d64dc9f1acf5c7077d8421807969731c6ddf6d480c45ee4",
+      "start": "2026-12-13T05:27:44.169147+00:00",
+      "end": "2026-12-13T05:28:25.741670+00:00",
+      "log": "1cafd133d19f9bbf8170e97b338bccbaf277e9f3c5b589b325a8b53f6221cab7"
+    },
+    {
+      "trial": 4,
+      "arm": "short",
+      "csv": "d1a9535c89143fb16b355b7b1fc6e87673e9995efd771cff331fbde9ce0f0bca",
+      "start": "2026-12-13T05:28:25.755590+00:00",
+      "end": "2026-12-13T05:29:04.074710+00:00",
+      "log": "4a867e268fa1bce25096c05a397eb34f30e42e13501234b1e05084b83ebb657d"
+    },
+    {
+      "trial": 4,
+      "arm": "long",
+      "csv": "a38c030b9982d97f2d7ff5b8769f34b3108780cddcac56af74c36146780a73df",
+      "start": "2026-12-13T05:29:04.088542+00:00",
+      "end": "2026-12-13T05:29:45.711207+00:00",
+      "log": "b46fef67a8400becec7df69397eab9fad2c93fea32a448e8ef2891f25dd8dc23"
+    },
+    {
+      "trial": 4,
+      "arm": "unmodified",
+      "csv": "dc5494bde09940238d4f6952d36596243609a1e718f77e108b9ba4f3c0df4848",
+      "start": "2026-12-13T05:29:45.725048+00:00",
+      "end": "2026-12-13T05:30:23.842916+00:00",
+      "log": "59e6a187f6d8e1c4701168e1cb527ddf54a42a651a807c34873d81d2fb22e08f"
+    },
+    {
+      "trial": 5,
+      "arm": "long",
+      "csv": "53747ca0d98b66c71dc41445fdb336c43255991ff880e68f821659f1d1021071",
+      "start": "2026-12-13T05:30:23.856917+00:00",
+      "end": "2026-12-13T05:31:05.479406+00:00",
+      "log": "f6162977b3883d46e76f4dd4b4f3bf7037fc4d244c0ccba6fe828a192f837988"
+    },
+    {
+      "trial": 5,
+      "arm": "unmodified",
+      "csv": "5fb1639e60cafce61379410af82b6d2f5cacdeb01cd3b1d75e1ccb694134c787",
+      "start": "2026-12-13T05:31:05.494055+00:00",
+      "end": "2026-12-13T05:31:43.813006+00:00",
+      "log": "303d04c9f8f5bb8ffde0a10fa5f733f0151e8595bc0f380493c15f7dbb60b1fe"
+    },
+    {
+      "trial": 5,
+      "arm": "short",
+      "csv": "f0564259b29eb4fe82e98dba62305975b84c3b5e2c7b484521ac18c2f6cc20cb",
+      "start": "2026-12-13T05:31:43.827762+00:00",
+      "end": "2026-12-13T05:32:22.296517+00:00",
+      "log": "a5945ff92dca45a7eebd6d6d2dddb399ad331c6f4b3fe13c1f371a0ab77c4058"
+    },
+    {
+      "trial": 6,
+      "arm": "long",
+      "csv": "6f278930d214133dbab3614257feb6679fac68a0c7adb0fc275d652636106c2e",
+      "start": "2026-12-13T05:32:22.310327+00:00",
+      "end": "2026-12-13T05:33:04.083551+00:00",
+      "log": "407e7ec77b10253c01490aed85cc23224f25a2697d89831749407e794327361c"
+    },
+    {
+      "trial": 6,
+      "arm": "short",
+      "csv": "59484f01fafd2997a7db6389872d0f7c0a212a084258a35af2ec697796005fc0",
+      "start": "2026-12-13T05:33:04.097985+00:00",
+      "end": "2026-12-13T05:33:42.165503+00:00",
+      "log": "43c38809fd133ab797022ee045763ba07e7e9164778789ae9614a0e842cd89fc"
+    },
+    {
+      "trial": 6,
+      "arm": "unmodified",
+      "csv": "f224f3395af0c866e79e58c5a879bbe691fb179a7642ab74ccaeb7fd4e0b1188",
+      "start": "2026-12-13T05:33:42.180264+00:00",
+      "end": "2026-12-13T05:34:20.398458+00:00",
+      "log": "04ae2d259a48f053378fe8aa682712ec509d5f4cb0ed61b185431b7565ee9e2b"
+    }
+  ]
+}

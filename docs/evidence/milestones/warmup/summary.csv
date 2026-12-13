@@ -1,0 +1,31 @@
+runtime,scope,mode,earlier,later,count,requests_per_second_ratio,requests_per_second_pct,requests_per_second_lower,requests_per_second_higher,managed_b_per_req_ratio,managed_b_per_req_pct,managed_b_per_req_lower,managed_b_per_req_higher
+.NET 10.0.8,all,native,default,extended,38,1.4922506,49.22506,1,35,1.0067442,0.67442,26,12
+.NET 10.0.8,all,stx-reflection,default,extended,38,1.3766002,37.66002,4,33,1.0078278,0.78278,25,10
+.NET 10.0.8,all,stx-sourcegen,default,extended,38,1.1980317,19.80317,5,32,1.0006959,0.06959,19,16
+.NET 10.0.8,MVC,native,default,extended,25,1.3874927,38.74927,1,22,0.9989779,-0.10221,19,6
+.NET 10.0.8,MVC,stx-reflection,default,extended,25,1.2433925,24.33925,4,20,0.9993208,-0.06792,16,6
+.NET 10.0.8,MVC,stx-sourcegen,default,extended,25,1.1601142,16.01142,4,20,0.9866169,-1.33831,14,8
+.NET 10.0.8,SOAP 1.1,native,default,extended,5,2.2762287,127.62287,0,5,1.0527758,5.27758,3,2
+.NET 10.0.8,SOAP 1.1,stx-reflection,default,extended,5,1.8103412,81.03412,0,5,1.0469559,4.69559,4,1
+.NET 10.0.8,SOAP 1.1,stx-sourcegen,default,extended,5,1.0440064,4.40064,0,5,1.0560764,5.60764,2,3
+.NET 10.0.8,SOAP 1.2,native,default,extended,7,1.5102591,51.02591,0,7,1.0021714,0.21714,4,3
+.NET 10.0.8,SOAP 1.2,stx-reflection,default,extended,7,1.6928283,69.28283,0,7,1.0120822,1.20822,4,3
+.NET 10.0.8,SOAP 1.2,stx-sourcegen,default,extended,7,1.5269829,52.69829,0,7,1.0130078,1.30078,3,4
+.NET 10.0.8,FHIR client,native,default,extended,1,1.0251312,2.51312,0,1,1.0086869,0.86869,0,1
+.NET 10.0.8,FHIR client,stx-reflection,default,extended,1,1.04809,4.809,0,1,0.999781,-0.0219,1,0
+.NET 10.0.8,FHIR client,stx-sourcegen,default,extended,1,0.9748168,-2.51832,1,0,1.0000025,0.00025,0,1
+.NET 11.0.1,all,native,default,extended,38,1.4736484,47.36484,4,32,1.0045537,0.45537,26,11
+.NET 11.0.1,all,stx-reflection,default,extended,38,1.415266,41.5266,4,33,1.0039534,0.39534,26,11
+.NET 11.0.1,all,stx-sourcegen,default,extended,38,1.2481848,24.81848,5,33,1.0051413,0.51413,19,18
+.NET 11.0.1,MVC,native,default,extended,25,1.3683923,36.83923,3,20,0.9990757,-0.09243,17,7
+.NET 11.0.1,MVC,stx-reflection,default,extended,25,1.2480464,24.80464,4,20,0.9968218,-0.31782,18,6
+.NET 11.0.1,MVC,stx-sourcegen,default,extended,25,1.1719722,17.19722,5,20,0.9976882,-0.23118,11,13
+.NET 11.0.1,SOAP 1.1,native,default,extended,5,2.1415695,114.15695,1,4,1.0467107,4.67107,2,3
+.NET 11.0.1,SOAP 1.1,stx-reflection,default,extended,5,2.2487007,124.87007,0,5,1.0515443,5.15443,3,2
+.NET 11.0.1,SOAP 1.1,stx-sourcegen,default,extended,5,1.2120256,21.20256,0,5,1.0525898,5.25898,3,2
+.NET 11.0.1,SOAP 1.2,native,default,extended,7,1.5525565,55.25565,0,7,0.9960826,-0.39174,6,1
+.NET 11.0.1,SOAP 1.2,stx-reflection,default,extended,7,1.6646184,66.46184,0,7,0.9968988,-0.31012,4,3
+.NET 11.0.1,SOAP 1.2,stx-sourcegen,default,extended,7,1.6415803,64.15803,0,7,0.9994988,-0.05012,4,3
+.NET 11.0.1,FHIR client,native,default,extended,1,1.0062574,0.62574,0,1,0.9949902,-0.50098,1,0
+.NET 11.0.1,FHIR client,stx-reflection,default,extended,1,1.0404409,4.04409,0,1,0.9999554,-0.00446,1,0
+.NET 11.0.1,FHIR client,stx-sourcegen,default,extended,1,1.0262932,2.62932,0,1,0.9999724,-0.00276,1,0

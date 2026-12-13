@@ -1,0 +1,21 @@
+case,native_control,noisy_runs,bool_B_op,enum_B_op,delta_B,first_pct,second_pct,rate_pct
+AsyncFlatWriteBench.GeneratedDefaultWriteAsync,False,0,1128.0,1128.00261,0.00261,-2.2317,1.06642,-0.58264
+AsyncFlatWriteBench.GeneratedMetadataWriteAsync,False,0,1128.0,1128.0,0.0,0.47439,-0.64873,-0.08717
+AsyncFlatWriteBench.ReflectionWriteAsync,False,0,1128.0,1128.0,0.0,0.70357,0.88559,0.79458
+AsyncLongTextWriteBench.GeneratedDefaultWriteAsync,False,0,1000.0,1000.0,0.0,0.8391,0.32348,0.58129
+AsyncLongTextWriteBench.GeneratedMetadataWriteAsync,False,0,1000.0,1000.0,0.0,0.36601,-0.24106,0.06248
+AsyncLongTextWriteBench.ReflectionWriteAsync,False,0,1000.0,1000.0,0.0,0.13843,-1.20815,-0.53486
+AsyncScalarReadBench.ReadAsync(Repetitions: 1),False,0,16408.20776,16408.20802,0.00026,7.97929,-2.49711,2.74109
+AsyncScalarReadBench.ReadAsync(Repetitions: 2000),False,0,137577.85714,137577.85714,0.0,-2.75227,1.02026,-0.866
+DeferredAsyncScalarReadBench.Read,False,0,19864.2688,19864.27084,0.00204,7.48037,-1.43036,3.02501
+SuspendedAsyncFlatFlushWriteBench.GeneratedDefaultWrite,False,2,2224.01323,2224.02635,0.01312,1.34238,0.47597,0.90917
+SuspendedAsyncFlatFlushWriteBench.GeneratedMetadataWrite,False,1,2224.01262,2224.01333,0.00071,-3.52933,-1.29421,-2.41177
+SuspendedAsyncFlatFlushWriteBench.ReflectionWrite,False,2,2224.01268,2224.0,-0.01268,-2.8162,-3.01774,-2.91697
+SuspendedAsyncFlatWriteBench.GeneratedDefaultWrite,False,3,1656.01487,1656.0009,-0.01397,2.16554,-0.95083,0.60735
+SuspendedAsyncFlatWriteBench.GeneratedMetadataWrite,False,3,1656.022,1656.00089,-0.02111,2.58866,-0.53423,1.02722
+SuspendedAsyncFlatWriteBench.ReflectionWrite,False,3,1656.0,1656.01296,0.01296,-0.94427,3.02052,1.03813
+SuspendedAsyncScalarReadBench.Read,False,0,17736.2311,17736.2591,0.028,-3.53584,14.11014,5.28715
+SuspendedTokenReadBench.NativeRead,True,0,445432.57639,445431.38195,-1.19444,1.93209,1.88929,1.91069
+SuspendedTokenReadBench.PublicRead,False,0,165328.2963,165328.29481,-0.00149,0.01476,-0.85674,-0.42099
+SuspendedTokenWriteBench.NativeWrite,True,0,85280.01041,85280.25598,0.24557,4.62854,0.45195,2.54025
+SuspendedTokenWriteBench.PublicWrite,False,0,19656.15482,19656.14266,-0.01216,-1.55908,1.4664,-0.04634

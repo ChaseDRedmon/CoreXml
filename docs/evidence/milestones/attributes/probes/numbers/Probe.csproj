@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(ProbeFramework)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>System.Text.Xml.CoreWCF.Tests</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="$(Probe)/System.Text.Xml.dll;$(Probe)/System.Text.Xml.CoreWCF.dll;$(Probe)/CoreWCF.Primitives.dll;$(Probe)/System.Text.Xml.IntegrationBenchmarks.dll" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+stage,project,tfm,package,version,parents,nuget_audit_codes
+before,System.Text.Xml.CoreWCF,net10.0,Microsoft.AspNetCore.WebUtilities,2.3.10,CoreWCF.Http/1.9.2|Microsoft.AspNetCore.Http/2.3.10,NU1902|NU1903
+before,System.Text.Xml.CoreWCF,net10.0,Microsoft.Bcl.Cryptography,10.0.2,Microsoft.IdentityModel.Tokens/8.19.1,NU1902|NU1903
+before,System.Text.Xml.CoreWCF,net11.0,Microsoft.AspNetCore.WebUtilities,2.3.10,CoreWCF.Http/1.9.2|Microsoft.AspNetCore.Http/2.3.10,NU1902|NU1903
+before,System.Text.Xml.CoreWCF,net11.0,Microsoft.Bcl.Cryptography,10.0.2,Microsoft.IdentityModel.Tokens/8.19.1,NU1902|NU1903
+after,System.Text.Xml.CoreWCF,net10.0,Microsoft.AspNetCore.WebUtilities,2.3.15,CoreWCF.Http/1.9.2|Microsoft.AspNetCore.Http/2.3.10,
+after,System.Text.Xml.CoreWCF,net10.0,Microsoft.Bcl.Cryptography,10.0.16,Microsoft.IdentityModel.Tokens/8.19.1,
+after,System.Text.Xml.CoreWCF,net11.0,Microsoft.AspNetCore.WebUtilities,2.3.15,CoreWCF.Http/1.9.2|Microsoft.AspNetCore.Http/2.3.10,
+after,System.Text.Xml.CoreWCF,net11.0,Microsoft.Bcl.Cryptography,11.0.1,Microsoft.IdentityModel.Tokens/8.19.1,
+after,System.Text.Xml.CoreWCF.Tests,net10.0,Microsoft.AspNetCore.WebUtilities,shared framework,,
+after,System.Text.Xml.CoreWCF.Tests,net10.0,Microsoft.Bcl.Cryptography,10.0.16,Microsoft.IdentityModel.Tokens/8.19.1|System.Text.Xml.CoreWCF/0.1.0-preview.1,
+after,System.Text.Xml.CoreWCF.Tests,net11.0,Microsoft.AspNetCore.WebUtilities,shared framework,,
+after,System.Text.Xml.CoreWCF.Tests,net11.0,Microsoft.Bcl.Cryptography,11.0.1,Microsoft.IdentityModel.Tokens/8.19.1|System.Text.Xml.CoreWCF/0.1.0-preview.1,
+after,System.Text.Xml.CoreWCF.Sample,net10.0,Microsoft.AspNetCore.WebUtilities,shared framework,,
+after,System.Text.Xml.CoreWCF.Sample,net10.0,Microsoft.Bcl.Cryptography,10.0.16,Microsoft.IdentityModel.Tokens/8.19.1|System.Text.Xml.CoreWCF/0.1.0-preview.1,
+after,System.Text.Xml.CoreWCF.Sample,net11.0,Microsoft.AspNetCore.WebUtilities,shared framework,,
+after,System.Text.Xml.CoreWCF.Sample,net11.0,Microsoft.Bcl.Cryptography,11.0.1,Microsoft.IdentityModel.Tokens/8.19.1|System.Text.Xml.CoreWCF/0.1.0-preview.1,
+after,System.Text.Xml.IntegrationBenchmarks,net10.0,Microsoft.AspNetCore.WebUtilities,shared framework,,
+after,System.Text.Xml.IntegrationBenchmarks,net10.0,Microsoft.Bcl.Cryptography,10.0.16,Microsoft.IdentityModel.Tokens/8.19.1|System.Text.Xml.CoreWCF/0.1.0-preview.1,

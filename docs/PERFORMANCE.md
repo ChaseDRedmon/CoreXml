@@ -1,5 +1,17 @@
 # Performance probes
 
+## Milestone comparison through the streaming reader
+
+[Results and workload definitions](evidence/milestones/README.md) · [All revisions](evidence/milestones/pipelines/history.md) · [Latency and GC](evidence/milestones/stream/http/latency.md) · [Serializer jobs](evidence/milestones/micro/README.md) · [Reproduction](evidence/milestones/method.md)
+
+On the same 38 workloads used below, the final generated .NET 11 pipeline at `42e0f4a` allocated 19.66% fewer bytes per request than the version before #584. Throughput rose 5.29%. Against the P7/P12 candidate, allocations fell 2.04% and throughput fell 3.58%. These are geometric means of per-workload ratios. See [the alternating-order comparison](evidence/milestones/stream/README.md#reversing-the-launch-order) for variation between runs.
+
+The [warmup study](evidence/milestones/warmup/README.md) shows the sensitivity of all 38 workloads to a minimum warmup of two seconds. The [SOAP diagnostics](evidence/milestones/stream/iti38/README.md) examine runtime code loads during measurement. The [CoreWCF allocation traces and buffer pool comparison](evidence/milestones/warmup/soap/README.md) include the managed memory cost of changing server settings. Use the instructions below to run both warmup policies locally.
+
+The latest [project tables](../README.md#measured-performance) use updated healthcare fixtures. The [payload comparison](evidence/milestones/pipelines/sizes.md) identifies changed inputs. The [offline tool](evidence/milestones/method.md#compare-workloads-offline) filters by protocol and runtime, compares bytes and latency, and estimates allocation traffic for an assumed request rate. Use the [FHIR graph study](evidence/milestones/directory-read/README.md) to distinguish retained results from temporary allocation.
+
+[Encoding measurements](evidence/milestones/special/encodings.md) compare seven charsets. [Healthcare and streaming measurements](evidence/milestones/special/README.md) separate the cost of the deferred discovery client from the selected CoreWCF formatter, compare text and MTOM, and cover FHIR conversion and Zstandard responses.
+
 ## P7 and P12 measurements on .NET 10.0.8 and 11.0.1
 
 [Full results and scope](evidence/p7-p12/README.md) · [Per-workload comparison](evidence/p7-p12/pipelines.md) · [Latency and GC](evidence/p7-p12/latency.md) · [Reproduction commands](evidence/p7-p12/method.md)

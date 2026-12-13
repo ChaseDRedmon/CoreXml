@@ -1,0 +1,17 @@
+study,adapter,quota,total_ticks,method,source,type,samples
+parts,corrected,finite,13481,CheckNode,decoded,System.Char[],77
+parts,corrected,finite,13481,CheckNode,decoded,System.String,1007
+parts,corrected,finite,13481,get_Value,decoded,System.String,29
+parts,corrected,control,13328,get_Value,decoded,System.String,895
+parts,corrected,control,13328,get_Value,decoded,System.Char[],9
+numbers,corrected,finite,6735,ReadElementContentAsInt,decoded,System.String,329
+numbers,corrected,finite,6735,ReadElementContentAsDecimal,decoded,System.String,519
+numbers,corrected,finite,6735,ReadElementContentAsInt,decoded,System.Char[],2
+numbers,corrected,finite,6735,ReadElementContentAsDecimal,decoded,System.Char[],1
+numbers,corrected,control,6399,ReadElementContentAsDecimal,other,System.String,570
+parts,final,finite,13481,CheckNode,decoded,System.String,989
+parts,final,finite,13481,get_Value,decoded,System.String,39
+parts,final,finite,13481,CheckNode,decoded,System.Char[],78
+parts,final,control,13328,get_Value,decoded,System.String,886
+parts,final,control,13328,get_Value,decoded,System.Char[],9
+numbers,final,control,6399,ReadElementContentAsDecimal,other,System.String,569

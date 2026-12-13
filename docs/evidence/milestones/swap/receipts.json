@@ -1,0 +1,679 @@
+{
+  "manifest": "05ecb0d0b564873ecd1aba983874d25b64e5b4b09f76c9fd08092a67e53aba39",
+  "hosts": {
+    "base-10": {
+      "identity": [
+        "fc8ac49ef908607ea04024d0a2dcb13aba44cc1f",
+        "726b107214f0ec722178087eb2444150d6772676",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "10",
+        "off"
+      ],
+      "swapped": "4b05de94cd0cdea329f458a7f29da8c42bbc770eeeef0829a29e4f407974c341",
+      "other": "6e8f042cb376777975c6fcbd526c597848b942fb6cba3220355baebe5b51791f",
+      "trace": "12a0fae9b85c682a8b773200db973a7b7dd6360e11ea15d77326d0c8211b7aad",
+      "loader": {
+        "EventsLost": 0,
+        "records": {
+          "System.Text.Xml.IntegrationBenchmarks": "76b97828a511acb48d35b1d39ef9844ba47b8a78b08a6f1ac17dd5a815bf28fc",
+          "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+          "System.Text.Xml.Healthcare.Contracts": "d5d0ec390abc0c5b209156bbffd48306cec774969aed41736f72eb0088722b13",
+          "System.Text.Xml": "3434bcd6fe4bb16cc0dd799e0c6254fd4fb8654bce2fec406cbfbdeab67fc79e",
+          "System.Text.Xml.AspNetCore": "c92724104cbf387a0bb7db83d4eb3934e49810f9f5b6f1dab86b41b0456b091f",
+          "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+          "System.Text.Xml.CoreWCF": "4b05de94cd0cdea329f458a7f29da8c42bbc770eeeef0829a29e4f407974c341",
+          "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+          "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+          "System.Net.Http.Xml": "526561ff56211c77218a29bffc78e76ae7c161bdb018a6660f03380e9dc45c82"
+        }
+      }
+    },
+    "attributes-10": {
+      "identity": [
+        "e3d4525509f0f03287c7c1cbd878ab261905c41c",
+        "5c209d94f851fa3c089d43e66150c7ac99a54ab4",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "10",
+        "off"
+      ],
+      "swapped": "453d3c532e71a450400eaf729ba539cc52f966d3c9b3268d0f397cdc97f981c3",
+      "other": "6e8f042cb376777975c6fcbd526c597848b942fb6cba3220355baebe5b51791f",
+      "trace": "a3fc69774e85792f239964292b12cc054703d0d13b11de12f14555eba8ef3433",
+      "loader": {
+        "EventsLost": 0,
+        "records": {
+          "System.Text.Xml.IntegrationBenchmarks": "76b97828a511acb48d35b1d39ef9844ba47b8a78b08a6f1ac17dd5a815bf28fc",
+          "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+          "System.Text.Xml.Healthcare.Contracts": "d5d0ec390abc0c5b209156bbffd48306cec774969aed41736f72eb0088722b13",
+          "System.Text.Xml": "3434bcd6fe4bb16cc0dd799e0c6254fd4fb8654bce2fec406cbfbdeab67fc79e",
+          "System.Text.Xml.AspNetCore": "c92724104cbf387a0bb7db83d4eb3934e49810f9f5b6f1dab86b41b0456b091f",
+          "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+          "System.Text.Xml.CoreWCF": "453d3c532e71a450400eaf729ba539cc52f966d3c9b3268d0f397cdc97f981c3",
+          "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+          "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+          "System.Net.Http.Xml": "526561ff56211c77218a29bffc78e76ae7c161bdb018a6660f03380e9dc45c82"
+        }
+      }
+    },
+    "numbers-10": {
+      "identity": [
+        "455eb8ba0467fb7cbd071b701c91100fd97f3f2e",
+        "ec01dec0ee260fdd4047386049cb4f80225d8c71",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "10",
+        "off"
+      ],
+      "swapped": "06add069513c5af7dce18ba7056d962d2bf78bcf9962aea83a9a3b2a1ee87bd9",
+      "other": "6e8f042cb376777975c6fcbd526c597848b942fb6cba3220355baebe5b51791f",
+      "trace": "fdcfc4c3f16f8a462e7af40df5a7b01fb93fa65684b606158d1c4b06ce567269",
+      "loader": {
+        "EventsLost": 0,
+        "records": {
+          "System.Text.Xml.IntegrationBenchmarks": "76b97828a511acb48d35b1d39ef9844ba47b8a78b08a6f1ac17dd5a815bf28fc",
+          "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+          "System.Text.Xml.Healthcare.Contracts": "d5d0ec390abc0c5b209156bbffd48306cec774969aed41736f72eb0088722b13",
+          "System.Text.Xml": "3434bcd6fe4bb16cc0dd799e0c6254fd4fb8654bce2fec406cbfbdeab67fc79e",
+          "System.Text.Xml.AspNetCore": "c92724104cbf387a0bb7db83d4eb3934e49810f9f5b6f1dab86b41b0456b091f",
+          "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+          "System.Text.Xml.CoreWCF": "06add069513c5af7dce18ba7056d962d2bf78bcf9962aea83a9a3b2a1ee87bd9",
+          "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+          "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+          "System.Net.Http.Xml": "526561ff56211c77218a29bffc78e76ae7c161bdb018a6660f03380e9dc45c82"
+        }
+      }
+    },
+    "base-11": {
+      "identity": [
+        "fc8ac49ef908607ea04024d0a2dcb13aba44cc1f",
+        "726b107214f0ec722178087eb2444150d6772676",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "11",
+        "both"
+      ],
+      "swapped": "159e0dc652ed788034a5a51fa7fecea32cf316bc65ba45cd478b6f58d86415cd",
+      "other": "56c8b8c420e9d9d06bb56c0c3e678415051205a984bf3b9748840bbe1e132eaf",
+      "trace": "fe935f2dea4b742f64b3e897a105f7ad4ee1431907d0c54f1c6c1319495eb690",
+      "loader": {
+        "EventsLost": 0,
+        "records": {
+          "System.Text.Xml.IntegrationBenchmarks": "42e3867c0dd467b89b64c06c096e39a9d86640007c1510008b67cd4e05b81708",
+          "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+          "System.Text.Xml": "bbf0549bc59e0f604d9dfeeb4dfe0cb58d9b42240b9af52ee047fe660ff76252",
+          "System.Text.Xml.AspNetCore": "afceb91ed77780c3650ce1495d0e97e2713b009d058fa9ac00fcd815c57bb96b",
+          "System.Text.Xml.Healthcare.Contracts": "26fcd62da0cea89542e85feeeaf6ad89ac1b302f1563fb4a932fc41ebb22fa17",
+          "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+          "System.Text.Xml.CoreWCF": "159e0dc652ed788034a5a51fa7fecea32cf316bc65ba45cd478b6f58d86415cd",
+          "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+          "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+          "System.Net.Http.Xml": "a7d485bce176cdd56037629e95801bd475ba7de300e89baaf460e68077692d57"
+        }
+      }
+    },
+    "attributes-11": {
+      "identity": [
+        "e3d4525509f0f03287c7c1cbd878ab261905c41c",
+        "5c209d94f851fa3c089d43e66150c7ac99a54ab4",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "11",
+        "both"
+      ],
+      "swapped": "8567245288ab0a101dac504bf4b874b09abdfb01f7afa422f0791777a98f255a",
+      "other": "56c8b8c420e9d9d06bb56c0c3e678415051205a984bf3b9748840bbe1e132eaf",
+      "trace": "2abd83a68c4dd0f55625a4e7567946de9eb46251db5cd3b6103412fb530195db",
+      "loader": {
+        "EventsLost": 0,
+        "records": {
+          "System.Text.Xml.IntegrationBenchmarks": "42e3867c0dd467b89b64c06c096e39a9d86640007c1510008b67cd4e05b81708",
+          "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+          "System.Text.Xml": "bbf0549bc59e0f604d9dfeeb4dfe0cb58d9b42240b9af52ee047fe660ff76252",
+          "System.Text.Xml.AspNetCore": "afceb91ed77780c3650ce1495d0e97e2713b009d058fa9ac00fcd815c57bb96b",
+          "System.Text.Xml.Healthcare.Contracts": "26fcd62da0cea89542e85feeeaf6ad89ac1b302f1563fb4a932fc41ebb22fa17",
+          "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+          "System.Text.Xml.CoreWCF": "8567245288ab0a101dac504bf4b874b09abdfb01f7afa422f0791777a98f255a",
+          "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+          "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+          "System.Net.Http.Xml": "a7d485bce176cdd56037629e95801bd475ba7de300e89baaf460e68077692d57"
+        }
+      }
+    },
+    "numbers-11": {
+      "identity": [
+        "455eb8ba0467fb7cbd071b701c91100fd97f3f2e",
+        "ec01dec0ee260fdd4047386049cb4f80225d8c71",
+        "df6ece1cd9d5a7ffae69a9cf0503b0abcdfe8cdf",
+        "fixed",
+        "11",
+        "both"
+      ],
+      "swapped": "e259da41c01c549931c52841ea6319495d3eff4b5a7e6e87f184d7fd66ca751c",
+      "other": "56c8b8c420e9d9d06bb56c0c3e678415051205a984bf3b9748840bbe1e132eaf",
+      "trace": "0f1abb910405ba6c45f82396aa15a059ae8d7e07fca2765c7d0e7ba5d5c39049",
+      "loader": {
+        "EventsLost": 0,
+        "records": {
+          "System.Text.Xml.IntegrationBenchmarks": "42e3867c0dd467b89b64c06c096e39a9d86640007c1510008b67cd4e05b81708",
+          "CoreWCF.Primitives": "b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267",
+          "System.Text.Xml": "bbf0549bc59e0f604d9dfeeb4dfe0cb58d9b42240b9af52ee047fe660ff76252",
+          "System.Text.Xml.AspNetCore": "afceb91ed77780c3650ce1495d0e97e2713b009d058fa9ac00fcd815c57bb96b",
+          "System.Text.Xml.Healthcare.Contracts": "26fcd62da0cea89542e85feeeaf6ad89ac1b302f1563fb4a932fc41ebb22fa17",
+          "CoreWCF.Http": "f802d34a033cc2c4368a4ad5d924aaf56fbeef1477eb5424d11f5290d5c34748",
+          "System.Text.Xml.CoreWCF": "e259da41c01c549931c52841ea6319495d3eff4b5a7e6e87f184d7fd66ca751c",
+          "System.ServiceModel.Http": "0fa24d7da9b0189622ea983590d488b5e8473dac7eab76b34ab2268e4bed8f32",
+          "System.ServiceModel.Primitives": "21804e970c13be46fd3977287f0e6e97e54d939a73dd3a2f8a1e099677f23b24",
+          "System.Net.Http.Xml": "a7d485bce176cdd56037629e95801bd475ba7de300e89baaf460e68077692d57"
+        }
+      }
+    }
+  },
+  "samples": [
+    {
+      "key": "11-1-base-healthcare",
+      "start": "2026-12-12T16:44:35-05:00",
+      "end": "2026-12-12T16:45:04-05:00",
+      "log": "ce7f93d206a3596bed0bcec37f27d9e9e606270dc48b165709b36dfa1e6c8cbf",
+      "csv": "2cc22fc6510cf41a641e895f32e9eaf30f77975945581a40e02288f42e74859a"
+    },
+    {
+      "key": "11-1-base-corewcf",
+      "start": "2026-12-12T16:45:04-05:00",
+      "end": "2026-12-12T16:45:12-05:00",
+      "log": "18fb3ac57ac76bdbf76722bb614f482698e37415d439a9413adac6a2131416c1",
+      "csv": "26c8c2c10bf997e3eddd042d42a7d6bfc2998a772cfaf414bcca3311f44c0b4c"
+    },
+    {
+      "key": "11-1-attributes-healthcare",
+      "start": "2026-12-12T16:45:12-05:00",
+      "end": "2026-12-12T16:45:42-05:00",
+      "log": "1d224ae9c6698d022e71e5105f48ebfe7c6daba557ed3b21068e86c3363a6c98",
+      "csv": "c70ec0a9c6cff8cf88439d4e57ec3a5daeb46ee8017f2c59be1890ffa6dbf322"
+    },
+    {
+      "key": "11-1-attributes-corewcf",
+      "start": "2026-12-12T16:45:42-05:00",
+      "end": "2026-12-12T16:45:50-05:00",
+      "log": "1619bc0048d09e9c00a3ec0786a330942bc1f10d3c7ec398016e83d26fd89ee4",
+      "csv": "9ee265a30f06dccbb02c6bb5f0d50b76eb801c70849cfee0515be724b1fe4ab3"
+    },
+    {
+      "key": "11-1-numbers-healthcare",
+      "start": "2026-12-12T16:45:50-05:00",
+      "end": "2026-12-12T16:46:18-05:00",
+      "log": "8ced67ae1b50965cfeed8d120994eefd0dc4d724bf4f491013d669e9a6456200",
+      "csv": "9291cf81da9c76492e775d166500b36372341ab6f7bc994d334ae58def176ff0"
+    },
+    {
+      "key": "11-1-numbers-corewcf",
+      "start": "2026-12-12T16:46:18-05:00",
+      "end": "2026-12-12T16:46:26-05:00",
+      "log": "685c1682b1573af948213e145e951bd0b8556447cab65b3b354a25a90ce2bd0f",
+      "csv": "029042710bf24d36f9b1192ba71fd1982150242afc4f64f9a6bf43f7c13f8ced"
+    },
+    {
+      "key": "10-1-base-healthcare",
+      "start": "2026-12-12T16:46:26-05:00",
+      "end": "2026-12-12T16:46:54-05:00",
+      "log": "17d87129f80b831c151c8e257a81f48bb33a0213f713ea37ba4e94570f25c9c7",
+      "csv": "a987f84de409416f475cdf6694ca864a713816b7537cdb386d0ff627cb81049f"
+    },
+    {
+      "key": "10-1-base-corewcf",
+      "start": "2026-12-12T16:46:54-05:00",
+      "end": "2026-12-12T16:47:01-05:00",
+      "log": "8346113ef9d837159ee2909c6bfcb8d1196e30187a58649af21c8a2c7f510fa2",
+      "csv": "6f5047756690ca4118f235ea7d79cdcf9489c0b95311d90b5116f88ea939412e"
+    },
+    {
+      "key": "10-1-attributes-healthcare",
+      "start": "2026-12-12T16:47:01-05:00",
+      "end": "2026-12-12T16:47:29-05:00",
+      "log": "e4f333f00d28334ec9bff12462f90d4a4080b1fc64f89b17bf54821a239c157d",
+      "csv": "adfe802a86b34eb1211065b7ce4c2af499dbd4f2f45bf5afccb49da0889d2467"
+    },
+    {
+      "key": "10-1-attributes-corewcf",
+      "start": "2026-12-12T16:47:29-05:00",
+      "end": "2026-12-12T16:47:36-05:00",
+      "log": "369200e67e6e4c1272ddf2f0bf790216b2c22ba4864844f51786536795c1fd29",
+      "csv": "4061b83ae8ceb682884591bf8650b943d790c1c23bc91fb85b900932999c6e8c"
+    },
+    {
+      "key": "10-1-numbers-healthcare",
+      "start": "2026-12-12T16:47:36-05:00",
+      "end": "2026-12-12T16:48:04-05:00",
+      "log": "dd3becfa28c0b468fd99763ea6f5087a9947aaa6cb41518fd1c761ba79702136",
+      "csv": "6c8799ef7dcff473b0b97d87edc747762726e8281cae4454d83b4b746ae7ee0b"
+    },
+    {
+      "key": "10-1-numbers-corewcf",
+      "start": "2026-12-12T16:48:04-05:00",
+      "end": "2026-12-12T16:48:11-05:00",
+      "log": "a8821ba346e6c92526456c2988681024dae47fbb5a8081676b13bf00b1ea3ccc",
+      "csv": "b970b42bfe67ffd5e0c0da28972d34dd08eca9c3a69c0f444f46857ec796395c"
+    },
+    {
+      "key": "10-2-attributes-healthcare",
+      "start": "2026-12-12T16:48:11-05:00",
+      "end": "2026-12-12T16:48:40-05:00",
+      "log": "c66587b8f828a26a756c2585006a9d9057829d3bc8ce12be05fa9f6d5b1fa924",
+      "csv": "9c2dba6952b827358e58e4b9f9a9f37d219c75b61859ecc5f26cf739f1a97a9b"
+    },
+    {
+      "key": "10-2-attributes-corewcf",
+      "start": "2026-12-12T16:48:40-05:00",
+      "end": "2026-12-12T16:48:47-05:00",
+      "log": "950f96212a4ba62156ae38325c8b945c4f09a84697f51d45413d63b8c2d49381",
+      "csv": "f09fdeeffa03afb4e9c72bc4b62f60ca152b904f419a48665e3874bbad36800c"
+    },
+    {
+      "key": "10-2-numbers-healthcare",
+      "start": "2026-12-12T16:48:47-05:00",
+      "end": "2026-12-12T16:49:15-05:00",
+      "log": "0c2cbd3cb40a88dbdf10e9c7e1fb81477ee76ab2e26d14d5f8eaa08f20445f2b",
+      "csv": "d8159e018275092fa7f8ab8428ca9031404cb2e5d3a1cc66bd339ee7db7edd9c"
+    },
+    {
+      "key": "10-2-numbers-corewcf",
+      "start": "2026-12-12T16:49:15-05:00",
+      "end": "2026-12-12T16:49:22-05:00",
+      "log": "bb78ac3a47dfccb4beeaa815b75147824b48c89f5e4043d151bea75a864bd1c1",
+      "csv": "fae4bd5dee1141f65de72e2326536fe730cb6b032f13e3d8a8cc32da47d685a8"
+    },
+    {
+      "key": "10-2-base-healthcare",
+      "start": "2026-12-12T16:49:22-05:00",
+      "end": "2026-12-12T16:49:51-05:00",
+      "log": "8bc7d083cabfbe1b8b9b7c3f73f95b8c095f3452b5bebcbedf71e852d795c35f",
+      "csv": "150aa6fdc10ed4a2c0eed9be71582ccad1459dcba509313ca50f206df7fedaa2"
+    },
+    {
+      "key": "10-2-base-corewcf",
+      "start": "2026-12-12T16:49:51-05:00",
+      "end": "2026-12-12T16:49:58-05:00",
+      "log": "015a10fc733aa51d8500b6edfe2c3913119acf646306513ca7416f5299a98c6b",
+      "csv": "2bb248f7db29f63df62c3c52138cedcd940d834409744fae8bac3bff3300fdd6"
+    },
+    {
+      "key": "11-2-attributes-healthcare",
+      "start": "2026-12-12T16:49:58-05:00",
+      "end": "2026-12-12T16:50:28-05:00",
+      "log": "0a543f37e91db3e1024a2d0242846f4ac5de5eafe5de7568b4eb4fe70ea3479c",
+      "csv": "a720052d0a0fd53f2205ee955b08a0a46380a77eeca61cb763c857068f99fe31"
+    },
+    {
+      "key": "11-2-attributes-corewcf",
+      "start": "2026-12-12T16:50:28-05:00",
+      "end": "2026-12-12T16:50:36-05:00",
+      "log": "42771694315a94ab3cc058cbc750da50a43da5c187d3e696d9852894f07e4d86",
+      "csv": "056c442d8376b9db290bcd6b0658baa29d7ba32f9012919854fac47ace46b8a0"
+    },
+    {
+      "key": "11-2-numbers-healthcare",
+      "start": "2026-12-12T16:50:36-05:00",
+      "end": "2026-12-12T16:51:05-05:00",
+      "log": "a2c5fc4899e059b9d43eb519e739c341ec01cda9150bf0f85622b1d01698d295",
+      "csv": "c44e747590690d4c5da511e181fb0a3cdce7bc0cf2c0eff806d00b93aba8d62d"
+    },
+    {
+      "key": "11-2-numbers-corewcf",
+      "start": "2026-12-12T16:51:05-05:00",
+      "end": "2026-12-12T16:51:13-05:00",
+      "log": "29f64302db3402824b79a68a572090a2703b889bb3d85a66497d43871741e753",
+      "csv": "e6ec524654c362e557cf4548d83ed1acff6a2c1fe1a4d8e5e99b51bbd924e0cb"
+    },
+    {
+      "key": "11-2-base-healthcare",
+      "start": "2026-12-12T16:51:13-05:00",
+      "end": "2026-12-12T16:51:41-05:00",
+      "log": "a8fd09cd59312b474e55286dddde9a6bb372974b74961ec3e4e5cca76cd8d4c0",
+      "csv": "9e2157ed22ad82b3e2ac5b0c1c9514ef31a0cd15660209fb4f57de51c897c233"
+    },
+    {
+      "key": "11-2-base-corewcf",
+      "start": "2026-12-12T16:51:41-05:00",
+      "end": "2026-12-12T16:51:49-05:00",
+      "log": "ce10fefd1757ddf2011622300680172af9d9cd3cb743ede576c288278e2bc915",
+      "csv": "f4b8113f64324123938ee8818509f36c671ae32322e80b1b543711f4332fa0f2"
+    },
+    {
+      "key": "11-3-numbers-healthcare",
+      "start": "2026-12-12T16:51:49-05:00",
+      "end": "2026-12-12T16:52:18-05:00",
+      "log": "743ead2df9770d02e54c87b6cf746ce1e52ae40b7f072468f53f105276dd7087",
+      "csv": "815be6bb299145acabbbdc94b614bd31be5f48e0f4ced3217d1b72a5ecc55db1"
+    },
+    {
+      "key": "11-3-numbers-corewcf",
+      "start": "2026-12-12T16:52:18-05:00",
+      "end": "2026-12-12T16:52:26-05:00",
+      "log": "1f98776e3e943b7f11221cbf3e37023da98e6042e986e9b0cbc6d57d80dbcfcb",
+      "csv": "afb39f7c92f9e0ba27a1d7032477c9f88fe4df90620fb776a08f8bc59a315964"
+    },
+    {
+      "key": "11-3-base-healthcare",
+      "start": "2026-12-12T16:52:26-05:00",
+      "end": "2026-12-12T16:52:54-05:00",
+      "log": "51dc0240dad3104fba2e8dbb719c3798230e1ba13b4391ad0b30023402f2c47d",
+      "csv": "db69b5e571e9073b6cd1a8fa5882440087a61351cefd3251ee61c969d6bf63c5"
+    },
+    {
+      "key": "11-3-base-corewcf",
+      "start": "2026-12-12T16:52:54-05:00",
+      "end": "2026-12-12T16:53:02-05:00",
+      "log": "43ea24c565c6e477ffb0595c6bacb71d7e0f0681f857ef02d7cd7419c3d56872",
+      "csv": "518f4230df9138dd9d8662fbbbd44e3212cbfb06f15f789ed769a63bcd361bbe"
+    },
+    {
+      "key": "11-3-attributes-healthcare",
+      "start": "2026-12-12T16:53:02-05:00",
+      "end": "2026-12-12T16:53:31-05:00",
+      "log": "662d56144eb5b2808006103cca362d8283852b4905cde4a1e88ccf8da888167f",
+      "csv": "516c6b7493414857f4dee8feab255f895af2d423b25deeeab457808037a7287e"
+    },
+    {
+      "key": "11-3-attributes-corewcf",
+      "start": "2026-12-12T16:53:31-05:00",
+      "end": "2026-12-12T16:53:39-05:00",
+      "log": "b0bc6ffcea539c29fc8936ff22d5995494fae5e99beb9065cf60a43fdc34302d",
+      "csv": "0dab26632230d414eeb45cb67f158544ee6b607f2111d9ea488708ca0d105661"
+    },
+    {
+      "key": "10-3-numbers-healthcare",
+      "start": "2026-12-12T16:53:39-05:00",
+      "end": "2026-12-12T16:54:07-05:00",
+      "log": "2fe9895e29607d99d32e0af1b85d1ee07dfcbcef0efcd535bd5af013c04f0b8a",
+      "csv": "5efbde60e3c97ba997334e012a7325305e0022dc7421ff92d5737ffc62c60788"
+    },
+    {
+      "key": "10-3-numbers-corewcf",
+      "start": "2026-12-12T16:54:07-05:00",
+      "end": "2026-12-12T16:54:15-05:00",
+      "log": "3de33cbcc577ce2e413dca6646ff76cbfd4b84c785bcadc7e51316ffe6cded52",
+      "csv": "4d2f1b085350e12b5a717a40dcb66c435fbf0c9772e174f707980e21b71223cf"
+    },
+    {
+      "key": "10-3-base-healthcare",
+      "start": "2026-12-12T16:54:15-05:00",
+      "end": "2026-12-12T16:54:42-05:00",
+      "log": "2f6c6cee197435584fb1b7379cb0306002870e7c247a1462792adeae89e99f4d",
+      "csv": "67e4baa62a4e252e5dac5ceab7977dbd5c88abc15056d051be4ef0a445e090dc"
+    },
+    {
+      "key": "10-3-base-corewcf",
+      "start": "2026-12-12T16:54:42-05:00",
+      "end": "2026-12-12T16:54:49-05:00",
+      "log": "fe36f164f280dff2a6212eb0c72ea3e1ef5aa63810651c90a734c735afac65be",
+      "csv": "b5a71337a77f4bdc118f8d10bb7f37ad27fdf22471492d6dcd766ef1064c82f9"
+    },
+    {
+      "key": "10-3-attributes-healthcare",
+      "start": "2026-12-12T16:54:49-05:00",
+      "end": "2026-12-12T16:55:17-05:00",
+      "log": "96d2e10a71e5610c8d4b763655aaf2800b2294468eee2f6ba7a18ff08dad7ac4",
+      "csv": "f5e1db2c631786fef7b3fe201a242ba0b3979a7bdaf3021bfbc6c93b7d42d630"
+    },
+    {
+      "key": "10-3-attributes-corewcf",
+      "start": "2026-12-12T16:55:17-05:00",
+      "end": "2026-12-12T16:55:24-05:00",
+      "log": "b096cdbb3707374a3adbafde6d5a594f663d54010c34392111950f3d3a63ecb8",
+      "csv": "bbd507e315e74b22c77a09cdb27f7783815075dfc2f2dde7c9e4bac3d7cadb00"
+    },
+    {
+      "key": "10-4-numbers-healthcare",
+      "start": "2026-12-12T16:55:24-05:00",
+      "end": "2026-12-12T16:55:52-05:00",
+      "log": "9125df0983446393a31b0205c5ebb79c2faabdc903befa79f3085e62259a9212",
+      "csv": "4d4b50a89d8c9f9c8c1d1534532d7b431d0c0170934222bbc58006f2adc67dd6"
+    },
+    {
+      "key": "10-4-numbers-corewcf",
+      "start": "2026-12-12T16:55:52-05:00",
+      "end": "2026-12-12T16:55:59-05:00",
+      "log": "63d54dfdc774f20a82b5b6fa0c5cf90380fbcf2178ef3251a6a2fda8a10de4f5",
+      "csv": "7845b6ac39986b8be9035a966525318a62584aaaf43dd0cc536ddb290cf1a7fe"
+    },
+    {
+      "key": "10-4-attributes-healthcare",
+      "start": "2026-12-12T16:55:59-05:00",
+      "end": "2026-12-12T16:56:27-05:00",
+      "log": "ab5bba6a388e0573340a4fad13f7f49b5e6644cf05d7caf122aa75e1cb6018da",
+      "csv": "8028eebb00919f047644bf3587211c3a4e1e22ebedd63ec2e98e65dfde268b24"
+    },
+    {
+      "key": "10-4-attributes-corewcf",
+      "start": "2026-12-12T16:56:27-05:00",
+      "end": "2026-12-12T16:56:34-05:00",
+      "log": "d0af6d20ee66e3ec480402c622abb065def26031ba4a3c1332f6cb59be96512e",
+      "csv": "628b5439bc98aa3a19e528eb7fc23ef4e0b74d7bfd0c25e7391882ca700d36cf"
+    },
+    {
+      "key": "10-4-base-healthcare",
+      "start": "2026-12-12T16:56:34-05:00",
+      "end": "2026-12-12T16:57:02-05:00",
+      "log": "8d3b0a4e69367d5ae67583ea56f9b2bb65f573a1458a948fd72c9b1c11c5a660",
+      "csv": "e28dbe6c2fe43c3e4e00defce139e80a85b75aadc3e236fa4d7385a9537f1327"
+    },
+    {
+      "key": "10-4-base-corewcf",
+      "start": "2026-12-12T16:57:02-05:00",
+      "end": "2026-12-12T16:57:09-05:00",
+      "log": "e03eaa5276916d1b5e2e208ad5507808ba2933f9a5db0c4ac8c5f20d46f1195f",
+      "csv": "378b625cc7dbb9bc7db04830690efe8136c602c8ee402089a82f841c696daac8"
+    },
+    {
+      "key": "11-4-numbers-healthcare",
+      "start": "2026-12-12T16:57:09-05:00",
+      "end": "2026-12-12T16:57:38-05:00",
+      "log": "e9a1f2b1618b46c3cdf997a3e76fa1b30e1d0fd2956d23c44aaa1f5b7bf9038d",
+      "csv": "d438e2c1a9eb8cc3fa0289aad3b94856b439d4cc60f1c4867a91d1fcd2d1c34b"
+    },
+    {
+      "key": "11-4-numbers-corewcf",
+      "start": "2026-12-12T16:57:38-05:00",
+      "end": "2026-12-12T16:57:46-05:00",
+      "log": "b4227cf0d656459d7f85024a6addbb87b79356cd6a54bd93fc29fe5320a8f3a7",
+      "csv": "2b3ba3c7245e388c561271bdbc286378f4ef732c0d9ac9464043b9b331294212"
+    },
+    {
+      "key": "11-4-attributes-healthcare",
+      "start": "2026-12-12T16:57:46-05:00",
+      "end": "2026-12-12T16:58:15-05:00",
+      "log": "3e4d16eb2472273ff775f9715bf85c88c9a30d301c3c632a1816ad75b58fda4a",
+      "csv": "abe586b832a6a1f8b5566c5645b4623e482a5989550f50f6df454036e0bd4c8e"
+    },
+    {
+      "key": "11-4-attributes-corewcf",
+      "start": "2026-12-12T16:58:15-05:00",
+      "end": "2026-12-12T16:58:22-05:00",
+      "log": "79861b7f845f29322c0875724d9df258b8e231816e0d1e524b3c28c18fd7889b",
+      "csv": "0652c09e50b84d2edd3bad5d0093b2647fec0701aeebab95d4ba9faa41a3bf50"
+    },
+    {
+      "key": "11-4-base-healthcare",
+      "start": "2026-12-12T16:58:22-05:00",
+      "end": "2026-12-12T16:58:51-05:00",
+      "log": "72491bf19f586587afd802c066458d0d953af5e6b5644c1872499fd596db6546",
+      "csv": "be1fdcac2e8fef18603f5878380a54c8830c017440d17ba83c7e69e9d7a7ccc6"
+    },
+    {
+      "key": "11-4-base-corewcf",
+      "start": "2026-12-12T16:58:51-05:00",
+      "end": "2026-12-12T16:58:59-05:00",
+      "log": "60d9a7ed14991cef50202da7124e221030ee3834b45d1c3052893c4595df5481",
+      "csv": "4acb6fc0f70960b5f394c15fc8a61da0ac0ce863282fc3e3c90e07c7ade523df"
+    },
+    {
+      "key": "11-5-attributes-healthcare",
+      "start": "2026-12-12T16:58:59-05:00",
+      "end": "2026-12-12T16:59:27-05:00",
+      "log": "3020f679c8ec0471332705f3656e22fed3c6524143436a6ea15342d8f55c7f8c",
+      "csv": "ade6d1ca0195261cb2d9a2f0af02cc416cc38a1abec14e01002f690e071d427e"
+    },
+    {
+      "key": "11-5-attributes-corewcf",
+      "start": "2026-12-12T16:59:27-05:00",
+      "end": "2026-12-12T16:59:35-05:00",
+      "log": "3cca99eb07b57427ab78f72859d6aa20c11eeda1e22b370d960820a2f5f33a54",
+      "csv": "d2955b4b40a0bef9e78e95ebc36afb81f00916de1f15a1acfa517d7d6f771f65"
+    },
+    {
+      "key": "11-5-base-healthcare",
+      "start": "2026-12-12T16:59:35-05:00",
+      "end": "2026-12-12T17:00:04-05:00",
+      "log": "f98bc0f2c757dab8532342cb5a1c5122f77878e186d21e77981f62b6375b0373",
+      "csv": "348348f6911e8a5b3c3278ea520ba344deb0320d10d92c321fa5d881dbc0b343"
+    },
+    {
+      "key": "11-5-base-corewcf",
+      "start": "2026-12-12T17:00:04-05:00",
+      "end": "2026-12-12T17:00:12-05:00",
+      "log": "e051e7e852ccb4b87fc23e868fba6ca209c3c8e916de38ea0de888f67f0eee3e",
+      "csv": "6fa2ba7079bbc4371ededf25346bef7b4122674cd5be649f46bd7c52936db216"
+    },
+    {
+      "key": "11-5-numbers-healthcare",
+      "start": "2026-12-12T17:00:12-05:00",
+      "end": "2026-12-12T17:00:41-05:00",
+      "log": "cf741147700216e2bc692a0002df32695d6fe47fbfb5ba3025981e84e8efc34d",
+      "csv": "b832fec6d50efc8b497dcee748c652cd91374de80c94766d26178a4858a5935f"
+    },
+    {
+      "key": "11-5-numbers-corewcf",
+      "start": "2026-12-12T17:00:41-05:00",
+      "end": "2026-12-12T17:00:49-05:00",
+      "log": "8aad162150571c776467c61c95eaedbf9bee59d7c332156e9d352c2657201c8a",
+      "csv": "9f5ef22735d677336452d364f5b89362605de20e7d417dc8031b5ff8d3b1e9cc"
+    },
+    {
+      "key": "10-5-attributes-healthcare",
+      "start": "2026-12-12T17:00:49-05:00",
+      "end": "2026-12-12T17:01:17-05:00",
+      "log": "30c7f46b80f75e757cb9d1dd3cdb6275de5bef259d839f5769b8c6218859b298",
+      "csv": "0e3b9b0e1de20d0d9f953658177de5806619bec598421bdb7f7684cbdf85212a"
+    },
+    {
+      "key": "10-5-attributes-corewcf",
+      "start": "2026-12-12T17:01:17-05:00",
+      "end": "2026-12-12T17:01:24-05:00",
+      "log": "4e062c4c37cd86846d9947bdf9f3d567cd88ccf6c76da35e1e7d772a84f253b7",
+      "csv": "87952b81083e35f8f16ab07c0c3fdb44e7a62b829f7effcebad74339b0e7d683"
+    },
+    {
+      "key": "10-5-base-healthcare",
+      "start": "2026-12-12T17:01:24-05:00",
+      "end": "2026-12-12T17:01:53-05:00",
+      "log": "0d82fe56269c0a1767ebcf7346e08265c9ca3fe73cd5b72cdaf89df1cbe72f35",
+      "csv": "449c76f990eba93809e0331015f4d7f9dbe69a0bd881fcd01ce6cc00ecb4c744"
+    },
+    {
+      "key": "10-5-base-corewcf",
+      "start": "2026-12-12T17:01:53-05:00",
+      "end": "2026-12-12T17:02:00-05:00",
+      "log": "a7ffaa9b7717f4d6323e986dcf3ad205ad1d0f031c07558bb99579f08b955509",
+      "csv": "9cbc5271fd52bee2676266e9306e9215f6ff4d941e44018e12775f7377a89a44"
+    },
+    {
+      "key": "10-5-numbers-healthcare",
+      "start": "2026-12-12T17:02:00-05:00",
+      "end": "2026-12-12T17:02:28-05:00",
+      "log": "9d9cda94d0a1a2e43cedf4e9336efc1748ab070c5d35e46195013372bd8addb5",
+      "csv": "97493b4d86327edd33744dc604b0e62688ba5bbbc4f8e3e9c83cab3a1828f8ab"
+    },
+    {
+      "key": "10-5-numbers-corewcf",
+      "start": "2026-12-12T17:02:28-05:00",
+      "end": "2026-12-12T17:02:35-05:00",
+      "log": "c0cc9f5845779b78badfdb53aba399a6f4fdcbc108f32bec75c60e55daa959cc",
+      "csv": "d680f616af13552a1dcae7c800aef498a6fb2663282aee9a90e05f14f2c11900"
+    },
+    {
+      "key": "10-6-base-healthcare",
+      "start": "2026-12-12T17:02:35-05:00",
+      "end": "2026-12-12T17:03:05-05:00",
+      "log": "6193d28a2f9fd57648ced3296ec1cd7267b6f68c66e35285e5982513d2e19ad3",
+      "csv": "1c959c9ab81e9d1a69da41365e5b3730424e6c1d29461f59fe6a4c7135abae8b"
+    },
+    {
+      "key": "10-6-base-corewcf",
+      "start": "2026-12-12T17:03:05-05:00",
+      "end": "2026-12-12T17:03:12-05:00",
+      "log": "a455aa3334a0eb21965e7b16226a4aaf608cf0ef70582958f6c0f05adf1845cc",
+      "csv": "79fa366fe3edf232570b7025db820d20708c582627f1f6e3e20bbb550cec8932"
+    },
+    {
+      "key": "10-6-numbers-healthcare",
+      "start": "2026-12-12T17:03:12-05:00",
+      "end": "2026-12-12T17:03:42-05:00",
+      "log": "7e6d167e7dd5e31aa5ee0d428c42b28821b5af8d97ecdc8161dd68a16cb30a4d",
+      "csv": "619d6f4987e71d20286c6c58d8be3b7d6c5f2c156b1f6c4236f767c97d024443"
+    },
+    {
+      "key": "10-6-numbers-corewcf",
+      "start": "2026-12-12T17:03:42-05:00",
+      "end": "2026-12-12T17:03:49-05:00",
+      "log": "743d56dbf0233489836662c19d7f99b80887e18c0cd98be6b84a52755e4c2842",
+      "csv": "2f70ef1f69d2918a309695c07c97cda415f47c7634da7dc156febe338cf00d44"
+    },
+    {
+      "key": "10-6-attributes-healthcare",
+      "start": "2026-12-12T17:03:49-05:00",
+      "end": "2026-12-12T17:04:19-05:00",
+      "log": "66dc58915ea0f117075caabf3c5189cfb16cb9d774ebab396012aed7ec773029",
+      "csv": "60a4bb318aed5d0930a899d9bc8255f037f98e11649f784617f345dc39b623ba"
+    },
+    {
+      "key": "10-6-attributes-corewcf",
+      "start": "2026-12-12T17:04:19-05:00",
+      "end": "2026-12-12T17:04:26-05:00",
+      "log": "b53329766c2fb7e850e3f167d9bf4c37043e178c1dcd727293e379de29d5f340",
+      "csv": "7b6168ca3baf23bd0401bc35ea2e3d7766ebabb0bc506203b6325346ff4868e2"
+    },
+    {
+      "key": "11-6-base-healthcare",
+      "start": "2026-12-12T17:04:26-05:00",
+      "end": "2026-12-12T17:04:55-05:00",
+      "log": "29c1c3791f0495476922102b0f76cd087decf30f52c5ff8ab1eeb5a1696a3a09",
+      "csv": "025c7f705766fab53239f3510cb937fd185cfbfd8f567cc86e042700a744f781"
+    },
+    {
+      "key": "11-6-base-corewcf",
+      "start": "2026-12-12T17:04:55-05:00",
+      "end": "2026-12-12T17:05:03-05:00",
+      "log": "12d950abd4d8055c9d183c00db0702f2352e8030a6cc75111be07d840d553fb2",
+      "csv": "4caf66fd0337ea00949f8ec14436d4f577ecaae4d993df833a8e2e356842e090"
+    },
+    {
+      "key": "11-6-numbers-healthcare",
+      "start": "2026-12-12T17:05:03-05:00",
+      "end": "2026-12-12T17:05:31-05:00",
+      "log": "b315d4465a394c4ff5ab5ca8387bac1ede9c021883ae8211cbfba7e94464fe50",
+      "csv": "daf1a51eb0882d3612f705cce5ef293d5aef93a323d0403bcee34530c98dc70f"
+    },
+    {
+      "key": "11-6-numbers-corewcf",
+      "start": "2026-12-12T17:05:31-05:00",
+      "end": "2026-12-12T17:05:39-05:00",
+      "log": "b44ed73dba9162b5ec72583e8cf741c1b55147b6df096192af5056d52c435b09",
+      "csv": "44808765e24004bb3f10ae9d056e10e841d064331f559a6ccee98c3ccb618455"
+    },
+    {
+      "key": "11-6-attributes-healthcare",
+      "start": "2026-12-12T17:05:39-05:00",
+      "end": "2026-12-12T17:06:08-05:00",
+      "log": "0653d2862a4b673094dbeb0eb5c48e1ab0fb83c804920169770c6da1060dff60",
+      "csv": "2be0c27c3b16a43512b790aa981506bf6af883bba3f672d868c969a3ae4f470c"
+    },
+    {
+      "key": "11-6-attributes-corewcf",
+      "start": "2026-12-12T17:06:08-05:00",
+      "end": "2026-12-12T17:06:16-05:00",
+      "log": "f14dd42844f510b09ed01e125dd5433c3c799cbd771569d3270d54dc03a7aae7",
+      "csv": "618747e7971e9296b847bf8fae78d4d8fb2f4a0e8f20268d02793cbdd079d63a"
+    }
+  ]
+}

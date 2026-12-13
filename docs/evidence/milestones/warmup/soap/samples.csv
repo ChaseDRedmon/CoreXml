@@ -1,0 +1,25 @@
+runtime,trial,setting,mode,requests,traced_b_per_request,total_ticks,byte_array_65560_ticks,http_input_ticks,http_output_ticks
+.NET 11.0.1,1,default,native,400,204758,765,18,1,17
+.NET 11.0.1,1,default,stx-reflection,400,211119,786,22,0,22
+.NET 11.0.1,1,default,stx-sourcegen,400,188772,705,16,0,16
+.NET 11.0.1,1,extended,native,400,284142,977,323,69,254
+.NET 11.0.1,1,extended,stx-reflection,400,285539,981,296,74,222
+.NET 11.0.1,1,extended,stx-sourcegen,400,257392,910,262,75,187
+.NET 10.0.8,1,extended,native,400,266692,926,265,75,190
+.NET 10.0.8,1,extended,stx-reflection,400,285933,988,292,57,235
+.NET 10.0.8,1,extended,stx-sourcegen,400,249612,873,269,78,191
+.NET 10.0.8,1,default,native,400,205478,764,25,0,25
+.NET 10.0.8,1,default,stx-reflection,400,212293,786,28,0,28
+.NET 10.0.8,1,default,stx-sourcegen,400,188771,706,16,0,16
+.NET 10.0.8,2,default,native,400,204159,761,17,0,17
+.NET 10.0.8,2,default,stx-reflection,400,211839,791,20,0,20
+.NET 10.0.8,2,default,stx-sourcegen,400,189248,706,17,1,16
+.NET 10.0.8,2,extended,native,400,276341,953,303,55,248
+.NET 10.0.8,2,extended,stx-reflection,400,286857,987,298,68,230
+.NET 10.0.8,2,extended,stx-sourcegen,400,264042,932,277,75,202
+.NET 11.0.1,2,extended,native,400,284246,981,321,58,263
+.NET 11.0.1,2,extended,stx-reflection,400,294535,1014,318,61,257
+.NET 11.0.1,2,extended,stx-sourcegen,400,260426,909,307,93,214
+.NET 11.0.1,2,default,native,400,204959,762,25,1,24
+.NET 11.0.1,2,default,stx-reflection,400,211314,787,19,0,19
+.NET 11.0.1,2,default,stx-sourcegen,400,189348,708,23,0,23

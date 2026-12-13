@@ -1,0 +1,246 @@
+{
+  "prior": "b5cd94cc98c8b9d93ee43b17db2c2af5fb49e154737955d924618c33ece68347",
+  "providers": "Microsoft-Windows-DotNETRuntime:0x10019:5,SystemTextXml-ITI38-Windows:0xffffffffffffffff:5",
+  "untraced": [
+    {
+      "arm": "on-short",
+      "trial": 1,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T06:56:54.090431+00:00",
+      "end": "2026-12-13T06:57:32.259719+00:00",
+      "log": "76e7749e1f1c9aa06284eb48d70f6249a66d9746326caaa09553e4653f04f662",
+      "csv": "8d662d8eeec40cc89c14a10668d915d06d7713cc0f2dc50a00674de5d5f4415c"
+    },
+    {
+      "arm": "on-long",
+      "trial": 1,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T06:57:32.274199+00:00",
+      "end": "2026-12-13T06:58:13.947130+00:00",
+      "log": "eb09817d6053de2328ae426ad7f2fa5f84a2347154d40090a60d587d6eaae14d",
+      "csv": "e3faccf791fef1299c6f43f31313c64c09f466c6e34c2b8c9cb842c3360d091c"
+    },
+    {
+      "arm": "off-long",
+      "trial": 1,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T06:58:13.961192+00:00",
+      "end": "2026-12-13T06:59:03.493518+00:00",
+      "log": "97ff910522b9ddb29308db515967530f7ae4ac7d499aa3e665a352d17a2fca03",
+      "csv": "2b012acb317d32e86e4503de68cf5718669fc2319a80002a1dfaadf29c66ed7c"
+    },
+    {
+      "arm": "off-short",
+      "trial": 1,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T06:59:03.507686+00:00",
+      "end": "2026-12-13T06:59:46.782466+00:00",
+      "log": "7dd14c9fa4304108bc74ca836fdb7f9454cd66657a269e96bcbb692513e242f5",
+      "csv": "46b4a46314edd06af9ce582fd8bad5b1b3db0c954c2652a90df5c3d638e8de74"
+    },
+    {
+      "arm": "on-long",
+      "trial": 2,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T06:59:46.796895+00:00",
+      "end": "2026-12-13T07:00:28.469512+00:00",
+      "log": "114ef75669fd7b61be68312330f7af3f6625275c0b4bd19f6b4a8536f2083598",
+      "csv": "87592229d3539722b10d2e85dfc845c36a24ae9e9dedf175089cf7823eed6c26"
+    },
+    {
+      "arm": "off-short",
+      "trial": 2,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:00:28.483746+00:00",
+      "end": "2026-12-13T07:01:11.407566+00:00",
+      "log": "93897bdb1e0699fc18fc0838f9b5e7b5a0d571da648c568f7bd5b3d8e8777ce7",
+      "csv": "fdedef7c27df26b1c1ec43883aa1ea00d2c99823c4ebe385cf84b7772e3e8b65"
+    },
+    {
+      "arm": "on-short",
+      "trial": 2,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:01:11.422005+00:00",
+      "end": "2026-12-13T07:01:49.691123+00:00",
+      "log": "a46400e884ea5fb07f24e135906091d8bd29a69d7c29e755b61eab30fe6dd832",
+      "csv": "ddacddceff07c696ffc4acbc85ee758698365600207125d399a48c320737bf4f"
+    },
+    {
+      "arm": "off-long",
+      "trial": 2,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:01:49.705585+00:00",
+      "end": "2026-12-13T07:02:38.886593+00:00",
+      "log": "042e21372cd886f0cfe194a173f3d54806f487b987d5daaaaa828d1f79b6dcae",
+      "csv": "61179b1a67190b4a57239e19fa3715f64eeb715215c2536054ed83f8c5546cf6"
+    },
+    {
+      "arm": "off-short",
+      "trial": 3,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:02:38.901057+00:00",
+      "end": "2026-12-13T07:03:22.025462+00:00",
+      "log": "2f2a6a7985542cfa69f18404a16a310f5476070a477fea7df3fc45976c4d2d0a",
+      "csv": "0a45668a6013914cc421eacadcd2b4a60faacfa16018066744c8ecf762581b3b"
+    },
+    {
+      "arm": "off-long",
+      "trial": 3,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:03:22.039562+00:00",
+      "end": "2026-12-13T07:04:11.522265+00:00",
+      "log": "6ae774938323d9a079f9e76a17fa7f96dd818c9d23bd1eeaff9161072ec4eea6",
+      "csv": "f5d261ed6756891ed301841214e2337a3400005335e42a21679e54279687fdb6"
+    },
+    {
+      "arm": "on-long",
+      "trial": 3,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:04:11.536373+00:00",
+      "end": "2026-12-13T07:04:53.107909+00:00",
+      "log": "c66d727598e4bd6deb864e4af7aea31cf1f2693f858a80126bc51c311763bef6",
+      "csv": "8ad934df9e2247cf95175bce7322ff5f3f07b030f9488c6939dac4a234d2b24c"
+    },
+    {
+      "arm": "on-short",
+      "trial": 3,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:04:53.122877+00:00",
+      "end": "2026-12-13T07:05:31.491049+00:00",
+      "log": "e0bb40bebb26e48b09320e07f542f352e6b4bb6f766c9f11caa6127caa73c155",
+      "csv": "09ee8619d8ff996120afe0fcf689e82d354b24d2029894c667c47c0d6dd5c19f"
+    },
+    {
+      "arm": "off-long",
+      "trial": 4,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:05:31.505269+00:00",
+      "end": "2026-12-13T07:06:21.188026+00:00",
+      "log": "6626f03a8bf7537eb1ab198f359899ca0b544c169449a952e68c9b3a066acc8f",
+      "csv": "807b857cd67270f3736ee16b737925d845af496e2d03317f230d6c1737a6cd96"
+    },
+    {
+      "arm": "on-short",
+      "trial": 4,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:06:21.203012+00:00",
+      "end": "2026-12-13T07:06:59.270658+00:00",
+      "log": "aa19144ed791b79d380fb8b1ab121d0098ff9288f3d6afb7544c5b36f85ede44",
+      "csv": "14b2a975271593a2b37c639d56aacf6e6496eeaa9c8c042deaadf2f08efc2aac"
+    },
+    {
+      "arm": "off-short",
+      "trial": 4,
+      "flags": {
+        "DOTNET_TieredCompilation": "0",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:06:59.285574+00:00",
+      "end": "2026-12-13T07:07:42.559912+00:00",
+      "log": "59da7a30723d3fd867fde17a5557586beb211e190dd0dd8b29142070fdbf5eb3",
+      "csv": "87771ea3d99b64add472aa2b57f4fca5b42f69af4e18fbb5f818cd411bd4bfcf"
+    },
+    {
+      "arm": "on-long",
+      "trial": 4,
+      "flags": {
+        "DOTNET_TieredCompilation": "1",
+        "DOTNET_TieredPGO": "1",
+        "DOTNET_TC_QuickJit": "1",
+        "DOTNET_TC_QuickJitForLoops": "0",
+        "DOTNET_ReadyToRun": "1"
+      },
+      "start": "2026-12-13T07:07:42.574359+00:00",
+      "end": "2026-12-13T07:08:24.146909+00:00",
+      "log": "bdcbaabbada6b0daa4d30f307b137deb3ac7d6f53358f1f533d5c0186bcb6ad2",
+      "csv": "759b4a8d54942cc8990b00648fe34018f3634cd3f6c73c7592121871b026d749"
+    }
+  ]
+}
