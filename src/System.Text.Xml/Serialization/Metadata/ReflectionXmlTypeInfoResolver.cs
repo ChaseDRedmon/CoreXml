@@ -89,7 +89,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             (type.IsAbstract && typeConverter is null && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
-        if (typeConverter is not null && (type.IsValueType || type.IsInterface || type.IsAbstract || type.IsEnum))
+        if (typeConverter is not null && (type.IsValueType || type.IsInterface || type.IsAbstract || type.IsEnum || typeConverter is Nodes.XmlElementNodeConverter))
         {
             var converterOnlyInfo = new XmlTypeInfo(type, root?.Name ?? XmlNameCharacters.EncodeLocalName(type.Name),
                 null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");

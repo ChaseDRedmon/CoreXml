@@ -1,0 +1,6 @@
+certifi==2026.11.20
+cffi==2.1.1
+cryptography==51.0.1
+lxml==6.2.1
+pycparser==3.12
+signxml==5.4.0

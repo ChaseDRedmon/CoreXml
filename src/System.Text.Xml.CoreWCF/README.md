@@ -123,7 +123,7 @@ exercised with CoreWCF 1.9.2, a text encoder over HTTP, and a single bare docume
 
 Each cell includes UTF-8, UTF-16LE and UTF-16BE requests and replies using
 `TextMessageEncodingBindingElement`. See [the text encoding rule](https://docs.oasis-open.org/ws-brsp/BasicProfile/v2.0/cs01/BasicProfile-v2.0-cs01.html#R1012)
-and the [Kestrel runs](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p15/layouts).
+and the [Kestrel results](https://github.com/ChaseDRedmon/System.Text.Xml/pull/639).
 This demonstrates specific CoreWCF exchanges. It does not establish profile certification,
 support for arbitrary bindings or NativeAOT compatibility.
 
