@@ -8,6 +8,31 @@ namespace System.Net.Http.Xml.Tests;
 public sealed class DecodedXmlTests
 {
     [Theory]
+    [InlineData("US-ASCII", true)]
+    [InlineData("ascii", true)]
+    [InlineData("ISO-8859-1", false)]
+    [InlineData("latin1", false)]
+    public async Task Built_in_labels_keep_strict_input_and_bom_precedence(string charset, bool ascii)
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes(Order("René"));
+        using var content = Content(new FragmentedStream(bytes, 1), charset);
+        if (ascii)
+        {
+            var ex = await Assert.ThrowsAsync<DecoderFallbackException>(
+                () => content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default));
+            Assert.Equal(Array.IndexOf(bytes, (byte)0xE9), ex.Index);
+        }
+        else
+        {
+            Assert.Equal("René", (await content.ReadFromXmlAsync<HttpOrderDto>())?.Customer);
+        }
+
+        byte[] utf8 = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(Order("René €"))];
+        using var labelled = Content(new FragmentedStream(utf8, 2), charset);
+        Assert.Equal("René €", (await labelled.ReadFromXmlAsync<HttpOrderDto>())?.Customer);
+    }
+
+    [Theory]
     [InlineData("utf-16", true, true)]
     [InlineData("utf-16", false, false)]
     [InlineData("utf-16le", false, true)]

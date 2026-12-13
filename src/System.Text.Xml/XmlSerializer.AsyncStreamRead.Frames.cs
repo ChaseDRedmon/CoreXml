@@ -8,11 +8,11 @@ namespace System.Text.Xml;
 
 public static partial class XmlSerializer
 {
-    private sealed partial class StreamingDeserializer
+    private partial struct StreamingDeserializer
     {
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-        private StreamingReadPlan GetOrBuildPlan(Type type)
+        private readonly StreamingReadPlan GetOrBuildPlan(Type type)
         {
             if (_options.StreamingReadPlans.TryGetValue(type, out object? cached))
                 return (StreamingReadPlan)cached;
@@ -23,7 +23,7 @@ public static partial class XmlSerializer
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-        private StreamingReadPlan BuildPlan(Type type, XmlTypeInfo? explicitInfo)
+        private readonly StreamingReadPlan BuildPlan(Type type, XmlTypeInfo? explicitInfo)
         {
             if (_options.FindConverter(type, explicitInfo) is not null)
                 return new StreamingReadPlan(StreamingReadPlan.Kind.UnsupportedConverter, type, null, null, null, _options.UnmappedMemberHandling, null);
@@ -195,12 +195,16 @@ public static partial class XmlSerializer
             {
                 plan = cachedPlan;
             }
-            else if (rootInfo is not null && rootInfo.Type == type)
+            else if (_explicitRootInfo is not null && rootInfo is not null && rootInfo.Type == type)
             {
+                // Explicit metadata may differ on every call, even with the same
+                // CLR type and options. It stays local to this document.
                 plan = _explicitRootPlan ??= BuildPlan(type, rootInfo.PolymorphicBase ?? rootInfo);
             }
             else
             {
+                // Ordinary roots resolve through the same frozen options as
+                // child elements. Reuse their member and collection plans too.
                 plan = GetOrBuildPlan(type);
                 if (parentProps is not null && parentPropSlot >= 0)
                 {
@@ -311,7 +315,7 @@ public static partial class XmlSerializer
             }
         }
 
-        private void BindObjectAttributes(ref ReadFrame frame, XmlTypeInfo info, Utf8MemberLookup utf8Members)
+        private readonly void BindObjectAttributes(ref ReadFrame frame, XmlTypeInfo info, Utf8MemberLookup utf8Members)
         {
             ReadOnlySpan<byte> scratch = _tagScratch;
             XmlPropertyInfo[] props = info.PropertyArray;
@@ -626,7 +630,7 @@ public static partial class XmlSerializer
             return value!;
         }
 
-        private void AssignStreaming(ref ReadFrame frame, XmlPropertyInfo property, object? value, int index)
+        private readonly void AssignStreaming(ref ReadFrame frame, XmlPropertyInfo property, object? value, int index)
         {
             if (IsSeen(in frame, index))
                 ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{property.Name}'.");

@@ -25,7 +25,7 @@ internal static class XmlHttpHelpers
     internal static MediaTypeHeaderValue GetDefaultMediaType() =>
         new(DefaultMediaType) { CharSet = "utf-8" };
 
-    internal static (Encoding? Encoding, CharsetKind Kind) ResolveCharset(string? charset)
+    internal static (Encoding? Encoding, CharsetKind Kind) ResolveCharset(string? charset, bool forReading)
     {
         if (string.IsNullOrWhiteSpace(charset))
         {
@@ -64,15 +64,20 @@ internal static class XmlHttpHelpers
             return (StrictUtf16Be, CharsetKind.Utf16Be);
         }
 
+        // On input XmlTranscodingReadStream selects a strict decoder after
+        // inspecting the BOM. Supply the code page without creating an encoder.
+        // Output still needs strict encoder fallback for unrepresentable text.
         if (string.Equals(trimmed, "us-ascii", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(trimmed, "ascii", StringComparison.OrdinalIgnoreCase))
         {
+            if (forReading) return (Encoding.ASCII, CharsetKind.Other);
             return (Encoding.GetEncoding(Encoding.ASCII.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback), CharsetKind.Other);
         }
 
         if (string.Equals(trimmed, "iso-8859-1", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(trimmed, "latin1", StringComparison.OrdinalIgnoreCase))
         {
+            if (forReading) return (Encoding.Latin1, CharsetKind.Other);
             return (Encoding.GetEncoding(Encoding.Latin1.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback), CharsetKind.Other);
         }
 

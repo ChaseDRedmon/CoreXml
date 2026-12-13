@@ -109,7 +109,7 @@ public sealed class XmlContent : HttpContent
         ArgumentNullException.ThrowIfNull(stream);
         cancellationToken.ThrowIfCancellationRequested();
 
-        (Encoding? targetEncoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet);
+        (Encoding? targetEncoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet, forReading: false);
         if (kind == CharsetKind.Utf8)
         {
             if (_context is not null)
@@ -167,7 +167,7 @@ public sealed class XmlContent : HttpContent
         ArgumentNullException.ThrowIfNull(stream);
         cancellationToken.ThrowIfCancellationRequested();
 
-        (Encoding? targetEncoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet);
+        (Encoding? targetEncoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet, forReading: false);
         if (kind == CharsetKind.Utf8)
         {
             if (_context is not null)

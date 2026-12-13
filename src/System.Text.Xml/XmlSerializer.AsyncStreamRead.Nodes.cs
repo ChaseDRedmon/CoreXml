@@ -2,7 +2,7 @@ namespace System.Text.Xml;
 
 public static partial class XmlSerializer
 {
-    private sealed partial class StreamingDeserializer
+    private partial struct StreamingDeserializer
     {
         // Runs after the ordinary start-tag validation and namespace push.
         // The tag scratch buffer can be reused as soon as this method returns.

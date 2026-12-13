@@ -9,6 +9,144 @@ namespace SystemTextXml.Tests;
 
 public sealed partial class MemoryBackedStreamsTests
 {
+    [Fact]
+    public async Task Borrowed_decoder_drops_the_source_and_all_pending_input_between_reads()
+    {
+        WeakReference reference = await ReadAndLeaveDecodedOutput();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+        Assert.False(reference.IsAlive);
+
+        byte[] bytes = new byte[32];
+        using var source = new MemoryStream(Encoding.Latin1.GetBytes("ok"));
+        using var reader = XmlTranscodingReadStream.Borrow(source, Encoding.Latin1);
+        Assert.False(reader.IsTransport);
+        Assert.Equal(2, await reader.ReadAsync(bytes));
+        Assert.Equal("ok", Encoding.UTF8.GetString(bytes, 0, 2));
+        Assert.Equal(0, await reader.ReadAsync(bytes));
+        Assert.True(source.CanRead);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async ValueTask<WeakReference> ReadAndLeaveDecodedOutput()
+    {
+        using var source = new MemoryStream(Encoding.Unicode.GetBytes("É" + new string('z', 2048)));
+        using var reader = XmlTranscodingReadStream.Borrow(source, Encoding.Unicode, transport: true, explicitEndian: true);
+        byte[] first = new byte[1];
+        Assert.Equal(1, await reader.ReadAsync(first));
+        Assert.Equal((byte)0xC3, first[0]);
+        return new WeakReference(source);
+    }
+
+    [Fact]
+    public async Task Borrowed_decoders_keep_independent_codecs_offsets_and_bom_rules()
+    {
+        using var source = new MemoryStream(Encoding.Latin1.GetBytes("café"));
+        using var outer = XmlTranscodingReadStream.Borrow(source, Encoding.Latin1, transport: true);
+        var bytes = new byte[32];
+        Assert.Equal(1, await outer.ReadAsync(bytes.AsMemory(0, 1)));
+        Assert.Equal((byte)'c', bytes[0]);
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            using var broken = new MemoryStream([0x41, 0x42, 0xFF, 0x43]);
+            using (var inner = XmlTranscodingReadStream.Borrow(broken, Encoding.ASCII, transport: true))
+            {
+                var error = await Assert.ThrowsAsync<DecoderFallbackException>(async () => await inner.ReadExactlyAsync(bytes));
+                Assert.Equal(2, error.Index);
+            }
+            Assert.True(broken.CanRead);
+
+            using var be = new MemoryStream([0xFE, 0xFF, 0x00, 0x78]);
+            using (var conflict = XmlTranscodingReadStream.Borrow(be, Encoding.Unicode, transport: true, explicitEndian: true))
+                await Assert.ThrowsAsync<XmlProcessingException>(async () => await conflict.ReadExactlyAsync(bytes));
+            be.Position = 0;
+            using var automatic = XmlTranscodingReadStream.Borrow(be, Encoding.Unicode, transport: true);
+            Assert.Equal(1, await automatic.ReadAsync(bytes));
+            Assert.Equal((byte)'x', bytes[0]);
+            Assert.Equal(0, await automatic.ReadAsync(bytes));
+        }
+
+        Assert.Equal(4, await outer.ReadAsync(bytes));
+        Assert.Equal("afé", Encoding.UTF8.GetString(bytes, 0, 4));
+        Assert.Equal(0, await outer.ReadAsync(bytes));
+    }
+
+    [Theory]
+    [InlineData(16384)]
+    [InlineData(37)]
+    public async Task Decoded_reads_release_failed_and_oversized_tokens_between_documents(int size)
+    {
+        var options = new XmlSerializerOptions { DefaultBufferSize = size };
+        static XmlTranscodingReadStream Input(string body) =>
+            new(new BoundedChunkRecordingStream(Encoding.Latin1.GetBytes(body), 997), Encoding.Latin1, transport: true);
+        foreach (int length in new[] { 21, 16 * 1024, 148 * 1024, 42 })
+        {
+            string text = new string('é', length) + " & fin";
+            string escaped = new string('é', length) + " &amp; fin";
+            using var invalid = Input($"<String>{escaped}</Broken>");
+            await Assert.ThrowsAsync<XmlProcessingException>(
+                () => Serializer.DeserializeAsync<string>(invalid, options).AsTask());
+
+            using var limited = Input($"<String>{escaped}</String>");
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<string>(limited,
+                new XmlSerializerOptions { DefaultBufferSize = size, MaxCharactersInDocument = 12 }).AsTask());
+
+            using var valid = Input($"<String>{escaped}</String>");
+            Assert.Equal(text, await Serializer.DeserializeAsync<string>(valid, options));
+        }
+    }
+
+    [Fact]
+    public async Task Decoded_reads_release_segments_after_a_single_oversized_markup_token()
+    {
+        // Text can be processed in prefixes. An unterminated comment stays
+        // pending across segments until its terminator or the end of input.
+        string prefix = "<String><!--" + new string('x', 150 * 1024);
+        static XmlTranscodingReadStream Input(string body) =>
+            new(new BoundedChunkRecordingStream(Encoding.Latin1.GetBytes(body), 997), Encoding.Latin1, transport: true);
+        using var invalid = Input(prefix);
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<string>(invalid).AsTask());
+        using var valid = Input(prefix + "-->résumé</String>");
+        Assert.Equal("résumé", await Serializer.DeserializeAsync<string>(valid));
+        using var next = Input("<String>ok</String>");
+        Assert.Equal("ok", await Serializer.DeserializeAsync<string>(next));
+    }
+
+    [Fact]
+    public async Task Decoded_reads_do_not_share_in_flight_segments_or_stale_eof()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pipe = new Pipe();
+        using var input = pipe.Reader.AsStream(leaveOpen: true);
+        using var outer = new XmlTranscodingReadStream(input, Encoding.Latin1, transport: true);
+        try
+        {
+            await pipe.Writer.WriteAsync(Encoding.Latin1.GetBytes("<String>dé"), timeout.Token);
+            var first = Serializer.DeserializeAsync<string>(outer, cancellationToken: timeout.Token);
+            Assert.False(first.IsCompleted);
+
+            using var malformed = new BoundedChunkRecordingStream([.. "<String>"u8, 0xff], 1);
+            using var ascii = new XmlTranscodingReadStream(malformed, Encoding.ASCII, transport: true);
+            var error = await Assert.ThrowsAsync<DecoderFallbackException>(
+                () => Serializer.DeserializeAsync<string>(ascii, cancellationToken: timeout.Token).AsTask());
+            Assert.Equal(8, error.Index);
+            using var inner = new BoundedChunkRecordingStream(Encoding.UTF8.GetBytes("<String>π</String>"), 2);
+            using var utf8 = new XmlTranscodingReadStream(inner, Encoding.UTF8, transport: true);
+            Assert.Equal("π", await Serializer.DeserializeAsync<string>(utf8, cancellationToken: timeout.Token));
+
+            await pipe.Writer.WriteAsync("but</String>"u8.ToArray(), timeout.Token);
+            Assert.False(first.IsCompleted);
+            await pipe.Writer.CompleteAsync();
+            Assert.Equal("début", await first);
+            Assert.True(input.CanRead);
+        }
+        finally
+        {
+            await pipe.Writer.CompleteAsync();
+            await pipe.Reader.CompleteAsync();
+        }
+    }
+
     private static byte[] LegacyWire(string name, out P7BOrder expected, int spaces = 1)
     {
         bool windows = name.Contains("1252", StringComparison.Ordinal);
