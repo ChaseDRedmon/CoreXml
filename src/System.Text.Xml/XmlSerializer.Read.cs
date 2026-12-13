@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -281,54 +280,6 @@ public static partial class XmlSerializer
         return string.Equals(local, target.Name, StringComparison.Ordinal) && (ns is null || target.Namespace.Length == 0 || string.Equals(ns, target.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal));
     }
 
-    private static byte[] ReadElementBase64(CoreXmlReader reader)
-    {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
-        int total = 0;
-        try
-        {
-            while (true)
-            {
-                if (buffer.Length - total < 4096)
-                {
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
-                    buffer.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-                int read = reader.ReadElementContentAsBase64(buffer, total, buffer.Length - total);
-                if (read == 0) break;
-                total += read;
-            }
-            if (total == 0) return [];
-            byte[] result = new byte[total];
-            buffer.AsSpan(0, total).CopyTo(result);
-            return result;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
-
-    private static void ReadContentBase64Chunked(CoreXmlReader reader, ref byte[]? buffer, ref int total)
-    {
-        buffer ??= ArrayPool<byte>.Shared.Rent(8192);
-        while (true)
-        {
-            if (buffer.Length - total < 4096)
-            {
-                byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
-                buffer.AsSpan(0, total).CopyTo(grown);
-                ArrayPool<byte>.Shared.Return(buffer);
-                buffer = grown;
-            }
-            int read = reader.ReadContentAsBase64(buffer, total, buffer.Length - total);
-            if (read == 0) break;
-            total += read;
-        }
-    }
-
     private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
 
     // Drain this value even after non-S text is detected so late reader faults win.
@@ -434,7 +385,7 @@ public static partial class XmlSerializer
             if (reader.CanReadBinaryContent &&
                 (actualScalar == typeof(byte[]) || actualScalar == typeof(Memory<byte>) || actualScalar == typeof(ReadOnlyMemory<byte>)))
             {
-                byte[] decoded = ReadElementBase64(reader);
+                byte[] decoded = Base64Accumulator.ReadElement(reader);
                 ThrowIfReaderFailed(reader);
                 if (actualScalar == typeof(byte[])) return decoded;
                 if (actualScalar == typeof(Memory<byte>)) return new Memory<byte>(decoded);
@@ -554,8 +505,7 @@ public static partial class XmlSerializer
             info.Properties[info.TextIndex].PropertyType is var textPropType &&
             (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
         var text = info.TextIndex >= 0 && !binaryText ? new StringBuilder() : null;
-        byte[]? binaryBuf = null;
-        int binaryLen = 0;
+        Base64Accumulator binary = default;
         Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
         char[]? valueBuffer = null;
         try
@@ -659,7 +609,7 @@ public static partial class XmlSerializer
                         {
                             if (binaryText)
                             {
-                                ReadContentBase64Chunked(reader, ref binaryBuf, ref binaryLen);
+                                binary.ReadContent(reader);
                                 ThrowIfReaderFailed(reader);
                                 continue;
                             }
@@ -703,16 +653,7 @@ public static partial class XmlSerializer
             if (binaryText)
             {
                 var p = info.Properties[info.TextIndex];
-                byte[] decoded;
-                if (binaryLen == 0)
-                {
-                    decoded = [];
-                }
-                else
-                {
-                    decoded = new byte[binaryLen];
-                    binaryBuf.AsSpan(0, binaryLen).CopyTo(decoded);
-                }
+                byte[] decoded = binary.ToArray();
                 object content;
                 if (p.PropertyType == typeof(byte[])) content = decoded;
                 else if (p.PropertyType == typeof(Memory<byte>)) content = new Memory<byte>(decoded);
@@ -730,7 +671,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (binaryBuf is not null) ArrayPool<byte>.Shared.Return(binaryBuf);
+            binary.Dispose();
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) ThrowError(reader, $"Required member '{info.Properties[i].Name}' is missing.");
