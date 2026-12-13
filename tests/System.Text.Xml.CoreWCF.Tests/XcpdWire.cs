@@ -90,7 +90,7 @@ internal static class XcpdWire
         return Assert.Single(Assert.Single(received.Elements(Soap + "Body")).Elements());
     }
 
-    private static void Capture(string capture, string direction, byte[] bytes)
+    internal static void Capture(string capture, string direction, byte[] bytes)
     {
         string root = Environment.GetEnvironmentVariable("STX_XCPD_WIRE_DIR");
         if (string.IsNullOrEmpty(root) || capture is null) return;
