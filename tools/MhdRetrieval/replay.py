@@ -1,15 +1,16 @@
-"""Recreate and check the exact loopback metadata. Summarize the separate timing runs."""
+"""Verify and reconstruct the loopback metadata, optionally summarizing fresh timing runs."""
+import argparse
 import csv
 from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
 from statistics import median
-import sys
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 PROOF = HERE.parent.parent / "docs/evidence/p14/mhd"
+MODES = ("reflection", "generated")
 
 
 def check(condition):
@@ -24,7 +25,6 @@ def replay(out):
         check(sha256((PROOF / name).read_bytes()).hexdigest() == digest)
     pins = json.loads((PROOF / "inputs.json").read_bytes())
     docs = {doc["Identifier"]: doc for doc in json.loads((HERE / "manifest.json").read_bytes())}
-    modes = ("reflection", "generated")
     for index, (config, runtime) in enumerate(product(("Release", "Debug"), ("net10.0", "net11.0"))):
         name = f"{config}-{runtime}"
         folder = out / name
@@ -32,9 +32,9 @@ def replay(out):
         cases = (PROOF / f"{name}.ndjson").read_bytes()
         (folder / "results.ndjson").write_bytes(cases)
         expected = {f"{m}-{s}-{d}-{c}.xml" for m, s, d, c in product(
-            modes, ("literal", "emitted"), ("ccd", "pdf"), ("length", "chunked", "cancel"))}
+            MODES, ("literal", "emitted"), ("ccd", "pdf"), ("length", "chunked", "cancel"))}
         expected.update(f"{m}-emitted-ccd-{c}.xml" for m, c in product(
-            modes, ("empty", "unknown", "gone", "unacceptable")))
+            MODES, ("empty", "unknown", "gone", "unacceptable")))
         for row in map(json.loads, cases.splitlines()):
             doc, scenario, file = docs[row["Identifier"]], row["scenario"], row["file"]
             check(file == f"{row['mode']}-{row['source']}-{doc['Id']}-{scenario}.xml")
@@ -68,11 +68,14 @@ def replay(out):
             else:
                 check(r["received"] == doc["Size"] and r["digest"] == doc["Sha256"] and r["reads"] > 1)
         check(not expected)
+
+
+def summarize(timings):
     for target in ("net10.0", "net11.0"):
-        with (PROOF / (target + ".csv")).open() as file:
+        with (timings / (target + ".csv")).open() as file:
             rows = list(csv.DictReader(file))
         check(len(rows) == 12)
-        for mode, document in product(modes, ("ccd", "pdf")):
+        for mode, document in product(MODES, ("ccd", "pdf")):
             group = [r for r in rows if r["mode"] == mode and r["document"] == document]
             check(sorted(r["trial"] for r in group) == ["1", "2", "3"])
             check(all(r["warmups"] == "512" and r["operations"] == "4096" for r in group))
@@ -83,4 +86,10 @@ def replay(out):
 
 
 if __name__ == "__main__":
-    replay(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="New directory for replayed exchanges")
+    parser.add_argument("--timings", type=Path, help="Summarize local net10.0.csv and net11.0.csv files")
+    args = parser.parse_args()
+    replay(args.output)
+    if args.timings is not None:
+        summarize(args.timings)

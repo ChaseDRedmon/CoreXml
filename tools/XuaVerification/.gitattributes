@@ -1,0 +1,2 @@
+fixtures/*.xml -text
+fixtures/*.pem -text
