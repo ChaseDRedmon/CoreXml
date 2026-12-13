@@ -12,6 +12,103 @@ namespace SystemTextXml.Tests;
 
 public sealed class StreamingDeserializeAsyncTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StreamingDeserializer_explicit_root_metadata_stays_out_of_shared_plans(bool explicitFirst)
+    {
+        var options = new XmlSerializerOptions();
+        object? shared = null;
+        for (int i = 0; i < 6; i++)
+        {
+            if ((i % 2 == 0) == explicitFirst)
+            {
+                var expected = new StreamReadItem { Sku = i + 7 };
+                var info = new XmlTypeInfo(typeof(StreamReadItem), "Alternate", () => expected, []);
+                using var input = new ChunkedReadStream("<Alternate/>"u8.ToArray(), 2);
+                Assert.Same(expected, await S.DeserializeAsync(input, options, info));
+                if (shared is null)
+                    Assert.False(options.StreamingReadPlans.ContainsKey(typeof(StreamReadItem)));
+            }
+            else
+            {
+                using var input = new ChunkedReadStream("<StreamReadItem><Sku>42</Sku></StreamReadItem>"u8.ToArray(), 3);
+                var value = await S.DeserializeAsync<StreamReadItem>(input, options);
+                Assert.Equal(42, value?.Sku);
+                shared ??= options.StreamingReadPlans[typeof(StreamReadItem)];
+            }
+
+            if (shared is not null)
+                Assert.Same(shared, options.StreamingReadPlans[typeof(StreamReadItem)]);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(32)]
+    [InlineData(16 * 1024)]
+    public async Task StreamingDeserializer_matches_multibyte_names_across_repeated_reads(int bufferSize)
+    {
+        var options = new XmlSerializerOptions { DefaultBufferSize = bufferSize };
+        foreach (string ns in new[] { "", "urn:検査:🩺", "urn:" + new string('é', 1024), "urn:\uD800" })
+        {
+            var info = new XmlTypeInfo(typeof(StreamReadItem), "検査", () => new StreamReadItem(), [], ns);
+            using var input = new ChunkedReadStream(Encoding.UTF8.GetBytes($"<検査 xmlns='{ns}'/>"), 3);
+            Assert.IsType<StreamReadItem>(await S.DeserializeAsync(input, options, info));
+            Assert.True(input.CanRead);
+            Assert.Equal(input.Length, input.Position);
+
+            using var wrongNs = new ChunkedReadStream(Encoding.UTF8.GetBytes($"<検査 xmlns='{ns}x'/>"), 2);
+            await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync(wrongNs, options, info).AsTask());
+            using var wrongName = new ChunkedReadStream(Encoding.UTF8.GetBytes($"<検查 xmlns='{ns}'/>"), 1);
+            await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync(wrongName, options, info).AsTask());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingDeserializer_spare_releases_transient_metadata_options_and_models(bool malformed)
+    {
+        var references = await ReadTransientContract(malformed);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+        Assert.False(references.Model.IsAlive);
+        Assert.False(references.Info.IsAlive);
+        Assert.False(references.Options.IsAlive);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async ValueTask<(WeakReference Model, WeakReference Info, WeakReference Options)> ReadTransientContract(bool malformed)
+    {
+        var model = new StreamReadItem();
+        var options = new XmlSerializerOptions();
+        var info = new XmlTypeInfo(typeof(StreamReadItem), "Transient", () => model, []);
+        using var input = new ChunkedReadStream(
+            malformed ? "<Transient><open>"u8.ToArray() : "<Transient/>"u8.ToArray(), 2);
+        if (malformed)
+            await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync(input, options, info).AsTask());
+        else
+            Assert.Same(model, await S.DeserializeAsync(input, options, info));
+        return (new WeakReference(model), new WeakReference(info), new WeakReference(options));
+    }
+
+    [Fact]
+    public async Task StreamingDeserializer_cancellation_discards_incomplete_base64_before_next_read()
+    {
+        var pipe = new Pipe();
+        using var cancellation = new CancellationTokenSource();
+        await pipe.Writer.WriteAsync("<Array>YWJj<!--x-->ZA"u8.ToArray());
+        var interrupted = S.DeserializeAsync<byte[]>(pipe.Reader, cancellationToken: cancellation.Token);
+        Assert.False(interrupted.IsCompleted);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted.AsTask());
+        await pipe.Reader.CompleteAsync();
+        await pipe.Writer.CompleteAsync();
+
+        using var fresh = new ChunkedReadStream("<Array>YQ==</Array>"u8.ToArray(), 1);
+        Assert.Equal("a"u8.ToArray(), await S.DeserializeAsync<byte[]>(fresh));
+    }
+
     [Fact]
     public async Task StreamingDeserializer_interleaved_reads_keep_independent_builders_after_failure()
     {
@@ -171,6 +268,53 @@ public sealed class StreamingDeserializeAsyncTests
         var pop = await S.DeserializeAsync<StreamReadPopulate>(CompletedPipe(popBytes));
         Assert.NotNull(pop);
         Assert.Equal([1, 2, 3, 4], pop.Numbers);
+    }
+
+    [Theory]
+    [InlineData(false, "a", "b")]
+    [InlineData(true, "a", "b")]
+    [InlineData(false, "é😀", "ascii")]
+    [InlineData(true, "é😀", "ascii")]
+    [InlineData(false, "abc", "β𐀀")]
+    [InlineData(true, "abc", "β𐀀")]
+    public async Task Final_buffer_quota_accounts_for_the_previous_read_and_utf16_units(
+        bool generated, string first, string last)
+    {
+        string prefix = $"<StreamReadEnvelope><Label>{first}</Label>";
+        string suffix = $"<!--{last}--><Active>true</Active></StreamReadEnvelope>";
+        int size = prefix.Length + suffix.Length;
+        foreach (long limit in new[] { size - 1, size, long.MaxValue })
+        {
+            var options = new XmlSerializerOptions { MaxCharactersInDocument = limit };
+            var pipe = new Pipe();
+            bool completed = false;
+            try
+            {
+                await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("\uFEFF" + prefix));
+                var pending = generated
+                    ? S.DeserializeAsync<StreamReadEnvelope>(pipe.Reader, new StreamingReadContext(options))
+                    : S.DeserializeAsync<StreamReadEnvelope>(pipe.Reader, options);
+                Assert.False(pending.IsCompleted);
+
+                // Complete without an earlier flush so the remaining data arrives in the final read.
+                pipe.Writer.Write(Encoding.UTF8.GetBytes(suffix));
+                await pipe.Writer.CompleteAsync();
+                completed = true;
+                if (limit < size)
+                    await Assert.ThrowsAsync<XmlProcessingException>(() => pending.AsTask());
+                else
+                {
+                    var model = await pending;
+                    Assert.Equal(first, model!.Label);
+                    Assert.True(model.Active);
+                }
+            }
+            finally
+            {
+                await pipe.Reader.CompleteAsync();
+                if (!completed) await pipe.Writer.CompleteAsync();
+            }
+        }
     }
 
     [Fact]

@@ -86,7 +86,7 @@ public static class HttpContentXmlExtensions
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // The compiler links a distinct GetAsyncEnumerator token to the method token.
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
@@ -100,7 +100,7 @@ public static class HttpContentXmlExtensions
     }
 
     private static XmlTranscodingReadStream Decode(Stream stream, Encoding encoding, CharsetKind kind) =>
-        new(stream, encoding, transport: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
+        XmlTranscodingReadStream.Borrow(stream, encoding, transport: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
 
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
     // Larger or chunked UTF-8 payloads go to the normal async reader.
@@ -111,7 +111,7 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
@@ -154,7 +154,7 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
@@ -199,7 +199,7 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext? context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
@@ -253,7 +253,7 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext? context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))

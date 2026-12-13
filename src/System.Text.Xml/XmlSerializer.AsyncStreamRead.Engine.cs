@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.IO.Pipelines;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Xml.Serialization;
@@ -64,7 +65,7 @@ public static partial class XmlSerializer
         public byte[]? CollectionItemNsUtf8;
     }
 
-    private sealed partial class StreamingDeserializer : IDisposable
+    private partial struct StreamingDeserializer
     {
         private static readonly object s_boxedTrue = true;
         private static readonly object s_boxedFalse = false;
@@ -74,7 +75,7 @@ public static partial class XmlSerializer
         private static readonly byte[] s_discriminatorNsUtf8 = Encoding.UTF8.GetBytes(XmlTypeInfo.DiscriminatorNamespace);
         private static readonly byte[] s_defaultItemUtf8 = "Item"u8.ToArray();
 
-        private enum FrameKind : byte
+        internal enum FrameKind : byte
         {
             Scalar,
             Object,
@@ -85,7 +86,7 @@ public static partial class XmlSerializer
             Skip
         }
 
-        private readonly struct PendingAttrSlice(int prefixOff, int prefixLen, int localOff, int localLen, int valOff, int valLen, bool isXmlns)
+        internal readonly struct PendingAttrSlice(int prefixOff, int prefixLen, int localOff, int localLen, int valOff, int valLen, bool isXmlns)
         {
             public readonly int PrefixOff = prefixOff;
             public readonly int PrefixLen = prefixLen;
@@ -96,7 +97,7 @@ public static partial class XmlSerializer
             public readonly bool IsXmlns = isXmlns;
         }
 
-        private struct ReadFrame
+        internal struct ReadFrame
         {
             public FrameKind Kind;
             public Type TargetType;
@@ -130,8 +131,6 @@ public static partial class XmlSerializer
 
         private readonly Type _rootType;
         private readonly XmlExpandedName _rootName;
-        private readonly byte[] _rootLocalUtf8;
-        private readonly byte[] _rootNsUtf8;
         private readonly byte[] _discNsUtf8;
         private readonly XmlTypeInfo? _rootInfo;
         private readonly XmlTypeInfo? _explicitRootInfo;
@@ -140,26 +139,38 @@ public static partial class XmlSerializer
 
         // A read owns its workspace across awaits. Take the spare off the current thread
         // before parsing so a callback or a second in-flight reader cannot borrow it.
-        private sealed class ReadWorkspace
+        internal sealed class ReadWorkspace : IDisposable
         {
             [ThreadStatic]
             private static ReadWorkspace? t_spare;
 
+            // Keep the parser in its owner across awaits. Pass it by ref while
+            // parsing, and clear the entire value before retaining the workspace.
+            internal StreamingDeserializer Parser;
+            internal Pipe? DecodedInput;
             internal ReadFrame[] Frames = new ReadFrame[16];
             internal readonly List<(int PropIndex, CollectionShape Shape, object Builder)> Unwrapped = new(8);
             internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> Bindings = new(8);
             internal readonly List<int> Watermarks = new(16);
             internal readonly List<PendingAttrSlice> Attributes = new(8);
 
-            internal static ReadWorkspace Rent()
+            internal static ReadWorkspace Rent(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo,
+                XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
             {
-                ReadWorkspace? result = t_spare;
+                ReadWorkspace result = t_spare ?? new ReadWorkspace();
                 t_spare = null;
-                return result ?? new ReadWorkspace();
+                result.Parser = new StreamingDeserializer(result, rootType, rootName, rootInfo, explicitRootInfo, options);
+                return result;
             }
 
-            internal void Return()
+            public void Dispose()
             {
+                if (Parser._tagScratch is null) return;
+                ArrayPool<byte>.Shared.Return(Parser._tagScratch);
+                Parser._base64.Dispose();
+                Parser._textBuffer.Dispose();
+                Parser = default;
+
                 // Keep one small workspace per thread, never a graph, unfinished builder,
                 // namespace or a high-water allocation from a deep or very wide document.
                 if (t_spare is not null || Frames.Length > 32 || Unwrapped.Capacity > 64 ||
@@ -177,11 +188,11 @@ public static partial class XmlSerializer
 
         private readonly ReadWorkspace _workspace;
         private int _depth;
-        private ReadFrame[] _frames => _workspace.Frames;
-        private List<(int PropIndex, CollectionShape Shape, object Builder)> _unwrappedStack => _workspace.Unwrapped;
-        private List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings => _workspace.Bindings;
-        private List<int> _nsScopeWatermarks => _workspace.Watermarks;
-        private List<PendingAttrSlice> _pendingAttrs => _workspace.Attributes;
+        private readonly ReadFrame[] _frames => _workspace.Frames;
+        private readonly List<(int PropIndex, CollectionShape Shape, object Builder)> _unwrappedStack => _workspace.Unwrapped;
+        private readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings => _workspace.Bindings;
+        private readonly List<int> _nsScopeWatermarks => _workspace.Watermarks;
+        private readonly List<PendingAttrSlice> _pendingAttrs => _workspace.Attributes;
         private FrameTextBuffer _textBuffer;
         private byte[] _tagScratch;
         private int _tagScratchLen;
@@ -189,7 +200,7 @@ public static partial class XmlSerializer
         private int _pendingLocalLen;
         // The element QName is always first in the tag buffer, including
         // its separator. Only attributes require independent offsets.
-        private int PendingLocalOffset => _pendingPrefixLen == 0 ? 0 : _pendingPrefixLen + 1;
+        private readonly int PendingLocalOffset => _pendingPrefixLen == 0 ? 0 : _pendingPrefixLen + 1;
         private bool _hasPendingStart;
         private bool _hasPendingXmlns;
         private bool _rootStarted;
@@ -203,31 +214,27 @@ public static partial class XmlSerializer
 
         internal void BeginReaderPhase() => InReaderPhase = true;
 
-        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
+        private StreamingDeserializer(ReadWorkspace workspace, Type rootType, XmlExpandedName rootName,
+            XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
         {
             _rootType = rootType;
             _rootName = rootName;
-            _rootLocalUtf8 = Encoding.UTF8.GetBytes(rootName.Name);
-            _rootNsUtf8 = rootName.Namespace.Length == 0 ? [] : Encoding.UTF8.GetBytes(rootName.Namespace);
+            _workspace = workspace;
             _discNsUtf8 = options.UseXsiTypeDiscriminator ? s_xsiUtf8 : s_discriminatorNsUtf8;
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;
             _namespaceBudget = options.MaxCharactersInDocument;
             _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
-            _workspace = ReadWorkspace.Rent();
         }
 
-        public void Dispose()
+        private static bool MatchesRootNamespace(ReadOnlySpan<byte> bytes, string expected)
         {
-            if (_tagScratch is not null)
-            {
-                ArrayPool<byte>.Shared.Return(_tagScratch);
-                _tagScratch = null!;
-                _workspace.Return();
-            }
-            _base64.Dispose();
-            _textBuffer.Dispose();
+            if (Internal.FastXmlReader.IsName(bytes, expected)) return true;
+            // Namespace metadata can contain unpaired surrogates. Preserve the
+            // previous UTF-8 encoder replacement behavior on that unusual path.
+            return expected.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0 &&
+                bytes.SequenceEqual(Encoding.UTF8.GetBytes(expected));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -321,8 +328,15 @@ public static partial class XmlSerializer
             return valOff;
         }
 
-        internal void AccountConsumedAndBuffered(ReadOnlySequence<byte> consumedSlice, ReadOnlySequence<byte> remainingSlice)
+        internal void AccountConsumedAndBuffered(in ReadOnlySequence<byte> buffer, SequencePosition consumed, bool isFinalBlock)
         {
+            // Each validated UTF-8 scalar takes at least as many bytes as UTF-16 code units.
+            // On the final read we need only prove the remaining quota suffices. Earlier
+            // reads still need an exact count to carry forward to the next buffer.
+            if (isFinalBlock && buffer.Length <= _options.MaxCharactersInDocument - _charCount)
+                return;
+
+            ReadOnlySequence<byte> consumedSlice = buffer.Slice(0, consumed);
             if (!consumedSlice.IsEmpty)
             {
                 // The BOM, including a transcoded UTF-16 signature, is not document text.
@@ -332,6 +346,7 @@ public static partial class XmlSerializer
                 if (_charCount > _options.MaxCharactersInDocument)
                     ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
             }
+            ReadOnlySequence<byte> remainingSlice = buffer.Slice(consumed);
             if (!remainingSlice.IsEmpty)
             {
                 // Every UTF-8 byte sequence of length <= 3 produces at least 1 UTF-16 char (4-byte produces 2),
@@ -444,7 +459,7 @@ public static partial class XmlSerializer
             InReaderPhase = true;
         }
 
-        internal object? CompleteDocument()
+        internal readonly object? CompleteDocument()
         {
             if (_hasPendingStart || _depth != 0 || !_rootCompleted)
                 ThrowHelper.ThrowXmlProcessingException("Unexpected end of XML.");
@@ -524,7 +539,8 @@ public static partial class XmlSerializer
             if (!_rootStarted)
             {
                 _rootStarted = true;
-                if (!elemLocal.SequenceEqual(_rootLocalUtf8) || !elemNs.SequenceEqual(_rootNsUtf8))
+                if (!Internal.FastXmlReader.IsName(elemLocal, _rootName.Name) ||
+                    !MatchesRootNamespace(elemNs, _rootName.Namespace))
                     ThrowHelper.ThrowXmlProcessingException($"Expected root '{{{_rootName.Namespace}}}{_rootName.Name}'.");
 
                 PushElementFrame(_rootType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _rootInfo, elemNs, isOperationRoot: true, parentPropertyIndex: -1,
