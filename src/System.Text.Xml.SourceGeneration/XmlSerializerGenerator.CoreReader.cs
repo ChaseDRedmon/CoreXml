@@ -144,7 +144,8 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("if (r.HasAttributes && r.MoveToFirstAttribute()) {");
             b.AppendLine("do {");
             b.AppendLine("string __ans = r.NamespaceURI;");
-            b.AppendLine("if (__ans.Length == 0) {");
+            bool hasLanguage = attrProps.Exists(p => IsXmlLanguage(coreAssembly, p));
+            if (!hasLanguage) b.AppendLine("if (__ans.Length == 0) {");
             b.AppendLine("switch (r.LocalName) {");
             for (int i = 0; i < attrProps.Count; i++)
             {
@@ -156,14 +157,23 @@ public sealed partial class XmlSerializerGenerator
                 string wordVar = "__seen" + word.ToString(CultureInfo.InvariantCulture);
                 string bitLit = "(1UL << " + bit.ToString(CultureInfo.InvariantCulture) + ")";
 
-                b.Append("case ").Append(Literal(attrName)).AppendLine(":");
+                b.Append("case ").Append(Literal(attrName));
+                if (hasLanguage)
+                {
+                    // A model may contain both lang and xml:lang.
+                    if (IsXmlLanguage(coreAssembly, p))
+                        b.Append(" when string.Equals(__ans, ").Append(Literal(ReservedXmlNamespace)).Append(", global::System.StringComparison.Ordinal)");
+                    else
+                        b.Append(" when __ans.Length == 0");
+                }
+                b.AppendLine(":");
                 b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
                 b.Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
                 EmitCoreReadAttributeAssignment(b, coreAssembly, p, propExpr);
                 b.AppendLine("break;");
             }
             b.AppendLine("}");
-            b.AppendLine("}");
+            if (!hasLanguage) b.AppendLine("}");
             b.AppendLine("} while (r.MoveToNextAttribute());");
             b.AppendLine("r.MoveToElement();");
             b.AppendLine("}");
