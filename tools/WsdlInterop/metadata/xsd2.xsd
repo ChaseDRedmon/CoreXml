@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:example:problem" elementFormDefault="qualified" targetNamespace="urn:example:problem"><xs:element name="Problem" type="tns:Problem"/><xs:complexType name="Problem"><xs:sequence><xs:element minOccurs="0" maxOccurs="1" name="code" type="xs:string"/></xs:sequence></xs:complexType></xs:schema>
