@@ -1,5 +1,28 @@
 # Performance probes
 
+## P7 and P12 on the original HTTP workloads
+
+[The first nine changes](https://github.com/ChaseDRedmon/System.Text.Xml/pull/601) ended at tree `93d1f06bb862`.
+We ran 38 loopback workloads on Linux x64, including ASP.NET Core MVC, CoreWCF SOAP 1.1
+and 1.2, and an HTTP client. Each figure compares source generation with the same
+mode and requests at the earlier revision. We used three runs per workload and
+the geometric mean of the 38 ratios of medians. Rates include both ends of the
+connection. Small differences can reflect host variation.
+
+| Runtime | Comparison | Managed bytes/request | Requests/s |
+| --- | --- | ---: | ---: |
+| .NET 11.0.1 | Before #584 → through #587 | −17.58% | +4.24% |
+| .NET 11.0.1 | Through #587 → P7/P12 | −0.50% | +4.75% |
+| .NET 10.0.8 | Before #584 → through #587 | −17.60% | +4.56% |
+| .NET 10.0.8 | Through #587 → P7/P12 | +0.04% | +2.05% |
+
+The biggest savings appeared in a separate HTTP client test with one advertised CPU.
+On .NET 11, reading a 500-entry directory with a known content length went from
+9,254,512 to 2,287,448 B/op for UTF-8 and from 11,840,262 to 2,287,624 B/op for
+Windows-1252. Pool reuse varies with CPU count. With 24 advertised CPUs the
+isolated [collection buffer change](https://github.com/ChaseDRedmon/System.Text.Xml/pull/593)
+added 5,128 B/op to the UTF-8 read.
+
 ## Interpreting FHIR client results
 
 The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.
@@ -7,6 +30,21 @@ The `fhir-httpclient` `sync-50` workload measures GET through deserialization of
 The retained P8 and P9 `sync-50` CSVs used a separately serialized fixture length and a zero placeholder for header time. Disregard those three fields in those historical rows. For example, P9's native GET measured 86,452 bytes, while its client row used the 86,353-byte STX fixture. Historical requests per second and latency percentiles are independent of that substitution.
 
 Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.py` after a Release build of the integration benchmark project to check suite selection and invalid arguments. Add `--check-fhir-csv` to exercise the timed FHIR reporter locally. This check validates field availability and distinct response sizes without setting a latency threshold.
+
+## Directory compression over Kestrel
+
+For a synthetic 50,000-entry directory, precompressing each entry reduced allocation
+from 487,618 to 57,188 B/GET. Throughput rose from 9.99 to 60.87 GET/s. Streaming
+the entire document through Zstandard produced the smallest response (1,353,878 bytes)
+but took more CPU per request than live serialization. Reusing frames helps when
+entries change infrequently. Dictionary modes require compatible peers.
+
+[The P10 comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/625) used
+the original directory fixture on .NET 11.0.1. Figures are medians of three Release
+processes with four logical CPUs and one concurrent GET. Allocation includes the
+loopback client and server. Snapshot construction and dictionary distribution were
+outside the timing window. Use `--e2e-verify --suite zstd` on the .NET 11 integration
+benchmark host to check exact decompressed bytes and negotiation before timing.
 
 ## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
 
@@ -35,6 +73,25 @@ Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.p
 | `DeserializeAsync(ReadOnlySequenceStream, SG)` (`1.8 KiB`, 8 segs) | `108.24 µs` / `9,120 B` *(custom seg)* | `88.48 µs` / `9,120 B` *(custom seg)* | **`75.45 µs`** / `9,136 B` | **`-14.7%`** vs. net11 custom (`-30.3%` vs. net10) |
 | `DeserializeAsync(ReadOnlySequenceStream, SG)` (`56 KiB`, 14 segs) | — | `1,194.58 µs` / `201,384 B` *(`ToArray`)* | `1,868.48 µs` / **`149,496 B`** | **`-51,888 B (-25.8%)`** (no flattening) |
 | `DeserializeAsync(StringStream(UTF8), SG)` (`56 KiB`) | — | `234.59 µs` / `201,384 B` *(`GetBytes`)* | `1,847.65 µs` / **`149,704 B`** | **`-51,680 B (-25.7%)`** *(use `Deserialize(string)` when not stream-bound)* |
+
+## FHIR R4 directory conversion over Kestrel
+
+The [ASP.NET Core bridge](../src/System.Text.Xml.Json.AspNetCore/README.md)
+converts the supported profile directly between request and response pipes.
+The comparison route materializes the same Bundle. On the original 500-entry
+fixture, direct XML → JSON reduced managed allocation from 2,651,906 to
+55,015 B/request. JSON → XML fell from 2,766,843 to 27,993 B/request,
+though p95 latency increased from 7.967 to 8.952 ms.
+
+[The P11 measurements](https://github.com/ChaseDRedmon/System.Text.Xml/pull/629)
+used .NET 10.0.8 Release, one HTTP/2 request at a time and nine windows in
+three processes. Medians include the client. Run `--fhir-transcode --verify`
+on the integration benchmark host before measuring.
+
+After [the search results changed](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647),
+the same 500-entry comparison used 4,515,690 B/request for objects and 73,310
+for direct XML → JSON. JSON → XML used 4,779,670 and 53,039 B/request respectively.
+Compare within each fixture because the new messages contain more data.
 
 ## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
 

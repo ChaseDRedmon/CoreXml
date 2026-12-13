@@ -397,9 +397,10 @@ internal sealed partial class StandardXmlReader
         try
         {
             int brackets = 0;
-            bool bufferedText = !asynchronous && !EventObservation && !_observeChildrenContent && !_observeDtdValidation && _elements.Count != 0;
+            bool bufferedText = !EventObservation && !_observeChildrenContent && !_observeDtdValidation && _elements.Count != 0;
             while (true)
             {
+                if (asynchronous) cancellationToken.ThrowIfCancellationRequested();
                 if (bufferedText && _input.TryAppendBufferedPrintableText(value))
                 {
                     brackets = 0;

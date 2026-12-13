@@ -222,7 +222,7 @@ public sealed class XmlContentAndExtensionsTests
         Assert.Equal("utf-16be", utf16BeContent.Headers.ContentType?.CharSet);
 
         byte[] utf16BeBytes = await utf16BeContent.ReadAsByteArrayAsync();
-        Assert.True(utf16BeBytes.Length >= 2 && utf16BeBytes[0] == 0xFE && utf16BeBytes[1] == 0xFF); // UTF-16BE BOM
+        Assert.Equal(Encoding.BigEndianUnicode.GetBytes(Serializer.Serialize(sample)), utf16BeBytes);
 
         HttpOrderDto? fromUtf16Be = await utf16BeContent.ReadFromXmlAsync<HttpOrderDto>();
         Assert.NotNull(fromUtf16Be);
@@ -242,19 +242,71 @@ public sealed class XmlContentAndExtensionsTests
     }
 
     [Theory]
+    [InlineData("utf-16", 1200, true)]
+    [InlineData("\"UtF-16\"", 1200, true)]
+    [InlineData("utf-16le", 1200, false)]
+    [InlineData("\"UTF-16Le\"", 1200, false)]
+    [InlineData("utf-16be", 1201, false)]
+    [InlineData("\"uTf-16BE\"", 1201, false)]
+    [InlineData("\"uTf-8\"", 65001, false)]
+    public async Task XmlContent_writes_exact_bytes_for_each_utf_charset(string charset, int codePage, bool includeBom)
+    {
+        HttpOrderDto sample = CreateSample(1);
+        sample.Customer = "Café🚀";
+        string xml = Serializer.Serialize(sample);
+        Assert.StartsWith("<HttpOrder", xml, StringComparison.Ordinal);
+        Assert.Contains(sample.Customer, xml, StringComparison.Ordinal);
+        byte[] body = Encoding.GetEncoding(codePage).GetBytes(xml);
+        byte[] expected = includeBom ? [0xFF, 0xFE, .. body] : body;
+        var mediaType = new MediaTypeHeaderValue("text/xml") { CharSet = charset };
+        mediaType.Parameters.Add(new NameValueHeaderValue("version", "1"));
+        string original = mediaType.ToString();
+
+        foreach (bool generated in new[] { false, true })
+        {
+            using XmlContent content = generated
+                ? XmlContent.Create(sample, HttpXmlTestContext.Default, mediaType)
+                : XmlContent.Create(sample, mediaType);
+            Assert.NotSame(mediaType, content.Headers.ContentType);
+            using var sync = new MemoryStream();
+            content.CopyTo(sync, context: null, CancellationToken.None);
+            Assert.Equal(expected, sync.ToArray());
+            using var asyncSink = new MemoryStream();
+            await content.CopyToAsync(asyncSink);
+            Assert.Equal(expected, asyncSink.ToArray());
+            Assert.Equal(original, content.Headers.ContentType?.ToString());
+            Assert.Equal(original, mediaType.ToString());
+        }
+    }
+
+    // A fixed legacy body independent of the HTTP writer and serializer.
+    private const string Utf16ReadDocument = "<HttpOrder xmlns=\"urn:stx:http:v1\" id=\"1\"><Customer>Café🚀</Customer></HttpOrder>";
+
+    [Theory]
     [InlineData("utf-16", true, true)]
+    [InlineData("utf-16", false, true)]
     [InlineData("utf-16", false, false)]
     [InlineData("utf-16le", false, false)]
+    [InlineData("utf-16le", false, true)]
     [InlineData("utf-16be", true, false)]
+    [InlineData("utf-16be", true, true)]
     public async Task Utf16_reads_use_the_declared_or_bom_byte_order(string charset, bool bigEndian, bool includeBom)
     {
-        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark: includeBom);
-        byte[] xml = encoding.GetBytes(Serializer.Serialize(CreateSample(1)));
-        using var content = new ByteArrayContent([.. encoding.GetPreamble(), .. xml]);
+        byte[] body = (bigEndian ? Encoding.BigEndianUnicode : Encoding.Unicode).GetBytes(Utf16ReadDocument);
+        byte[] bom = bigEndian ? [0xFE, 0xFF] : [0xFF, 0xFE];
+        using var content = new ByteArrayContent(includeBom ? [.. bom, .. body] : body);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
 
         var result = await content.ReadFromXmlAsync<HttpOrderDto>();
-        Assert.Equal(CreateSample(1).Customer, result?.Customer);
+        Assert.Equal("Café🚀", result?.Customer);
+    }
+
+    [Fact]
+    public async Task Generic_utf16_without_a_bom_assumes_little_endian()
+    {
+        using var content = new ByteArrayContent(Encoding.BigEndianUnicode.GetBytes(Utf16ReadDocument));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-16" };
+        await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
     }
 
     [Theory]

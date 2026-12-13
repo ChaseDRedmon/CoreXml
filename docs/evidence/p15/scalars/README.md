@@ -32,8 +32,8 @@ It does not add schema validation or a streaming binary codec.
 
 ## Independent controls
 
-[net10.csv](net10.csv) and [net11.csv](net11.csv) record 68 cases per
-runtime using SDK 11.0.101, UTC, .NET 10.0.8 and .NET 11.0.1. Each row
+[The control program](Controls/Program.cs) prints 68 cases per runtime. We used
+SDK 11.0.101, UTC, .NET 10.0.8 and .NET 11.0.1. Each row
 compares `System.Xml.Serialization.XmlSerializer` and the BCL schema
 datatype parser. Neither is an oracle for all W3C requirements. `Byte[]`
 uses the serializer default. `HexElement` selects `DataType="hexBinary"`.
@@ -49,30 +49,3 @@ TZ=UTC dotnet run --project Controls -c Release -f net11.0
 [XML 1.0 unique attribute specification](https://www.w3.org/TR/xml/#uniqattspec) requires rejecting duplicate attribute names. The token reader compares the original UTF-8 bytes, including prefixes. Namespace-expanded duplicate checks in higher-level readers are separate.
 
 The original inline budget is 24 names, 256 bytes combined, at most 255 bytes for a single inline name. On spill a process-randomized hash indexes exact keys. Up to eight UTF-8 bytes fit in a zero-padded word because a name cannot contain NUL. For longer keys the index stores the page, offset and length. Collisions compare the original bytes. Names over 4,096 bytes receive a dedicated array when the caller permits them. A saved state owns its index and can share previously written bytes. A resumed reader copies a partial page before appending to it.
-
-### Results
-
-Medians on .NET 11.0.1, per whole start tag. Each pair used the same payload in the control (`de6ebc8`) and the final implementation (`bd0145f`). The [short](short/data/resume/summary.csv) and [long](long/data/resume/summary.csv) tables contain both runtime versions and all sizes.
-
-| Names | Count | Reader | B before | B after | µs before | µs after |
-|---|---:|---|---:|---:|---:|---:|
-| `a0` … | 24 | Single | 0 | 0 | 2.44 | 1.95 |
-| `a0` … | 4,096 | Single | 196,104 | 131,224 | 12,294 | 501 |
-| `a0` … | 4,096 | Resume | 293,008 | 196,888 | 12,327 | 529 |
-| `fieldKey0` … | 64 | Single | 2,744 | 1,960 | 9.04 | 10.71 |
-| `fieldKey0` … | 4,096 | Single | 228,680 | 180,856 | 12,767 | 1,011 |
-| `fieldKey0` … | 4,096 | Resume | 325,584 | 251,160 | 12,813 | 994 |
-
-Across both runtimes all eight 24-name measurements stayed at zero allocation. The other 32 allocated less. The four 64-long-name timings increased by 0.9–1.7 µs. All 36 other timings decreased. The default quota remains 256. The large-tag tests raise it explicitly. The resume probe takes one snapshot halfway through. A caller snapshotting after every attribute still pays to copy a growing index.
-
-### Earlier trials and reproduction
-
-- The [first overflow hash set](short/data/hash/summary.csv) reduced elapsed time but increased allocation. [Packing short keys](short/data/packed/summary.csv) fixed that case. [Longer names](long/data/packed/summary.csv) still incurred a separate array per key and larger hash entries.
-- The [first page layout](long/data/pages/summary.csv) reduced allocations at 4,096 names. It copied a partial page twice on resume and regressed at 64 and 256. The final deferred copy removed those regressions. The [short-key control](short/data/pages/summary.csv) tracked that experiment too.
-- SDK 11.0.101, .NET 10.0.8 and 11.0.1, Linux, CPU 2 only, workstation GC, tiered PGO. Each phase and name family used 359,380 measured parses. Two warmup batches precede seven measured batches in each process. The probe verifies every attribute count and final byte position. It measures thread allocation and elapsed time, with process GC deltas. These isolated probes complement the `WideAttributeBench` BenchmarkDotNet cases.
-- Use separate clean checkouts at the SHAs in the selected `identity.txt` files. After regression and Release builds of both target frameworks for each core library, use a fresh external directory. Choose `long` or `short` below. DLL and payload hashes are in the raw run logs. The checked-in CSV summaries can also be reproduced by passing `long/data/resume` or `short/data/resume` and a fresh file to `summary.py`.
-
-```bash
-bash long/pair.sh "$BEFORE" "$AFTER" "$NEW_PAIR" 2
-python3 -I -B long/summary.py "$NEW_PAIR" "$NEW_PAIR/summary.csv"
-```

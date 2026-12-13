@@ -74,21 +74,30 @@ var resp = client.EchoHeader(req);
 
 ## Supported header settings
 
-The adapter serializes message headers with System.Text.Xml. It supports only headers with
-**default** security settings. A header whose `MustUnderstand`, `Relay`, or `Actor`
-is non-default is **rejected** rather than silently dropped, because dropping a declared
-setting would change the SOAP contract:
+A single declared application header can carry SOAP processing attributes.
 
 ```csharp
-[MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo",
-    MustUnderstand = true)]   // rejected: not default
-public string APIKey { get; set; }
+[MessageHeader(Name = "Route", Namespace = "urn:example:directory",
+    Actor = "urn:example:receiver", MustUnderstand = true, Relay = true)]
+public RouteHeader Route { get; set; }
 ```
 
-`UseSystemTextXmlAttribute.Validate` throws `NotSupportedException` with a message naming
-the header and directing you to use the stock formatter for such headers. The same check runs
-on both the server (dispatch) and client (proxy) paths, so a mismatched contract fails
-fast at operation-application time, not at the first message.
+The binding writes the attributes and owns addressing and protocol faults. The behavior does not implement an intermediary. Setting `MustUnderstand` controls processing of a header that is present. Applications must check whether required data was supplied.
+
+| Binding | Target and forwarding attributes | Addressing |
+|---|---|---|
+| BasicHttpBinding with [SOAP 1.1](https://www.w3.org/TR/soap11/#_Toc478383497) | `actor` and `mustUnderstand`. The encoder omits `Relay`. | HTTP SOAPAction |
+| Text [SOAP 1.2](https://www.w3.org/TR/soap12-part1/#targetting) with [WS-Addressing 1.0](https://www.w3.org/TR/ws-addr-soap/) | `role`, `mustUnderstand` and `relay` | Addressing headers including MessageID and RelatesTo |
+
+An explicit role is compared ordinally. Omitted SOAP 1.2 roles and `ultimateReceiver` are equivalent. A default declaration looks for the ultimate recipient before the binding's `next` role. The formatter consumes only the selected QName and role after successful deserialization. A duplicate for the selected slot raises CoreWCF's `MessageHeaderException`. CoreWCF 1.9.2 [dispatch](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Dispatcher/DispatchOperationRuntime.cs#L534-L545) checks all remaining mandatory headers. A foreign mandatory header left for another recipient can therefore still cause a fault at the endpoint. Use a separate intermediary for forwarding.
+
+The adapter rejects repeated or catch-all headers, per-instance `MessageHeader<T>` processing attributes, relative actors, the non-receiving SOAP 1.2 role and application declarations in the WS-Addressing namespaces. For existing default headers the deserialization error path is unchanged. Malformed headers with explicit processing options follow the stock communication-error path.
+
+For the tested HTTP bindings on CoreWCF 1.9.2, configure protocol faults at the service host. The [loopback example](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/tests/System.Text.Xml.CoreWCF.Tests/TargetedHeaderTests.cs) registers `services.AddSingleton<IServiceBehavior, ProtocolFaultBehavior>()`. This behavior adds an `IErrorHandler` to each dispatcher. If no fault has been supplied, it calls [the public, version-specific converter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/FaultConverter.cs#L228-L234). This allows a mandatory unknown header to produce a SOAP `MustUnderstand` fault with a QName-bearing `NotUnderstood` header on SOAP 1.2. The unconfigured control checks that the operation is skipped even when CoreWCF emits a generic dispatcher fault. The adapter does not install any global handler.
+
+See the [binding comparison and synthetic captures](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p13/headers) for the tested request and reply headers.
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~TargetedHeaderTests --logger trx` for the raw-wire, stock, reflection, and generated comparisons. The test log contains synthetic request and response envelopes. Compare expanded fault codes and relationships instead of localized reason text. Three former startup checks have explicit replacements in #573. The MustUnderstand and Relay rejection tests now verify acceptance, while the live startup rejection uses a relative actor alongside MustUnderstand. The existing relative-actor and repeated-header rejection tests remain in place.
 
 ## Known limitations
 
