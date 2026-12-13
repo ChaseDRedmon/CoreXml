@@ -658,6 +658,9 @@ public ref partial struct Utf8XmlReader
     public readonly long BytesConsumed => _totalConsumed + _consumed;
     public readonly bool IsFinalBlock => _isFinalBlock;
 
+    // The rest of the current segment only. An empty span may precede more input.
+    internal readonly ReadOnlySpan<byte> UnreadSpan => _buffer[_consumed..];
+
     /// <summary>Gets the current <see cref="SequencePosition"/> within the input <see cref="ReadOnlySequence{T}"/>.</summary>
     public readonly SequencePosition Position =>
         _sequence.IsEmpty ? _sequence.Start : _sequence.GetPosition(_consumed, _currentPosition);
