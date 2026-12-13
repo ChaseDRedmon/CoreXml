@@ -257,14 +257,12 @@ namespace System.Text.Xml.CoreWCF.Tests
             }
         }
 
-        // Service with a header whose MustUnderstand setting is non-default. The adapter
-        // rejects this; it is used to prove CoreWCF actually discovers and applies the
-        // adapter (the stock formatter would silently process the header instead).
+        // An invalid relative actor proves CoreWCF applies the adapter at startup.
         [global::CoreWCF.MessageContract]
         public class BadHeaderRequest
         {
             [global::CoreWCF.MessageBodyMember] public string Text { get; set; }
-            [global::CoreWCF.MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo", MustUnderstand = true)] public string APIKey { get; set; }
+            [global::CoreWCF.MessageHeader(Name = "DevKey", Namespace = "http://EchoNamespace.org/Echo", MustUnderstand = true, Actor = "relative")] public string APIKey { get; set; }
         }
 
         [global::CoreWCF.MessageContract]
