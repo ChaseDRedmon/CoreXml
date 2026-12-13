@@ -25,6 +25,15 @@ public sealed class Iti80ProvideAndRegisterDocumentSetRequest
 
 public sealed class EbXmlSubmitObjectsRequest
 {
+    [BclXmlAttribute("id")]
+    [XmlAttribute("id")]
+    public string? Id { get; set; }
+
+    [BclXmlElement("RequestSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlElement("RequestSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public EbXmlSlotList? RequestSlotList { get; set; }
+
     [BclXmlElement("RegistryObjectList", Namespace = TefcaNamespaces.EbXmlRim)]
     [XmlElement("RegistryObjectList", Namespace = TefcaNamespaces.EbXmlRim)]
     public EbXmlRegistryObjectList? RegistryObjectList { get; set; }
@@ -49,12 +58,22 @@ public sealed class Iti80DocumentPayload
 [XmlRoot("RegistryResponse", Namespace = TefcaNamespaces.EbXmlRs)]
 public sealed class EbXmlRegistryResponse
 {
+    [BclXmlAttribute("requestId")]
+    [XmlAttribute("requestId")]
+    public string? RequestId { get; set; }
+
     [BclXmlAttribute("status")]
     [XmlAttribute("status")]
     public string Status { get; set; } = "urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success";
 
+    [BclXmlElement("ResponseSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlElement("ResponseSlotList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public EbXmlSlotList? ResponseSlotList { get; set; }
+
     [BclXmlElement("RegistryErrorList", Namespace = TefcaNamespaces.EbXmlRs)]
     [XmlElement("RegistryErrorList", Namespace = TefcaNamespaces.EbXmlRs)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
     public EbXmlRegistryErrorList? RegistryErrorList { get; set; }
 }
 
