@@ -6,6 +6,9 @@ internal static class Program
 {
     internal static async Task<int> Main(string[] args)
     {
+        if (ZstdDirectorySuite.Enabled && args is ["--zstd-child", ..])
+            return await ZstdDirectorySuite.RunChildAsync(args).ConfigureAwait(false);
+
         if (args.Length >= 5 && string.Equals(args[0], "--rss-child", StringComparison.Ordinal))
         {
             string suite = args[1];
@@ -47,7 +50,8 @@ internal static class Program
             {
                 if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --suite."); return 2; }
                 suiteFilter = args[++i];
-                if (suiteFilter is not ("all" or "aspnetcore" or "corewcf" or "tefca" or "carequality" or "fhir" or "healthcare"))
+                if (suiteFilter is not ("all" or "aspnetcore" or "corewcf" or "tefca" or "carequality" or "fhir" or "healthcare") &&
+                    !(ZstdDirectorySuite.Enabled && suiteFilter == "zstd"))
                 {
                     Console.Error.WriteLine($"Unknown benchmark suite '{suiteFilter}'.");
                     return 2;
@@ -65,12 +69,17 @@ internal static class Program
             }
             else
             {
-                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|healthcare] [--csv <path>] [--commit <sha>]");
+                string additional = ZstdDirectorySuite.Enabled ? "|zstd" : "";
+                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|healthcare{additional}] [--csv <path>] [--commit <sha>]");
                 return 2;
             }
         }
 
         var sw = Stopwatch.StartNew();
+        if (suiteFilter == "zstd")
+            return await ZstdDirectorySuite.RunAsync(verifyOnly || !runAll, csvPath, commitSha).ConfigureAwait(false);
+        if (ZstdDirectorySuite.Enabled && suiteFilter == "all" && (verifyOnly || !runAll))
+            await ZstdDirectorySuite.RunAsync(true, null, commitSha).ConfigureAwait(false);
         // Always run correctness preflight before timed measurement.
         if (suiteFilter is "all" or "aspnetcore")
         {
