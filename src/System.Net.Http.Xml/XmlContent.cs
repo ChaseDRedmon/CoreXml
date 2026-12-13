@@ -3,6 +3,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal;
+using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization;
 using Serializer = System.Text.Xml.XmlSerializer;
 
@@ -122,10 +124,32 @@ public sealed class XmlContent : HttpContent
             return;
         }
 
-        string xml = _context is not null
-            ? Serializer.Serialize(Value, ObjectType, _context)
-            : Serializer.Serialize(Value, ObjectType, _options);
-        WriteEncoded(stream, targetEncoding!, kind, xml, cancellationToken);
+        if (TryCustomDocument(out string? xml))
+        {
+            WriteEncoded(stream, targetEncoding!, kind, xml, cancellationToken);
+            return;
+        }
+
+        using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
+            synchronous: true, cancellationToken);
+        var options = _context?.Options ?? _options ?? Serializer.DefaultOptions;
+        Serializer.ValidateRootType(ObjectType);
+        options.MakeReadOnly();
+        if (ReflectionFastWrite.TryGetStreamingPlan(Value, ObjectType, options, null, out _))
+        {
+            // Only the synchronous object/list plan can enter this branch.
+            // Its writes to this sink complete inline. Never wait on a producer.
+            Task write = Serializer.SerializeAsync(sink, Value, ObjectType, options, cancellationToken);
+            if (!write.IsCompleted) throw new InvalidOperationException("The synchronous XML plan suspended.");
+            write.GetAwaiter().GetResult();
+        }
+        else
+        {
+            // The metadata route uses the incremental owned writer. The context
+            // Stream overload may accumulate a complete fast UTF-8 buffer.
+            Serializer.Serialize(sink, Value, ObjectType, options);
+        }
+        sink.Finish();
     }
 
     /// <inheritdoc />
@@ -158,10 +182,31 @@ public sealed class XmlContent : HttpContent
             return;
         }
 
-        string xml = _context is not null
-            ? Serializer.Serialize(Value, ObjectType, _context)
-            : Serializer.Serialize(Value, ObjectType, _options);
-        await WriteEncodedAsync(stream, targetEncoding!, kind, xml, cancellationToken).ConfigureAwait(false);
+        if (TryCustomDocument(out string? xml))
+        {
+            await WriteEncodedAsync(stream, targetEncoding!, kind, xml, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
+            synchronous: false, cancellationToken);
+        if (_context is not null)
+            await Serializer.SerializeAsync(sink, Value, ObjectType, _context, cancellationToken).ConfigureAwait(false);
+        else
+            await Serializer.SerializeAsync(sink, Value, ObjectType, _options, cancellationToken).ConfigureAwait(false);
+        await sink.FinishAsync().ConfigureAwait(false);
+    }
+
+    // Preserve documents supplied directly by handwritten string-only contexts.
+    // Direct [XmlSerializable] registrations must never
+    // materialize the optional string representation on this route.
+    private bool TryCustomDocument([NotNullWhen(true)] out string? xml)
+    {
+        xml = null;
+        if (_context is null || _context.GetType().IsDefined(typeof(XmlSerializableAttribute), inherit: false))
+            return false;
+        Serializer.ValidateRootType(ObjectType);
+        return _context.TrySerializeToString(ObjectType, Value, out xml) && xml is not null;
     }
 
     private const int MaxEncodedBytes = 16 * 1024;

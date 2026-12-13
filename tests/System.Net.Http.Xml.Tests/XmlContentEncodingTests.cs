@@ -6,7 +6,7 @@ using Xunit;
 
 namespace System.Net.Http.Xml.Tests;
 
-public sealed class XmlContentEncodingTests
+public sealed partial class XmlContentEncodingTests
 {
     private const int ChunkChars = 8192;
 
