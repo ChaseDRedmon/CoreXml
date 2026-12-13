@@ -156,7 +156,7 @@ public static partial class XmlSerializer
             var selected = baseInfo;
             if (value is not null && value.GetType() != type)
             {
-                var registration = rootInfo.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                var registration = FindDerivedContract(rootInfo, value.GetType());
                 selected = registration.Value ?? throw new NotSupportedException("Runtime root type is not explicitly registered.");
                 token = registration.Key;
             }
@@ -332,7 +332,7 @@ public static partial class XmlSerializer
                 var selected = baseInfo;
                 if (value.GetType() != type)
                 {
-                    var registration = polyCandidate.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    var registration = FindDerivedContract(polyCandidate, value.GetType());
                     selected = registration.Value ?? throw new NotSupportedException("Runtime type is not explicitly registered.");
                     discriminator = registration.Key;
                 }
@@ -352,7 +352,10 @@ public static partial class XmlSerializer
             && resolvedConverter is null
             && !isScalar;
         if (layoutBefore) WriteLayout(writer, depth, options);
-        writer.WriteStartElement(name, ns);
+        if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
+            snapshot.WriteStart(writer, name, ns, depth, options);
+        else
+            writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
             if (options.UseXsiTypeDiscriminator)
@@ -373,7 +376,12 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
 
         bool layoutContent = false, wroteChild = false;
-        if (resolvedConverter is not null)
+        if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode captured)
+        {
+            await WriteCapturedContentAsync(writer, sink, captured, cancellationToken).ConfigureAwait(false);
+            if (sink.IsCompleted) return;
+        }
+        else if (resolvedConverter is not null)
         {
             resolvedConverter.WriteCore(writer, value, options);
         }
@@ -845,6 +853,26 @@ public static partial class XmlSerializer
             return default;
         }
         return WriteStringStreamingAsync(writer, sink, scalarText, cancellationToken);
+    }
+
+    private static async ValueTask WriteCapturedContentAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
+        Nodes.XmlElementNode captured, CancellationToken cancellationToken)
+    {
+        var cursor = new Nodes.XmlElementNode.ContentCursor(captured);
+        while (cursor.WriteNext(writer, out string? text))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (text is not null)
+            {
+                await WriteStringStreamingAsync(writer, sink, text, cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+            }
+            if (sink.ShouldFlush)
+            {
+                await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+            }
+        }
     }
 
     private static async ValueTask WriteStringStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,

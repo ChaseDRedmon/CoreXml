@@ -16,6 +16,9 @@ public static class TefcaNamespaces
 
     public const string Iti55Action = "urn:hl7-org:v3:PRPA_IN201305UV02:CrossGatewayPatientDiscovery";
     public const string Iti55ReplyAction = "urn:hl7-org:v3:PRPA_IN201306UV02:CrossGatewayPatientDiscovery";
+    public const string Iti55DeferredRequest = "urn:hl7-org:v3:PRPA_IN201305UV02:Deferred:CrossGatewayPatientDiscovery";
+    public const string Iti55DeferredResponse = "urn:hl7-org:v3:PRPA_IN201306UV02:Deferred:CrossGatewayPatientDiscovery";
+    public const string Iti55Accept = "urn:hl7-org:v3:MCCI_IN000002UV01";
     public const string Iti38Action = "urn:ihe:iti:2007:CrossGatewayQuery";
     public const string Iti38ReplyAction = "urn:ihe:iti:2007:CrossGatewayQueryResponse";
     public const string Iti39Action = "urn:ihe:iti:2007:CrossGatewayRetrieve";

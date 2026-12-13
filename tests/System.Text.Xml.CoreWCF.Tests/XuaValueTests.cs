@@ -1,0 +1,251 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Xml.Healthcare.Contracts.Carequality;
+using System.Text.Xml.Healthcare.Contracts.Tefca;
+using System.Text.Xml.Serialization;
+using System.Xml;
+using System.Xml.Linq;
+using CoreWCF;
+using CoreWCF.Channels;
+using CoreWCF.Configuration;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Xunit;
+using Native = System.Xml.Serialization.XmlSerializer;
+
+namespace System.Text.Xml.CoreWCF.Tests;
+
+// A local, unsigned echo operation. No application identity is derived from this header.
+[ServiceContract(Namespace = "urn:example:xua"), XmlSerializerFormat]
+public interface IXuaWireStock
+{
+    [OperationContract(Action = "urn:example:xua:read", ReplyAction = "urn:example:xua:echo")]
+    CarequalityIti55SoapRequest Echo(CarequalityIti55SoapRequest message);
+}
+
+[ServiceContract(Namespace = "urn:example:xua"), XmlSerializerFormat]
+public interface IXuaWireReflection
+{
+    [UseSystemTextXml]
+    [OperationContract(Action = "urn:example:xua:read", ReplyAction = "urn:example:xua:echo")]
+    CarequalityIti55SoapRequest Echo(CarequalityIti55SoapRequest message);
+}
+
+[ServiceContract(Namespace = "urn:example:xua"), XmlSerializerFormat]
+public interface IXuaWireGenerated
+{
+    [UseSystemTextXml(typeof(CarequalityXmlContext))]
+    [OperationContract(Action = "urn:example:xua:read", ReplyAction = "urn:example:xua:echo")]
+    CarequalityIti55SoapRequest Echo(CarequalityIti55SoapRequest message);
+}
+
+public sealed class XuaEcho : IXuaWireStock, IXuaWireReflection, IXuaWireGenerated
+{
+    public CarequalityIti55SoapRequest Echo(CarequalityIti55SoapRequest message) => message;
+}
+
+public sealed class XuaValueTests
+{
+    private const string Subject = "urn:oasis:names:tc:xspa:1.0:subject:subject-id";
+    private const string Role = "urn:oasis:names:tc:xacml:2.0:subject:role";
+    private const string Organization = "urn:oasis:names:tc:xspa:1.0:subject:organization";
+    private const string Purpose = "urn:oasis:names:tc:xspa:1.0:subject:purposeofuse";
+    private static readonly XNamespace Wsse = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
+    private static readonly XNamespace Saml = "urn:oasis:names:tc:SAML:2.0:assertion";
+    private static readonly XNamespace Hl7 = "urn:hl7-org:v3";
+    private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
+    private static readonly XmlSerializerOptions Reflection = new() { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
+
+    // Independent examples of the ITI-40 subject ID, role and purpose projections.
+    // Both prefixed and default-namespace CE QNames occur in the same assertion.
+    private const string Header = """
+        <w:Security xmlns:w="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">
+          <s:Assertion xmlns:s="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       ID="_synthetic_40" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">
+            <s:Issuer>https://issuer.example.invalid</s:Issuer>
+            <s:AttributeStatement>
+              <s:Attribute Name="urn:oasis:names:tc:xspa:1.0:subject:subject-id">
+                <s:AttributeValue>Zoë &amp; 李</s:AttributeValue>
+                <s:AttributeValue>46255001</s:AttributeValue>
+              </s:Attribute>
+              <s:Attribute Name="urn:oasis:names:tc:xspa:1.0:subject:organization">
+                <s:AttributeValue>North &lt;A&gt;</s:AttributeValue>
+              </s:Attribute>
+              <s:Attribute Name="urn:oasis:names:tc:xspa:1.0:subject:organization">
+                <s:AttributeValue>South</s:AttributeValue>
+              </s:Attribute>
+              <s:Attribute Name="urn:oasis:names:tc:xacml:2.0:subject:role">
+                <s:AttributeValue><Role xmlns="urn:hl7-org:v3" xsi:type="CE" code="46255001"
+                    codeSystem="2.16.840.1.113883.6.96" codeSystemName="SNOMED_CT" displayName="Pharmacist"/></s:AttributeValue>
+              </s:Attribute>
+            </s:AttributeStatement>
+            <s:AttributeStatement xmlns:v="urn:hl7-org:v3">
+              <s:Attribute Name="urn:oasis:names:tc:xacml:2.0:subject:role">
+                <s:AttributeValue><v:Role xsi:type="v:CE" code="46255001" codeSystem="2.16.840.1.113883.6.96"
+                    codeSystemName="SNOMED_CT" displayName="Pharmacist"/></s:AttributeValue>
+              </s:Attribute>
+              <s:Attribute Name="urn:oasis:names:tc:xspa:1.0:subject:purposeofuse">
+                <s:AttributeValue><v:PurposeOfUse xsi:type="v:CE" code="12" codeSystem="1.0.14265.1"
+                    codeSystemName="ISO 14265" displayName="Law Enforcement"/></s:AttributeValue>
+              </s:Attribute>
+            </s:AttributeStatement>
+          </s:Assertion>
+        </w:Security>
+        """;
+
+    [Fact]
+    public void Repeated_values_keep_statement_attribute_and_value_boundaries()
+    {
+        Inspect(XElement.Parse(Header));
+        Assert.NotNull(CarequalityXmlContext.Default.GetTypeInfo(typeof(SamlAttributeValue)));
+        var stock = new Native(typeof(WsseSecurityHeader));
+        using var input = new StringReader(Header);
+        using var output = new StringWriter();
+        WsseSecurityHeader bcl = (WsseSecurityHeader)stock.Deserialize(input);
+        stock.Serialize(output, bcl);
+        var reflection = XmlSerializer.Deserialize<WsseSecurityHeader>(Header, Reflection);
+        var generated = XmlSerializer.Deserialize<WsseSecurityHeader>(Header, CarequalityXmlContext.Default);
+        foreach (var header in new[] { bcl, reflection, generated })
+        {
+            var statements = header.Assertion.AttributeStatements;
+            Assert.Equal(2, statements.Count);
+            var first = statements[0].Attributes;
+            var second = statements[1].Attributes;
+            Assert.Equal(new[] { Subject, Organization, Organization, Role }, first.Select(a => a.Name), StringComparer.Ordinal);
+            Assert.Equal(new[] { Role, Purpose }, second.Select(a => a.Name), StringComparer.Ordinal);
+            Assert.Equal(new[] { "Zoë & 李", "46255001" }, first[0].AttributeValues.Select(v => v.StringValue), StringComparer.Ordinal);
+            Assert.All(first[0].AttributeValues, v => Assert.Null(v.Role));
+            foreach (var attribute in new[] { first[3], second[0] })
+            {
+                var v = Assert.Single(attribute.AttributeValues);
+                Assert.Null(v.StringValue);
+                Assert.Equal(("46255001", "2.16.840.1.113883.6.96", "SNOMED_CT", "Pharmacist"),
+                    (v.Role.Code, v.Role.CodeSystem, v.Role.CodeSystemName, v.Role.DisplayName));
+                Assert.Equal(new XmlQualifiedName("CE", Hl7.NamespaceName), v.Role.ExplicitType);
+            }
+            Assert.Equal("12", Assert.Single(second[1].AttributeValues).PurposeOfUse.Code);
+        }
+        Inspect(XElement.Parse(output.ToString()));
+        Inspect(XElement.Parse(XmlSerializer.Serialize(reflection, Reflection)));
+        Inspect(XElement.Parse(XmlSerializer.Serialize(generated, CarequalityXmlContext.Default)));
+    }
+
+    [Theory]
+    [InlineData("v:CE", "s:CE")]
+    [InlineData("v:CE", "unknown:CE")]
+    [InlineData("v:CE", "v:Other")]
+    [InlineData("Zoë &amp; 李", "<s:Value>nested</s:Value>")]
+    [InlineData("<v:Role", "extra<v:Role")]
+    public void Choice_rejects_unknown_qnames_and_unsupported_content(string oldValue, string replacement)
+    {
+        string input = Header.Replace(oldValue, replacement, StringComparison.Ordinal);
+        Assert.NotEqual(Header, input, StringComparer.Ordinal);
+        Assert.Throws<XmlException>(() => XmlSerializer.Deserialize<WsseSecurityHeader>(input, Reflection));
+        Assert.Throws<XmlException>(() => XmlSerializer.Deserialize<WsseSecurityHeader>(input, CarequalityXmlContext.Default));
+    }
+
+    [Fact]
+    public async Task Known_security_header_survives_public_soap_dispatch()
+    {
+        using IWebHost host = new WebHostBuilder()
+            .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
+            .ConfigureServices(services => services.AddServiceModelServices())
+            .ConfigureLogging(logging => logging.ClearProviders())
+            .Configure(app => app.UseServiceModel(builder =>
+            {
+                var binding = new CustomBinding(
+                    new TextMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8),
+                    new HttpTransportBindingElement());
+                builder.AddService<XuaEcho>();
+                builder.AddServiceEndpoint<XuaEcho, IXuaWireStock>(binding, "/stock");
+                builder.AddServiceEndpoint<XuaEcho, IXuaWireReflection>(binding, "/reflection");
+                builder.AddServiceEndpoint<XuaEcho, IXuaWireGenerated>(binding, "/generated");
+            })).Build();
+        await host.StartAsync();
+        string address = host.ServerFeatures.Get<IServerAddressesFeature>().Addresses.Single();
+        using var client = new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(15) };
+        XNamespace env = "http://www.w3.org/2003/05/soap-envelope";
+        string body = XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
+        foreach (string mode in new[] { "stock", "reflection", "generated" })
+        {
+            var endpoint = new Uri(client.BaseAddress, mode);
+            string envelope = $"""
+                <soap:Envelope xmlns:soap="{env}" xmlns:a="http://www.w3.org/2005/08/addressing">
+                  <soap:Header>
+                    <a:Action soap:mustUnderstand="1">urn:example:xua:read</a:Action>
+                    <a:MessageID>urn:uuid:{Guid.NewGuid():D}</a:MessageID>
+                    <a:To soap:mustUnderstand="1">{endpoint.AbsoluteUri}</a:To>
+                    {Header.Replace("<w:Security ", "<w:Security soap:mustUnderstand=\"1\" ", StringComparison.Ordinal)}
+                  </soap:Header>
+                  <soap:Body>{body}</soap:Body>
+                </soap:Envelope>
+                """;
+            using var content = new StringContent(envelope, Encoding.UTF8, "application/soap+xml");
+            content.Headers.ContentType.Parameters.Add(new NameValueHeaderValue("action", "\"urn:example:xua:read\""));
+            using var reply = await client.PostAsync(endpoint, content);
+            string xml = await reply.Content.ReadAsStringAsync();
+            Assert.True(reply.IsSuccessStatusCode, mode + " " + xml);
+            XElement root = XElement.Parse(xml);
+            Assert.Equal(env + "Envelope", root.Name);
+            Inspect(Assert.Single(root.Element(env + "Header").Elements(Wsse + "Security")));
+            Assert.Equal(Hl7 + "PRPA_IN201305UV02", Assert.Single(root.Element(env + "Body").Elements()).Name);
+        }
+    }
+
+    private static void Inspect(XElement header)
+    {
+        Assert.Equal(Wsse + "Security", header.Name);
+        var assertion = Assert.Single(header.Elements(Saml + "Assertion"));
+        Assert.Equal("_synthetic_40", (string)assertion.Attribute("ID"));
+        Assert.Empty(assertion.Descendants(Saml + "Value"));
+        var statements = assertion.Elements(Saml + "AttributeStatement").ToArray();
+        Assert.Equal(2, statements.Length);
+        var first = Attributes(statements[0], [Subject, Organization, Organization, Role]);
+        var second = Attributes(statements[1], [Role, Purpose]);
+        Assert.Equal(2, first[0].Length);
+        Text(first[0][0], "Zoë & 李");
+        Text(first[0][1], "46255001");
+        Text(Assert.Single(first[1]), "North <A>");
+        Text(Assert.Single(first[2]), "South");
+        foreach (var role in new[] { Assert.Single(first[3]), Assert.Single(second[0]) })
+            Code(role, "Role", "46255001", "2.16.840.1.113883.6.96", "SNOMED_CT", "Pharmacist");
+        Code(Assert.Single(second[1]), "PurposeOfUse", "12", "1.0.14265.1", "ISO 14265", "Law Enforcement");
+
+        static XElement[][] Attributes(XElement statement, string[] names)
+        {
+            var attributes = statement.Elements().ToArray();
+            Assert.All(attributes, e => Assert.Equal(Saml + "Attribute", e.Name));
+            Assert.Equal(names, attributes.Select(e => (string)e.Attribute("Name")), StringComparer.Ordinal);
+            return attributes.Select(a =>
+            {
+                var values = a.Elements().ToArray();
+                Assert.All(values, e => Assert.Equal(Saml + "AttributeValue", e.Name));
+                return values;
+            }).ToArray();
+        }
+
+        static void Text(XElement element, string text)
+        {
+            Assert.Empty(element.Elements());
+            Assert.Equal(text, element.Value);
+        }
+
+        static void Code(XElement value, string name, string code, string system, string label, string display)
+        {
+            var element = Assert.Single(value.Elements());
+            Assert.True(string.IsNullOrWhiteSpace(value.Value));
+            Assert.Equal(Hl7 + name, element.Name);
+            Assert.Equal((code, system, label, display), ((string)element.Attribute("code"),
+                (string)element.Attribute("codeSystem"), (string)element.Attribute("codeSystemName"),
+                (string)element.Attribute("displayName")));
+            var type = Assert.IsType<XAttribute>(element.Attribute(Xsi + "type")).Value;
+            int i = type.IndexOf(':');
+            XNamespace resolved = i < 0 ? element.GetDefaultNamespace() : element.GetNamespaceOfPrefix(type[..i]);
+            Assert.Equal(Hl7, resolved);
+            Assert.Equal("CE", type[(i + 1)..]);
+        }
+    }
+}
