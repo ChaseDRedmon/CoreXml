@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Xml;
@@ -46,12 +48,15 @@ namespace System.Text.Xml.CoreWCF
         private AttributeValues _attributes;
         private int _attributeIndex;
         private bool _servedAttribute;
+        private char[] _numberBuffer;
+        private int _maxStringLength;
 
         internal void Reset(XmlDictionaryReader inner, string rootNameOverride, string stripContractNamespace, XmlSerializerOptions options = null)
         {
             _inner = inner;
             _baseDepth = inner.Depth;
             _maxArrayLength = inner.Quotas.MaxArrayLength;
+            _maxStringLength = inner.Quotas.MaxStringContentLength;
             _binaryBytes = 0;
             _maxDepth = options?.MaxDepth ?? int.MaxValue;
             _remainingText = options?.MaxCharactersInDocument ?? long.MaxValue;
@@ -68,7 +73,7 @@ namespace System.Text.Xml.CoreWCF
             ClearAttributes();
             _inner = null;
             _baseDepth = 0;
-            _maxArrayLength = _binaryBytes = _maxDepth = 0;
+            _maxArrayLength = _maxStringLength = _binaryBytes = _maxDepth = 0;
             _remainingText = 0;
             _rootNameOverride = null;
             _stripContractNamespace = null;
@@ -353,10 +358,84 @@ namespace System.Text.Xml.CoreWCF
             return result;
         }
 
+        // MaxCharactersInDocument counts the lexical form, including padding
+        // and leading zeros. Typed dictionary conversions alone lose that length.
+        private T ReadQuotaNumber<T>(NumberStyles styles) where T : struct, INumberBase<T>
+        {
+            XmlDictionaryReader input = _inner;
+            if (input.NodeType != XmlNodeType.Element || input.IsEmptyElement || !input.CanReadValueChunk)
+                return T.Parse(ReadElementContentAsString(), styles, NumberFormatInfo.InvariantInfo);
+
+            bool atRoot = input.Depth == _baseDepth;
+            int limit = _maxStringLength;
+            ClearAttributes();
+            input.Read(); // On a non-empty start element.
+
+            // Drain each plain text node to zero before advancing. A short
+            // chunk need not be the last one, even on a dictionary reader.
+            char[] chars = _numberBuffer ??= new char[64];
+            int used = 0;
+            StringBuilder spill = null;
+            try
+            {
+                XmlNodeType node = input.NodeType;
+                while (node == XmlNodeType.Text && input.ValueType == typeof(string))
+                {
+                    int read;
+                    while ((read = input.ReadValueChunk(chars, used, chars.Length - used)) != 0)
+                    {
+                        used += read;
+                        if (used < chars.Length - 1) continue;
+                        // Always leave room for a surrogate pair on the next call.
+                        ChargeNumberChunk(used, ref limit);
+                        (spill ??= new StringBuilder()).Append(chars, 0, used);
+                        used = 0;
+                    }
+                    input.Read();
+                    node = input.NodeType;
+                }
+
+                if (node == XmlNodeType.EndElement && spill is null)
+                {
+                    input.Read();
+                    ChargeNumberChunk(used, ref limit);
+                    AfterElement(atRoot);
+                    return T.Parse(chars.AsSpan(0, used), styles, NumberFormatInfo.InvariantInfo);
+                }
+
+                // Keep the dictionary reader's conversion of non-text values,
+                // CDATA and the remaining mixed content. ReadEndElement still
+                // rejects nested elements and advances beyond this scalar.
+                string tail = node is XmlNodeType.EndElement or XmlNodeType.Element
+                    ? string.Empty : input.ReadContentAsString();
+                input.ReadEndElement();
+                ChargeNumberChunk(used, ref limit);
+                if (tail.Length != 0) ChargeNumberChunk(tail.Length, ref limit);
+                AfterElement(atRoot);
+
+                if (spill is not null)
+                    return T.Parse(spill.Append(chars, 0, used).Append(tail).ToString(), styles, NumberFormatInfo.InvariantInfo);
+                string text = used == 0 ? tail : string.Concat(chars.AsSpan(0, used), tail);
+                return T.Parse(text, styles, NumberFormatInfo.InvariantInfo);
+            }
+            finally
+            {
+                // This adapter can be reused across requests, including after errors.
+                chars.AsSpan().Clear();
+            }
+        }
+
+        private void ChargeNumberChunk(int count, ref int remaining)
+        {
+            if (count > remaining) FailQuota("SOAP number exceeds the MaxStringContentLength quota.");
+            remaining -= count;
+            ChargeText(count);
+        }
+
         public override int ReadElementContentAsInt()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return XmlConvert.ToInt32(ReadElementContentAsString());
+                return ReadQuotaNumber<int>(NumberStyles.Integer);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             int result = _inner.ReadElementContentAsInt();
@@ -367,7 +446,7 @@ namespace System.Text.Xml.CoreWCF
         public override long ReadElementContentAsLong()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return XmlConvert.ToInt64(ReadElementContentAsString());
+                return ReadQuotaNumber<long>(NumberStyles.Integer);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             long result = _inner.ReadElementContentAsLong();
@@ -389,7 +468,7 @@ namespace System.Text.Xml.CoreWCF
         public override decimal ReadElementContentAsDecimal()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return XmlConvert.ToDecimal(ReadElementContentAsString());
+                return ReadQuotaNumber<decimal>(NumberStyles.Integer | NumberStyles.AllowDecimalPoint);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             decimal result = _inner.ReadElementContentAsDecimal();
