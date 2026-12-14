@@ -54,6 +54,30 @@ The snapshot records start and end elements, attributes, [namespace bindings](ht
 
 Capture uses the normal reader's depth, character and DTD policy. Each detached root copies its effective namespace bindings. To bound repeated copies across siblings, one operation shares a separate budget of `MaxCharactersInDocument` units. Each nonempty binding other than the predefined XML binding costs one plus the prefix and URI lengths in UTF-16 code units. Shadowed bindings do not count. A short document that repeats a large ancestor scope can exceed this budget. The complete selected content and scope cost memory proportional to the captured data. Use finite quotas appropriate to the endpoint. Detached output still uses escaped writer operations. A snapshot provides no wildcard binding, document-wide editing, signature preservation, XHTML sanitization or clinical validation. See [the synthetic examples and ordered comparisons](../tests/System.Text.Xml.Tests/OrderedSubtreeTests.cs).
 
+### Edit a mapped subtree
+
+Create a node or edit the object returned by the serializer. For the `Section` above:
+
+```csharp
+const string ns = "urn:hl7-org:v3";
+var narrative = new XmlElementNode("text", ns);
+var paragraph = new XmlElementNode("paragraph", ns);
+var content = new XmlElementNode("content", ns);
+content.SetAttribute(new XmlAttributeNode("ID", "dose"));
+content.AppendChild(new XmlTextNode("two"));
+paragraph.AppendChild(new XmlTextNode("Take "));
+paragraph.AppendChild(content);
+paragraph.AppendChild(new XmlTextNode(" tablets."));
+narrative.AppendChild(paragraph);
+var section = new Section { Narrative = narrative };
+```
+
+`ChildNodes` and `Attributes` expose live read-only views. Use `InsertChild` and `RemoveChild` to edit mixed content. An element has one parent: detach it before moving it. Detaching preserves effective namespace bindings, including prefixes used only in QName values. Text and attribute values are immutable. Use `SetAttribute` to add or replace by expanded name and `RemoveAttribute` to remove. A qualified attribute needs an explicit prefix. The editor manages namespace declarations; it does not expose or rebind them as ordinary attributes.
+
+Unedited captures retain the compact event representation until child or attribute access. The first edit or inspection builds an owned tree. A write can retain a second, replayable representation until the next edit. Use one owner. Concurrent inspection, editing and serialization of the same tree are not supported. Constructed names follow XML 1.0 Fifth Edition. Output still follows the selected writer edition and depth policy. This is a mapped-element contract, not a whole-document editor or wildcard binding.
+
+The [edit benchmark](../benchmarks/System.Text.Xml.Benchmarks/EditableNodeBench.cs) compares a generated mapped envelope with `System.Xml.XmlDocument`. Both read the same stream, replace the last item's attribute and return the complete UTF-8 output. Use `--node-edit-verify` on the benchmark executable for the two independent fixtures, then `--node-edit-bdn` on a Release build for full-operation timing and managed allocations.
+
 ## Contracts and mapping
 
 - Public properties (and eligible public writable scalar fields in bounded profiles) map to XML by
@@ -183,7 +207,7 @@ Open, tracked in issues — none of these are currently supported:
 - Polymorphism/type discriminators, reference preservation (`ReferenceHandler` equivalent) and
   population of existing object graphs.
 - General async object reads/writes beyond the bounded P2 profile; hosted HTTP adapters.
-- XML 1.1, schema export/validation, mutable XML node APIs, mixed-content DOM.
+- XML 1.1, schema export/validation, wildcard binding and whole-document editing.
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
   general AOT support. Generated paths are the trim/AOT-friendly route within their bounded profiles.
 - Public NuGet publication (local preview packages only) and full conformance claims.

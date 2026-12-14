@@ -2,14 +2,14 @@ using System.Text.Xml.Serialization;
 
 namespace System.Text.Xml.Nodes;
 
-/// <summary>An owned snapshot of a mapped XML element, including its ordered mixed content.</summary>
+/// <summary>An owned XML element with editable attributes and ordered mixed content.</summary>
 /// <remarks>
 /// Declare a property of this type with the element's mapped name and namespace.
 /// The snapshot retains strings independently of the reader. Text and CDATA share
 /// the same representation. Comments and processing instructions are omitted.
 /// </remarks>
 [XmlConverter(typeof(XmlElementNodeConverter))]
-public sealed class XmlElementNode
+public sealed partial class XmlElementNode : XmlNode
 {
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
     private enum Kind : byte { Start, Attribute, Text, End }
@@ -17,17 +17,17 @@ public sealed class XmlElementNode
 
     // Grow without copying earlier events or creating a document-sized array.
     // Keep small snapshots small. The largest event block is about 5 KiB on x64.
-    private sealed class Block(int capacity)
+    private class Block(int capacity)
     {
         internal readonly Part[] Parts = new Part[capacity];
         internal int Count;
         internal Block? Next;
     }
 
-    private readonly Block _first = new(4);
+    private Block _first;
     private int _depth;
 
-    private XmlElementNode() { }
+    private XmlElementNode() => _first = new Block(4);
 
     /// <summary>The local name of the captured element.</summary>
     public string LocalName => _first.Parts[0].Name;
@@ -39,7 +39,7 @@ public sealed class XmlElementNode
     public string Prefix => _first.Parts[0].Prefix;
 
     /// <summary>Writes the entire subtree through normal escaped XML writer operations.</summary>
-    public void WriteTo(CoreXmlWriter writer)
+    public override void WriteTo(CoreXmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
         writer.WriteStartElement(Prefix, LocalName, NamespaceUri);
@@ -47,15 +47,19 @@ public sealed class XmlElementNode
         writer.WriteEndElement();
     }
 
-    internal void WriteStart(CoreXmlWriter writer, string name, string ns, int depth, XmlSerializerOptions options)
+    internal XmlElementNode WriteStart(CoreXmlWriter writer, string name, string ns, int depth, XmlSerializerOptions options)
     {
         if (!string.Equals(LocalName, name, options.PropertyNameCaseInsensitive
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
             !string.Equals(NamespaceUri, ns, StringComparison.Ordinal))
             ThrowHelper.ThrowXmlProcessingException("The captured element does not match the mapped XML member.");
-        if (_depth > options.MaxDepth - depth)
+        // Pass this exact checked snapshot on to the converter/chunker. An
+        // attached subtree may inherit new declarations on the next write.
+        XmlElementNode snapshot = Snapshot(options.MaxDepth - depth);
+        if (snapshot._depth > options.MaxDepth - depth)
             ThrowHelper.ThrowXmlProcessingException("The captured element exceeds the XML depth limit.");
         writer.WriteStartElement(Prefix, LocalName, NamespaceUri);
+        return snapshot;
     }
 
     internal void WriteContent(CoreXmlWriter writer)
@@ -69,7 +73,7 @@ public sealed class XmlElementNode
     // writers the text separately so large values can use the normal chunker.
     internal struct ContentCursor(XmlElementNode element)
     {
-        private Block _block = element._first;
+        private Block _block = element.Snapshot(int.MaxValue)._first;
         private int _index = 1;
 
         internal bool WriteNext(CoreXmlWriter writer, out string? text)
