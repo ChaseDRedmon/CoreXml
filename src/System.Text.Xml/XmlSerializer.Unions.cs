@@ -126,10 +126,10 @@ public static partial class XmlSerializer
                 return false;
 
             if (explicitInfo is not null && (explicitInfo.Type == t || explicitInfo.Type == actual) &&
-                ((explicitInfo.PolymorphicBase ?? explicitInfo).IsUnion || (explicitInfo.PolymorphicBase ?? explicitInfo).ExtensionData is not null))
+                ((explicitInfo.PolymorphicBase ?? explicitInfo).IsUnion || (explicitInfo.PolymorphicBase ?? explicitInfo).HasOverflowMembers))
                 return true;
             if (options.TryGetCachedTypeInfo(actual, out XmlTypeInfo? cached) &&
-                ((cached.PolymorphicBase ?? cached).IsUnion || (cached.PolymorphicBase ?? cached).ExtensionData is not null))
+                ((cached.PolymorphicBase ?? cached).IsUnion || (cached.PolymorphicBase ?? cached).HasOverflowMembers))
                 return true;
             if (Internal.Platform.UnionCompat.IsCSharpUnionType(actual) || FSharpUnionSupport.IsFSharpUnion(actual))
                 return true;
@@ -184,7 +184,7 @@ public static partial class XmlSerializer
             }
 
             info = info.PolymorphicBase ?? info;
-            if (info.IsUnion || info.ExtensionData is not null)
+            if (info.IsUnion || info.HasOverflowMembers)
                 return true;
 
             foreach (XmlPropertyInfo prop in info.PropertyArray)

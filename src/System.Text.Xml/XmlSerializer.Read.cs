@@ -448,6 +448,9 @@ public static partial class XmlSerializer
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         var extensionData = info.ExtensionData;
+        var wildcards = info.Wildcards;
+        if (wildcards is not null && unmapped == XmlUnmappedMemberHandling.Disallow)
+            throw new InvalidOperationException("XML wildcards cannot be combined with Disallow.");
         if (extensionData is not null && unmapped == XmlUnmappedMemberHandling.Disallow)
             throw new InvalidOperationException($"Type '{info.Type}' cannot combine [XmlExtensionData] with XmlUnmappedMemberHandling.Disallow.");
         object? value = null;
@@ -462,6 +465,9 @@ public static partial class XmlSerializer
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
         var seen = new MemberPresence(info.PropertyArray.Length);
         object? extensionBuffer = null;
+        List<Nodes.XmlElementNode>? wildcardElements = null;
+        List<Nodes.XmlAttributeNode>? wildcardAttributes = null;
+        Dictionary<string, string>? wildcardBindings = null;
         List<(string LocalName, string Ns, string Value)>? deferredExtensionAttrs = null;
         List<(System.Xml.Linq.XElement Element, bool IsNil)>? deferredExtensionElems = null;
         if (reader.MoveToFirstAttribute())
@@ -482,6 +488,13 @@ public static partial class XmlSerializer
                     else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, ref seen, index, gathered, assignmentOrder);
                 }
                 else if (options.UseXsiTypeDiscriminator && string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
+                else if (wildcards?.SetAttributes is not null)
+                {
+                    CheckWildcardAttribute(reader.LocalName, reader.NamespaceURI);
+                    wildcardBindings ??= CaptureWildcardScope(reader, ref namespaceBudget);
+                    (wildcardAttributes ??= []).Add(new Nodes.XmlAttributeNode(reader.LocalName, reader.Value,
+                        reader.NamespaceURI, reader.Prefix) { Bindings = wildcardBindings });
+                }
                 else if (extensionData is { CapturesAttributes: true })
                 {
                     if (gathered is not null)
@@ -601,6 +614,11 @@ public static partial class XmlSerializer
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                                 Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter), reader, options, ref seen, index, gathered, assignmentOrder);
                             }
+                        }
+                        else if (wildcards?.SetElements is not null)
+                        {
+                            (wildcardElements ??= []).Add(Nodes.XmlElementNodeConverter.ReadSnapshot(
+                                reader, options, ref namespaceBudget));
                         }
                         else if (extensionData is not null)
                         {
@@ -730,6 +748,8 @@ public static partial class XmlSerializer
             }
         }
         extensionData?.CommitRead(value!, extensionBuffer);
+        if (wildcardAttributes is not null) wildcards!.SetAttributes!(value!, wildcardAttributes);
+        if (wildcardElements is not null) wildcards!.SetElements!(value!, wildcardElements);
         info.OnDeserialized?.Invoke(value!);
         return value!;
     }

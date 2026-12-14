@@ -277,6 +277,7 @@ public static partial class XmlSerializer
             }
         }
         info.ExtensionData?.WriteAttributes(writer, value, info);
+        if (info.Wildcards is not null) WriteWildcardAttributes(writer, value, info, options);
         for (int i = 0; i < properties.Length; i++)
         {
             var p = properties[i];
@@ -405,6 +406,16 @@ public static partial class XmlSerializer
         }
         if (info.ExtensionData is { } extensionData && extensionData.WriteElements(writer, value, info, options, depth + 1, layoutContent))
             wroteChild = true;
+        if (info.Wildcards?.GetElements?.Invoke(value) is { } wildcardElements)
+        {
+            foreach (var element in wildcardElements)
+            {
+                var wildcard = StartWildcardElement(writer, element, info, options, depth + 1, layoutContent);
+                wildcard.WriteContent(writer);
+                writer.WriteEndElement();
+                wroteChild = true;
+            }
+        }
         info.OnSerialized?.Invoke(value);
     }
 

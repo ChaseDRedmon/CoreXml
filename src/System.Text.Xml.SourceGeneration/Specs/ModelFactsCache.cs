@@ -131,6 +131,7 @@ internal sealed class ModelCoreFacts
     public IFieldSymbol[] IncludedFields { get; }
     public IPropertySymbol[] ReadableProperties { get; }
     public ISymbol[] ExtensionDataMembers { get; }
+    public IPropertySymbol[] WildcardMembers { get; }
     public bool HasIncludedMembers { get; }
     public IPropertySymbol? TextMember { get; }
     public bool HasAttributeProperties { get; }
@@ -146,6 +147,7 @@ internal sealed class ModelCoreFacts
         IFieldSymbol[] includedFields,
         IPropertySymbol[] readableProperties,
         ISymbol[] extensionDataMembers,
+        IPropertySymbol[] wildcardMembers,
         bool hasIncludedMembers,
         IPropertySymbol? textMember,
         bool hasAttributeProperties,
@@ -160,6 +162,7 @@ internal sealed class ModelCoreFacts
         IncludedFields = includedFields;
         ReadableProperties = readableProperties;
         ExtensionDataMembers = extensionDataMembers;
+        WildcardMembers = wildcardMembers;
         HasIncludedMembers = hasIncludedMembers;
         TextMember = textMember;
         HasAttributeProperties = hasAttributeProperties;
@@ -276,6 +279,18 @@ internal sealed class ModelCoreFacts
         var seenOverrides = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         bool hasIncludedMembers = includedFieldsList.Count > 0;
         var extensionDataPropSet = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        var anyElement = core.GetType("System.Text.Xml.Serialization.XmlAnyElementAttribute");
+        var anyAttribute = core.GetType("System.Text.Xml.Serialization.XmlAnyAttributeAttribute");
+        List<IPropertySymbol>? wildcardMembers = null;
+        foreach (var property in allProps)
+        {
+            if ((anyElement is not null && HasDirectAttr(property, anyElement)) ||
+                (anyAttribute is not null && HasDirectAttr(property, anyAttribute)))
+            {
+                (wildcardMembers ??= []).Add(property);
+                extensionDataPropSet.Add(property);
+            }
+        }
         if (extensionDataContract is not null)
         {
             for (int i = 0; i < allProps.Length; i++)
@@ -361,6 +376,7 @@ internal sealed class ModelCoreFacts
             includedFieldsList.Count == 0 ? [] : includedFieldsList.ToArray(),
             readableProps,
             extensionDataList.Count == 0 ? [] : extensionDataList.ToArray(),
+            wildcardMembers?.ToArray() ?? [],
             hasIncludedMembers,
             textMember,
             hasAttrProps,

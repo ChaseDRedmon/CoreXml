@@ -50,6 +50,10 @@ public sealed class XmlTextNode : XmlNode
 /// <summary>An immutable named attribute. Use SetAttribute on the containing element to replace it.</summary>
 public sealed class XmlAttributeNode : XmlNode
 {
+    // All attribute wildcards captured from the same element share this
+    // operation-budgeted dictionary. Ordinary constructed attributes have none.
+    internal Dictionary<string, string>? Bindings { get; init; }
+
     /// <summary>Creates an attribute. Supply a prefix for a nonempty namespace; declarations are managed separately.</summary>
     public XmlAttributeNode(string localName, string value, string namespaceUri = "", string prefix = "")
     {

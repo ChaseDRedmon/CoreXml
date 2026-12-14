@@ -288,6 +288,7 @@ public sealed partial class XmlSerializerGenerator
         if (GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
         if (FindDirectAttributeOrSubclass(coreAssembly, model, ConverterAttr) is not null) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers.Length > 0) return true;
+        if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length > 0) return true;
         foreach (var p in ReadableProperties(coreAssembly, model))
         {
             if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null) return true;

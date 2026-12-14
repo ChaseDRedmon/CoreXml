@@ -1251,6 +1251,14 @@ System.Text.Xml.Serialization.XmlConverterAttribute.ConverterType.get -> System.
 virtual System.Text.Xml.Serialization.XmlConverterAttribute.CreateConverter(System.Type! typeToConvert) -> System.Text.Xml.Serialization.XmlConverter?
 System.Text.Xml.Serialization.XmlConverterAttribute.XmlConverterAttribute() -> void
 System.Text.Xml.Serialization.XmlConverterAttribute.XmlConverterAttribute(System.Type! converterType) -> void
+System.Text.Xml.Serialization.XmlAnyElementAttribute
+System.Text.Xml.Serialization.XmlAnyElementAttribute.XmlAnyElementAttribute() -> void
+System.Text.Xml.Serialization.XmlAnyAttributeAttribute
+System.Text.Xml.Serialization.XmlAnyAttributeAttribute.XmlAnyAttributeAttribute() -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithAnyElements(System.Func<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlElementNode!>?>! get, System.Action<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlElementNode!>!>! set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithAnyAttributes(System.Func<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlAttributeNode!>?>! get, System.Action<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlAttributeNode!>!>! set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithAnyElements(System.Func<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlElementNode!>?>! get, System.Action<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlElementNode!>!>! set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithAnyAttributes(System.Func<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlAttributeNode!>?>! get, System.Action<object!, System.Collections.Generic.List<System.Text.Xml.Nodes.XmlAttributeNode!>!>! set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
 System.Text.Xml.Serialization.XmlExtensionDataAttribute
 System.Text.Xml.Serialization.XmlExtensionDataAttribute.XmlExtensionDataAttribute() -> void
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Converter.get -> System.Text.Xml.Serialization.XmlConverter?

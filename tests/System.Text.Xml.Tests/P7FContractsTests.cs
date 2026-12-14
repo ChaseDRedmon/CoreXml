@@ -733,6 +733,39 @@ namespace System.Text.Xml.Tests
                 [XmlSerializable(typeof(GoodModel))]
                 public partial class GoodCtx : XmlSerializerContext;
                 """,
+                // A wildcard list is a single, distinct bucket; reject duplicate slots.
+                """
+                using System.Collections.Generic;
+                using System.Text.Xml.Nodes;
+                using System.Text.Xml.Serialization;
+                public sealed class BadModel
+                {
+                    [XmlAnyElement] public List<XmlElementNode>? A { get; set; }
+                    [XmlAnyElement] public List<XmlElementNode>? B { get; set; }
+                }
+                [XmlSerializable(typeof(BadModel))]
+                public partial class BadCtx : XmlSerializerContext;
+                public sealed class GoodModel { public int Id { get; set; } }
+                [XmlSerializable(typeof(GoodModel))]
+                public partial class GoodCtx : XmlSerializerContext;
+                """,
+                // A registered derived type cannot introduce a wildcard.
+                """
+                using System.Collections.Generic;
+                using System.Text.Xml.Nodes;
+                using System.Text.Xml.Serialization;
+                [XmlDerivedType(typeof(Child), "child")]
+                public class BadModel { public int Id { get; set; } }
+                public sealed class Child : BadModel
+                {
+                    [XmlAnyAttribute] public List<XmlAttributeNode>? Attributes { get; set; }
+                }
+                [XmlSerializable(typeof(BadModel))]
+                public partial class BadCtx : XmlSerializerContext;
+                public sealed class GoodModel { public int Id { get; set; } }
+                [XmlSerializable(typeof(GoodModel))]
+                public partial class GoodCtx : XmlSerializerContext;
+                """,
                 // [XmlExtensionData] + [XmlUnmappedMemberHandling(Disallow)]
                 """
                 using System.Collections.Generic;

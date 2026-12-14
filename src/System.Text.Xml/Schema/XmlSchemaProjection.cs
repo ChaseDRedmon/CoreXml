@@ -32,7 +32,7 @@ public static class XmlSchemaProjection
         if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters || type == typeof(object) ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
             typeof(Delegate).IsAssignableFrom(type) || typeInfo.PolymorphicBase is not null || typeInfo.IsUnion ||
-            typeInfo.DerivedTypes is not null || options.IgnoreReferenceCycles ||
+            typeInfo.DerivedTypes is not null || typeInfo.Wildcards is not null || options.IgnoreReferenceCycles ||
             typeInfo.RootName.Namespace.Length != 0 || typeInfo.PropertyArray.Length > 64)
             throw Unsupported();
         VerifyName(typeInfo.RootName.Name);

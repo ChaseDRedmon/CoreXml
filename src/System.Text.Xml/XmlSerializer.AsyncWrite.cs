@@ -46,7 +46,9 @@ public static partial class XmlSerializer
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
             return null;
         info ??= options.GetTypeInfoCore(type);
-        if (info.Type != type || info.PolymorphicBase is not null || info.IsUnion)
+        // A flat scalar property list does not include wildcard slots. The
+        // streaming writer owns their replay and the captured subtree limits.
+        if (info.Type != type || info.PolymorphicBase is not null || info.IsUnion || info.Wildcards is not null)
             return null;
         foreach (var property in info.Properties)
         {

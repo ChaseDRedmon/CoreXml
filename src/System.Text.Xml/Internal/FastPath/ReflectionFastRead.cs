@@ -361,7 +361,7 @@ internal static partial class ReflectionFastRead
             info = options.GetTypeInfoCore(returnType);
         }
         if (info.PolymorphicBase is not null || info.IsUnion ||
-            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            info.Converter is not null || info.HasOverflowMembers || info.HasMemberConverters ||
             options.FindConverter(returnType, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
@@ -402,7 +402,7 @@ internal static partial class ReflectionFastRead
         Type type = info.Type;
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
             info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
-            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            info.Converter is not null || info.HasOverflowMembers || info.HasMemberConverters ||
             options.FindConverter(type, info) is not null ||
             info.ConstructorParameterIndices is not null || info.UnmappedMemberHandling is not null ||
             info.CreateObject is null ||

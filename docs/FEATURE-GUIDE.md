@@ -78,6 +78,32 @@ Unedited captures retain the compact event representation until child or attribu
 
 The [edit benchmark](../benchmarks/System.Text.Xml.Benchmarks/EditableNodeBench.cs) compares a generated mapped envelope with `System.Xml.XmlDocument`. Both read the same stream, replace the last item's attribute and return the complete UTF-8 output. Use `--node-edit-verify` on the benchmark executable for the two independent fixtures, then `--node-edit-bdn` on a Release build for full-operation timing and managed allocations.
 
+### Capture unknown elements and attributes
+
+Use one public, read-write list per wildcard kind on an ordinary class with a parameterless constructor:
+
+```csharp
+using System.Text.Xml.Nodes;
+using System.Text.Xml.Serialization;
+
+[XmlRoot("order")]
+public sealed class Order
+{
+    [XmlAttribute("id")] public int Id { get; set; }
+    [XmlElement("name")] public string? Name { get; set; }
+    [XmlAnyAttribute] public List<XmlAttributeNode>? ExtraAttributes { get; set; }
+    [XmlAnyElement] public List<XmlElementNode>? ExtraElements { get; set; }
+}
+```
+
+Declared names win. A nonempty set of unknown values replaces the corresponding list once, before the deserialized callback. With no matches the property stays at its initializer. Each wildcard captures its own kind only. On output declared attributes come first, then wildcard attributes. Declared children come before wildcard elements. Order within the wildcard lists and mixed content inside each captured element survive; **the original interleaving with declared children does not**. Repeated wildcard element names are valid. Mapped-name collisions, duplicate expanded attribute names, conflicting prefixes and null entries fail.
+
+Namespace declarations and serializer control attributes are not ordinary data. Each attribute list retains one copy of prefixed bindings, including aliases used only in QName values. The typed parent owns the default namespace. A wildcard attribute cannot preserve an arbitrary source default namespace for an **unprefixed** QName value. Captured subtrees use the same namespace-copy budget as mapped nodes. A wildcard cannot be combined with `[XmlExtensionData]`, a type converter, a polymorphic base or registered derived contract, a union wrapper, or `Disallow`. The old extension-data contract is unchanged. These attributes are not the framework serializer attributes and do not implement name filters or array buckets.
+
+Reflection and generated metadata use the same reader and writer. Direct one-pass handlers decline this contract. Async stream and pipe reads **buffer the document** through the existing extension-data replay route. The byte limit is the smaller of four times `MaxCharactersInDocument` and `Int32.MaxValue`; normal parsing limits still apply. This is not constant-space streaming. Async writes use the regular subtree text chunker.
+
+The finite `XmlSchemaProjection.Export` API only projects supplied flat write contracts. It rejects wildcard owners instead of producing an XSD that silently omits their open content.
+
 ## Contracts and mapping
 
 - Public properties (and eligible public writable scalar fields in bounded profiles) map to XML by
@@ -207,7 +233,7 @@ Open, tracked in issues — none of these are currently supported:
 - Polymorphism/type discriminators, reference preservation (`ReferenceHandler` equivalent) and
   population of existing object graphs.
 - General async object reads/writes beyond the bounded P2 profile; hosted HTTP adapters.
-- XML 1.1, schema export/validation, wildcard binding and whole-document editing.
+- XML 1.1, general schema export/validation, wildcard filters and whole-document editing.
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
   general AOT support. Generated paths are the trim/AOT-friendly route within their bounded profiles.
 - Public NuGet publication (local preview packages only) and full conformance claims.

@@ -255,7 +255,7 @@ public sealed class XmlPropertyInfo
     public bool IsRequired { get; }
 }
 
-public class XmlTypeInfo
+public partial class XmlTypeInfo
 {
     /// <summary>Indicates that direct UTF-8 handler metadata supports namespace-free scalar attributes.
     /// Generators use this capability to retain metadata-only binding against earlier Core versions.</summary>
@@ -378,6 +378,8 @@ public class XmlTypeInfo
     private protected XmlTypeInfo(XmlTypeInfo definition, XmlUnionMetadata unionMetadata)
         : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), definition.RootName.Namespace)
     {
+        if (definition.Wildcards is not null)
+            throw new InvalidOperationException("An XML wildcard cannot be composed with a union wrapper.");
         UnionMetadata = unionMetadata;
     }
 
@@ -411,6 +413,8 @@ public class XmlTypeInfo
     private protected XmlTypeInfo(XmlTypeInfo source, XmlConverter? converter, XmlExtensionDataInfo? extensionData)
         : this(source)
     {
+        if (source.Wildcards is not null)
+            throw new InvalidOperationException("An XML wildcard cannot be composed with extension data or a converter.");
         Converter = converter;
         ExtensionData = extensionData;
         if (converter is not null || extensionData is not null)
@@ -451,6 +455,7 @@ public class XmlTypeInfo
         UnmappedMemberHandling = source.UnmappedMemberHandling;
         Converter = source.Converter;
         ExtensionData = source.ExtensionData;
+        Wildcards = source.Wildcards;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
@@ -498,7 +503,7 @@ public class XmlTypeInfo
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
     {
         bool validKind = derived ? info.Type.IsClass : (info.Type.IsClass || info.Type.IsInterface);
-        if (info.PolymorphicBase is not null || info.IsUnion || !validKind || info.Type.ContainsGenericParameters ||
+        if (info.PolymorphicBase is not null || info.IsUnion || info.Wildcards is not null || !validKind || info.Type.ContainsGenericParameters ||
             info.Type == typeof(object) || Scalar.IsSupported(info.Type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(info.Type) || info.CreateObjectWithArgs is not null ||
             (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && !info.Type.IsInterface && info.CreateObject is null))
@@ -975,7 +980,7 @@ internal sealed class Utf8MemberLookup
 }
 
 /// <summary>Immutable metadata associated with T; factory binding is typed, other members retain the base API.</summary>
-public sealed class XmlTypeInfo<T> : XmlTypeInfo
+public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
 {
     internal XmlTypeInfo(XmlTypeInfo source)
         : base(source)
