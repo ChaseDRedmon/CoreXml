@@ -21,7 +21,7 @@ internal sealed partial class CoreXmlSubtreeReader
             return true;
         }
         if (!PrepareRead()) return false;
-        if (await _reader.ReadAsync().ConfigureAwait(false))
+        if (await _reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
         {
             ProcessNamespaces();
             return true;
@@ -32,7 +32,7 @@ internal sealed partial class CoreXmlSubtreeReader
 
     public override async Task SkipAsync()
     {
-        if (_state == State.Initial) { await ReadAsync().ConfigureAwait(false); return; }
+        if (_state == State.Initial) { await ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None); return; }
         if (!Active) return;
         ClearPendingNamespaces();
         _curNsAttr = -1;
@@ -41,14 +41,14 @@ internal sealed partial class CoreXmlSubtreeReader
         if (_reader.Depth == _initialDepth)
         {
             if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement &&
-                await _reader.ReadAsync().ConfigureAwait(false))
+                await _reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
                 while (_reader.Depth > _initialDepth && _reader.ReadState == CoreXmlReadState.Interactive)
-                    await _reader.SkipAsync().ConfigureAwait(false);
+                    await _reader.SkipAsync().ConfigureAwait(ConfigureAwaitOptions.None);
             SetEndOfFile();
             return;
         }
         if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement) _namespaces.PopScope();
-        await _reader.SkipAsync().ConfigureAwait(false);
+        await _reader.SkipAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         ProcessNamespaces();
     }
 
@@ -62,7 +62,7 @@ internal sealed partial class CoreXmlSubtreeReader
         try
         {
             InitReadContent();
-            T result = await read(_reader).ConfigureAwait(false);
+            T result = await read(_reader).ConfigureAwait(ConfigureAwaitOptions.None);
             FinishReadContent();
             return result;
         }

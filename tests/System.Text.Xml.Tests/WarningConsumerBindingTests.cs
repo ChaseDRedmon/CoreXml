@@ -142,6 +142,10 @@ public sealed class WarningConsumerBindingTests
             (2, "destination.WriteAsync(stage.WrittenMemory.Slice(offset, count), token)",
                 "Stream.Null.WriteAsync(stage.WrittenMemory.Slice(offset, count), token)"),
             (2, "destination.FlushAsync(token)", "destination.FlushAsync(CancellationToken.None)"),
+            (0, "reader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None)",
+                "reader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext)"),
+            (2, "destination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None)",
+                "destination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)"),
             (2, "VerifyAsyncMetadataBounds(info.RootName.Name, info.RootName.Namespace);",
                 "VerifyAsyncMetadataBounds(info.RootName.Name, string.Empty);") })
         {

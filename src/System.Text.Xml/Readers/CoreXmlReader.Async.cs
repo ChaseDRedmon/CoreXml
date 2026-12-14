@@ -56,11 +56,11 @@ public abstract partial class CoreXmlReader
     private async Task<object> ReadCompoundObjectAsync(bool element)
     {
         if (!element)
-            return await ReadCompoundStringAsync(false, nameof(ReadContentAsObject)).ConfigureAwait(false);
+            return await ReadCompoundStringAsync(false, nameof(ReadContentAsObject)).ConfigureAwait(ConfigureAwaitOptions.None);
 
         CheckContentOperation();
         if (!await StartCompoundElementAsync(nameof(ReadElementContentAsObject)).ConfigureAwait(false)) return string.Empty;
-        object content = await ReadContentAsObjectAsync().ConfigureAwait(false);
+        object content = await ReadContentAsObjectAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         await FinishCompoundElementAsync().ConfigureAwait(false);
         return content;
     }
@@ -71,7 +71,7 @@ public abstract partial class CoreXmlReader
         CheckContentOperation();
         if (element && !await StartCompoundElementAsync(elementMethod).ConfigureAwait(false)) return string.Empty;
         string content = element
-            ? await ReadContentAsStringAsync().ConfigureAwait(false)
+            ? await ReadContentAsStringAsync().ConfigureAwait(ConfigureAwaitOptions.None)
             : await CollectCompoundContentAsync(contentMethod).ConfigureAwait(false);
         if (element) await FinishCompoundElementAsync().ConfigureAwait(false);
         return content;
@@ -86,7 +86,7 @@ public abstract partial class CoreXmlReader
                 // Empty elements advance first and retain raw conversion exceptions.
                 return ParseCompoundContent(string.Empty, returnType, namespaceResolver, emptyElement: true);
 
-            object contentValue = await ReadContentAsAsync(returnType, namespaceResolver).ConfigureAwait(false);
+            object contentValue = await ReadContentAsAsync(returnType, namespaceResolver).ConfigureAwait(ConfigureAwaitOptions.None);
             await FinishCompoundElementAsync().ConfigureAwait(false);
             return contentValue;
         }
@@ -136,7 +136,7 @@ public abstract partial class CoreXmlReader
     private async ValueTask<string> CollectCompoundContentAsync(string methodName)
     {
         CheckCompoundContentNode(methodName);
-        if (NodeType == CoreXmlNodeType.Attribute) return await GetValueAsync().ConfigureAwait(false);
+        if (NodeType == CoreXmlNodeType.Attribute) return await GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         string? first = null;
         StringBuilder? combined = null;
         while (true)
@@ -144,7 +144,7 @@ public abstract partial class CoreXmlReader
             CoreXmlNodeType kind = NodeType;
             if (kind is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
             {
-                string part = await GetValueAsync().ConfigureAwait(false);
+                string part = await GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);
                 if (first is null) first = part;
                 else (combined ??= new StringBuilder(first)).Append(part);
             }
@@ -193,7 +193,7 @@ public abstract partial class CoreXmlReader
     {
         ThrowIfReaderFailed();
         CheckReaderOperation();
-        bool result = await ReadAsync().ConfigureAwait(false);
+        bool result = await ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         ThrowIfReaderFailed();
         return result;
     }

@@ -208,10 +208,10 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
         {
             if (problem)
-                await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(false);
+                await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
             else
                 await SerializeToPipeUnconditionalAsync(
-                    httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(false);
+                    httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
             return;
         }
 
@@ -227,11 +227,11 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         using var output = new XmlTranscodingWriteStream(httpContext.Response.Body, target, utf16 && !explicitEndian,
             synchronous: false, token);
         if (problem)
-            await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(false);
+            await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
         else
-            await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(false);
+            await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
         await output.FinishAsync().ConfigureAwait(false);
-        await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(false);
+        await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]

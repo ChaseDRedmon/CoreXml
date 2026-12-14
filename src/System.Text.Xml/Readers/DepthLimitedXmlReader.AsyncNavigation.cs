@@ -82,7 +82,7 @@ internal sealed partial class DepthLimitedXmlReader
     }
 
     private async Task<object> ReadCompoundObjectAsync(bool element) =>
-        await ReadCompoundStringAsync(element, nameof(ReadContentAsObject), nameof(ReadElementContentAsObject)).ConfigureAwait(false);
+        await ReadCompoundStringAsync(element, nameof(ReadContentAsObject), nameof(ReadElementContentAsObject)).ConfigureAwait(ConfigureAwaitOptions.None);
 
     private async Task<string> ReadCompoundStringAsync(bool element,
         string contentMethod = nameof(ReadContentAsString), string elementMethod = nameof(ReadElementContentAsString))
@@ -228,7 +228,7 @@ internal sealed partial class DepthLimitedXmlReader
 
     public override async Task<CoreXmlNodeType> MoveToContentAsync()
     {
-        if (!_normalizeParserFailures) return await base.MoveToContentAsync().ConfigureAwait(false);
+        if (!_normalizeParserFailures) return await base.MoveToContentAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         // A content-node observation is passive, as on the synchronous route.
         if (NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.EndElement or CoreXmlNodeType.CDATA or
             CoreXmlNodeType.Text or CoreXmlNodeType.EntityReference or CoreXmlNodeType.EndEntity)

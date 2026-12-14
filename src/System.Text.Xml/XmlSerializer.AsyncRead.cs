@@ -88,7 +88,7 @@ public static partial class XmlSerializer
                     }
                     else
                     {
-                        string value = await reader.GetValueAsync().ConfigureAwait(false);
+                        string value = await reader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);
                         int length = combined?.Length ?? single?.Length ?? 0;
                         if (value.Length > options.MaxCharactersInDocument - length || value.Length > int.MaxValue - length)
                             throw Error(reader, "Scalar exceeds the character limit.");
@@ -112,7 +112,7 @@ public static partial class XmlSerializer
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int count = await reader.ReadValueChunkAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            int count = await reader.ReadValueChunkAsync(buffer, 0, buffer.Length).ConfigureAwait(ConfigureAwaitOptions.None);
             // Observe reader settlement/fault before cooperative cancellation, including cached values.
             cancellationToken.ThrowIfCancellationRequested();
             if (count == 0) return whitespace;
