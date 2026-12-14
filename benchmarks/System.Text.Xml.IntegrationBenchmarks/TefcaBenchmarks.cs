@@ -263,7 +263,7 @@ internal static class TefcaBenchmarks
         }
     }
 
-    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync()
+    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync(BenchmarkMetrics metrics)
     {
         var results = new List<E2eBenchmarkRow>();
         byte[] iti55Req = XmlSerializer.SerializeToUtf8Bytes(TefcaSyntheticFixtures.CreateIti55Request(), TefcaXmlContext.Default);
@@ -278,15 +278,15 @@ internal static class TefcaBenchmarks
             await using WebApplication app = await StartAspNetHostAsync(mode).ConfigureAwait(false);
             using HttpClient http = CreateHttpClient(app.Urls.Single());
 
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-aspnetcore", "iti55-pd", "POST", mode, 1, iti55Req.Length, 100, 500,
+            results.Add(await metrics.MeasureAsync("tefca-aspnetcore", "iti55-pd", "POST", mode, 1, iti55Req.Length, 100, 500,
                 () => SendRawPostDrainAsync(http, "tefca/iti55", iti55Req)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-aspnetcore", "iti38-50", "POST", mode, 1, iti38Req.Length, 50, 200,
+            results.Add(await metrics.MeasureAsync("tefca-aspnetcore", "iti38-50", "POST", mode, 1, iti38Req.Length, 50, 200,
                 () => SendRawPostDrainAsync(http, "tefca/iti38", iti38Req)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-aspnetcore", "iti39-30k", "POST", mode, 1, iti39Req.Length, 50, 300,
+            results.Add(await metrics.MeasureAsync("tefca-aspnetcore", "iti39-30k", "POST", mode, 1, iti39Req.Length, 50, 300,
                 () => SendRawPostDrainAsync(http, "tefca/iti39/30k", iti39Req)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-aspnetcore", "iti39-250k", "POST", mode, 1, iti39Req.Length, 30, 150,
+            results.Add(await metrics.MeasureAsync("tefca-aspnetcore", "iti39-250k", "POST", mode, 1, iti39Req.Length, 30, 150,
                 () => SendRawPostDrainAsync(http, "tefca/iti39/250k", iti39Req)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-aspnetcore", "iti80-250k", "POST", mode, 1, iti80Req.Length, 30, 150,
+            results.Add(await metrics.MeasureAsync("tefca-aspnetcore", "iti80-250k", "POST", mode, 1, iti80Req.Length, 30, 150,
                 () => SendRawPostDrainAsync(http, "tefca/iti80", iti80Req)).ConfigureAwait(false));
         }
 
@@ -305,13 +305,13 @@ internal static class TefcaBenchmarks
             byte[] s39 = BuildSoap12Envelope(TefcaNamespaces.Iti39Action, toUrl, null, Encoding.UTF8.GetString(iti39Req));
             byte[] s80 = BuildSoap12Envelope(TefcaNamespaces.Iti80Action, toUrl, BuildXdrHeader(), Encoding.UTF8.GetString(iti80Req));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-corewcf", "iti55-pd", "SOAP12", mode, 1, s55.Length, 100, 400,
+            results.Add(await metrics.MeasureAsync("tefca-corewcf", "iti55-pd", "SOAP12", mode, 1, s55.Length, 100, 400,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti55Action, s55)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-corewcf", "iti38-50", "SOAP12", mode, 1, s38.Length, 50, 200,
+            results.Add(await metrics.MeasureAsync("tefca-corewcf", "iti38-50", "SOAP12", mode, 1, s38.Length, 50, 200,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti38Action, s38)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-corewcf", "iti39-250k", "SOAP12", mode, 1, s39.Length, 30, 150,
+            results.Add(await metrics.MeasureAsync("tefca-corewcf", "iti39-250k", "SOAP12", mode, 1, s39.Length, 30, 150,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti39Action, s39)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("tefca-corewcf", "iti80-250k", "SOAP12", mode, 1, s80.Length, 30, 150,
+            results.Add(await metrics.MeasureAsync("tefca-corewcf", "iti80-250k", "SOAP12", mode, 1, s80.Length, 30, 150,
                 () => SendSoap12DrainAsync(http, path, TefcaNamespaces.Iti80Action, s80)).ConfigureAwait(false));
         }
 
