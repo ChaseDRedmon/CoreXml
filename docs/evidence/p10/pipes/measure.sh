@@ -32,7 +32,7 @@ for method in ReadAsync TransferAsync; do
 done
 sha256sum compiler/*.dll runtime/*.dll > assemblies.sha256
 export DOTNET_GCHeapHardLimit=8000000 DOTNET_PROCESSOR_COUNT=1 DOTNET_gcServer=0
-head -1 "$here/pairs.csv" > pairs.csv
+printf '%s\n' 'trial,variant,mode,runtime,path,mib,ops,xml_bytes,largest_read,wire_peak_rentals,wire_live_rentals,peak_rss_bytes,allocated_B_op,gen0,gen1,gen2,ms_op' > pairs.csv
 for trial in {1..6}; do
     order=(compiler runtime)
     if ((trial % 2 == 0)); then order=(runtime compiler); fi

@@ -51,8 +51,8 @@ root and extension. A and B have `MSG-0001` / `MSG-0002` and `QRY-0001` /
 |14|A separate responder lacks the option. NS250 ends the request without a callback.|
 
 Hosts and HTTP clients are disposed per case. Every successful test ends with
-empty queues. The [Release](data/messages-Release.txt) and [Debug](data/messages-Debug.txt)
-logs include ordered request and reply sizes, body names and SHA-256 digests.
+empty queues. The verification scripts print ordered request and reply sizes,
+body names and SHA-256 digests.
 Three binding modes on two runtimes across both builds produced 336 checked
 deferred messages and 96 synchronous controls. Message IDs and ports change
 per run. The script checks actual message correlation before reporting PASS.
@@ -72,31 +72,3 @@ for cfg in Release Debug; do
     python3 -I -B verify.py "$run/ihe" "$run/wire/$cfg"/*
 done
 ~~~
-
-## Complete two-host measurement
-
-The archived [probe](Sequence/Program.cs) exercised gateway commit `3e5d101`. It submits two queries, receives
-both acceptances, then sends B and A and receives both final acknowledgements.
-The timer includes both clients, both services, XML tree inspection, assertions
-and pending-state management. It excludes host start, file capture and fault
-injection. Process-wide allocated bytes are per discovery. The p95 is for
-the entire **pair**, including four HTTP exchanges.
-
-|Runtime|Mode|B/discovery|Discoveries/s|Pair p95 ms|Gen 0 total|
-|---|---|---:|---:|---:|---:|
-|10.0.8|Stock|388,815|618.42|3.970|70|
-|10.0.8|Reflection|453,961|383.40|5.968|81|
-|10.0.8|Generated|468,463|383.13|6.118|84|
-|11.0.1|Stock|389,065|516.25|4.489|69|
-|11.0.1|Reflection|454,376|330.54|6.841|81|
-|11.0.1|Generated|468,651|327.30|7.056|84|
-
-Medians of three fresh processes per cell, rotating order, Linux x64,
-Ryzen 9 5900X, CPUs 4–7, four advertised processors, workstation GC, tiered
-PGO, SDK 11.0.101, Release. Each process warmed for 256 pairs and measured
-512. Across all 18 processes that is 18,432 measured discoveries and 36,864
-HTTP exchanges with no Gen 1 or 2 collections. Stock had the lowest cost.
-The synchronous profile times a different client and message sequence.
-Check the samples with `python3 -I -B summary.py` or use a clean checkout
-and `bash measure.sh "$source_root" "$run/results" 4-7` followed by
-`python3 -I -B summary.py "$run/results"`.
