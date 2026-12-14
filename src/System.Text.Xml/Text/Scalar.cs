@@ -378,6 +378,24 @@ internal static class Scalar
         return false;
     }
 
+    private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
+        | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
+
+    // Only cache successes. Failed conversions still go through Parse after the end tag
+    // so a malformed closing tag takes precedence over a format or overflow error.
+    internal static object? TryParseUtf8Number(ReadOnlySpan<byte> text, Type type)
+    {
+        // Bound speculative work for very long or malformed input.
+        if (text.Length > 128) return null;
+        if (type == typeof(int) && int.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out int i))
+            return i;
+        if (type == typeof(decimal) && decimal.TryParse(text, DecimalStyle, NumberFormatInfo.InvariantInfo, out decimal d))
+            return d;
+        if (type == typeof(long) && long.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out long l))
+            return l;
+        return null;
+    }
+
     internal static object Parse(string text, Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
@@ -407,7 +425,7 @@ internal static class Scalar
         }
         if (type == typeof(float)) return ParseSingle(text);
         if (type == typeof(double)) return ParseDouble(text);
-        if (type == typeof(decimal)) return decimal.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(decimal)) return decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
         if (type == typeof(DateTime)) return ScalarCalendar.ParseDateTime(text);
         if (type == typeof(DateTimeOffset)) return ScalarCalendar.ParseDateTimeOffset(text);
         if (type == typeof(TimeSpan)) return ScalarDuration.Parse(text);
