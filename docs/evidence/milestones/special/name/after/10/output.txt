@@ -1,3 +1,0 @@
-10.0.8 nullFlavor=UNK parts=0
-reflection PASS <value nullFlavor="UNK" xmlns="urn:hl7-org:v3" />
-generated PASS <value nullFlavor="UNK" xmlns="urn:hl7-org:v3" />

@@ -1,7 +1,0 @@
-<Project>
-  <!-- The process environment selects conventional host and BenchmarkDotNet runner code.
-       This early import enables Runtime Async only in the shipping serializer for the middle control. -->
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'System.Text.Xml'">
-    <UseRuntimeAsync>true</UseRuntimeAsync>
-  </PropertyGroup>
-</Project>

@@ -1,30 +1,34 @@
 # System.Text.Xml
 
-High-performance, UTF-8-first XML 1.0 (Fourth & Fifth Edition) serialization library for .NET — designed in the spirit of `System.Text.Json`, with zero runtime dependency on `System.Xml`.
+System.Text.Xml serializes .NET objects to XML with reflection or a source-generated
+`XmlSerializerContext`. Use the synchronous serializer for in-memory documents,
+streams and pipes for incremental I/O, and the optional HTTP, MVC and CoreWCF adapters
+for services.
 
-> **Pre-release (`0.1.0-preview.1`):** Active development; not yet published to public NuGet.org. Licensed under the [MIT License](LICENSE).
+**Pre-release** · `0.1.0-preview.1` · [Build from source](docs/GETTING-STARTED.md) · [MIT](LICENSE)
 
 ## Highlights
 
-- **Zero `System.Xml` dependency** in `System.Text.Xml`, `System.Text.Xml.SourceGeneration`, and `System.Net.Http.Xml`, with zero runtime NuGet dependencies.
-- **Two-tier buffered & streaming execution architecture:**
-  - **Buffered fast paths:** Stack-only UTF-8 pull reader (`Utf8XmlReader`), SIMD escaping/decoding/Base64, direct UTF-8 `ReflectionFastWrite`/`ReflectionFastRead` with lazy JIT `DynamicMethod` delegates, and zero-allocation pooled UTF-8 buffers.
-  - **Incremental async streaming:** Resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)` (`StreamingDeserializer` + multi-segment SIMD `Utf8XmlReader`) and incremental `XmlSerializer.SerializeAsync(PipeWriter/Stream)` with backpressure.
-- **Roslyn Source Generator (`[XmlSerializable]`):** Compile-time `XmlSerializerContext` metadata, direct UTF-8 fast paths, and direct `CoreXmlWriter`/`CoreXmlReader` bridges for CoreWCF and low-latency / trimmed scenarios.
-- **XML 1.0 Fourth & Fifth Edition compliance:** Selectable `Xml10Edition.Fourth` / `Xml10Edition.Fifth`, secure defaults (`AllowDtd = false`, external DTD/entity refusal, depth and entity-expansion quotas), and strict UTF-8 / UTF-16 validation.
-- **First-class framework & HTTP integrations:**
-  - [`System.Net.Http.Xml`](src/System.Net.Http.Xml/README.md) — `XmlContent`, `HttpClientXmlExtensions`, and `HttpContentXmlExtensions` (`GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `ReadFromXmlAsync`, `GetFromXmlAsAsyncEnumerable`) with bounded contiguous fast paths.
-  - [`System.Text.Xml.AspNetCore`](src/System.Text.Xml.AspNetCore/README.md) — MVC input/output formatters over Kestrel `Request.BodyReader` / `Response.BodyWriter` (`AllowSynchronousIO = false`).
-  - [`System.Text.Xml.CoreWCF`](src/System.Text.Xml.CoreWCF/README.md) — Opt-in `[UseSystemTextXml]` SOAP 1.1 / 1.2 operation serialization for CoreWCF (`net10.0;net11.0`) with direct pooled `XmlDictionaryWriter`/`XmlDictionaryReader` bridging and `XmlDictionaryString` atom caching.
+- Map elements, attributes, namespaces, collections and polymorphic contracts with [XML annotations](docs/FEATURE-GUIDE.md).
+- Serialize UTF-8 directly to a buffer, stream or `PipeWriter`. Read XML from a span, stream or `PipeReader`.
+- Choose XML 1.0 Fourth or Fifth Edition rules. Review [tested behavior and limits](docs/CONFORMANCE.md) before relying on a particular feature.
+- Use [HTTP content extensions](src/System.Net.Http.Xml/README.md), [ASP.NET Core MVC formatters](src/System.Text.Xml.AspNetCore/README.md) or [CoreWCF SOAP operations](src/System.Text.Xml.CoreWCF/README.md).
+- Add [Zstandard compression](src/System.Text.Xml.Compression/README.md) or [XML and JSON conversion](src/System.Text.Xml.Json/README.md) as separate packages.
 
 ## Quick Start
 
-### 1. Define a contract & serialize
+### 1. Define a contract and round-trip an order
+
+[Reference the library](docs/GETTING-STARTED.md#1-reference-the-library) and put the following in `Program.cs`.
 
 ```csharp
-using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using Serializer = System.Text.Xml.XmlSerializer;
+
+var order = new Order { Id = 42, Product = "Tea & coffee" };
+string xml = Serializer.Serialize(order);
+Order? copy = Serializer.Deserialize<Order>(xml);
+byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);
 
 [XmlRoot("order", Namespace = "urn:orders")]
 public sealed class Order
@@ -35,23 +39,29 @@ public sealed class Order
     [XmlElement("product", Namespace = "urn:orders")]
     public string Product { get; set; } = string.Empty;
 }
-
-string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" });
-Order? order = Serializer.Deserialize<Order>(xml);
-byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);
 ```
 
-### 2. Source generation (`[XmlSerializable]`)
+### 2. Use source generation
+
+Reference the source generator as an analyzer and add `OrderContext.cs`.
 
 ```csharp
+using System.Text.Xml.Serialization;
+
 [XmlSerializable(typeof(Order))]
 public sealed partial class OrderContext : XmlSerializerContext;
+```
 
-string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" }, OrderContext.Default);
-Order? order = Serializer.Deserialize<Order>(xml, OrderContext.Default);
+In `Program.cs`, pass the context to the serializer.
+
+```csharp
+string xml = Serializer.Serialize(order, OrderContext.Default);
+Order? copy = Serializer.Deserialize<Order>(xml, OrderContext.Default);
 ```
 
 ### 3. Streaming with `PipeReader` / `PipeWriter`
+
+Pass the writer for the outgoing message and the reader for the incoming message. The caller owns both pipes.
 
 ```csharp
 await Serializer.SerializeAsync(pipeWriter, order, OrderContext.Default, cancellationToken);
@@ -71,6 +81,7 @@ builder.Services
 ### 5. CoreWCF SOAP
 
 ```csharp
+using CoreWCF;
 using System.Text.Xml.CoreWCF;
 
 [ServiceContract, XmlSerializerFormat]
@@ -84,7 +95,14 @@ public interface IOrderService
 
 ## Measured performance
 
-We measured **38 end-to-end XML workloads** per runtime on a Ryzen 9 5900X running Linux x64. The latest [pipeline run](docs/evidence/milestones/README.md) includes [CoreWCF reader improvements](docs/evidence/milestones/numbers/README.md), [Task await changes](docs/evidence/milestones/await/README.md) and [streaming numeric reads](docs/evidence/milestones/stream/README.md) at `42e0f4a`. Each run includes the client and the Kestrel server in one process. We tested the native XML serializer, System.Text.Xml reflection and source generation on each workload.
+On .NET 11.0.1, source generation allocated **60.33% fewer managed bytes per request**
+than native XML across 38 workloads and handled **3.10× as many requests per second**.
+It allocated less in all 38 cases. The one slower case was the ITI-38 SOAP 1.2 query,
+which was sensitive to [warmup duration](docs/PERFORMANCE.md#checking-http-warmup-sensitivity).
+
+We ran each workload with native XML, reflection and source generation on a Ryzen 9 5900X
+running Linux x64. Results include the client and Kestrel server in the same process.
+[See the method and run the benchmarks](docs/PERFORMANCE.md#reproducing-the-pipeline-comparison).
 
 | Runtime | Mode | Fewer B/request | Higher req/s | B/request vs native | Rate vs native |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -95,7 +113,7 @@ We measured **38 end-to-end XML workloads** per runtime on a Ryzen 9 5900X runni
 
 Counts compare observed medians with the matching native XML control. Ratios are geometric means with equal weight per workload. For example, 0.40× allocation means 60% fewer managed bytes per request.
 
-Source generation compared with native XML on the updated inputs, including healthcare workloads in each applicable pipeline.
+The table below groups the same source generation results by pipeline, including the healthcare cases.
 
 | Pipeline | Cases | .NET 11 B/request | .NET 11 rate | .NET 10 B/request | .NET 10 rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -106,7 +124,10 @@ Source generation compared with native XML on the updated inputs, including heal
 
 ### Changes on the same workloads
 
-Each cell shows **change in managed B/request / change in requests/s** across the 38 original workloads. Negative allocation and positive throughput changes are improvements. All revisions in this table use the original benchmark inputs. The last four columns cover the combined milestone work (#655), CoreWCF updates (#656 and #657), Task awaits (#659) and streaming reads (#663).
+Each cell shows **change in managed B/request / change in requests/s** between successive
+builds on the original 38 inputs. Lower bytes and higher rates are improvements. The
+combined build includes the first 47 PRs, followed by the CoreWCF reader, Task await
+and streaming number changes.
 
 | Runtime | Mode | Before #584 → #587 | #587 → P7/P12 | P7/P12 → combined | Combined → SOAP updates | SOAP updates → Task awaits | Task awaits → Streaming reads |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -117,13 +138,17 @@ Each cell shows **change in managed B/request / change in requests/s** across th
 
 With source generation on the original 38 inputs, the .NET 10 comparison with the previous README (P9) was **-23.81% managed bytes and +18.01% requests/s**. Native XML moved -0.20% and +3.41% respectively. P9 is one historical run. The newer numbers use medians of three runs. There is no matching .NET 11 run for P9.
 
-On .NET 11 with source generation, the final reader changed managed bytes/request and requests/s by **-19.66% / +5.29%** compared with the version before #584. Against #587 the changes were **-2.53% / +1.00%**. Against the P7/P12 result they were **-2.04% / -3.58%**. The [workload breakdown](docs/evidence/milestones/README.md#how-much-changed-on-the-same-requests) shows which requests got faster and which ones saved memory.
-
-[Compare individual workloads from P9 onward](docs/evidence/milestones/pipelines/history.md) or [inspect the original P7/P12 results](docs/evidence/p7-p12/README.md). These sequential runs include host variation. [We also alternated which build ran first](docs/evidence/milestones/stream/README.md#reversing-the-launch-order) when comparing P7/P12 with the latest build.
+Compared with the build before #584, generated .NET 11 requests used **19.66% fewer bytes**
+and throughput rose **5.29%**. Relative to #587 the changes were **−2.53% / +1.00%**.
+Relative to P7/P12, allocation fell **2.04%** and throughput fell **3.58%**.
+[See baseline comparisons and workload counts](docs/PERFORMANCE.md#changes-on-the-original-requests).
 
 ### Serializer microbenchmarks
 
-Each cell shows **mean ns/op / allocated B/op** for a 69-byte XML document with BenchmarkDotNet `DefaultJob` on the latest tree `4f4c54afa4ed`. For #659, the [async study](docs/evidence/milestones/await/README.md) still shows enough variation after 96 warmups to leave strict parity unresolved. [See results by revision](docs/evidence/milestones/micro/flat.md) and [the full suite](docs/evidence/milestones/micro/README.md).
+Cells show **mean ns/op / allocated B/op** for a 69-byte document, using
+[BenchmarkDotNet `DefaultJob`](benchmarks/System.Text.Xml.Benchmarks/README.md)
+on the same serializer revision as the pipeline results. These operations isolate
+the serializer from HTTP and SOAP transport costs.
 
 | Runtime | Operation | Native | Reflection | Source generation |
 | --- | --- | ---: | ---: | ---: |
@@ -140,9 +165,9 @@ Each cell shows **mean ns/op / allocated B/op** for a 69-byte XML document with 
 
 Each cell shows **requests/s / managed B per request** for the updated fixtures, using the median of three runs per metric. The label after × gives client concurrency. SOAP uses SOAP 1.1. SOAP12 uses SOAP 1.2 and WS-Addressing. FHIR `sync-50` includes client deserialization. All healthcare data are synthetic.
 
-The main tables keep the original warmup counts. See the [two-second warmup comparison](docs/evidence/milestones/warmup/README.md) for all 38 workloads and the [ITI-38 SOAP traces](docs/evidence/milestones/stream/iti38/README.md) for an example where optimized code loaded during measurement.
-
-[Latency, GC and peak RSS](docs/evidence/milestones/stream/http/latency.md) · [Payload sizes and fixture changes](docs/evidence/milestones/pipelines/sizes.md) · [Trial data](docs/evidence/milestones/stream/http/trials.csv) · [Before the SOAP updates](docs/evidence/milestones/pipelines/latency.md)
+These runs use the original warmup counts. The healthcare inputs here include
+[fixture changes](docs/PERFORMANCE.md#changes-on-the-original-requests), so use the
+matched comparisons above to evaluate performance over time.
 
 #### .NET 11.0.1
 
@@ -241,42 +266,39 @@ The main tables keep the original warmup counts. See the [two-second warmup comp
 
 </details>
 
-On .NET 11.0.1 the 1 MiB CoreWCF order still allocated 9.52 MiB per round trip with source generation and 9.62 MiB with native XML. The same case used 130.1 MiB peak RSS with source generation and 133.5 MiB with native serialization. These are process peaks from dedicated runs. [Estimate allocation traffic at your request rate](docs/evidence/milestones/method.md#compare-workloads-offline) in the offline comparison. In the TEFCA `iti39-250k` case, source generation delivered 1,490.27 MiB/s over MVC and 726.01 MiB/s over CoreWCF SOAP 1.2. The rates include request and response bytes.
+On .NET 11.0.1, sending the 1 MiB order through CoreWCF still allocated 9.52 MiB
+per round trip with source generation and 9.62 MiB with native XML. In a separate
+[transport experiment](docs/PERFORMANCE.md#corewcf-transport-buffers), a larger
+server pool cut allocation by 44.97% on that order. The tradeoff depends on message
+size and available memory. The library keeps the existing defaults.
 
-In a separate [CoreWCF buffer pool experiment](docs/evidence/milestones/warmup/soap/README.md), changing the server pool limit from 512 KiB to 8 MiB cut generated .NET 11 allocation on the 1 MiB SOAP order by 44.97%. Smaller orders saw less benefit. Check post-GC memory as well as bytes per request before changing a service.
-
-The [seven-encoding study](docs/evidence/milestones/special/encodings.md) covers UTF-8, UTF-16, Latin-1, Windows-1252 and US-ASCII. The [healthcare and streaming studies](docs/evidence/milestones/special/README.md) cover ITI-55, SOAP attachments, FHIR conversion and compression. The [deferred callback check](docs/evidence/milestones/special/name/README.md) includes a later correction to the synthetic name model. The library source stayed unchanged.
-
-[Measurement method](docs/evidence/milestones/method.md) · [Performance history](docs/PERFORMANCE.md)
+[HTTP encoding costs](docs/PERFORMANCE.md#http-encoding-costs) · [Directory compression](docs/PERFORMANCE.md#directory-compression-over-kestrel) · [FHIR conversion](docs/PERFORMANCE.md#fhir-r4-directory-conversion-over-kestrel)
 
 ## Capabilities at a Glance
 
-| Area | Status |
-| --- | --- |
-| String, UTF-8 span/`byte[]`, `Stream`, and `PipeReader`/`PipeWriter` serialization & deserialization | Implemented |
-| Primitives & BCL scalars (`Int128`/`UInt128`, `Half`, `Version`, `DateOnly`/`TimeOnly`, `DateTimeOffset`, `TimeSpan`, `Guid`, Base64 `byte[]`/`Memory<byte>`) | Implemented |
-| Attributes, namespaces, text-only contracts, custom `XmlConverter<T>`, `WriteIndented` layout, frozen options | Implemented |
-| Arrays, lists, linked lists, sets, queues, stacks, concurrent collections, string-key dictionaries | Implemented |
-| Roslyn Source Generator (`[XmlSerializable]`, `XmlSerializerContext`) with direct UTF-8 fast paths & NativeAOT compatibility (`IsAotCompatible`) | Implemented |
-| Owned XML 1.0 Fourth & Fifth Edition reader/writer + UTF-8 token APIs (`Utf8XmlReader`, `Utf8XmlWriter`) | Implemented |
-| HTTP client extensions (`System.Net.Http.Xml`), ASP.NET Core MVC formatters (`System.Text.Xml.AspNetCore`) & CoreWCF SOAP adapter (`System.Text.Xml.CoreWCF`) | Implemented (preview) |
-| `XmlDocument`/`XmlNode` DOM (`#519`), nested polymorphism & `ReferenceHandler.Preserve` (`#520`), XML 1.1 (`#304`), custom encodings (`#250`), Exc-C14N (`#305`), `.NET 11` P7 (`#130`–`#138`) | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
+The [feature map](docs/FEATURES.md) lists the supported contracts and limitations.
+The [token APIs](docs/UTF8-TOKENS.md) and synthetic healthcare exchanges have their
+own test coverage. [Conformance results](docs/CONFORMANCE.md) and
+[deployment checks](docs/ENGINEERING.md) are specific to the workloads exercised.
 
 ## Packages
 
-| Package | Target(s) | Purpose |
+| Package | Targets | Purpose |
 | --- | --- | --- |
-| `System.Text.Xml` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | Core serializer, owned XML 1.0 4e/5e reader/writer, UTF-8 token APIs |
-| `System.Text.Xml.SourceGeneration` | `net10.0` (Roslyn Analyzer, `.NET 10` & `.NET 11` SDKs) | Compile-time `[XmlSerializable]` source generator |
-| `System.Net.Http.Xml` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | `XmlContent` and `HttpClient`/`HttpContent` XML extension methods |
-| `System.Text.Xml.AspNetCore` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | ASP.NET Core MVC `PipeReader`/`PipeWriter` input & output formatters |
-| `System.Text.Xml.CoreWCF` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | Opt-in `[UseSystemTextXml]` CoreWCF SOAP operation formatter |
+| [System.Text.Xml](docs/GETTING-STARTED.md) | `net10.0`, `net11.0` | Synchronous and asynchronous XML serialization |
+| [System.Text.Xml.SourceGeneration](docs/GETTING-STARTED.md#5-source-generation-optional) | `net10.0` analyzer | Generate serializer metadata and code at build time |
+| [System.Net.Http.Xml](src/System.Net.Http.Xml/README.md) | `net10.0`, `net11.0` | XML content and HTTP client extensions |
+| [System.Text.Xml.AspNetCore](src/System.Text.Xml.AspNetCore/README.md) | `net10.0`, `net11.0` | MVC input and output formatters |
+| [System.Text.Xml.CoreWCF](src/System.Text.Xml.CoreWCF/README.md) | `net10.0`, `net11.0` | Opt-in SOAP 1.1 and 1.2 operation formatter |
+| [System.Text.Xml.Compression](src/System.Text.Xml.Compression/README.md) | `net11.0` | Zstandard pipe adapters and compressed entry frames |
+| [System.Text.Xml.Json](src/System.Text.Xml.Json/README.md) | `net10.0` | Bounded XML and JSON conversion |
+| [System.Text.Xml.Json.AspNetCore](src/System.Text.Xml.Json.AspNetCore/README.md) | `net10.0` | HTTP bridge for FHIR R4 directory messages |
 
 ## Documentation
 
 - [Getting Started](docs/GETTING-STARTED.md) — contracts, options, and source generation walkthrough
 - [Feature Guide](docs/FEATURE-GUIDE.md) — collections, namespaces, null/nil handling, layout, and scalars
-- [Feature Map](docs/FEATURES.md) — `System.Text.Json` → `System.Text.Xml` capability and parity matrix
+- [Feature Map](docs/FEATURES.md) — `System.Text.Json` → `System.Text.Xml` contract support and limitations
 - [UTF-8 Token APIs](docs/UTF8-TOKENS.md) — low-level `Utf8XmlWriter` and `Utf8XmlReader`
 - [Performance](docs/PERFORMANCE.md) — BenchmarkDotNet and E2E ASP.NET Core / CoreWCF baselines
 - [Conformance](docs/CONFORMANCE.md) — XML 1.0 Fourth & Fifth Edition conformance and W3C corpus policy
@@ -287,11 +309,11 @@ The [seven-encoding study](docs/evidence/milestones/special/encodings.md) covers
 `global.json` pins SDK `11.0.101` for `System.Text.Xml.slnx` (building and testing both `net10.0` and `net11.0`):
 
 ```sh
-dotnet build System.Text.Xml.slnx -c Release
 dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter "Category!=Corpus"
+dotnet build System.Text.Xml.slnx -c Release
 ```
 
 For full W3C 20130923 corpus testing locally (or CoreWCF `net10.0;net11.0` testing), see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,6 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-<PropertyGroup><OutputType>Exe</OutputType><TargetFrameworks>net10.0;net11.0</TargetFrameworks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
-<ItemGroup>
-<Reference Include="System.Text.Xml" HintPath="$(Components)/release_$(TargetFramework)/System.Text.Xml.dll"/>
-<Reference Include="System.Text.Xml.AspNetCore" HintPath="$(Components)/release_$(TargetFramework)/System.Text.Xml.AspNetCore.dll"/>
-</ItemGroup></Project>

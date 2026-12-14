@@ -1,33 +1,115 @@
 # Performance probes
 
-## Milestone comparison through the streaming reader
+## Changes on the original requests
 
-[Results and workload definitions](evidence/milestones/README.md) · [All revisions](evidence/milestones/pipelines/history.md) · [Latency and GC](evidence/milestones/stream/http/latency.md) · [Serializer jobs](evidence/milestones/micro/README.md) · [Reproduction](evidence/milestones/method.md)
+[The README](../README.md#measured-performance) compares native XML, reflection
+and source generation on the updated inputs. For the historical comparison here,
+we held the **original** 38 requests fixed. The FHIR search entries and some
+SOAP envelopes changed during integration. Comparing the two sets directly
+would mix the cost of a different message with the cost of the code.
 
-On the same 38 workloads used below, the final generated .NET 11 pipeline at `42e0f4a` allocated 19.66% fewer bytes per request than the version before #584. Throughput rose 5.29%. Against the P7/P12 candidate, allocations fell 2.04% and throughput fell 3.58%. These are geometric means of per-workload ratios. See [the alternating-order comparison](evidence/milestones/stream/README.md#reversing-the-launch-order) for variation between runs.
+Each row compares the same generated serializer through [#664](https://github.com/ChaseDRedmon/System.Text.Xml/pull/664)
+with an earlier build. We took the median of three runs per workload, then
+the geometric mean of the 38 ratios. The previous README had one P9 run on
+.NET 10. We retained it as a historical reference. The native P9 control also
+moved by −0.20% in allocation and +3.41% in rate.
 
-The [warmup study](evidence/milestones/warmup/README.md) shows the sensitivity of all 38 workloads to a minimum warmup of two seconds. The [SOAP diagnostics](evidence/milestones/stream/iti38/README.md) examine runtime code loads during measurement. The [CoreWCF allocation traces and buffer pool comparison](evidence/milestones/warmup/soap/README.md) include the managed memory cost of changing server settings. Use the instructions below to run both warmup policies locally.
+| Runtime | Reference | Change in managed B/request | Change in requests/s | Fewer bytes | Faster |
+| --- | --- | ---: | ---: | ---: | ---: |
+| .NET 11.0.1 | Before #584 | −19.66% | +5.29% | 32/38 | 23/38 |
+| .NET 11.0.1 | Through #587 | −2.53% | +1.00% | 30/38 | 19/38 |
+| .NET 11.0.1 | After P7/P12 | −2.04% | −3.58% | 31/38 | 11/38 |
+| .NET 10.0.8 | Previous README (P9) | −23.81% | +18.01% | 31/38 | 27/38 |
+| .NET 10.0.8 | Before #584 | −18.29% | +7.07% | 30/38 | 28/38 |
+| .NET 10.0.8 | Through #587 | −0.84% | +2.40% | 26/38 | 22/38 |
+| .NET 10.0.8 | After P7/P12 | −0.88% | +0.35% | 30/38 | 19/38 |
 
-The latest [project tables](../README.md#measured-performance) use updated healthcare fixtures. The [payload comparison](evidence/milestones/pipelines/sizes.md) identifies changed inputs. The [offline tool](evidence/milestones/method.md#compare-workloads-offline) filters by protocol and runtime, compares bytes and latency, and estimates allocation traffic for an assumed request rate. Use the [FHIR graph study](evidence/milestones/directory-read/README.md) to distinguish retained results from temporary allocation.
+On .NET 11, allocation fell in 31 cases relative to P7/P12 while throughput
+fell in 27. These sequential measurements include host variation. We also
+reversed the order across four rounds on each runtime as a separate check.
 
-[Encoding measurements](evidence/milestones/special/encodings.md) compare seven charsets. [Healthcare and streaming measurements](evidence/milestones/special/README.md) separate the cost of the deferred discovery client from the selected CoreWCF formatter, compare text and MTOM, and cover FHIR conversion and Zstandard responses.
+One saving came from parsing complete UTF-8 numeric elements directly. On
+.NET 11, the generated MVC POST of a 7,500-line order fell from 2,491,875
+to 2,073,478 B/request. The ten-line order showed no comparable saving.
+When sizing a container, multiply each workload's allocated bytes by its
+request rate to estimate allocation traffic. Check the live heap, process
+peak, GC counts and tail latency separately. A 5,000-entry FHIR POST still
+allocated 39,173,692 B/request, much of it for the returned object graph.
 
-## P7 and P12 measurements on .NET 10.0.8 and 11.0.1
+## P7 and P12 on the original HTTP workloads
 
-[Full results and scope](evidence/p7-p12/README.md) · [Per-workload comparison](evidence/p7-p12/pipelines.md) · [Latency and GC](evidence/p7-p12/latency.md) · [Reproduction commands](evidence/p7-p12/method.md)
+[The first nine changes](https://github.com/ChaseDRedmon/System.Text.Xml/pull/601) ended at tree `93d1f06bb862`.
+We ran 38 loopback workloads on Linux x64, including ASP.NET Core MVC, CoreWCF SOAP 1.1
+and 1.2, and an HTTP client. Each figure compares source generation with the same
+mode and requests at the earlier revision. We used three runs per workload and
+the geometric mean of the 38 ratios of medians. Rates include both ends of the
+connection. Small differences can reflect host variation.
 
-The fresh measurements cover the product before #584, the merged #587 baseline and the [combined P7/P12 candidate](evidence/p7-p12/revisions.md). We ran the 38 loopback workloads on both runtimes with native, reflection and generated modes. This includes ASP.NET Core MVC, CoreWCF SOAP 1.1, SOAP 1.2 with WS-Addressing, TEFCA, Carequality, Sequoia FHIR and the HTTP client. The [pipeline data](evidence/p7-p12/e2e-medians.csv) include three repetitions per mode, workload, revision and runtime. Historical P9 rows contain one run.
+| Runtime | Comparison | Managed bytes/request | Requests/s |
+| --- | --- | ---: | ---: |
+| .NET 11.0.1 | Before #584 → through #587 | −17.58% | +4.24% |
+| .NET 11.0.1 | Through #587 → P7/P12 | −0.50% | +4.75% |
+| .NET 10.0.8 | Before #584 → through #587 | −17.60% | +4.56% |
+| .NET 10.0.8 | Through #587 → P7/P12 | +0.04% | +2.05% |
 
-| Allocation measure | Earlier baseline | Through #587 | P7/P12 candidate |
-|---|---:|---:|---:|
-| .NET 11.0.1 generated pipeline, geometric mean relative to the pre-#584 product | 100% | 82.42% | 82.01% |
-| .NET 11.0.1 reflection pipeline, same comparison | 100% | 82.11% | 82.24% |
-| .NET 11.0.1 UTF-8 HTTP read, 500 directory entries, one advertised CPU | — | 9,254,512 B | 2,287,448 B |
-| .NET 11.0.1 Windows-1252 HTTP read, same setup | — | 11,840,262 B | 2,287,624 B |
+The biggest savings appeared in a separate HTTP client test with one advertised CPU.
+On .NET 11, reading a 500-entry directory with a known content length went from
+9,254,512 to 2,287,448 B/op for UTF-8 and from 11,840,262 to 2,287,624 B/op for
+Windows-1252. Pool reuse varies with CPU count. With 24 advertised CPUs the
+isolated [collection buffer change](https://github.com/ChaseDRedmon/System.Text.Xml/pull/593)
+added 5,128 B/op to the UTF-8 read.
 
-The current [steady-state suite](evidence/p7-p12/pre-to-post.csv) has 367 paired .NET 10 cases and uses a longer warmup. For the historical comparison we also ran [16 unchanged DefaultJob cases](evidence/p7-p12/default-comparison.csv). Timing flags, early failure behavior and allocations that still grow with document size are described in the [results](evidence/p7-p12/README.md). These measurements use local source builds. The verified tree and the list of proposed changes are part of the evidence.
+## Reproducing the pipeline comparison
+
+Run from the repository root with the pinned SDK and both runtimes installed.
+The reference host used SDK 11.0.101, Linux x64, a Ryzen 9 5900X, and the .NET
+and ASP.NET Core runtimes at 10.0.8 and 11.0.1. The main comparison used the
+serializer from `42e0f4a`. Later changes added a warmup option and corrected a
+synthetic deferred callback. The serializer source stayed the same.
+
+```bash
+set -eu
+bench=benchmarks/System.Text.Xml.IntegrationBenchmarks
+mkdir -p artifacts
+out=$(mktemp -d artifacts/xml-pipelines.XXXXXX)
+commit=$(git rev-parse HEAD)
+export DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_ReadyToRun=1
+export DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0
+for tfm in net10.0 net11.0; do
+    use11=false
+    if [ "$tfm" = net11.0 ]; then use11=true; fi
+    dotnet build "$bench" -c Release -p:EnableNet11Benchmarks="$use11"
+    app="$bench/bin/Release/$tfm/System.Text.Xml.IntegrationBenchmarks.dll"
+    dotnet "$app" --e2e-verify
+    for trial in 1 2 3; do
+        for suite in healthcare aspnetcore corewcf; do
+            dotnet "$app" --run-all --suite "$suite" --commit "$commit" \
+                --csv "$out/$tfm-$trial-$suite.csv"
+        done
+    done
+done
+```
+
+Each trial runs three fresh processes for 114 rows in total. Group by commit,
+runtime, suite, workload, operation, mode, concurrency and warmup policy before
+taking medians. Check request counts and wire sizes within each group.
+Write generated reports to `artifacts/` or an external
+directory. Git ignores that directory and BenchmarkDotNet's output.
+
+For the serializer in isolation, use the [BenchmarkDotNet guide](../benchmarks/System.Text.Xml.Benchmarks/README.md#running-on-net-11).
+Ten full sweeps produced 3,690 observations, with a further 160 calibrated
+observations. The last sweep covered 372 cases per runtime. The
+[Task await comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/662)
+preserved .NET 11 runtime async lowering. Even after 96 warmups, variation
+limited the timing comparison. Strict parity remains open in [#659](https://github.com/ChaseDRedmon/System.Text.Xml/issues/659).
 
 ## Checking HTTP warmup sensitivity
+
+For the .NET 11 generated ITI-38 query, using a two-second minimum raised the
+median from 898 to 2,412 requests/s. Allocations moved from 21,368.5 to
+21,349.5 B/request. Across 38 workloads the geometric means rose 24.82% in
+rate and 0.51% in bytes. Both measurements used the same code. The main
+tables retain the historical request counts.
 
 The ASP.NET Core, CoreWCF and healthcare loopback benchmarks normally warm
 up each row with a fixed number of requests. For a second run, use
@@ -38,10 +120,12 @@ the same SOAP operations in two fresh processes.
 
 ```bash
 bench=benchmarks/System.Text.Xml.IntegrationBenchmarks
+mkdir -p artifacts
+out=$(mktemp -d artifacts/http-warmup.XXXXXX)
 dotnet build "$bench" -c Release -p:EnableNet11Benchmarks=true
 app=$bench/bin/Release/net11.0/System.Text.Xml.IntegrationBenchmarks.dll
-dotnet "$app" --run-all --suite corewcf --csv corewcf-default.csv
-dotnet "$app" --run-all --suite corewcf --min-warmup-ms 2000 --csv corewcf-extended.csv
+dotnet "$app" --run-all --suite corewcf --csv "$out/corewcf-default.csv"
+dotnet "$app" --run-all --suite corewcf --min-warmup-ms 2000 --csv "$out/corewcf-extended.csv"
 ```
 
 Use fresh CSV paths. Run the two settings in both orders. For .NET 10,
@@ -65,6 +149,61 @@ After a Release build, run `python3 -I -B "$bench/verify_cli.py" --framework net
 to check argument handling, the original CSV, both warmup minima and
 concurrency one and four. Use `--framework net10.0` for the .NET 10 build.
 
+## CoreWCF transport buffers
+
+Longer warmup increased the generated 256-line SOAP order by 70,088 B/request
+on .NET 11. Native XML showed the same pattern. Across 24 tracing windows the
+large allocation samples were 65,560-byte arrays in the CoreWCF HTTP input
+and output paths. [The investigation](https://github.com/ChaseDRedmon/System.Text.Xml/issues/667)
+covers the sample stacks and comparison controls.
+
+For a test server, make a copy of the existing `BasicHttpBinding` before
+adding the endpoint. First compare the copy with the original at 512 KiB.
+Then change only the transport pool on the copy. Keep security settings,
+message limits and reader quotas fixed.
+
+```csharp
+var trial = new CoreWCF.Channels.CustomBinding(basic);
+var transport = trial.Elements.Find<CoreWCF.Channels.HttpTransportBindingElement>()
+    ?? throw new InvalidOperationException("Expected an HTTP transport.");
+transport.MaxBufferPoolSize = 2 * 1024 * 1024;
+```
+
+At 256 lines, raising the pool from 512 KiB to 2 MiB cut generated .NET 11
+allocation by **24.43%**, with nearly identical throughput. The process-wide
+managed heap after warmup rose **3.95 MiB**. At 1 MiB per order, the 2 MiB
+limit gave little benefit, while 8 MiB cut allocation by **44.97%**. The
+traces covered the 256-line case only. A ten-line order showed little benefit.
+Repeat with your payload mix and concurrency under the container limit.
+Inspect retained memory, GC and p95/p99 latency before changing a service.
+
+## HTTP encoding costs
+
+The in-memory [read](https://github.com/ChaseDRedmon/System.Text.Xml/pull/654)
+and [write](https://github.com/ChaseDRedmon/System.Text.Xml/pull/638) probes
+isolate separate operations. The .NET 11 read column measures the decoder
+alone on a 1 MiB chunked response. The write column measures a generated
+500-entry directory sent asynchronously. We compared `fc8ac49` with the reader
+at `2700259` and the writer at `b070f45`.
+
+| Encoding | Decoder B/op | Writer B/op before → after |
+| --- | ---: | ---: |
+| UTF-8 | 40 | 424 → 400 |
+| UTF-16 | 216 | 1,724,362 → 1,016 |
+| UTF-16LE | 216 | 1,724,964 → 984 |
+| UTF-16BE | 216 | 1,724,170 → 984 |
+| Latin-1 | 208 | 1,724,344 → 1,000 |
+| Windows-1252 | 216 | 1,724,320 → 824 |
+| US-ASCII | 152 | 1,724,456 → 1,000 |
+
+Generic UTF-16 adds a two-byte BOM. Explicit byte orders omit it. Decoding
+is only part of a full read. A Windows-1252 read including the result graph
+allocated 2,159,424 B/op and took longer on the new reader. In a separate
+enumeration test with a different input, time to the first scalar fell from
+1,679.7 to 24.6 µs. See [charset selection and failure behavior](../src/System.Net.Http.Xml/README.md)
+before enabling legacy inputs. Production encoding frequency requires
+separate traffic data.
+
 ## Interpreting FHIR client results
 
 The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.
@@ -73,34 +212,20 @@ The retained P8 and P9 `sync-50` CSVs used a separately serialized fixture lengt
 
 Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.py` after a Release build of the integration benchmark project to check suite selection and invalid arguments. Add `--check-fhir-csv` to exercise the timed FHIR reporter locally. This check validates field availability and distinct response sizes without setting a latency threshold.
 
-## P10 directory compression over Kestrel (#533)
+## Directory compression over Kestrel
 
-For a 50,000-entry synthetic FHIR directory (86,524,865 XML bytes), reusing standalone compressed frames saved **88% of managed allocation per GET**, cut median peak RSS by 48%, used 86% less process CPU time per request and served 6.1 times as many requests per second as live generated serialization. The client drained response bytes on loopback. The streamed compressor sent the smallest body (1,353,878 bytes), so a constrained link could favor streaming. The server-side decode fallback used more CPU and allocations than live serialization at this size.
+For a synthetic 50,000-entry directory, precompressing each entry reduced allocation
+from 487,618 to 57,188 B/GET. Throughput rose from 9.99 to 60.87 GET/s. Streaming
+the entire document through Zstandard produced the smallest response (1,353,878 bytes)
+but took more CPU per request than live serialization. Reusing frames helps when
+entries change infrequently. Dictionary modes require compatible peers.
 
-Medians of three independent processes per row, .NET 11.0.1 Release, workstation GC, four logical CPUs, one concurrent GET, revision `5bd3658`. Process metrics include client and server, and peak includes setup. Collection totals span the three timed windows. Counts and totals depend on the number of responses in those windows.
-
-| Entries | Mode | B/GET | GET/s | CPU ms/GET | Peak MiB | Logical MiB/s | Wire MiB/s | XML/wire | Gen0/1/2 |
-|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 500 | live | 11,660 | 389.87 | 6.477 | 100.2 | 320.44 | 320.44 | 1.00 | 0/0/0 |
-| 500 | stream | 9,640 | 433.93 | 5.737 | 111.6 | 356.66 | 6.77 | 52.69 | 0/0/0 |
-| 500 | frames | 6,659 | 3,106.39 | 0.720 | 98.3 | 2,553.21 | 1,028.81 | 2.48 | 6/0/0 |
-| 500 | dcz | 5,545 | 6,758.26 | 0.307 | 107.8 | 5,554.75 | 378.07 | 14.69 | 12/0/0 |
-| 500 | trained | 5,140 | 6,601.98 | 0.306 | 113.9 | 5,426.30 | 345.76 | 15.69 | 12/0/0 |
-| 500 | identity | 12,978 | 464.28 | 4.335 | 94.3 | 381.60 | 381.60 | 1.00 | 0/0/0 |
-| 5,000 | live | 60,439 | 67.43 | 42.124 | 112.8 | 555.03 | 555.03 | 1.00 | 0/0/0 |
-| 5,000 | stream | 58,485 | 51.83 | 51.098 | 129.7 | 426.64 | 7.05 | 60.55 | 0/0/0 |
-| 5,000 | frames | 13,418 | 513.62 | 5.012 | 101.7 | 4,227.77 | 1,699.78 | 2.49 | 0/0/0 |
-| 5,000 | dcz | 9,180 | 1,698.96 | 1.372 | 106.6 | 13,984.71 | 956.74 | 14.62 | 3/0/0 |
-| 5,000 | trained | 8,296 | 1,761.34 | 1.271 | 114.1 | 14,498.10 | 932.46 | 15.55 | 3/0/0 |
-| 5,000 | identity | 58,145 | 50.32 | 42.792 | 94.7 | 414.17 | 414.17 | 1.00 | 0/0/0 |
-| 50,000 | live | 487,618 | 9.99 | 317.341 | 247.8 | 824.25 | 824.25 | 1.00 | 0/0/0 |
-| 50,000 | stream | 478,260 | 8.43 | 363.020 | 262.4 | 695.63 | 10.88 | 63.91 | 0/0/0 |
-| 50,000 | frames | 57,188 | 60.87 | 45.598 | 129.8 | 5,022.39 | 2,013.11 | 2.49 | 0/0/0 |
-| 50,000 | dcz | 24,283 | 260.79 | 10.451 | 115.6 | 21,519.35 | 1,294.44 | 16.62 | 0/0/0 |
-| 50,000 | trained | 24,381 | 250.47 | 10.704 | 121.1 | 20,668.16 | 1,210.51 | 17.07 | 0/0/0 |
-| 50,000 | identity | 1,140,099 | 5.06 | 392.053 | 135.9 | 417.46 | 417.46 | 1.00 | 0/0/0 |
-
-The raw HTTP dictionary (`dcz`) and privately prearranged trained dictionary (`trained`) both require a prepared peer. The `identity` path reconstructs uncompressed bytes from the snapshot. Snapshot construction and network delivery of a dictionary are outside the timing window. The [reproduction guide](evidence/p10/directory/README.md) covers verification, wire digests, the [selected 135,011 requests](evidence/p10-directory.csv) and three alternative builds including the higher-allocation outcomes.
+[The P10 comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/625) used
+the original directory fixture on .NET 11.0.1. Figures are medians of three Release
+processes with four logical CPUs and one concurrent GET. Allocation includes the
+loopback client and server. Snapshot construction and dictionary distribution were
+outside the timing window. Use `--e2e-verify --suite zstd` on the .NET 11 integration
+benchmark host to check exact decompressed bytes and negotiation before timing.
 
 ## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
 
@@ -130,20 +255,24 @@ The raw HTTP dictionary (`dcz`) and privately prearranged trained dictionary (`t
 | `DeserializeAsync(ReadOnlySequenceStream, SG)` (`56 KiB`, 14 segs) | — | `1,194.58 µs` / `201,384 B` *(`ToArray`)* | `1,868.48 µs` / **`149,496 B`** | **`-51,888 B (-25.8%)`** (no flattening) |
 | `DeserializeAsync(StringStream(UTF8), SG)` (`56 KiB`) | — | `234.59 µs` / `201,384 B` *(`GetBytes`)* | `1,847.65 µs` / **`149,704 B`** | **`-51,680 B (-25.7%)`** *(use `Deserialize(string)` when not stream-bound)* |
 
-## P11 FHIR R4 directory conversion over Kestrel (#535)
+## FHIR R4 directory conversion over Kestrel
 
-[The compatibility run](evidence/p11/fhir/directory/README.md) measures both the original fixtures and the expanded search results from [#647](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647). On the corrected 500-entry XML input the bridge used 73,310 B/request against 4,515,690 for the object pipeline. In reverse it used 53,039 against 4,779,670. The table below preserves the earlier workload.
+The [ASP.NET Core bridge](../src/System.Text.Xml.Json.AspNetCore/README.md)
+converts the supported profile directly between request and response pipes.
+The comparison route materializes the same Bundle. On the original 500-entry
+fixture, direct XML → JSON reduced managed allocation from 2,651,906 to
+55,015 B/request. JSON → XML fell from 2,766,843 to 27,993 B/request,
+though p95 latency increased from 7.967 to 8.952 ms.
 
-The [ASP.NET Core directory bridge](../src/System.Text.Xml.Json.AspNetCore) streams the supported XML and JSON profile through request and response pipes. The comparison route materializes the same synthetic Bundle with System.Text.Xml and System.Text.Json. On .NET 10.0.8 Release at `a2e797a`, one HTTP/2 request at a time, the direct route allocated **91–99% fewer managed bytes** across the four workloads. These are process-wide medians including the client.
+[The P11 measurements](https://github.com/ChaseDRedmon/System.Text.Xml/pull/629)
+used .NET 10.0.8 Release, one HTTP/2 request at a time and nine windows in
+three processes. Medians include the client. Run `--fhir-transcode --verify`
+on the integration benchmark host before measuring.
 
-| Entries | Input → output | B/request, objects → direct | Requests/s, objects → direct | p95 ms, objects → direct |
-|---:|---|---:|---:|---:|
-|50|XML → JSON|277,195 → 23,953|940.08 → 1,236.49|1.276 → 0.979|
-|50|JSON → XML|284,856 → 11,915|1,496.45 → 1,665.85|0.856 → 0.694|
-|500|XML → JSON|2,651,906 → 55,015|104.49 → 144.76|11.668 → 7.503|
-|500|JSON → XML|2,766,843 → 27,993|171.09 → 181.81|7.967 → 8.952|
-
-The direct path had higher p95 latency for 500-entry JSON input. JSON responses matched exactly. Direct XML responses were about 1.8% smaller with equivalent structure. Short warmups understated early throughput, particularly on the 50-entry tests. The table uses nine longer windows per route from three fresh processes. See [wire checks, GC counts, allocation profiles, earlier runs and reproduction commands](evidence/p11/fhir/README.md). The [general transcoder benchmarks](evidence/p11/transcode/README.md) measure a separate in-memory workload.
+After [the search results changed](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647),
+the same 500-entry comparison used 4,515,690 B/request for objects and 73,310
+for direct XML → JSON. JSON → XML used 4,779,670 and 53,039 B/request respectively.
+Compare within each fixture because the new messages contain more data.
 
 ## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
 
@@ -239,17 +368,17 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 - Healthcare interoperability (69 rows): [p9-healthcare-e2e-summary.csv](evidence/p9-healthcare-e2e-summary.csv) (SHA-256 `455b507fb4d06d06f9dfe8eda0bda6197c092a70f94a3e534e7e1e7fb876c7a6`)
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/p9-healthcare-e2e-summary.csv
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p9-healthcare-e2e-summary.csv"
   ```
 - Core ASP.NET Core MVC (30 rows): [p9-aspnetcore-e2e-summary.csv](evidence/p9-aspnetcore-e2e-summary.csv) (SHA-256 `a4164ed15c813294d926fb3a5b75b736bb15ebf4baa23e4c324a8cb917c3e820`)
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite aspnetcore --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/p9-aspnetcore-e2e-summary.csv
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite aspnetcore --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p9-aspnetcore-e2e-summary.csv"
   ```
 - Core CoreWCF SOAP 1.1 (15 rows): [p9-corewcf-e2e-summary.csv](evidence/p9-corewcf-e2e-summary.csv) (SHA-256 `a7f8f276f82f59ba575cc40403798d847a89e0ed510ac977fc14011c1e72f0b3`)
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite corewcf --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/p9-corewcf-e2e-summary.csv
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite corewcf --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p9-corewcf-e2e-summary.csv"
   ```
 
 ### P9 Headline Summary (76 STX rows across 38 E2E workloads)
@@ -360,7 +489,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 - Controlled Release measurement run (69 rows):
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/p8-healthcare-e2e-summary.csv
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p8-healthcare-e2e-summary.csv"
   ```
 - **Baseline CSV (69 rows):** [p8-healthcare-e2e-summary.csv](evidence/p8-healthcare-e2e-summary.csv) (SHA-256 `b7f570990e36d6a20f464918ed6490ea6a961d1786337abd1dfc2b1af9ee7b70`).
 
@@ -424,9 +553,9 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
   ```bash
   dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --e2e-verify
   ```
-- Controlled Release measurement run (45 rows):
+- Run the historical 45-row command below on `261ff1f`. The current driver defaults to 114 rows.
   ```bash
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/e2e-aspnetcore-corewcf-summary.csv
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/e2e-aspnetcore-corewcf-summary.csv"
   ```
 - **Baseline CSV (45 rows):** [e2e-aspnetcore-corewcf-summary.csv](evidence/e2e-aspnetcore-corewcf-summary.csv) (SHA-256 `1e4e53aa722f4e1ce9066691b2b0eb79da162b28c4e28b41ff2ea244404dd062`).
 
@@ -605,7 +734,7 @@ Key post-R1/R2 verified outcomes on `507f78d`:
 
 ### Gate separation: CI preflight vs. controlled Release benchmarks
 
-- **Ordinary CI preflight gate (every PR, Debug & Release):** Executes `--verify-only`, `--verify-generated-utf8`, `--bdn-verify` (58/58), `--cold-flat-verify` (8/8), `--cold-nested-verify` (16/16), `--nested-retention-verify` (8/8), and `--token-peak-verify` (4/4). Verifies literal-byte/string, typed-value, ordered-event oracles, and loaded-Core identity. **No timing gate in shared/virtualized CI.**
+- For Debug and Release preflights, the verification workflow runs `--verify-only`, `--verify-generated-utf8`, `--bdn-verify` (63/63), `--cold-flat-verify` (8/8), `--cold-nested-verify` (16/16), `--nested-retention-verify` (8/8), and `--token-peak-verify` (4/4). Verifies literal-byte/string, typed-value, ordered-event oracles, and loaded-Core identity. Use a dedicated host for timing.
 - **Controlled Release benchmark gate (performance PRs & release candidates):** Executed sequentially in `Release` (`-c Release`) on quiet dedicated hardware with fixed CPU affinity (`taskset -c 2`), `performance` CPU frequency governor, explicit runtime flags (`DOTNET_TieredCompilation=1`, `DOTNET_TieredPGO=1`, `DOTNET_TC_QuickJit=1`, `DOTNET_TC_QuickJitForLoops=0`, `DOTNET_ReadyToRun=1`), and matched same-host baseline + unchanged Native control rows.
   - Use BDN `DefaultJob` (retained `N >= 12`) for latency acceptance decisions.
   - Use `--job short` (`N = 3`) strictly as a fast (~5–12 min) allocation canary and coarse directional check.
@@ -628,7 +757,10 @@ All throughput rates use `docs/s = 1e9 / mean_ns` and `MiB/s = docs/s * document
 1. **Variance gate:** On `DefaultJob` (`N >= 12`), require `sample SD / mean <= 5%`. Any candidate or control row with `SD / mean > 5%` triggers **at most one** predeclared diagnostic rerun of that affected family on a quiet host; never average across failed/noisy runs or cherry-pick the lowest sample (all raw BDN JSON/CSV/logs and `stx-throughput-*.json` artifacts remain preserved). Two consecutive noisy runs (`SD / mean > 10%`) or Native control drift outside `±5%` reject timing acceptance as unresolved host noise.
 2. **Zero tolerance on deterministic allocation regressions:** Managed `B/op` on synchronous paths is independent of CPU clock/JIT warmup; exceeding the allocation budget fails even if latency improves, unless covered by a predeclared exception.
 3. **Exception authority:** Intentional latency-for-allocation or conformance-for-speed tradeoffs (such as `#424–#434` compliance guards) require a predeclared written rationale, matched before/after receipt archive, owner approval, and explicit baseline re-pin—never silent threshold relaxation.
-4. **`.NET 11` runtime-async coordination:** Cross-runtime `.NET 11` runtime-async evaluations remain coordinated with deferred **P7 (`#130`/`#138`)** and are out of scope for the current `.NET 10.0.8` (`SDK 10.0.300`) baseline gates.
+4. Keep the original .NET 10.0.8 baseline on SDK 10.0.300 separate from
+   [the .NET 11 measurements](#reproducing-the-pipeline-comparison). Compare
+   runtime async settings on the same runtime and record whether the driver,
+   the library or both used runtime async.
 
 ## Durable BenchmarkDotNet harness (#156/#158/#160)
 
@@ -809,11 +941,11 @@ These noisy samples do not establish a speedup or prove absence of a regression.
 
 - Closed/delivered foundation & verified baselines: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` & `#450` (PR `#451`) generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, `#284` & PR `#452` (`XmlByteReader` span reflection reader), PR `#453` (streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` + `XmlSerializerContext.Options` caching), PR `#454` (`#285` generalized reflection/metadata write optimization), and the `0fb3f61` full `DefaultJob` (`N >= 12`) 187-case steady-state baseline ([p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv)).
 - Open long-term infrastructure (`#160` / `#5`): automated dedicated-hardware `DefaultJob` CI runner integration.
-- Coordinated with deferred **P7 (`#130`/`#138`)**: `.NET 11` runtime-async evaluations, true physical async transport/backpressure benchmarks, and NativeAOT publish-and-run throughput baselines.
+- The current [.NET 11 and C# 15 review](ENGINEERING.md#servicing-and-contract-review) covers P7. Deployment checks apply to the specific published test binaries.
 
 ## Reflection writing of required attributes
 
-The [three-stage study for #648](evidence/p7/reflection-writer/README.md) holds the
+The [three-stage study](https://github.com/ChaseDRedmon/System.Text.Xml/pull/649) holds the
 corrected 5,000-entry FHIR Directory fixture constant. On .NET 11.0.1 the median
 reflection GET used 11,240,373 B/request originally, 3,176,114 after #635 and
 378,442 after adding required-attribute support to eligible write plans. Throughput

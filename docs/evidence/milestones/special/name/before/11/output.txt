@@ -1,3 +1,0 @@
-11.0.1 nullFlavor=UNK parts=null
-reflection NullReferenceException at System.Text.Xml.Healthcare.Contracts.Tefca.XcpdNameConverter.Write(CoreXmlWriter writer, XcpdPersonName value, XmlSerializerOptions options)
-generated NullReferenceException at System.Text.Xml.Healthcare.Contracts.Tefca.XcpdNameConverter.Write(CoreXmlWriter writer, XcpdPersonName value, XmlSerializerOptions options)

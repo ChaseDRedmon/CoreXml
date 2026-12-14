@@ -1,7 +1,0 @@
-# Keep hashed inputs and measurements byte-stable across checkouts.
-* text eol=lf
-# Let GitHub collapse the machine-generated measurements by default.
-*.csv linguist-generated=true
-*.json linguist-generated=true
-*.jsonl linguist-generated=true
-*.log linguist-generated=true
