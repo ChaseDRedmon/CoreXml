@@ -116,10 +116,7 @@ for byte before the edit and again after changing the title. The schema rejected
 the missing type ID. Changing the CCD code triggered exactly `a-1198-17181`.
 The changed offset remained schema and rule valid and failed the field check.
 
-[Receipts](../../docs/evidence/p14/ccd/receipts.json) include hashes and
-diagnostics. Each document lists zero-based indices into the shared diagnostic
-array in occurrence order. Repeated indices preserve repeated warnings.
-The [Release command log](../../docs/evidence/p14/ccd/commands.json) shows
-the .NET 11 run. `$PROJECT`, `$CACHE`, `$OUT` and `$COMPILED` replace local
-checkout, input cache, evidence and temporary stylesheet directories.
-The script reproduces full local reports including the licensed rule text.
+Run [the validator](validate.py) to produce command logs, hashes and per-document
+diagnostics locally. The checked-in [warning list](warnings.json) fixes the
+expected messages for comparison. [The original verification](https://github.com/ChaseDRedmon/System.Text.Xml/pull/603)
+records the release inputs and the checks on all four configurations.
