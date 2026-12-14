@@ -104,7 +104,7 @@ internal static class FhirDirectoryBenchmarks
         }
     }
 
-    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync()
+    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync(BenchmarkMetrics metrics)
     {
         var results = new List<E2eBenchmarkRow>();
         byte[] b50 = XmlSerializer.SerializeToUtf8Bytes(FhirDirectoryFixtures.CreateDirectoryBundle(50), FhirDirectoryXmlContext.Default);
@@ -118,23 +118,23 @@ internal static class FhirDirectoryBenchmarks
             using HttpClient http = CreateHttpClient(app.Urls.Single());
 
             // Streaming GET (application/fhir+xml via PipeWriter)
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-aspnetcore", "bundle-50", "GET", mode, 1, 0, 40, 200,
+            results.Add(await metrics.MeasureAsync("fhir-aspnetcore", "bundle-50", "GET", mode, 1, 0, 40, 200,
                 () => SendGetDrainAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=50")).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-aspnetcore", "bundle-500", "GET", mode, 1, 0, 15, 60,
+            results.Add(await metrics.MeasureAsync("fhir-aspnetcore", "bundle-500", "GET", mode, 1, 0, 15, 60,
                 () => SendGetDrainAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=500")).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-aspnetcore", "bundle-5000", "GET", mode, 1, 0, 3, 10,
+            results.Add(await metrics.MeasureAsync("fhir-aspnetcore", "bundle-5000", "GET", mode, 1, 0, 3, 10,
                 () => SendGetDrainAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=5000")).ConfigureAwait(false));
 
             // Streaming POST (application/fhir+xml via PipeReader)
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-aspnetcore", "bundle-50", "POST", mode, 1, b50.Length, 30, 150,
+            results.Add(await metrics.MeasureAsync("fhir-aspnetcore", "bundle-50", "POST", mode, 1, b50.Length, 30, 150,
                 () => SendPostDrainAsync(http, "fhir/Bundle", b50)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-aspnetcore", "bundle-500", "POST", mode, 1, b500.Length, 10, 40,
+            results.Add(await metrics.MeasureAsync("fhir-aspnetcore", "bundle-500", "POST", mode, 1, b500.Length, 10, 40,
                 () => SendPostDrainAsync(http, "fhir/Bundle", b500)).ConfigureAwait(false));
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-aspnetcore", "bundle-5000", "POST", mode, 1, b5000.Length, 2, 6,
+            results.Add(await metrics.MeasureAsync("fhir-aspnetcore", "bundle-5000", "POST", mode, 1, b5000.Length, 2, 6,
                 () => SendPostDrainAsync(http, "fhir/Bundle", b5000)).ConfigureAwait(false));
 
             // End-to-end HttpClient directory sync (GET + deserialize into FhirBundle)
-            results.Add(await BenchmarkMetrics.MeasureAsync("fhir-httpclient", "sync-50", "GET+DESER", mode, 1, 0, 25, 100,
+            results.Add(await metrics.MeasureAsync("fhir-httpclient", "sync-50", "GET+DESER", mode, 1, 0, 25, 100,
                 async () =>
                 {
                     FhirBundle? bundle = await FetchWithClientAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=50", mode).ConfigureAwait(false);

@@ -26,11 +26,12 @@ internal sealed record E2eBenchmarkRow(
     double Gen0Per1k,
     double Gen1Per1k,
     double Gen2Per1k,
-    long PeakRssKiB);
+    long PeakRssKiB,
+    BenchmarkWarmup Warmup);
 
-internal static class BenchmarkMetrics
+internal sealed class BenchmarkMetrics(int minimumWarmupMilliseconds = 0)
 {
-    internal static async Task<E2eBenchmarkRow> MeasureAsync(
+    internal async Task<E2eBenchmarkRow> MeasureAsync(
         string suite,
         string workload,
         string operation,
@@ -43,32 +44,9 @@ internal static class BenchmarkMetrics
         long isolatedPeakRssKiB = 0,
         bool reportsTransportMetrics = true)
     {
-        // Warmup to stabilize TieredPGO, socket pools, and Kestrel buffers at target concurrency.
+        BenchmarkWarmup warmup = await BenchmarkWarmup.RunAsync(
+            warmupCount, minimumWarmupMilliseconds, concurrency, executeOne).ConfigureAwait(false);
         int lastResponseBytes = 0;
-        if (concurrency <= 1)
-        {
-            for (int i = 0; i < warmupCount; i++)
-            {
-                (lastResponseBytes, _) = await executeOne().ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            int warmIdx = -1;
-            Task[] warmWorkers = new Task[concurrency];
-            for (int w = 0; w < concurrency; w++)
-            {
-                warmWorkers[w] = Task.Run(async () =>
-                {
-                    while (Interlocked.Increment(ref warmIdx) < warmupCount)
-                    {
-                        (int respBytes, _) = await executeOne().ConfigureAwait(false);
-                        Volatile.Write(ref lastResponseBytes, respBytes);
-                    }
-                });
-            }
-            await Task.WhenAll(warmWorkers).ConfigureAwait(false);
-        }
 
         // Force clean GC baseline before measuring allocations and collection counts.
         GC.Collect();
@@ -165,7 +143,8 @@ internal static class BenchmarkMetrics
             gen0 * scale1k,
             gen1 * scale1k,
             gen2 * scale1k,
-            isolatedPeakRssKiB);
+            isolatedPeakRssKiB,
+            warmup);
     }
 
     private static double Percentile(double[] sorted, double p)
@@ -250,7 +229,7 @@ internal static class BenchmarkMetrics
         throw new InvalidOperationException($"RSS child ({suite}/{mode}/{payloadTag}/{operation}) did not report PEAK_RSS_KIB. Output: {stdout}");
     }
 
-    internal static void WriteCsv(string path, IReadOnlyList<E2eBenchmarkRow> rows, string commitSha)
+    internal void WriteCsv(string path, IReadOnlyList<E2eBenchmarkRow> rows, string commitSha)
     {
         string? dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
@@ -259,7 +238,10 @@ internal static class BenchmarkMetrics
         }
 
         var sb = new StringBuilder();
-        sb.AppendLine("commit,os,runtime,suite,workload,operation,mode,concurrency,request_bytes,response_bytes,requests,elapsed_s,requests_per_second,mib_per_second,mean_ms,p50_ms,p95_ms,p99_ms,ttfb_p50_ms,managed_b_per_req,gen0_per_1k,gen1_per_1k,gen2_per_1k,peak_rss_kib,rps_ratio_vs_native,alloc_ratio_vs_native");
+        sb.Append("commit,os,runtime,suite,workload,operation,mode,concurrency,request_bytes,response_bytes,requests,elapsed_s,requests_per_second,mib_per_second,mean_ms,p50_ms,p95_ms,p99_ms,ttfb_p50_ms,managed_b_per_req,gen0_per_1k,gen1_per_1k,gen2_per_1k,peak_rss_kib,rps_ratio_vs_native,alloc_ratio_vs_native");
+        if (minimumWarmupMilliseconds > 0)
+            sb.Append(",min_warmup_ms,warmup_requests,warmup_elapsed_ms");
+        sb.AppendLine();
 
         string os = RuntimeInformation.OSDescription.Replace(',', ';');
         string runtime = RuntimeInformation.FrameworkDescription.Replace(',', ';');
@@ -283,8 +265,11 @@ internal static class BenchmarkMetrics
                 allocRatio = native.AllocatedBytesPerReq > 0 ? r.AllocatedBytesPerReq / native.AllocatedBytesPerReq : 0;
             }
 
-            sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+            sb.Append(string.Create(CultureInfo.InvariantCulture,
                 $"{commitSha},{os},{runtime},{r.Suite},{r.Workload},{r.Operation},{r.Mode},{r.Concurrency},{r.PayloadBytes},{r.ResponseBytes},{r.Requests},{r.ElapsedSeconds:F3},{r.RequestsPerSecond:F1},{r.MiBPerSecond:F2},{r.MeanMs:F4},{r.P50Ms:F4},{r.P95Ms:F4},{r.P99Ms:F4},{r.TtfbP50Ms:F4},{r.AllocatedBytesPerReq:F0},{r.Gen0Per1k:F2},{r.Gen1Per1k:F2},{r.Gen2Per1k:F2},{r.PeakRssKiB},{rpsRatio:F3},{allocRatio:F3}"));
+            if (minimumWarmupMilliseconds > 0)
+                sb.Append(CultureInfo.InvariantCulture, $",{minimumWarmupMilliseconds},{r.Warmup.Requests},{r.Warmup.ElapsedMilliseconds:F3}");
+            sb.AppendLine();
         }
 
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

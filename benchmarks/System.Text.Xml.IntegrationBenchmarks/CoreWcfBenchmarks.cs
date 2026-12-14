@@ -137,7 +137,7 @@ internal static class CoreWcfBenchmarks
         }
     }
 
-    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync()
+    internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync(BenchmarkMetrics metrics)
     {
         var results = new List<E2eBenchmarkRow>();
         byte[] flatEnv = BuildFlatSoapEnvelope(E2eFixtures.Flat);
@@ -155,28 +155,28 @@ internal static class CoreWcfBenchmarks
             string flatAction = $"\"http://tempuri.org/{contractName}/EchoFlat\"";
             string orderAction = $"\"http://tempuri.org/{contractName}/EchoOrder\"";
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "corewcf", "flat", "SOAP", mode, concurrency: 1, flatEnv.Length,
                 warmupCount: 250, measureCount: 1_500,
                 () => SendSoapDrainAsync(http, path, flatAction, flatEnv)).ConfigureAwait(false));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "corewcf", "flat", "SOAP", mode, concurrency: 4, flatEnv.Length,
                 warmupCount: 300, measureCount: 3_000,
                 () => SendSoapDrainAsync(http, path, flatAction, flatEnv)).ConfigureAwait(false));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "corewcf", "order-10", "SOAP", mode, concurrency: 1, order10Env.Length,
                 warmupCount: 150, measureCount: 1_000,
                 () => SendSoapDrainAsync(http, path, orderAction, order10Env)).ConfigureAwait(false));
 
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "corewcf", "order-256", "SOAP", mode, concurrency: 1, order256Env.Length,
                 warmupCount: 80, measureCount: 400,
                 () => SendSoapDrainAsync(http, path, orderAction, order256Env)).ConfigureAwait(false));
 
             long rss1Mb = await BenchmarkMetrics.MeasureIsolatedPeakRssKiBAsync("corewcf", mode, "1mb", "SOAP").ConfigureAwait(false);
-            results.Add(await BenchmarkMetrics.MeasureAsync(
+            results.Add(await metrics.MeasureAsync(
                 "corewcf", "order-1mb", "SOAP", mode, concurrency: 1, order1MbEnv.Length,
                 warmupCount: 3, measureCount: 20,
                 () => SendSoapDrainAsync(http, path, orderAction, order1MbEnv),

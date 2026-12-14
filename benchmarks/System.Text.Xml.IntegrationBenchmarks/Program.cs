@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace System.Text.Xml.IntegrationBenchmarks;
 
@@ -6,6 +7,14 @@ internal static class Program
 {
     internal static async Task<int> Main(string[] args)
     {
+        const string WarmupOption = "--min-warmup-ms";
+        if (args is ["--rss-child" or "--zstd-child" or "--fhir-transcode", ..] &&
+            Array.IndexOf(args, WarmupOption) >= 0)
+        {
+            Console.Error.WriteLine("--min-warmup-ms is only available for the main HTTP suites.");
+            return 2;
+        }
+
         if (ZstdDirectorySuite.Enabled && args is ["--zstd-child", ..])
             return await ZstdDirectorySuite.RunChildAsync(args).ConfigureAwait(false);
 
@@ -34,6 +43,7 @@ internal static class Program
 
         bool verifyOnly = false;
         bool runAll = false;
+        int minWarmupMs = 0;
         string suiteFilter = "all";
         string? csvPath = null;
         string commitSha = "unknown";
@@ -60,22 +70,46 @@ internal static class Program
                     return 2;
                 }
             }
+            else if (string.Equals(arg, WarmupOption, StringComparison.Ordinal))
+            {
+                if (minWarmupMs != 0 || i + 1 >= args.Length ||
+                    !int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out minWarmupMs) ||
+                    minWarmupMs <= 0)
+                {
+                    Console.Error.WriteLine("Specify --min-warmup-ms once with a positive integer in milliseconds.");
+                    return 2;
+                }
+            }
             else if (string.Equals(arg, "--csv", StringComparison.Ordinal))
             {
-                if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --csv."); return 2; }
+                if (i + 1 >= args.Length || args[i + 1] == WarmupOption)
+                {
+                    Console.Error.WriteLine("Missing value for --csv.");
+                    return 2;
+                }
                 csvPath = args[++i];
             }
             else if (string.Equals(arg, "--commit", StringComparison.Ordinal))
             {
-                if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --commit."); return 2; }
+                if (i + 1 >= args.Length || args[i + 1] == WarmupOption)
+                {
+                    Console.Error.WriteLine("Missing value for --commit.");
+                    return 2;
+                }
                 commitSha = args[++i];
             }
             else
             {
                 string additional = ZstdDirectorySuite.Enabled ? "|zstd" : "";
-                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|healthcare{additional}] [--csv <path>] [--commit <sha>]");
+                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--min-warmup-ms N] [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|healthcare{additional}] [--csv <path>] [--commit <sha>]");
                 return 2;
             }
+        }
+
+        if (minWarmupMs != 0 && (!runAll || verifyOnly || suiteFilter == "zstd"))
+        {
+            Console.Error.WriteLine("--min-warmup-ms requires a timed HTTP suite with --run-all.");
+            return 2;
         }
 
         var sw = Stopwatch.StartNew();
@@ -111,32 +145,35 @@ internal static class Program
             return 0;
         }
 
+        var metrics = new BenchmarkMetrics(minWarmupMs);
+        if (minWarmupMs > 0)
+            Console.WriteLine($"[warmup] At least {minWarmupMs} ms per row, retaining the minimum request count.");
         var allRows = new List<E2eBenchmarkRow>();
         if (suiteFilter is "all" or "aspnetcore")
         {
-            allRows.AddRange(await AspNetCoreBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+            allRows.AddRange(await AspNetCoreBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
         }
         if (suiteFilter is "all" or "corewcf")
         {
-            allRows.AddRange(await CoreWcfBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+            allRows.AddRange(await CoreWcfBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
         }
         if (suiteFilter is "all" or "tefca" or "healthcare")
         {
-            allRows.AddRange(await TefcaBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+            allRows.AddRange(await TefcaBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
         }
         if (suiteFilter is "all" or "carequality" or "healthcare")
         {
-            allRows.AddRange(await CarequalityBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+            allRows.AddRange(await CarequalityBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
         }
         if (suiteFilter is "all" or "fhir" or "healthcare")
         {
-            allRows.AddRange(await FhirDirectoryBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+            allRows.AddRange(await FhirDirectoryBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
         }
 
         BenchmarkMetrics.PrintSummaryTable(allRows);
         if (!string.IsNullOrEmpty(csvPath))
         {
-            BenchmarkMetrics.WriteCsv(csvPath, allRows, commitSha);
+            metrics.WriteCsv(csvPath, allRows, commitSha);
             Console.WriteLine($"\nWrote {allRows.Count} rows to {csvPath}");
         }
 
