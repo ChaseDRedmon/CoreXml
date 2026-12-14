@@ -102,7 +102,7 @@ Namespace declarations and serializer control attributes are not ordinary data. 
 
 Reflection and generated metadata use the same reader and writer. Direct one-pass handlers decline this contract. Async stream and pipe reads **buffer the document** through the existing extension-data replay route. The byte limit is the smaller of four times `MaxCharactersInDocument` and `Int32.MaxValue`; normal parsing limits still apply. This is not constant-space streaming. Async writes use the regular subtree text chunker.
 
-The finite `XmlSchemaProjection.Export` API only projects supplied flat write contracts. It rejects wildcard owners instead of producing an XSD that silently omits their open content.
+The finite `XmlSchemaProjection.Export` API only projects supplied flat write contracts. It throws `NotSupportedException` for `[XmlExtensionData]` and wildcard owners instead of producing an XSD that omits their open content. Async Stream writes use the general streaming writer for both so that captured content is replayed.
 
 ## Contracts and mapping
 
