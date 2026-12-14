@@ -4,7 +4,7 @@ An opt-in .NET 11 package for streaming [Zstandard frames](https://www.rfc-edito
 
 ## Async configuration
 
-This package defaults to compiler-generated state machines. The reader and writer can then use pooled builders at the transport boundary. With SDK 11.0.101 and .NET 11.0.1 the runtime-async variant still allocated a continuation at each suspension. See [dotnet/runtime #129004](https://github.com/dotnet/runtime/issues/129004) and the [measurements](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p10/pipes). Pass `-p:UseRuntimeAsync=true` to compare. The core serializer keeps its own runtime-async default.
+This package defaults to compiler-generated state machines. The reader and writer can then use pooled builders at the transport boundary. With SDK 11.0.101 and .NET 11.0.1 the runtime-async variant still allocated a continuation at each suspension. See [dotnet/runtime #129004](https://github.com/dotnet/runtime/issues/129004) and the [package comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/607). Pass `-p:UseRuntimeAsync=true` to compare. The core serializer keeps its own runtime-async default.
 
 ## One document per response
 
