@@ -176,11 +176,38 @@ full-spec conformance. Historical System.Xml comparisons and W3C corpus observat
   [README](../src/System.Text.Xml.CoreWCF/README.md) for the supported surface and known limits.
 - **ASP.NET Core XML formatters**: planned (#247), not yet implemented.
 
+## Allowlisted type discriminators
+
+Register the exact derived types with `[XmlDerivedType]`, `[XmlInclude]` or
+`WithDerivedTypes`. With default options, only the root uses
+`{urn:system-text-xml:polymorphism:v1}type`. For nested members, collection
+items and dictionary values choose one of two opt-ins:
+
+- `UseXsiTypeDiscriminator = true` uses the existing XML Schema instance `xsi:type` contract.
+- `TypeDiscriminatorAttribute = new XmlExpandedName("kind", "urn:shape")` uses
+  the expanded attribute name on both the root and nested values. For an
+  unqualified attribute omit the namespace. To use the default root vocabulary
+  at all levels select `new XmlExpandedName("type", "urn:system-text-xml:polymorphism:v1")`.
+
+For example, if `Shape` registers `[XmlDerivedType(typeof(Circle), "circle")]`,
+the custom setting above reads `<Featured xmlns:p="urn:shape" p:kind="circle"/>`
+as a `Circle` when `Featured` is declared as `Shape`. The attribute prefix is
+irrelevant. The token is an exact registered NCName, not a QName or CLR name.
+An abstract value requires a token unless nil; a concrete base value omits it.
+Unknown tokens, unregistered runtime subtypes, nil with a discriminator and
+conflicting discriminator attributes on participating contracts are rejected.
+
+Configure the options before constructing the generated context or using
+reflection. The same policy applies to buffered, stream and pipe serialization.
+Custom attributes use Fourth Edition NCNames and optional visible ASCII namespace
+URIs outside the XML, xmlns and XML Schema instance namespaces. They do not
+configure union representation, opaque converters, or object identity tracking.
+
 ## Limits and known gaps
 
 Open, tracked in issues — none of these are currently supported:
 
-- Polymorphism/type discriminators, reference preservation (`ReferenceHandler` equivalent) and
+- Reference preservation (`ReferenceHandler` equivalent) and
   population of existing object graphs.
 - General async object reads/writes beyond the bounded P2 profile; hosted HTTP adapters.
 - XML 1.1, schema export/validation, mutable XML node APIs, mixed-content DOM.

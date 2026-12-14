@@ -876,23 +876,39 @@ public static partial class XmlSerializer
         return default;
     }
 
+    private static string GetDiscriminatorLocalName(XmlSerializerOptions options) =>
+        options.TypeDiscriminatorAttribute?.Name ?? "type";
+
+    private static string GetDiscriminatorNamespace(XmlSerializerOptions options) =>
+        options.UseXsiTypeDiscriminator ? Xsi : options.TypeDiscriminatorAttribute?.Namespace ?? XmlTypeInfo.DiscriminatorNamespace;
+
+    private static void WriteDiscriminator(CoreXmlWriter writer, XmlSerializerOptions options, string discriminator)
+    {
+        if (options.UseXsiTypeDiscriminator)
+            writer.WriteAttributeString("xsi", "type", Xsi, discriminator);
+        else
+            writer.WriteAttributeString(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options), discriminator);
+    }
+
     private static void ValidatePolymorphicConverter(XmlSerializerOptions options, XmlTypeInfo info)
     {
         if (options.FindConverter(info.Type) is not null)
             ThrowHelper.ThrowNotSupportedException("Root polymorphism cannot select an opaque converter.");
         string discriminatorNs = GetDiscriminatorNamespace(options);
-        if (options.UseXsiTypeDiscriminator && HasTypeAttribute(info, discriminatorNs, StringComparison.Ordinal))
+        string name = GetDiscriminatorLocalName(options);
+        if (options.UsesNestedDiscriminator && (HasTypeAttribute(info, name, discriminatorNs, StringComparison.Ordinal) ||
+            (options.TypeDiscriminatorAttribute is not null && HasTypeAttribute(info, "type", Xsi, StringComparison.Ordinal))))
             ThrowHelper.ThrowArgumentException("The root discriminator conflicts with a mapped attribute.");
-        if (options.PropertyNameCaseInsensitive && HasTypeAttribute(info, discriminatorNs, StringComparison.OrdinalIgnoreCase))
+        if (options.PropertyNameCaseInsensitive && HasTypeAttribute(info, name, discriminatorNs, StringComparison.OrdinalIgnoreCase))
             ThrowHelper.ThrowInvalidOperationException("The root discriminator conflicts with a case-insensitive mapped attribute.");
 
-        static bool HasTypeAttribute(XmlTypeInfo info, string ns, StringComparison comparison)
+        static bool HasTypeAttribute(XmlTypeInfo info, string name, string ns, StringComparison comparison)
         {
             foreach (var property in info.PropertyArray)
             {
                 if (property.Kind == XmlMemberKind.Attribute &&
                     string.Equals(property.NamespaceUri, ns, StringComparison.Ordinal) &&
-                    string.Equals(property.Name, "type", comparison))
+                    string.Equals(property.Name, name, comparison))
                     return true;
             }
             return false;
