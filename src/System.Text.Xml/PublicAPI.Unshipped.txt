@@ -700,6 +700,7 @@ System.Text.Xml.XmlProcessingException.LineNumber.get -> int
 System.Text.Xml.XmlProcessingException.LinePosition.get -> int
 System.Text.Xml.XmlProcessingException.SourceUri.get -> string?
 System.Text.Xml.XmlProcessingException.XmlProcessingException(string? message, System.Exception? innerException = null, int lineNumber = 0, int linePosition = 0, string? sourceUri = null) -> void
+System.Text.Xml.XmlReferenceSerializer
 System.Text.Xml.XmlSerializer
 System.Text.Xml.XmlSerializerOptions
 System.Text.Xml.XmlSerializerOptions.AllowDtd.get -> bool
@@ -1017,6 +1018,10 @@ static System.Text.Xml.XmlNamingPolicy.KebabCaseLower.get -> System.Text.Xml.Xml
 static System.Text.Xml.XmlNamingPolicy.KebabCaseUpper.get -> System.Text.Xml.XmlNamingPolicy!
 static System.Text.Xml.XmlNamingPolicy.SnakeCaseLower.get -> System.Text.Xml.XmlNamingPolicy!
 static System.Text.Xml.XmlNamingPolicy.SnakeCaseUpper.get -> System.Text.Xml.XmlNamingPolicy!
+static System.Text.Xml.XmlReferenceSerializer.Deserialize<T>(System.ReadOnlySpan<byte> xml, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T!
+static System.Text.Xml.XmlReferenceSerializer.Deserialize<T>(System.ReadOnlySpan<byte> xml, System.Text.Xml.XmlSerializerOptions? options = null) -> T!
+static System.Text.Xml.XmlReferenceSerializer.SerializeToUtf8Bytes<T>(T! value, System.Text.Xml.Serialization.XmlSerializerContext! context) -> byte[]!
+static System.Text.Xml.XmlReferenceSerializer.SerializeToUtf8Bytes<T>(T! value, System.Text.Xml.XmlSerializerOptions? options = null) -> byte[]!
 static System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
 static System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream! xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
 static System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream! xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
