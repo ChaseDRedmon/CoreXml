@@ -440,14 +440,14 @@ public static class HttpClientXmlExtensions
         HttpClient client, string? requestUri, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Delete, requestUri);
-        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     private static async Task<HttpResponseMessage> SendDeleteAsync(
         HttpClient client, Uri? requestUri, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Delete, requestUri);
-        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     private static async Task<TValue?> GetFromXmlContextCoreAsync<TValue>(
@@ -455,9 +455,9 @@ public static class HttpClientXmlExtensions
         XmlSerializerContext context,
         CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await taskResponse.ConfigureAwait(false);
+        using HttpResponseMessage response = await taskResponse.ConfigureAwait(ConfigureAwaitOptions.None);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromXmlAsync<TValue>(context, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromXmlAsync<TValue>(context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     private static async Task<object?> GetFromXmlContextCoreAsync(
@@ -466,9 +466,9 @@ public static class HttpClientXmlExtensions
         XmlSerializerContext context,
         CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await taskResponse.ConfigureAwait(false);
+        using HttpResponseMessage response = await taskResponse.ConfigureAwait(ConfigureAwaitOptions.None);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromXmlAsync(type, context, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromXmlAsync(type, context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
@@ -479,11 +479,11 @@ public static class HttpClientXmlExtensions
         XmlSerializerContext? context,
         CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await taskResponse.ConfigureAwait(false);
+        using HttpResponseMessage response = await taskResponse.ConfigureAwait(ConfigureAwaitOptions.None);
         response.EnsureSuccessStatusCode();
         return context is not null
-            ? await response.Content.ReadFromXmlAsync<TValue>(context, cancellationToken).ConfigureAwait(false)
-            : await response.Content.ReadFromXmlAsync<TValue>(options, cancellationToken).ConfigureAwait(false);
+            ? await response.Content.ReadFromXmlAsync<TValue>(context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None)
+            : await response.Content.ReadFromXmlAsync<TValue>(options, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
@@ -495,11 +495,11 @@ public static class HttpClientXmlExtensions
         XmlSerializerContext? context,
         CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await taskResponse.ConfigureAwait(false);
+        using HttpResponseMessage response = await taskResponse.ConfigureAwait(ConfigureAwaitOptions.None);
         response.EnsureSuccessStatusCode();
         return context is not null
-            ? await response.Content.ReadFromXmlAsync(type, context, cancellationToken).ConfigureAwait(false)
-            : await response.Content.ReadFromXmlAsync(type, options, cancellationToken).ConfigureAwait(false);
+            ? await response.Content.ReadFromXmlAsync(type, context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None)
+            : await response.Content.ReadFromXmlAsync(type, options, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
@@ -521,8 +521,8 @@ public static class HttpClientXmlExtensions
             ?? (enumeratorCancellationToken.CanBeCanceled ? enumeratorCancellationToken : methodCancellationToken);
 
         using HttpResponseMessage response = useUriObject
-            ? await client.GetAsync(requestUriObj, HttpCompletionOption.ResponseHeadersRead, effectiveToken).ConfigureAwait(false)
-            : await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, effectiveToken).ConfigureAwait(false);
+            ? await client.GetAsync(requestUriObj, HttpCompletionOption.ResponseHeadersRead, effectiveToken).ConfigureAwait(ConfigureAwaitOptions.None)
+            : await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, effectiveToken).ConfigureAwait(ConfigureAwaitOptions.None);
         response.EnsureSuccessStatusCode();
 
         await foreach (TValue? item in response.Content.ReadFromXmlAsAsyncEnumerable<TValue>(options, effectiveToken).ConfigureAwait(false))

@@ -46,7 +46,7 @@ internal static class CoreXmlFragmentRenderer
             return new Renderer(reader, outer).Attribute();
         if (reader.NodeType != CoreXmlNodeType.Element)
         {
-            await reader.ReadAsync().ConfigureAwait(false);
+            await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None);
             return string.Empty;
         }
 
@@ -55,14 +55,14 @@ internal static class CoreXmlFragmentRenderer
         if (outer)
         {
             do { renderer.Node(); }
-            while (await reader.ReadAsync().ConfigureAwait(false) && (depth < reader.Depth ||
+            while (await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None) && (depth < reader.Depth ||
                 depth == reader.Depth && reader.NodeType == CoreXmlNodeType.EndElement));
         }
         else
         {
-            while (await reader.ReadAsync().ConfigureAwait(false) && depth < reader.Depth) renderer.Node();
+            while (await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None) && depth < reader.Depth) renderer.Node();
             if (depth == reader.Depth && reader.NodeType == CoreXmlNodeType.EndElement)
-                await reader.ReadAsync().ConfigureAwait(false);
+                await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         }
         return renderer.Output.ToString();
     }

@@ -1076,7 +1076,7 @@ public static partial class XmlSerializer
                 _written = 0;
                 await _stream.WriteAsync(_buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
             }
-            await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await _stream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         }
 
         public override ValueTask WriteAndFlushChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
@@ -1098,7 +1098,7 @@ public static partial class XmlSerializer
             {
                 await _stream.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
             }
-            await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await _stream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         }
 
         private async ValueTask WriteBufferedAndChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)

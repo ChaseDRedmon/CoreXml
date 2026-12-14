@@ -1,5 +1,17 @@
 # Actual consumer compiler diagnostics (#14)
 
+## Task await policy (#659)
+
+Relative to `455eb8ba0467fb7cbd071b701c91100fd97f3f2e`, only four of 440 anchors change.
+Routes 42 and 43 pin `reader.GetValueAsync()` in `ReadAsyncScalar`. Routes 44 and 45 pin
+`destination.FlushAsync(token)` in `WriteFlatRootAsync`. Each now requires
+`ConfigureAwait(ConfigureAwaitOptions.None)`. The exact JSON pointers and new source blobs are
+under `migration.taskConfigureAwait`. All 85 serializer routes, six reflection acquisitions,
+consumer diagnostics, forwarding, historical pins and other anchors are unchanged.
+
+Two additional mutations in `WarningConsumerBindingTests` must fail the chain check. One
+recaptures the context on the read. The other suppresses faults and cancellation on the flush.
+
 ## Additive CoreXmlWriter/CoreXmlReader overloads (#258)
 
 `NegativeConsumer.cs` lines 63–74 append `Route46`–`Route57` covering the 12 new `CoreXmlWriter` / `CoreXmlReader` `Serialize` and `Deserialize` overloads (4 `XmlSerializerOptions?`, 4 `XmlSerializerContext`, 4 `XmlSerializerOptions` + `XmlTypeInfo`). The live contract is **58 serializer routes + 6 reflection acquisitions = 64 sites**, requiring **64 IL2026 + 64 IL3050 errors (128 total)**. Positive and analysis-disabled roles still require zero diagnostics. `WriteRoot` gains `bool disposeWriter = true` so caller-owned `CoreXmlWriter` overloads preserve writer ownership without disposal, and `route-policy.json` records `route-46`–`route-57` alongside the updated `WriteRoot` hop.

@@ -471,7 +471,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         {
             try
             {
-                await flushTask.ConfigureAwait(false);
+                await flushTask.ConfigureAwait(ConfigureAwaitOptions.None);
                 cancellationToken.ThrowIfCancellationRequested();
             }
             catch

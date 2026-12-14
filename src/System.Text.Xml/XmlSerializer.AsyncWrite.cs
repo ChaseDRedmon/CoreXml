@@ -245,7 +245,7 @@ public static partial class XmlSerializer
         {
             await StageAsync(() => writer!.WriteEndDocument()).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            await destination.FlushAsync(token).ConfigureAwait(false);
+            await destination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
         }
             token.ThrowIfCancellationRequested();
         }
