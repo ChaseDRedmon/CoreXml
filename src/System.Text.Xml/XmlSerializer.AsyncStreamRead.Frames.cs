@@ -430,7 +430,13 @@ public static partial class XmlSerializer
                 InReaderPhase = true;
                 bool complete = !top.HasTextChunk && EndsTextValue(ref reader, in buffer);
                 if (complete && !reader.HasValueSequence && (!reader.ValueIsEscaped || reader.ValueSpan.Length <= 512))
-                    top.SingleText = reader.GetString();
+                {
+                    if (top.Kind == FrameKind.Scalar && top.TargetType != typeof(string) && !reader.ValueIsEscaped &&
+                        Scalar.TryParseUtf8Number(reader.ValueSpan, top.TargetType) is { } number)
+                        top.Instance = number;
+                    else
+                        top.SingleText = reader.GetString();
+                }
                 else if (reader.HasValueSequence || reader.ValueIsEscaped)
                     top.SingleText = ReadTextBlocks(ref reader, complete, base64: false);
                 else
@@ -535,8 +541,7 @@ public static partial class XmlSerializer
                     if (frame.IsNil) return null;
                     if (frame.CollectBase64)
                         return _base64.Finish(frame.TargetType, allowNullOnEmpty: false);
-                    string text = ExtractFrameText(in frame);
-                    return Scalar.Parse(text, frame.TargetType);
+                    return frame.Instance ?? Scalar.Parse(ExtractFrameText(in frame), frame.TargetType);
 
                 case FrameKind.Object:
                     return CompleteObjectFrame(ref frame);

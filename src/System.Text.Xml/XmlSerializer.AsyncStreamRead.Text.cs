@@ -10,17 +10,14 @@ public static partial class XmlSerializer
     {
         private static bool EndsTextValue(ref Utf8XmlReader reader, in ReadOnlySequence<byte> buffer)
         {
-            if (buffer.IsSingleSegment)
-            {
-                int consumed = (int)reader.BytesConsumed;
-                if (buffer.FirstSpan[consumed..].StartsWith("</"u8)) return true;
-                return reader.ValueSpan.Length >= 4096 && EndsAfterMarkup(buffer.Slice(consumed));
-            }
+            // Most values finish in the same segment as the start of their close tag.
+            ReadOnlySpan<byte> next = reader.UnreadSpan;
+            if (next.StartsWith("</"u8)) return true;
+            if (next.Length < 2 && !buffer.IsSingleSegment &&
+                new SequenceReader<byte>(buffer.Slice(reader.Position)).IsNext("</"u8)) return true;
 
-            var tail = buffer.Slice(reader.Position);
-            if (new SequenceReader<byte>(tail).IsNext("</"u8)) return true;
             long length = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
-            return length >= 4096 && EndsAfterMarkup(tail);
+            return length >= 4096 && EndsAfterMarkup(buffer.Slice(reader.Position));
         }
 
         // A long final value can avoid paging even when a comment or PI
