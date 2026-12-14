@@ -1,13 +1,8 @@
 # Getting started with System.Text.Xml
 
-This guide is for application developers who want to serialize XML in .NET with familiar
-System.Text.Json ergonomics. It assumes a current .NET SDK (10.0.300 or compatible) and a project
-targeting `net10.0`.
-
-> **Status**: experimental, independent library. Not a Microsoft product, not published on NuGet,
-> and not feature-complete against System.Text.Json-for-XML. Everything here is implemented and
-> test-verified within its documented bounds; anything outside those bounds is listed in the
-> [feature guide](FEATURE-GUIDE.md#limits-and-known-gaps).
+Use the repository's pinned SDK 11.0.101 to build from source. Applications can
+target `net10.0` or `net11.0`. This independent library is in preview. The
+[feature guide](FEATURE-GUIDE.md#limits-and-known-gaps) lists the current limits.
 
 ## 1. Reference the library
 
@@ -15,9 +10,9 @@ From a source checkout, reference the projects directly:
 
 ```xml
 <ItemGroup>
-  <ProjectReference Include="path/to/System.Text.Xml/System.Text.Xml.csproj" />
+  <ProjectReference Include="path/to/checkout/src/System.Text.Xml/System.Text.Xml.csproj" />
   <!-- Optional: compile-time generated metadata (see step 5) -->
-  <ProjectReference Include="path/to/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj"
+  <ProjectReference Include="path/to/checkout/src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj"
                     OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 </ItemGroup>
 ```
@@ -47,11 +42,9 @@ public class Order
 }
 ```
 
-Rules that differ from intuition:
-
-- Element namespaces default to **empty**, not to the root namespace. Put `Namespace = ...` on
-  every element you want namespaced (as above).
-- Properties are mapped by their CLR names unless a attribute renames them.
+Element namespaces default to the empty namespace. Set `Namespace` on each
+element that belongs to the order namespace. Properties use their CLR names
+unless a mapping attribute supplies another name.
 
 ## 3. Serialize and deserialize
 
@@ -91,31 +84,30 @@ Actual operation options are authoritative and freeze on preparation. See the
 
 ## 5. Source generation (optional)
 
-For trimmed/AOT-friendly scenarios and faster startup, generate metadata at compile time instead of
-using reflection discovery. Add the SourceGeneration project reference as an analyzer (step 1), then
-declare a context:
+Add the analyzer reference from step 1 and declare a context in its own file.
 
 ```csharp
+using System.Text.Xml.Serialization;
+
 [XmlSerializable(typeof(Order))]
 public partial class OrderContext : XmlSerializerContext;
 ```
 
-and bind it through options:
+Pass the generated context to both calls.
 
 ```csharp
-var options = new XmlSerializerOptions { TypeInfoResolver = new OrderContext() };
-string xml = Serializer.Serialize(order, options);
-Order? back = Serializer.Deserialize<Order>(xml, options);
+string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" }, OrderContext.Default);
+Order? copy = Serializer.Deserialize<Order>(xml, OrderContext.Default);
 ```
 
-Without a resolver, the default is cached **reflection** contracts. Reflection-capable paths retain
-trimming/AOT warnings; finite execution evidence is not general AOT support (see
-[limits](FEATURE-GUIDE.md#limits-and-known-gaps)). The generator requires a compatible compiler
-host — SDK 10.0.300's Roslyn is verified; older compilers have been observed rejecting the analyzer.
+For options-based calls, set `XmlSerializerOptions.TypeInfoResolver` to
+`OrderContext.Default`. The default reflection path can produce trimming and
+Native AOT warnings. Verify the exact published application and contracts
+you intend to deploy. See the [compiler and deployment checks](ENGINEERING.md).
 
 ## 6. Where to go next
 
 - [Feature guide](FEATURE-GUIDE.md) — collections, dictionaries, nil/null semantics, scalars,
   constructors, converters, layout.
-- [Feature map](FEATURES.md) — per-area parity status.
-- [Conformance](CONFORMANCE.md) & [Performance](PERFORMANCE.md) — XML 1.0 4e/5e compliance and benchmark baselines.
+- [Feature map](FEATURES.md) — supported contracts and integrations.
+- [Conformance](CONFORMANCE.md) & [Performance](PERFORMANCE.md) — XML profiles, test coverage and benchmark results.
