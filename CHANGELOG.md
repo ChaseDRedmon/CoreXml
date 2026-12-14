@@ -7,9 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Changed
+- HTTP and MVC XML handling streams encoded data and checks byte order marks, character sets and XML declarations. See the [transport rules](src/System.Net.Http.Xml/README.md#encoded-input-and-output).
+- The streaming reader can parse contiguous, unescaped UTF-8 `int`, `long` and `decimal` values up to 128 bytes without temporary strings. CoreWCF reuses attributes decoded during quota checks. [Measurements](docs/PERFORMANCE.md) cover both runtimes.
+- The CoreWCF adapter checks message versions, operation layouts and reader quotas. Review [wire behavior and package requirements](src/System.Text.Xml.CoreWCF/README.md) before upgrading.
 - The build and verification workflows select .NET SDK 11.0.101 with the 11.0.1 runtime. The dual-target smoke consumer checks the exact patch on deployment.
 
 ### Added
+- Optional [Zstandard pipe adapters](src/System.Text.Xml.Compression/README.md) on .NET 11 and [XML and JSON conversion](src/System.Text.Xml.Json/README.md) with a [FHIR directory HTTP bridge](src/System.Text.Xml.Json.AspNetCore/README.md).
+- [Synthetic SOAP and healthcare examples](docs/FEATURES.md#soap-and-healthcare-examples) for discovery, document exchange, metadata and assertion verification.
 - **Milestone P7A — `.NET 11` multi-targeting & Runtime Async V2 (`#130`):**
   - Pinned `.NET 11.0.100` GA SDK in `global.json` and multi-targeted all four runtime packages (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0` with `runtime-async=on` scoped strictly to `net11.0` (`117` runtime-async methods and `0` compiler `AsyncStateMachineAttribute` structs in `System.Text.Xml.dll`, reducing assembly size by `-18.2%`; `-28.0%` in `System.Net.Http.Xml.dll`; `-12.5%` in `System.Text.Xml.AspNetCore.dll`).
   - Migrated `System.Text.Xml.SourceGeneration` to `Microsoft.CodeAnalysis.CSharp` `5.3.0` (`EnforceExtendedAnalyzerRules=true`, `AnalyzerReleases.*.md`, `RS1024` fixes) so the single `net10.0` analyzer asset works across both `.NET 10.0.300` (Roslyn `5.6.0`) and `.NET 11.0.100` (Roslyn `5.12.0`) compiler hosts.
