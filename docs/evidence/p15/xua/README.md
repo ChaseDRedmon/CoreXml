@@ -65,9 +65,9 @@ executions over .NET 10.0.8 and 11.0.1, Release and Debug, with no failures or s
 The separate CoreWCF builds and .NET 10 healthcare benchmark preflights also passed.
 The initial client qualification error and two wire failures above were corrected before this run.
 
-The service formatter builds each request and the Kestrel endpoint binds it. The
-[Release](data/validated-Release.txt) and [Debug](data/validated-Debug.txt) logs
-give hashes for 72 envelopes. [18 raw .NET 11 Release captures](data/wire) are included.
+The service formatter builds each request and the Kestrel endpoint binds it.
+We checked 72 envelopes across both builds and runtimes. The
+[18 synthetic .NET 11 Release envelopes](data/wire) support local replay.
 The offline checker compiles the pinned OASIS, W3C and HL7 types, checks the header,
 timestamp and assertion independently, then checks named claims and values. It also checks
 each action against the IHE WSDL, correlates replies, and validates each HL7 body with
@@ -86,38 +86,9 @@ while read -r digest url; do
     printf '%s  %s\n' "$digest" "$schemas/${url##*/}" | sha256sum -c -
 done < schemas.sha256
 python3 -I -B verify.py "$ihe" "$schemas" data/wire
-python3 -I -B summary.py | diff - data/medians.txt
 ```
 
 To check fresh captures, set `STX_XCPD_WIRE_DIR` to a new absolute directory before running
 `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~TefcaXuaTests`
 from the repository root. Substitute `"$STX_XCPD_WIRE_DIR"/Release/*` for `data/wire` above.
 New message IDs and ports will change hashes.
-
-## Loopback allocation and latency
-
-[All medians](data/medians.txt) derive from [18 raw CSVs](data) with three rotating orders.
-Each process sends one check, 512 warmups and 1,024 measured requests per purpose.
-The 55,296 measured exchanges use one outstanding call, four logical CPUs, workstation GC,
-tiered compilation and PGO. The same stock-serialized payload shape is used for every receiver.
-Only endpoint and message identity vary within a profile. The benchmark measures the client and
-server in one process, including response buffering and comparison. It checks dispatch count,
-claims before and after the loop, and every reply after updating its correlation ID. It excludes XML
-schema processing, signing, TLS and external exchanges. These workloads are new, with no matching
-historical baseline. The stock column is the contemporaneous CoreWCF XmlSerializer comparison.
-
-| .NET 11 case | Stock B/request | Reflection | Generated | Stock req/s | Reflection | Generated |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| T-TREAT | 141,424 | 92,878 | 92,678 | 1,228 | 1,053 | 1,123 |
-| T-TRTMNT | 142,364 | 93,054 | 93,067 | 1,161 | 869 | 982 |
-| T-IAS | 140,723 | 90,998 | 91,031 | 1,527 | 980 | 1,067 |
-
-Generated binding allocated about 35% less per exchange in each case. Stock had higher
-median throughput on both runtimes in these trials. Gen 0 totals were 24 for stock and 15
-per System.Text.Xml mode per purpose and runtime across three trials. No Gen 1 or Gen 2
-collections occurred during the measured windows. The trials are short and order sensitive.
-
-To rerun on Linux, use `bash measure.sh "$source_root" "$fresh_output" 4-7` with a clean source
-checkout, a new external directory, and four available CPUs. Run `python3 -I -B summary.py "$fresh_output"`.
-The harness compares loaded-path DLL copies to project builds and records hashes. Its standalone
-build disables NuGet audit for timing reproducibility. This is separate from dependency auditing.

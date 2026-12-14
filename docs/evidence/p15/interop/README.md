@@ -59,52 +59,20 @@ budget. Subsequent tables are empty. Even the names beyond the cache round
 trip. This tests sender fallback and state reuse, without making a claim about
 a peer that violates a receiver's configured limit.
 
-## HTTP costs
+## Verify the exported schemas and exchanges
 
-SDK 11.0.101, .NET 10.0.8 and 11.0.1, Release, CPUs 2–5, workstation GC and
-tiered PGO. One fresh process per runtime per series. Series `first` visits
-stock then adapter for SOAP 1.1 and adapter then stock for SOAP 1.2. Series
-`reverse` inverts both orders. There are 144 captured probes and 131,072
-additional measured requests. The four measured cases use identical inputs
-across formatters. Each warms for 256 requests then runs eight intervals of
-256, rotating case order. Every status and response byte is checked. The
-service invocation count must advance by exactly 256 per measured interval.
+Use Linux, a clean checkout, the pinned SDK and Python with `lxml`.
+From this folder, select four available logical CPUs for `taskset`.
+The two runs reverse the order of the formatters. [The verifier](report.py)
+checks the exported schemas, captured envelopes and sample counts. It
+prints a summary of the local measurements.
 
-[All results](summary.csv) show interval medians, ranges and summed GC
-collections. They include request creation, client, HTTP, Kestrel, dispatch,
-service and reply verification, with source XML already constructed.
-Process-wide allocations are measured with `GC.GetTotalAllocatedBytes(true)`.
-The adapter allocated less in 32/32 comparisons, by 22.4–34.5% on .NET 10
-and 21.0–35.1% on .NET 11. Different successful response sizes and semantics
-matter, especially for nil strings. Identical typed faults still include
-different request formatters. Neither result isolates fault serializer cost.
-
-| .NET 11, SOAP 1.2 | B/request first, stock → adapter | B/request reverse, stock → adapter | µs first | µs reverse |
-| --- | ---: | ---: | ---: | ---: |
-| Ordered request | 19,228 → 12,730 | 19,223 → 12,748 | 157.3 → 165.7 | 170.5 → 141.7 |
-| Omitted string | 18,903 → 12,747 | 18,919 → 12,795 | 156.8 → 158.2 | 166.9 → 149.7 |
-| Data contract fault | 24,309 → 18,742 | 24,329 → 18,730 | 189.0 → 195.9 | 200.4 → 188.2 |
-| XML fault | 24,436 → 19,312 | 24,947 → 19,214 | 182.5 → 197.0 | 207.7 → 175.1 |
-
-The timing direction flipped with host order in these rows. The experiment
-supports an allocation comparison, with no consistent speed ranking.
-
-## Repeat
-
-Use a Python environment containing `lxml==6.2.1`. From this directory,
-`sha256sum --quiet -c probe.sha256` and
-`python3 -I -B report.py . | diff -u summary.csv -` verify the harness and
-captured series. For new measurements set `source` to a clean detached
-checkout at the linked commit and `out` to an empty external folder.
-
-```sh
-bash run.sh "$source" "$out/first" 2-5 first
-bash run.sh "$source" "$out/reverse" 2-5 reverse
+```bash
+set -eu
+source_root=$(git rev-parse --show-toplevel)
+out=$(mktemp -d)
+for order in first reverse; do
+    bash run.sh "$source_root" "$out/$order" 2-5 "$order"
+done
 python3 -I -B report.py "$out"
 ```
-
-The console probe uses the test friend assembly name to inspect the installed
-formatter and links only the shared host fixture. The script verifies built
-and loaded assemblies against recorded hashes. The normal CoreWCF suite
-passed 208 tests per target and configuration, 832 total, followed by
-Release and Debug builds of `System.Text.Xml.CoreWCF.slnx`.
