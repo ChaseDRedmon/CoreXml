@@ -1,9 +1,0 @@
---- Probe/Program.cs
-+++ Probe/Program.cs
-@@ -175,4 +175,4 @@
-     Check(true);
--    int iterations = directory ? size == 500 ? 4 : 32 : size == 4096 ? 32 : 3;
--    for (int i = 0; i < Math.Min(12, iterations); i++) Check(false);
-+    const int iterations = 8192;
-+    for (int i = 0; i < iterations; i++) Check(false);
-     for (int sample = 0; sample < 5; sample++)

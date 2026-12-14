@@ -49,7 +49,7 @@ java -Duser.home="$home" -XX:ActiveProcessorCount=2 -Xmx2g -jar "$jar" "$cache/e
     -version 4.0.1 -tx n/a -ig "$ig" -output "$cache/example-out.json"
 ```
 
-Replay the retained inputs without launching a server. The script checks the archived rows, substitutes only the recorded origin into three templates and verifies the resulting document digests. Start each run in a new directory.
+Replay the retained inputs without a server or timing files. The script checks the archived rows, substitutes only the recorded origin into three templates and verifies the resulting document digests. Start each run in a new directory.
 
 ```bash
 out=$(mktemp -d)
@@ -60,7 +60,7 @@ cmp "$out/validation/inputs.json" ../../docs/evidence/p14/mhd/inputs.json
 cmp "$out/validation/validation.json" ../../docs/evidence/p14/mhd/validation.json
 ```
 
-For fresh measurements run the following after the integration regressions. Each fresh listener chooses a new port, so its metadata digests will differ.
+For fresh measurements run the following after the integration regressions. The optional `--timings` argument reads the two local CSVs independently of the recorded exchange checks. Each fresh listener chooses a new port, so its metadata digests will differ.
 
 ```bash
 out=$(mktemp -d)
@@ -80,4 +80,5 @@ for tfm in net10.0 net11.0; do
     unshare --user --map-root-user --net bash -ec 'ip link set lo up; exec "$@"' bash \
         taskset -c 2-5 dotnet "bin/Release/$tfm/MhdRetrieval.dll" --measure "$out/fixtures" "$out/$tfm.csv"
 done
+python3 -I -B replay.py "$out/replay" --timings "$out"
 ```
