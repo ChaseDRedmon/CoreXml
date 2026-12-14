@@ -78,6 +78,33 @@ Captured and constructed nodes share a single compact tree representation with d
 
 The [edit benchmark](../benchmarks/System.Text.Xml.Benchmarks/EditableNodeBench.cs) compares a generated mapped envelope with `System.Xml.XmlDocument`. Both read the same stream, replace the last item's attribute and return the complete UTF-8 output. Use `--node-edit-verify` on the benchmark executable for the two independent fixtures, then `--node-edit-bdn` on a Release build for full-operation timing and managed allocations.
 
+### Capture unknown elements and attributes
+
+Use public, read-write `List<XmlElementNode>` / `List<XmlAttributeNode>` properties on an ordinary class with a parameterless constructor. Supply `[XmlAnyElement(name, ns)]` for named buckets (repeatable on one property or split across properties) and at most one unfiltered `[XmlAnyElement]` catch-all:
+
+```csharp
+using System.Text.Xml.Nodes;
+using System.Text.Xml.Serialization;
+
+[XmlRoot("order")]
+public sealed class Order
+{
+    [XmlAttribute("id")] public int Id { get; set; }
+    [XmlElement("name")] public string? Name { get; set; }
+    [XmlAnyAttribute] public List<XmlAttributeNode>? ExtraAttributes { get; set; }
+    [XmlAnyElement("header", "urn:ext")] public List<XmlElementNode>? Headers { get; set; }
+    [XmlAnyElement] public List<XmlElementNode>? ExtraElements { get; set; }
+}
+```
+
+Declared names win. Named `[XmlAnyElement(name, ns)]` buckets match before the catch-all `[XmlAnyElement]` bucket. A nonempty set of unknown values replaces the corresponding list once, before the deserialized callback. With no matches the property stays at its initializer. Each wildcard captures its own kind only. On output declared attributes come first, then wildcard attributes (with namespace prefixes coordinated to avoid collisions with auto-generated prefixes). Declared children come before wildcard elements. Order within each wildcard list and mixed/lexical content inside each captured element survive; **the original interleaving with declared children does not**. Repeated wildcard element names are valid. Mapped-name collisions, duplicate expanded attribute names, conflicting wildcard prefixes, mismatched filtered-bucket elements, and null entries fail.
+
+Namespace declarations and serializer control attributes (`xsi:nil`, `xsi:type`, `{urn:system-text-xml:polymorphism:v1}type`, and any configured `TypeDiscriminatorAttribute`) are skipped on read and rejected on wildcard write. Captured wildcard attributes retain only the namespace bindings whose prefixes appear in QName values (so moving unrelated attributes does not leak foreign prefixes). The typed parent owns the default namespace. Captured subtrees use the same namespace-copy budget as mapped nodes. A wildcard cannot be combined with `[XmlExtensionData]`, a type converter, a polymorphic base or registered derived contract, a union wrapper, or `Disallow`.
+
+Reflection and generated metadata use the same reader, streaming async reader, and writer paths. Async `Stream` and `PipeReader` reads capture wildcard elements and attributes incrementally through `StreamingDeserializer` without buffering the whole document. Async writes use the regular subtree text chunker.
+
+The finite `XmlSchemaProjection.Export` API only projects supplied flat write contracts. It rejects wildcard owners instead of producing an XSD that silently omits their open content.
+
 ## Contracts and mapping
 
 - Public properties map by default. Opt eligible fields in with `[XmlIncludeMember]` or
@@ -239,9 +266,8 @@ identity on read, and a non-nullable member can reject that nil.
 
 - [`XmlSchemaProjection.Export`](../src/System.Text.Xml/Schema/XmlSchemaProjection.cs) projects
   a supplied flat write contract in the empty namespace. It is not a general schema exporter
-  or validator, and it rejects open extension-data contracts with `NotSupportedException`.
-- No XML 1.1, object identity preservation, wildcard binding, or complex-item async
-  sequence input.
+  or validator, and it rejects open extension-data and wildcard contracts with `NotSupportedException`.
+- No XML 1.1, object identity preservation, or complex-item async sequence input.
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
   general AOT support. Generated paths are the trim/AOT-friendly route within their bounded profiles.
 - Public NuGet publication (local preview packages only) and full conformance claims.

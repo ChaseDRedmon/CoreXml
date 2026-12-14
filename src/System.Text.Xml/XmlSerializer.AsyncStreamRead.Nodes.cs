@@ -52,5 +52,22 @@ public static partial class XmlSerializer
                     Encoding.UTF8.GetString(scratch.Slice(attr.ValOff, attr.ValLen)));
             }
         }
+
+        private Dictionary<string, string>? CaptureStreamingWildcardScope()
+        {
+            Dictionary<string, string>? scope = null;
+            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            {
+                (byte[] name, byte[] uri) = _nsBindings[i];
+                if (name.Length == 0) continue;
+                string key = Encoding.UTF8.GetString(name);
+                if (string.Equals(key, "xml", StringComparison.Ordinal)) continue;
+                if (scope is not null && scope.ContainsKey(key)) continue;
+                if (uri.Length != 0)
+                    Nodes.XmlElementNode.Builder.ChargeBinding(ref _namespaceBudget, key.Length, Encoding.UTF8.GetCharCount(uri));
+                (scope ??= new Dictionary<string, string>(StringComparer.Ordinal)).Add(key, uri.Length == 0 ? string.Empty : Encoding.UTF8.GetString(uri));
+            }
+            return scope;
+        }
     }
 }
