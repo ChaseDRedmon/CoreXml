@@ -1,7 +1,0 @@
-runtime,items,bytes,binder,operation,iterations,B_per_op,us_per_op,gen0,gen1,gen2
-10.0.8,0,51,reflection,read,6000,80.00,0.707,0,0,0
-10.0.8,0,51,reflection,pipe,6000,3832.11,4.737,1,0,0
-10.0.8,0,51,reflection,write,6000,112.00,0.624,0,0,0
-10.0.8,0,51,generated,read,6000,80.00,0.418,0,0,0
-10.0.8,0,51,generated,pipe,6000,3832.00,4.084,1,0,0
-10.0.8,0,51,generated,write,6000,88.00,0.387,0,0,0

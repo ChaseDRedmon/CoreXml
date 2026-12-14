@@ -1,4 +1,0 @@
-runtime,mode,purpose,warm,requests,request_bytes,response_bytes,B_per_op,rps,p95_ms,gen0,gen1,gen2
-10.0.8,generated,T-TREAT,512,1024,7753,6014,92774.14,1193.841,1.0171,5,0,0
-10.0.8,generated,T-TRTMNT,512,1024,7885,6014,94003.82,1043.739,1.1371,5,0,0
-10.0.8,generated,T-IAS,512,1024,7578,6014,90867.89,1301.952,0.9414,5,0,0

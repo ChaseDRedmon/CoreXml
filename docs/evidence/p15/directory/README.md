@@ -45,7 +45,7 @@ not establish clinical validity, certification or eligibility for a network.
 11.0.1, stock .NET, reflection and source generation. There are 24 ASP.NET
 Core GET and POST response bodies, 12 published nodes, 12 first submissions
 and 12 resources with absent primitive values. The last three sets are direct
-serializer outputs. The [inventory](wire.csv) records each digest and size.
+serializer outputs. The verifier reports each digest and size.
 The [external verifier](verify.py) checked the pinned R4 schema, cardinalities
 and selected bindings and links on all 60. It rejected 264 mutations. Changes
 include an incorrect total, a wrong include mode, invalid connection codes
@@ -62,7 +62,7 @@ street and suite lines exceeded the Sequoia limit of one line. This caused
 line. The Participant example also carries formatted address text and
 an administrative contact with a name, phone and email.
 
-The final [diagnostic counts](issues.csv) show zero errors and zero fatal
+The final [diagnostic checks](check.py) found zero errors and zero fatal
 issues. Warnings remain for missing optional narratives, the deprecated
 codes, Sequoia's HCID and TEFCAID types outside the extensible R4 identifier
 list, and Sequoia's XCDR binding. The preferred underlying purpose value
@@ -79,7 +79,7 @@ in both configurations. [TefcaSoap12Tests](../../../../tests/System.Text.Xml.Cor
 checks exactly one response WS-Addressing Action with the expected value
 for each of ITI-55, ITI-38, ITI-39 and ITI-80. Separate captures establish
 [ITI-38/39/80 schema and action checks](../metadata/README.md) and
-[ITI-55 WSDL and HL7 schema checks](https://github.com/ChaseDRedmon/System.Text.Xml/blob/799c49382490230f84629243ec4235ec87901595/docs/evidence/p15/xcpd/README.md).
+[ITI-55 WSDL and HL7 schema checks](../xcpd/README.md).
 Those use purpose-built messages. Historical timing fixtures remain separate.
 See [remaining network work](coverage.md).
 
@@ -113,63 +113,18 @@ From this evidence directory, set `standards`, `jar` and `validator_home`
 to the input directory, validator JAR and populated disposable home.
 
 ```bash
+set -eu
 run=$(mktemp -d)
-sha256sum --check --quiet results.sha256
+echo "b9e22321bba1e045517deff5ceace63256c662e19c2e00a064cb3d0af78dc58e  wire.tar.gz" | sha256sum --check
 tar -xzf wire.tar.gz -C "$run"
 python3 -I -B verify.py "$standards" "$run/wire" > "$run/checked.csv"
-cmp wire.csv "$run/checked.csv"
+echo "e869f418ec7eb8820f937fa4cf7311f821e84bdd7a98a3516fad24292ac29cdf  $run/checked.csv" | sha256sum --check
 bash validate.sh "$standards" "$run/wire" "$jar" "$validator_home" "$run/validation"
-cmp issues.csv "$run/validation/issues.csv"
-cmp wire.csv "$run/validation/wire.csv"
-python3 -I -B summary.py > "$run/summary.csv"
-cmp summary.csv "$run/summary.csv"
+echo "f579c95cf02d654327f261dc36f23431a19faa5ffdf384ec18f26e75ed9cecd4  $run/validation/issues.csv" | sha256sum --check
+cmp "$run/checked.csv" "$run/validation/wire.csv"
 ```
 
-To recapture against `8856577` use SDK 11.0.101 and runtimes 10.0.8 and
-11.0.1. From the repository root set `STX_DIRECTORY_WIRE_DIR` to one
+The digests above cover the retained fixtures. To capture new XML, use the
+pinned SDK and both target runtimes. From the repository root set `STX_DIRECTORY_WIRE_DIR` to one
 fresh absolute directory for both commands. Run `dotnet test tests/System.Text.Xml.Integration.Tests -c Release`
-and repeat for Debug. Pass that directory in place of `"$run/wire"`.
-
-## Directory performance
-
-[Raw trials](timings) and [per-field medians](summary.csv) keep the original
-`f11b2b4` and corrected `8856577` workloads separate. Each stage has 126
-rows with 10,188 measured operations in total. Both include three fresh
-trials, two runtimes, three modes and seven workloads. The earlier rows
-are the FHIR subset of the full healthcare run. The new rows use the FHIR
-suite alone. SDK 11.0.101, CachyOS x64, concurrency one, loopback Kestrel,
-TieredPGO, quick JIT except loops and ReadyToRun were enabled. Compare
-modes within each stage. Suite order, runtime warmup and scheduling affect
-throughput. The larger new model and message size make the two fixture
-generations unsuitable for attributing a serializer change.
-
-| Runtime, 5,000 entries | Stock B/req | Reflection B/req | Generated B/req | Stock req/s | Reflection req/s | Generated req/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| .NET 10 GET | 291,647 | 12,052,674 | 212,918 | 8.7 | 3.8 | 53.0 |
-| .NET 10 POST | 46,933,377 | 51,596,736 | 39,494,056 | 2.1 | 2.3 | 6.8 |
-| .NET 11 GET | 273,211 | 11,240,378 | 134,374 | 9.2 | 4.5 | 60.9 |
-| .NET 11 POST | 46,926,247 | 50,542,992 | 39,172,200 | 2.1 | 2.6 | 6.9 |
-
-The generated 5,000-entry response grew from 8,631,154 to 13,442,515
-bytes. On the corrected fixture, source generation allocated fewer managed
-bytes and completed more requests per second than stock in all seven cells
-per runtime. Reflection allocated less than stock in two cells per runtime.
-The 5,000-entry tests time just ten GET and six POST requests per trial.
-Use longer runs for tail latency or capacity planning. Allocations include
-the in-process client and server. They exclude setup and warmup. A GET
-serializes a prebuilt model. POST reads the same generated request bytes
-in each mode and returns a serialized response. The HttpClient sync case
-measures GET and deserialization. Its unobserved transfer size, bandwidth
-and first-byte latency stay blank. The harness does not isolate RSS here.
-
-To repeat the corrected workload run `bash measure.sh /absolute/new/folder`
-from this directory. The published .NET 10 run used the clean source
-worktree. The script extracts the same tracked source for both targets.
-The .NET 11 copy retargets just the integration harness and benchmark
-contracts with runtime async enabled. [The summary tool](summary.py) checks
-the full matrix, counts, payload sizes and latency ordering. The recorded
-[.NET 10](timings/assemblies-10.sha256) and [.NET 11](timings/assemblies-11.sha256)
-hashes identify the measured DLLs. Path-dependent builds can have different
-digests. A preliminary run had the same DLL checks but failed its final
-clean-worktree check because evidence files were being drafted there.
-All corrected numbers above are from the fresh clean repeat.
+and repeat for Debug. Run both validators against the new directory and inspect the results separately.

@@ -1,4 +1,0 @@
-runtime,mode,purpose,warm,requests,request_bytes,response_bytes,B_per_op,rps,p95_ms,gen0,gen1,gen2
-10.0.8,stock,T-TREAT,512,1024,7753,6005,142255.16,1173.081,0.9968,8,0,0
-10.0.8,stock,T-TRTMNT,512,1024,7885,6005,142688.03,1461.991,0.7959,8,0,0
-10.0.8,stock,T-IAS,512,1024,7578,6005,140374.83,1939.838,0.6493,8,0,0
