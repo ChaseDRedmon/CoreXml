@@ -102,6 +102,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private HashSet<string>? _attributes;
     private List<string>? _smallAttributes;
     private Utf8XmlNamespaceScope? _namespaceScope;
+    internal bool InheritsDefaultNamespace => _namespaceScope?.HasDefaultNamespace == true;
     private List<PendingAttribute>? _pendingAttributes;
     // Private ordinary transport only: validation keeps staging order; wire order defers implicit bindings.
     private readonly bool _deferAutomaticDeclarations;
