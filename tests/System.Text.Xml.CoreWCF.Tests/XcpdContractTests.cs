@@ -270,6 +270,40 @@ public sealed class XcpdContractTests
     [Theory]
     [InlineData("reflection")]
     [InlineData("generated")]
+    public void Stock_query_with_an_unknown_name_can_be_echoed_by_the_callback_writer(string mode)
+    {
+        var request = Read<XcpdRequest>(Write(XcpdFixtures.Request(), "stock"), "stock");
+        var unknown = request.ControlActProcess.QueryByParameter.ParameterList.MothersMaidenNames[0].Value;
+        Assert.Empty(unknown.Parts);
+
+        var response = Write(XcpdFixtures.Response(request), mode);
+        var echo = One(response, "controlActProcess", "queryByParameter");
+        Query(echo, "0001");
+        Assert.Empty(One(echo, "parameterList", "mothersMaidenName", "value").Nodes());
+    }
+
+    [Theory]
+    [InlineData("reflection")]
+    [InlineData("generated")]
+    public void Absent_parts_preserve_name_attributes_but_unknown_components_are_rejected(string mode)
+    {
+        var request = XcpdFixtures.Request();
+        var name = request.ControlActProcess.QueryByParameter.ParameterList.LivingSubjectNames[0].Value;
+        name.Parts = null;
+        Assert.Empty(name.Parts);
+        var parameters = One(Write(request, mode), "controlActProcess", "queryByParameter", "parameterList");
+        var value = One(parameters.Elements(Hl7 + "livingSubjectName").First(), "value");
+        Assert.Equal("L", (string)value.Attribute("use"));
+        Assert.Null(value.Attribute("nullFlavor"));
+        Assert.Empty(value.Nodes());
+
+        name.Parts = [new object()];
+        Assert.Throws<XmlException>(() => Write(request, mode));
+    }
+
+    [Theory]
+    [InlineData("reflection")]
+    [InlineData("generated")]
     public void Integer_type_is_a_qualified_name_in_scope(string mode)
     {
         XElement xml = Write(XcpdFixtures.Request(), mode);

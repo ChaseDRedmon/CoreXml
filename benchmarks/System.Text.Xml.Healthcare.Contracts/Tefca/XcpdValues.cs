@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization;
 using System.Xml;
 using Bcl = System.Xml.Serialization;
@@ -57,13 +58,15 @@ public sealed class XcpdPersonName
     [Bcl.XmlAttribute("nullFlavor")]
     public string? NullFlavor { get; set; }
 
+    // The stock XmlSerializer can assign null when the name contains only attributes.
+    [AllowNull]
     [Bcl.XmlText(typeof(string))]
     [Bcl.XmlElement("prefix", typeof(XcpdPrefix), Namespace = TefcaNamespaces.Hl7V3)]
     [Bcl.XmlElement("given", typeof(XcpdGiven), Namespace = TefcaNamespaces.Hl7V3)]
     [Bcl.XmlElement("family", typeof(XcpdFamily), Namespace = TefcaNamespaces.Hl7V3)]
     [Bcl.XmlElement("suffix", typeof(XcpdSuffix), Namespace = TefcaNamespaces.Hl7V3)]
     [Bcl.XmlElement("delimiter", typeof(XcpdDelimiter), Namespace = TefcaNamespaces.Hl7V3)]
-    public object[] Parts { get; set; } = [];
+    public object[] Parts { get; set => field = value ?? []; } = [];
 }
 
 public abstract class XcpdNamePart
