@@ -143,7 +143,7 @@ A bounded C0 family covers constructor-bound reads beyond the default public-par
   occurrence.
 - Constructor selection and collection population depend on the contract. The
   [streaming read tests](../tests/System.Text.Xml.Tests/StreamingDeserializeAsyncTests.cs)
-  include a parameterized record and a list populated after its initializer.
+  include a parameterized constructor and a list populated after its initializer.
 
 ## Async (bounded profile)
 
@@ -161,9 +161,6 @@ Choose the operation by the shape of the input:
   reads one List document from a stream, not the framed format. This is a single-use sequence
   of built-in scalars. Early disposal does not drain or validate the tail.
 
-For a flat model with `[XmlExtensionData]`, the options-based Stream writer can omit captured
-content. Use the generated-context overload or `PipeWriter` for the
-[affected shape](https://github.com/ChaseDRedmon/System.Text.Xml/issues/676).
 Streams remain open and input may be read ahead. Cancellation does not roll back partial output.
 
 ## Engines and editions
@@ -186,7 +183,8 @@ full-spec conformance. Historical System.Xml comparisons and W3C corpus observat
 
 ## Derived types and cycles
 
-Register concrete types with `[XmlDerivedType]` or `WithDerivedTypes`. The default discriminator
+Register concrete types with `[XmlDerivedType]`, `[XmlInclude]` or `WithDerivedTypes`
+(and `[XmlPolymorphic]` for closed-hierarchy inference). The default discriminator
 is `{urn:system-text-xml:polymorphism:v1}type` at the root. Set
 [`UseXsiTypeDiscriminator`](../src/System.Text.Xml/XmlSerializerOptions.cs) for `xsi:type` on
 supported roots, members and collection items. Only registered types participate.
@@ -198,7 +196,7 @@ identity on read, and a non-nullable member can reject that nil.
 
 - [`XmlSchemaProjection.Export`](../src/System.Text.Xml/Schema/XmlSchemaProjection.cs) projects
   a supplied flat write contract in the empty namespace. It is not a general schema exporter
-  or validator. Do not rely on it to describe extension data.
+  or validator, and it rejects open extension-data contracts with `NotSupportedException`.
 - No XML 1.1, object identity preservation, mutable XML document API or complex-item async
   sequence input.
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
