@@ -556,6 +556,7 @@ public ref partial struct Utf8XmlReader
 
     // Current token state.
     private XmlTokenType _tokenType;
+    private long _tokenStartIndex;
     private bool _isEmptyElement;
     private bool _hasSyntheticEndName;
     private bool _valueIsEscaped;
@@ -592,6 +593,7 @@ public ref partial struct Utf8XmlReader
         _syntheticEndNameOverflow = null;
 
         _tokenType = XmlTokenType.None;
+        _tokenStartIndex = 0;
         _isEmptyElement = false;
         _hasSyntheticEndName = false;
         _valueIsEscaped = false;
@@ -636,6 +638,7 @@ public ref partial struct Utf8XmlReader
         _syntheticEndNameOverflow = null;
 
         _tokenType = XmlTokenType.None;
+        _tokenStartIndex = 0;
         _isEmptyElement = false;
         _hasSyntheticEndName = false;
         _valueIsEscaped = false;
@@ -656,6 +659,14 @@ public ref partial struct Utf8XmlReader
     public readonly bool HasValueSequence => _hasValueSequence;
     public readonly int CurrentDepth => _depth;
     public readonly long BytesConsumed => _totalConsumed + _consumed;
+    /// <summary>
+    /// Gets the zero-based byte offset within the current input span or sequence where the current token begins.
+    /// For attribute-free self-closing tags (<c>&lt;a/&gt;</c>), <c>/&gt;</c> is consumed with <see cref="XmlTokenType.StartElement"/>,
+    /// so the synthetic <see cref="XmlTokenType.EndElement"/> reports <c>TokenStartIndex == BytesConsumed</c> (preserving
+    /// <c>0 &lt;= TokenStartIndex &lt;= BytesConsumed</c> across chunk boundaries); tags with whitespace or attributes before
+    /// <c>/&gt;</c> (<c>&lt;a /&gt;</c>, <c>&lt;a x="1"/&gt;</c>) report the offset of <c>'/'</c>.
+    /// </summary>
+    public readonly long TokenStartIndex => _tokenStartIndex;
     public readonly bool IsFinalBlock => _isFinalBlock;
 
     // The rest of the current segment only. An empty span may precede more input.
@@ -746,7 +757,7 @@ public ref partial struct Utf8XmlReader
 
         if (_phase == Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement)
         {
-            return EmitPendingEmptyEndElement();
+            return EmitPendingEmptyEndElement(BytesConsumed);
         }
 
         if ((_docFlags & FlagBomChecked) == 0)
@@ -768,6 +779,7 @@ public ref partial struct Utf8XmlReader
     private void ClearCurrentToken()
     {
         _tokenType = XmlTokenType.None;
+        _tokenStartIndex = 0;
         _isEmptyElement = false;
         _hasSyntheticEndName = false;
         _valueIsEscaped = false;
@@ -782,7 +794,7 @@ public ref partial struct Utf8XmlReader
         _syntheticEndNameOverflow = null;
     }
 
-    private bool EmitPendingEmptyEndElement()
+    private bool EmitPendingEmptyEndElement(long tokenStartIndex)
     {
         ReadOnlySpan<byte> top = _elementStack.TopSpan();
         if (top.Length <= 256)
@@ -803,6 +815,7 @@ public ref partial struct Utf8XmlReader
         if (_depth == 0) _docFlags |= FlagRootClosed;
         _phase = Utf8XmlReaderState.ReaderPhase.Content;
         _tokenType = XmlTokenType.EndElement;
+        _tokenStartIndex = tokenStartIndex;
         _isEmptyElement = true;
         _hasSyntheticEndName = true;
         return true;
@@ -883,6 +896,7 @@ public ref partial struct Utf8XmlReader
                 if (idx == 0) return ReadMarkup();
                 ReadOnlySpan<byte> ws = rem[..idx];
                 _docFlags |= FlagAnyContentSeen;
+                _tokenStartIndex = BytesConsumed;
                 _tokenType = XmlTokenType.Whitespace;
                 _valueSpan = ws;
                 _valueIsEscaped = ws.Contains((byte)'\r');
@@ -898,6 +912,7 @@ public ref partial struct Utf8XmlReader
                     rem = rem[..^1];
                 }
                 _docFlags |= FlagAnyContentSeen;
+                _tokenStartIndex = BytesConsumed;
                 _tokenType = XmlTokenType.Whitespace;
                 _valueSpan = rem;
                 _valueIsEscaped = rem.Contains((byte)'\r');
@@ -946,6 +961,7 @@ public ref partial struct Utf8XmlReader
         ReadOnlySequence<byte> slice = _sequence.Slice(startPos, count);
         AdvanceTo(startConsumed + count);
         _docFlags |= FlagAnyContentSeen;
+        _tokenStartIndex = startConsumed;
         _tokenType = XmlTokenType.Whitespace;
         _valueIsEscaped = hasCr;
         SetValueFromSequence(slice);
@@ -1026,6 +1042,7 @@ public ref partial struct Utf8XmlReader
             _attrCount = 0;
             _depth++;
             _docFlags |= FlagRootStarted | FlagAnyMarkupSeen;
+            _tokenStartIndex = startConsumed;
             _tokenType = XmlTokenType.StartElement;
             _nameSpan = name;
             _nameColonIndex = colonIndex;
@@ -1090,6 +1107,7 @@ public ref partial struct Utf8XmlReader
         _attrCount = 0;
         _depth++;
         _docFlags |= FlagRootStarted | FlagAnyMarkupSeen;
+        _tokenStartIndex = startConsumed;
         _tokenType = XmlTokenType.StartElement;
         _nameColonIndex = colonIndex;
         SetNameFromSequence(nameSeq);
@@ -1147,10 +1165,11 @@ public ref partial struct Utf8XmlReader
                     return false;
                 }
                 if (rem[wsCount + 1] != (byte)'>') ThrowHelper.ThrowFormatException("Expected '>' after '/' in start tag.");
+                long slashStart = BytesConsumed + wsCount;
                 _consumed += wsCount + 2;
                 _attributeNames.Clear();
                 _phase = Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement;
-                return EmitPendingEmptyEndElement();
+                return EmitPendingEmptyEndElement(slashStart);
             }
             // Must have had whitespace separating from element name or previous attribute.
             if (wsCount == 0)
@@ -1243,6 +1262,7 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             _attrCount++;
 
+            _tokenStartIndex = BytesConsumed + pos;
             _tokenType = XmlTokenType.Attribute;
             _nameSpan = attrName;
             _nameColonIndex = colonIndex;
@@ -1295,7 +1315,7 @@ public ref partial struct Utf8XmlReader
             AdvanceToPosition(seqReader.Position, startConsumed + wsCount + 2);
             _attributeNames.Clear();
             _phase = Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement;
-            return EmitPendingEmptyEndElement();
+            return EmitPendingEmptyEndElement(startConsumed + wsCount);
         }
         if (wsCount == 0)
             ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
@@ -1402,6 +1422,7 @@ public ref partial struct Utf8XmlReader
 
         ReadOnlySequence<byte> valSeq = _sequence.Slice(valStartPos, valLen);
         AdvanceToPosition(seqReader.Position, startConsumed + seqReader.Consumed);
+        _tokenStartIndex = startConsumed + wsCount;
         _tokenType = XmlTokenType.Attribute;
         _nameColonIndex = colonIndex;
         SetNameFromSequence(nameSeq);
@@ -1432,6 +1453,7 @@ public ref partial struct Utf8XmlReader
             _elementStack.Pop();
             _depth--;
             if (_depth == 0) _docFlags |= FlagRootClosed;
+            _tokenStartIndex = startConsumed;
             _tokenType = XmlTokenType.EndElement;
             _nameSpan = name;
             _nameColonIndex = name.IndexOf((byte)':');
@@ -1498,6 +1520,7 @@ public ref partial struct Utf8XmlReader
         _depth--;
         if (_depth == 0) _docFlags |= FlagRootClosed;
         AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
+        _tokenStartIndex = startConsumed;
         _tokenType = XmlTokenType.EndElement;
         SetNameFromSequence(nameSeq);
         return true;
@@ -1595,6 +1618,7 @@ public ref partial struct Utf8XmlReader
             {
                 if (safeEnd == 0) return false;
                 ReadOnlySpan<byte> text = rem[..safeEnd];
+                _tokenStartIndex = BytesConsumed;
                 _consumed += safeEnd;
                 _tokenType = XmlTokenType.Text;
                 _valueSpan = text;
@@ -1686,6 +1710,7 @@ public ref partial struct Utf8XmlReader
         if (safeLen == 0) return false;
         ReadOnlySequence<byte> slice = _sequence.Slice(startPos, safeLen);
         AdvanceTo(startConsumed + safeLen);
+        _tokenStartIndex = startConsumed;
         _tokenType = XmlTokenType.Text;
         _valueIsEscaped = escaped;
         SetValueFromSequence(slice);
@@ -1754,6 +1779,7 @@ public ref partial struct Utf8XmlReader
                         if (rem[scan + 2] != (byte)'>')
                             ThrowHelper.ThrowFormatException("XML comments cannot contain '--'.");
                         _docFlags |= FlagAnyMarkupSeen;
+                        _tokenStartIndex = startConsumed;
                         _tokenType = XmlTokenType.Comment;
                         _valueSpan = rem[..scan];
                         _valueIsEscaped = hasCr;
@@ -1802,6 +1828,7 @@ public ref partial struct Utf8XmlReader
                     ReadOnlySequence<byte> slice = _sequence.Slice(contentPos, contentLen);
                     AdvanceToPosition(seqReader.Position, startConsumed + 4 + contentLen + 3);
                     _docFlags |= FlagAnyMarkupSeen;
+                    _tokenStartIndex = startConsumed;
                     _tokenType = XmlTokenType.Comment;
                     _valueIsEscaped = hasCr;
                     SetValueFromSequence(slice);
@@ -1866,6 +1893,7 @@ public ref partial struct Utf8XmlReader
                     }
                     if (rem[scan + 1] == (byte)']' && rem[scan + 2] == (byte)'>')
                     {
+                        _tokenStartIndex = startConsumed;
                         _tokenType = XmlTokenType.CData;
                         _valueSpan = rem[..scan];
                         _valueIsEscaped = hasCr;
@@ -1909,6 +1937,7 @@ public ref partial struct Utf8XmlReader
                 {
                     ReadOnlySequence<byte> slice = _sequence.Slice(contentPos, contentLen);
                     AdvanceToPosition(look.Position, startConsumed + 9 + contentLen + 3);
+                    _tokenStartIndex = startConsumed;
                     _tokenType = XmlTokenType.CData;
                     _valueIsEscaped = hasCr;
                     SetValueFromSequence(slice);
@@ -1981,6 +2010,7 @@ public ref partial struct Utf8XmlReader
                 if (rem[pos + 1] != (byte)'>') ThrowHelper.ThrowFormatException("Expected '?>' to close processing instruction.");
                 if (isXmlDecl) ThrowHelper.ThrowFormatException("XML declaration requires a version pseudo-attribute.");
                 _docFlags |= FlagAnyMarkupSeen;
+                _tokenStartIndex = startConsumed;
                 _tokenType = XmlTokenType.ProcessingInstruction;
                 _nameSpan = target;
                 _valueSpan = default;
@@ -2016,6 +2046,7 @@ public ref partial struct Utf8XmlReader
                         ReadOnlySpan<byte> data = rem[dataStart..scan];
                         if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition, _options.DeclarationMode);
                         _docFlags |= FlagAnyMarkupSeen;
+                        _tokenStartIndex = startConsumed;
                         _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
                         _nameSpan = target;
                         _valueSpan = data;
@@ -2117,6 +2148,7 @@ public ref partial struct Utf8XmlReader
             if (isXmlDecl) ThrowHelper.ThrowFormatException("XML declaration requires a version pseudo-attribute.");
             AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
             _docFlags |= FlagAnyMarkupSeen;
+            _tokenStartIndex = startConsumed;
             _tokenType = XmlTokenType.ProcessingInstruction;
             SetNameFromSequence(targetSeq);
             return true;
@@ -2164,6 +2196,7 @@ public ref partial struct Utf8XmlReader
                     }
                     AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
                     _docFlags |= FlagAnyMarkupSeen;
+                    _tokenStartIndex = startConsumed;
                     _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
                     SetNameFromSequence(targetSeq);
                     SetValueFromSequence(dataSeq);

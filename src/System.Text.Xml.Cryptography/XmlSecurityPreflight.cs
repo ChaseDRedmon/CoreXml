@@ -1,7 +1,5 @@
 using System.Buffers;
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -192,7 +190,7 @@ public static class XmlSecurityPreflight
                     if (elementStack.Count > 0 && IsLeafRole(elementStack[^1].Role))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNEXPECTED_CHILD_IN_LEAF");
 
-                    int elemStart = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(utf8Xml), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                    int elemStart = checked((int)reader.TokenStartIndex);
                     int elemNameByteLen = reader.NameSpan.Length;
                     string elemPrefix = reader.GetPrefix();
                     string elemLocal = reader.GetLocalName();

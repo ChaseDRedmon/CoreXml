@@ -2,8 +2,6 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -1638,7 +1636,7 @@ public static class SoapAttachmentProcessor
                     if (inSecEncData && textRole != 0)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNEXPECTED_CHILD_IN_LEAF");
 
-                    int startOff = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(soapUtf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                    int startOff = checked((int)reader.TokenStartIndex);
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
                     rawAttrs.Clear();
@@ -2057,7 +2055,7 @@ public static class SoapAttachmentProcessor
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
-                int startOff = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(soapUtf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                int startOff = checked((int)reader.TokenStartIndex);
                 int nameEnd = startOff + 1 + reader.NameSpan.Length;
                 string rawQName = Encoding.UTF8.GetString(reader.NameSpan);
                 string prefix = reader.GetPrefix();
@@ -2287,7 +2285,7 @@ public static class SoapAttachmentProcessor
                     int depth = stack.Count + 1;
                     if (depth > limits.MaxDepth)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
-                    int startOff = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(soapUtf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                    int startOff = checked((int)reader.TokenStartIndex);
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
                     rawAttrs.Clear();
