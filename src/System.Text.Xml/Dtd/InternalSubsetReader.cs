@@ -265,11 +265,18 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         EntityReferenceContext context, bool asynchronous, CancellationToken cancellationToken)
     {
         if (context is EntityReferenceContext.Content or EntityReferenceContext.AttributeValue &&
-            (!asynchronous || !cancellationToken.IsCancellationRequested) &&
-            _input.TryReadBufferedPredefinedReference(out char predefined))
+            (!asynchronous || !cancellationToken.IsCancellationRequested))
         {
-            value?.Append(predefined);
-            return null;
+            if (_input.TryReadBufferedPredefinedReference(out char predefined))
+            {
+                value?.Append(predefined);
+                return null;
+            }
+            if (_input.TryReadBufferedNumericReference(out int decoded))
+            {
+                AppendCharacterReference(value, decoded);
+                return null;
+            }
         }
 
         var location = _input.Location;
@@ -344,8 +351,22 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
         if (!IsXmlCharacter(scalar)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character reference.");
         // This character is not rescanned as syntax or subjected to source EOL normalization.
-        value?.Append(char.ConvertFromUtf32(scalar));
+        AppendCharacterReference(value, scalar);
         return null;
+    }
+
+    private static void AppendCharacterReference(StringBuilder? value, int scalar)
+    {
+        if (value is null) return;
+        if (scalar <= char.MaxValue)
+        {
+            value.Append((char)scalar);
+            return;
+        }
+
+        Span<char> pair = stackalloc char[2];
+        int written = new Rune(scalar).EncodeToUtf16(pair);
+        value.Append(pair[..written]);
     }
 
     private void RejectStandaloneEntityOrigin(EntityDefinition entity, SourceLocation location, bool inParameterExpansion)

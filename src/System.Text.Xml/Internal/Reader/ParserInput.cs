@@ -236,10 +236,32 @@ internal sealed class ParserInput : IDisposable
     internal bool TryReadBufferedPredefinedReference(out char value) =>
         TryReadPredefinedReference(BufferedXml10(), out value);
 
+    // XML 1.0 [66]. A scalar needs at most seven decimal digits or 'x'
+    // and six hex digits. Leave longer zero-padded spellings, refills and
+    // all errors to the lexer without consuming even the opening '&'.
+    internal bool TryReadBufferedNumericReference(out int scalar)
+    {
+        scalar = default;
+        var span = BufferedXml10();
+        if (span.Length < 4 || span[0] != '&' || span[1] != '#') return false;
+
+        var body = span[2..];
+        int length = body[..Math.Min(body.Length, 8)].IndexOf(';');
+        if (length <= 0) return false;
+        Span<byte> digits = stackalloc byte[7];
+        if (Ascii.FromUtf16(body[..length], digits, out int written) != OperationStatus.Done ||
+            !Utf8XmlPrimitives.TryDecodeCharacterReference(digits[..written], out int decoded))
+            return false;
+
+        scalar = decoded;
+        AdvanceBuffered(length + 3);
+        return true;
+    }
+
     private bool TryReadPredefinedReference(ReadOnlySpan<char> span, out char value)
     {
         value = default;
-        if (span.Length < 4 || span[0] != '&') return false;
+        if (span.Length < 4 || span[0] != '&' || span[1] == '#') return false;
         // The five predefined names are two through four characters long.
         int extra = span.Slice(3, Math.Min(span.Length - 3, 3)).IndexOf(';');
         if (extra < 0 || InternalSubsetReader.Predefined(span.Slice(1, 2 + extra)) is not { } entity) return false;
