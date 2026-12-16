@@ -1,0 +1,104 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography.Xml;
+using System.Text;
+using Microsoft.IdentityModel.Tokens.Saml2;
+using SystemTextXml.Cryptography.Benchmarks;
+
+string? fixturesDir = null;
+string? stageCsv = null;
+string? e2eCsv = null;
+bool runStages = true;
+bool runE2E = true;
+
+for (int i = 0; i < args.Length; i++)
+{
+    switch (args[i])
+    {
+        case "--fixtures" when i + 1 < args.Length:
+            fixturesDir = args[++i];
+            break;
+        case "--stage-csv" when i + 1 < args.Length:
+            stageCsv = args[++i];
+            break;
+        case "--e2e-csv" when i + 1 < args.Length:
+            e2eCsv = args[++i];
+            break;
+        case "--stages-only":
+            runE2E = false;
+            break;
+        case "--e2e-only":
+            runStages = false;
+            break;
+    }
+}
+
+fixturesDir ??= Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/XuaVerification/fixtures"));
+if (!Directory.Exists(fixturesDir))
+    throw new DirectoryNotFoundException($"XUA fixture directory not found: {fixturesDir}");
+
+Console.WriteLine($"Runtime={Environment.Version} OS={RuntimeInformation.OSDescription} Arch={RuntimeInformation.ProcessArchitecture} CPUs={Environment.ProcessorCount}");
+Console.WriteLine($"SignedXml={typeof(SignedXml).Assembly.GetName().Version} IdentityModel={typeof(Saml2SecurityTokenHandler).Assembly.GetName().Version}");
+
+if (runStages)
+{
+    List<StageMetric> stageResults = StageBenchmarks.RunAll(fixturesDir);
+    Console.WriteLine();
+    Console.WriteLine("=== STAGE BASELINE RESULTS ===");
+    Console.WriteLine("suite | workload | stage | enc | wire_B | mean_us | p50_us | p95_us | alloc_B/op | gen0/1k | peak_MiB | rss_MiB");
+    foreach (StageMetric m in stageResults)
+    {
+        Console.WriteLine(string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} | {1} | {2} | {3} | {4} | {5:F1} | {6:F1} | {7:F1} | {8} | {9:F1} | {10:F1} | {11:F1}",
+            m.Suite, m.Workload, m.Stage, m.EncodingName, m.WireBytes, m.MeanUs, m.P50Us, m.P95Us, m.AllocBytesPerOp, m.Gen0Per1k, m.PeakManagedMiB, m.PeakRssMiB));
+    }
+
+    if (stageCsv is not null)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(stageCsv))!);
+        var sb = new StringBuilder();
+        sb.AppendLine("runtime,suite,workload,stage,encoding,wire_bytes,iterations,mean_us,p50_us,p95_us,p99_us,alloc_bytes_per_op,gen0_per_1k,gen1_per_1k,gen2_per_1k,peak_managed_mib,peak_rss_mib,input_sha256");
+        foreach (StageMetric m in stageResults)
+        {
+            sb.AppendLine(string.Format(
+                CultureInfo.InvariantCulture,
+                "{0},{1},{2},{3},{4},{5},{6},{7:F2},{8:F2},{9:F2},{10:F2},{11},{12:F2},{13:F2},{14:F2},{15:F2},{16:F2},{17}",
+                Environment.Version, m.Suite, m.Workload, m.Stage, m.EncodingName, m.WireBytes, m.Iterations,
+                m.MeanUs, m.P50Us, m.P95Us, m.P99Us, m.AllocBytesPerOp, m.Gen0Per1k, m.Gen1Per1k, m.Gen2Per1k,
+                m.PeakManagedMiB, m.PeakRssMiB, m.InputSha256));
+        }
+        File.WriteAllText(stageCsv, sb.ToString());
+    }
+}
+
+if (runE2E)
+{
+    List<SoapE2EMetric> e2eResults = await SoapE2EBenchmarks.RunAllAsync(fixturesDir);
+    Console.WriteLine();
+    Console.WriteLine("=== COREWCF SIGNED XUA E2E RESULTS ===");
+    Console.WriteLine("route | scenario | C | wire_B | req/s | p50_ms | p95_ms | p99_ms | verify_p50_ms | alloc_B/req | peak_MiB | rss_MiB");
+    foreach (SoapE2EMetric m in e2eResults)
+    {
+        Console.WriteLine(string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} | {1} | {2} | {3} | {4:F1} | {5:F3} | {6:F3} | {7:F3} | {8:F3} | {9} | {10:F1} | {11:F1}",
+            m.Route, m.Scenario, m.Concurrency, m.WireBytes, m.ReqPerSec, m.TotalP50Ms, m.TotalP95Ms, m.TotalP99Ms, m.VerifyP50Ms, m.AllocBytesPerReq, m.PeakManagedMiB, m.PeakRssMiB));
+    }
+
+    if (e2eCsv is not null)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(e2eCsv))!);
+        var sb = new StringBuilder();
+        sb.AppendLine("runtime,route,scenario,concurrency,wire_bytes,requests,req_per_sec,total_p50_ms,total_p95_ms,total_p99_ms,verify_p50_ms,alloc_bytes_per_req,peak_managed_mib,peak_rss_mib");
+        foreach (SoapE2EMetric m in e2eResults)
+        {
+            sb.AppendLine(string.Format(
+                CultureInfo.InvariantCulture,
+                "{0},{1},{2},{3},{4},{5},{6:F2},{7:F4},{8:F4},{9:F4},{10:F4},{11},{12:F2},{13:F2}",
+                Environment.Version, m.Route, m.Scenario, m.Concurrency, m.WireBytes, m.Requests, m.ReqPerSec,
+                m.TotalP50Ms, m.TotalP95Ms, m.TotalP99Ms, m.VerifyP50Ms, m.AllocBytesPerReq, m.PeakManagedMiB, m.PeakRssMiB));
+        }
+        File.WriteAllText(e2eCsv, sb.ToString());
+    }
+}
