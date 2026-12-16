@@ -26,7 +26,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench), typeof(IntegralWidthBench), typeof(InitRequiredBench), typeof(SuspendedAsyncFlatFlushWriteBench), typeof(DeferredAsyncScalarReadBench), typeof(SuspendedTokenWriteBench), typeof(SuspendedTokenReadBench), typeof(ScalarRootBench), typeof(CaseInsensitiveNestedBench), typeof(EnumValidationBench), typeof(WideAttributeBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench), typeof(IntegralWidthBench), typeof(InitRequiredBench), typeof(SuspendedAsyncFlatFlushWriteBench), typeof(DeferredAsyncScalarReadBench), typeof(SuspendedTokenWriteBench), typeof(SuspendedTokenReadBench), typeof(ScalarRootBench), typeof(CaseInsensitiveNestedBench), typeof(EnumValidationBench), typeof(WideAttributeBench), typeof(XmlDomBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         if (summaries.Length == 0 || !summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success))) return 1;
@@ -121,7 +121,8 @@ internal static class BdnSuite
         foreach (int items in new[] { 3, 256 }) new CaseInsensitiveNestedBench { Items = items }.Setup();
         new EnumValidationBench().Setup();
         foreach (int count in new[] { 24, 64, 256, 1024, 4096 }) new WideAttributeBench { Count = count }.Setup();
-        Console.WriteLine("BDN-VERIFY: 63/63 fixture/carrier preflights passed (no timing measurements).");
+        foreach (int items in new[] { 1, 128 }) new XmlDomBench { Items = items }.Setup();
+        Console.WriteLine("BDN-VERIFY: 65/65 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
