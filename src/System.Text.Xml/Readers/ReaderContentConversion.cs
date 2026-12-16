@@ -49,8 +49,8 @@ internal static partial class ReaderContentConversion
             // The pinned converter selects by element type, not rank: even a rectangular
             // destination produces a vector. byte[] above remains a single Base64 value.
             Type? itemType = destinationType.GetElementType();
-            if (itemType == typeof(object)) return ToArray<object>(value);
-            if (itemType == typeof(string)) return ToStringArray(value);
+            if (itemType == typeof(object)) return ToTextArray(value, objects: true);
+            if (itemType == typeof(string)) return ToTextArray(value, objects: false);
             if (itemType == typeof(bool)) return ToArray<bool>(value);
             if (itemType == typeof(byte)) return ToArray<byte>(value);
             if (itemType == typeof(byte[])) return DecodeBase64List(value);
@@ -101,38 +101,64 @@ internal static partial class ReaderContentConversion
         return token;
     }
 
+    // A single space between nonempty tokens permits counting in bulk.
+    // Leave padded, repeated or mixed XML whitespace to the general tokenizer.
+    private static int CountSingleSpacedItems(ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty) return 0;
+        if (text[0] == ' ' || text[^1] == ' ' || text.ContainsAny('\t', '\n', '\r') ||
+            text.Contains("  ", StringComparison.Ordinal))
+            return -1;
+        return text.Count(' ') + 1;
+    }
+
+    // Called only when the count guarantees another space.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string TakeWord(ref ReadOnlySpan<char> text)
+    {
+        int end = text.IndexOf(' ');
+        string word = new string(text[..end]);
+        text = text[(end + 1)..];
+        return word;
+    }
+
     private static List<string> ToStringList(string value)
     {
-        int count = CountListItems(value);
-        var result = new List<string>(count);
         ReadOnlySpan<char> text = value;
-        for (int i = 0; i < count; i++)
+        int count = CountSingleSpacedItems(text);
+        if (count >= 0)
         {
-            var token = NextListItem(ref text);
-            result.Add(token.Length == value.Length ? value : token.ToString());
+            var words = new List<string>(count);
+            for (int i = 1; i < count; i++) words.Add(TakeWord(ref text));
+            if (count != 0) words.Add(count == 1 ? value : new string(text));
+            return words;
         }
+
+        count = CountListItems(text);
+        var result = new List<string>(count);
+        for (int i = 0; i < count; i++) result.Add(NextListItem(ref text).ToString());
         return result;
     }
 
-    private static string[] ToStringArray(string value)
+    private static object[] ToTextArray(string value, bool objects)
     {
-        // With exactly one space between values, count separators in bulk.
-        // No token can be empty, so the result needs no resizing or index buffer.
         ReadOnlySpan<char> text = value;
-        if (text.IsEmpty || text[0] == ' ' || text[^1] == ' ' ||
-            text.ContainsAny('\t', '\n', '\r') || value.Contains("  ", StringComparison.Ordinal))
-            return ToArray<string>(value);
+        int count = CountSingleSpacedItems(text);
+        if (count < 0) return objects ? ToArray<object>(value) : ToArray<string>(value);
 
-        int separators = text.Count(' ');
-        if (separators == 0) return [value];
-        var result = new string[separators + 1];
-        for (int i = 0; i < separators; i++)
+        // Keep the array type visible to the JIT at each store. A shared object[]
+        // loop can require a covariance check on every string.
+        if (!objects)
         {
-            int end = text.IndexOf(' ');
-            result[i] = new string(text[..end]);
-            text = text[(end + 1)..];
+            var strings = new string[count];
+            for (int i = 0; i < count - 1; i++) strings[i] = TakeWord(ref text);
+            if (count != 0) strings[^1] = count == 1 ? value : new string(text);
+            return strings;
         }
-        result[separators] = new string(text);
+
+        var result = new object[count];
+        for (int i = 0; i < count - 1; i++) result[i] = TakeWord(ref text);
+        if (count != 0) result[^1] = count == 1 ? value : new string(text);
         return result;
     }
 
@@ -177,6 +203,8 @@ internal static partial class ReaderContentConversion
         if (typeof(T) == typeof(bool)) return (T)(object)Scalar.ParseBooleanToken(token);
         if (typeof(T) == typeof(float)) return (T)(object)Scalar.ParseSingleToken(token);
         if (typeof(T) == typeof(double)) return (T)(object)Scalar.ParseDoubleToken(token);
+
+        if (typeof(T) == typeof(TimeSpan)) return (T)(object)ScalarDuration.ParseReaderDuration(token);
 
         string text = token.Length == original.Length ? original : token.ToString();
         if (typeof(T) == typeof(string) || typeof(T) == typeof(object)) return (T)(object)text;
