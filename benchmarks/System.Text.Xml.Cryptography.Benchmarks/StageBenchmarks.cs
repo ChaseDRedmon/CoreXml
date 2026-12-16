@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Pipelines;
 using System.Runtime;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -163,10 +164,18 @@ internal static class StageBenchmarks
         }
         CompactHeap();
 
+        // 4. Streaming, enveloping ds:Object, detached, and multi-reference layouts (#685).
+        //    Measured BEFORE clinical-16mb so XmlDocument's 1.2 GiB native allocation does not contaminate RSS.
+        MeasureStreamingSmallWorkloads(cert2048, results);
+        CompactHeap();
+
         {
             string unsignedXml = BuildClinicalXml(1 * 1024 * 1024);
             MeasureSignedWorkload("clinical-1mb", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 10, results);
         }
+        CompactHeap();
+
+        MeasureStreamingLargeWorkloads(cert2048, results);
         CompactHeap();
 
         {
@@ -515,11 +524,11 @@ internal static class StageBenchmarks
 
         for (int i = 0; i < iterations; i++)
         {
-            long a0 = GC.GetTotalAllocatedBytes(precise: true);
+            long a0 = GC.GetAllocatedBytesForCurrentThread();
             long t0 = Stopwatch.GetTimestamp();
             action();
             long dt = Stopwatch.GetTimestamp() - t0;
-            long a1 = GC.GetTotalAllocatedBytes(precise: true);
+            long a1 = GC.GetAllocatedBytesForCurrentThread();
 
             totalAlloc += a1 - a0;
             samplesUs[i] = dt * 1_000_000.0 / Stopwatch.Frequency;
@@ -711,6 +720,278 @@ internal static class StageBenchmarks
             }
             return match ?? base.GetIdElement(document, idValue);
         }
+    }
+
+    private static void MeasureStreamingSmallWorkloads(X509Certificate2 cert, List<StageMetric> results)
+    {
+        var creds = XmlSigningCredentials.FromCertificate(cert);
+        var trustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+
+        // A. Enveloping XML ds:Object (4 KiB clinical payload) + platform SignedXml digest parity
+        string envPayloadStr = BuildClinicalXml(4 * 1024);
+        byte[] envPayload = Encoding.UTF8.GetBytes(envPayloadStr);
+        byte[] stxEnveloping = XmlStreamingSignature.SignEnvelopingXml(envPayload, "obj-4k", creds);
+        string envHash = Sha256Hex(stxEnveloping);
+
+        // Verify byte-for-byte digest equivalence against platform SignedXml
+        byte[] platformEnveloping = CreatePlatformEnvelopingSignature(envPayloadStr, "obj-4k", cert);
+        if (!ExtractDigestValues(stxEnveloping).SequenceEqual(ExtractDigestValues(platformEnveloping)))
+            throw new InvalidOperationException("Enveloping XML DigestValue mismatch against platform SignedXml.");
+
+        results.Add(Measure("streaming-685", "enveloping-xml-4k", "stx-enveloping-sign", "utf-8", stxEnveloping.Length, 35, 40, envHash, () =>
+        {
+            _ = XmlStreamingSignature.SignEnvelopingXml(envPayload, "obj-4k", creds);
+        }));
+        results.Add(Measure("streaming-685", "enveloping-xml-4k", "signedxml-enveloping-sign", "utf-8", platformEnveloping.Length, 35, 40, envHash, () =>
+        {
+            _ = CreatePlatformEnvelopingSignature(envPayloadStr, "obj-4k", cert);
+        }));
+        results.Add(Measure("streaming-685", "enveloping-xml-4k", "stx-enveloping-verify", "utf-8", stxEnveloping.Length, 35, 40, envHash, () =>
+        {
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyEnvelopingAsync(
+                stxEnveloping, "obj-4k", XmlEnvelopingObjectKind.CanonicalizedXml, trustPolicy).AsTask().GetAwaiter().GetResult();
+            if (b.References.Count != 1) throw new InvalidOperationException("Unexpected enveloping reference count.");
+        }));
+        results.Add(Measure("streaming-685", "enveloping-xml-4k", "signedxml-enveloping-verify", "utf-8", platformEnveloping.Length, 35, 40, envHash, () =>
+        {
+            XmlDocument doc = LoadXmlDoc(platformEnveloping);
+            var sx = new SignedXml(doc) { Resolver = XmlResolver.ThrowingResolver };
+            sx.LoadXml(doc.DocumentElement!);
+            if (!sx.CheckSignature(cert, verifySignatureOnly: true))
+                throw new InvalidOperationException("Platform enveloping verify failed.");
+        }));
+
+        // B. Multi-Reference 3-target SOAP-style signature (Timestamp + Action + Body) + platform SignedXml digest parity
+        string soapBodyXml = BuildClinicalXml(4 * 1024);
+        string soapUnsigned =
+            $"<s:Envelope xmlns:s=\"{SoapNs}\" " +
+            "xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\" " +
+            "xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\" " +
+            "xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+            "<s:Header>" +
+            "<a:Action wsu:Id=\"act-1\">urn:ihe:iti:2007:CrossGatewayQuery</a:Action>" +
+            "<wsse:Security wsu:Id=\"sec-1\">" +
+            "<wsu:Timestamp wsu:Id=\"ts-1\"><wsu:Created>2026-04-01T12:00:00Z</wsu:Created></wsu:Timestamp>" +
+            "</wsse:Security>" +
+            "</s:Header>" +
+            $"<s:Body wsu:Id=\"body-1\">{soapBodyXml}</s:Body>" +
+            "</s:Envelope>";
+        byte[] soapUnsignedUtf8 = Encoding.UTF8.GetBytes(soapUnsigned);
+
+        var envName = new XmlExpandedName("Envelope", SoapNs);
+        var hdrName = new XmlExpandedName("Header", SoapNs);
+        var secName = new XmlExpandedName("Security", "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd");
+        var secParent = XmlTargetSelector.ForIdentifiedElement(secName, XmlIdAttributeRule.WsuId, [envName, hdrName]);
+        var tsTarget = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Timestamp", "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"), XmlIdAttributeRule.WsuId, [envName, hdrName, secName]);
+        var actTarget = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Action", "http://www.w3.org/2005/08/addressing"), XmlIdAttributeRule.WsuId, [envName, hdrName]);
+        var bodyTarget = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Body", SoapNs), XmlIdAttributeRule.WsuId, [envName]);
+
+        var wsuMultiProfile = new XmlSignatureProfile(
+            "bench-wsse-multiref/v1",
+            [XmlSignatureAlgorithm.RsaSha256],
+            [XmlDigestAlgorithm.Sha256],
+            [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            [],
+            XmlIdAttributeRule.WsuId,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: false);
+        var multiSignOpts = new XmlSigningOptions { Profile = wsuMultiProfile };
+        var multiVerOpts = new XmlVerificationOptions { Profile = wsuMultiProfile };
+
+        XmlTargetSelector[] multiTargets = [tsTarget, actTarget, bodyTarget];
+        XmlExpectedReference[] multiExpected =
+        [
+            XmlExpectedReference.ForIdentifiedElement(tsTarget),
+            XmlExpectedReference.ForIdentifiedElement(actTarget),
+            XmlExpectedReference.ForIdentifiedElement(bodyTarget),
+        ];
+
+        byte[] stxMulti = XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).AsTask().GetAwaiter().GetResult();
+        byte[] platformMulti = CreatePlatformMultiRefSoapSignature(soapUnsigned, cert);
+        if (!ExtractDigestValues(stxMulti).SequenceEqual(ExtractDigestValues(platformMulti)))
+            throw new InvalidOperationException("Multi-reference SOAP DigestValue mismatch against platform SignedXml.");
+
+        string multiHash = Sha256Hex(stxMulti);
+        results.Add(Measure("streaming-685", "multiref-soap-3ref", "stx-multiref-sign", "utf-8", stxMulti.Length, 35, 40, multiHash, () =>
+        {
+            _ = XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).AsTask().GetAwaiter().GetResult();
+        }));
+        results.Add(Measure("streaming-685", "multiref-soap-3ref", "signedxml-multiref-sign", "utf-8", platformMulti.Length, 35, 40, multiHash, () =>
+        {
+            _ = CreatePlatformMultiRefSoapSignature(soapUnsigned, cert);
+        }));
+        results.Add(Measure("streaming-685", "multiref-soap-3ref", "stx-multiref-verify", "utf-8", stxMulti.Length, 35, 40, multiHash, () =>
+        {
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyMultiReferenceAsync(stxMulti, multiExpected, secParent, trustPolicy, multiVerOpts).AsTask().GetAwaiter().GetResult();
+            if (b.References.Count != 3) throw new InvalidOperationException("Unexpected multi-ref count.");
+        }));
+        results.Add(Measure("streaming-685", "multiref-soap-3ref", "signedxml-multiref-verify", "utf-8", platformMulti.Length, 35, 40, multiHash, () =>
+        {
+            XmlDocument doc = LoadXmlDoc(platformMulti);
+            var sx = new WsuIdSignedXml(doc) { Resolver = XmlResolver.ThrowingResolver };
+            sx.LoadXml((XmlElement)doc.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl)[0]!);
+            if (!sx.CheckSignature(cert, verifySignatureOnly: true))
+                throw new InvalidOperationException("Platform multi-ref verify failed.");
+        }));
+    }
+
+    private static void MeasureStreamingLargeWorkloads(X509Certificate2 cert, List<StageMetric> results)
+    {
+        var creds = XmlSigningCredentials.FromCertificate(cert);
+        var trustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+
+        // C. Detached 1-pass streaming binary (1 MiB, 0 B payload staged)
+        byte[] bin1m = new byte[1 * 1024 * 1024];
+        new Random(42).NextBytes(bin1m);
+        string bin1mHash = Sha256Hex(bin1m);
+        byte[] detBin1mSig = XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromBinary("urn:bench:bin-1m", bin1m)], creds).AsTask().GetAwaiter().GetResult();
+
+        results.Add(Measure("streaming-685", "detached-binary-1mb", "stx-detached-stream-sign", "bin", bin1m.Length, 3, 10, bin1mHash, () =>
+        {
+            using var s = new SegmentedMemoryStream(bin1m, 16 * 1024);
+            _ = XmlStreamingSignature.SignDetachedAsync([XmlDetachedResource.FromBinary("urn:bench:bin-1m", s)], creds).AsTask().GetAwaiter().GetResult();
+        }));
+        results.Add(Measure("streaming-685", "detached-binary-1mb", "stx-detached-stream-verify", "bin", bin1m.Length, 3, 10, bin1mHash, () =>
+        {
+            using var s = new SegmentedMemoryStream(bin1m, 16 * 1024);
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
+                detBin1mSig, [XmlDetachedResource.FromBinary("urn:bench:bin-1m", s)], trustPolicy).AsTask().GetAwaiter().GetResult();
+            if (b.References[0].ConsumedBytes != bin1m.Length) throw new InvalidOperationException("Length mismatch.");
+        }));
+
+        // D. Detached 1-pass streaming Base64 (1 MiB decoded, 0 B decoded payload staged)
+        byte[] b64_1m = Encoding.ASCII.GetBytes(Convert.ToBase64String(bin1m, Base64FormattingOptions.InsertLineBreaks));
+        string b64_1mHash = Sha256Hex(b64_1m);
+        var b64Limits = new XmlSecurityLimits { MaxInputBytes = b64_1m.Length + 4096, MaxDecodedBase64Bytes = bin1m.Length + 4096 };
+        var b64SignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = b64Limits };
+        var b64VerOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = b64Limits };
+        byte[] detB64Sig = XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromBase64("urn:bench:b64-1m", b64_1m)], creds, b64SignOpts).AsTask().GetAwaiter().GetResult();
+
+        results.Add(Measure("streaming-685", "detached-base64-1mb", "stx-detached-stream-verify", "ascii-b64", b64_1m.Length, 3, 10, b64_1mHash, () =>
+        {
+            using var s = new SegmentedMemoryStream(b64_1m, 16 * 1024);
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
+                detB64Sig, [XmlDetachedResource.FromBase64("urn:bench:b64-1m", s)], trustPolicy, b64VerOpts).AsTask().GetAwaiter().GetResult();
+            if (b.References.Count != 1) throw new InvalidOperationException("Base64 verify mismatch.");
+        }));
+
+        // E. Detached segmented ReadOnlySequence<byte> XML (1 MiB, 1-pass Utf8Canonicalizer into IncrementalHash)
+        byte[] xml1m = Encoding.UTF8.GetBytes(BuildClinicalXml(1 * 1024 * 1024));
+        ReadOnlySequence<byte> xml1mSeq = BuildSegmentedSequence(xml1m, 16 * 1024);
+        string xml1mHash = Sha256Hex(xml1m);
+        var detXmlLimits = new XmlSecurityLimits
+        {
+            MaxInputBytes = xml1m.Length + 65536,
+            MaxDecodedCharacters = xml1m.Length + 65536,
+            MaxExpandedCanonicalBytes = (xml1m.Length * 2) + 65536,
+            MaxAggregateWorkUnits = xml1m.Length * 2L,
+        };
+        var detXmlSignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = detXmlLimits };
+        var detXmlVerOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = detXmlLimits };
+        byte[] detXml1mSig = XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromXml("urn:bench:xml-1m", xml1mSeq)], creds, detXmlSignOpts).AsTask().GetAwaiter().GetResult();
+
+        results.Add(Measure("streaming-685", "detached-xml-1mb", "stx-detached-seq-verify", "utf-8", xml1m.Length, 3, 10, xml1mHash, () =>
+        {
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
+                detXml1mSig, [XmlDetachedResource.FromXml("urn:bench:xml-1m", xml1mSeq)], trustPolicy, detXmlVerOpts).AsTask().GetAwaiter().GetResult();
+            if (b.References.Count != 1) throw new InvalidOperationException("XML verify mismatch.");
+        }));
+
+        // F. Detached 1-pass streaming binary (16 MiB, Stream & PipeReader, O(1) staging!)
+        byte[] bin16m = new byte[16 * 1024 * 1024];
+        new Random(1337).NextBytes(bin16m);
+        string bin16mHash = Sha256Hex(bin16m);
+        var limits16m = new XmlSecurityLimits { MaxInputBytes = bin16m.Length + 65536 };
+        var signOpts16m = new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = limits16m };
+        var verOpts16m = new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = limits16m };
+        byte[] detBin16mSig = XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromBinary("urn:bench:bin-16m", bin16m)], creds, signOpts16m).AsTask().GetAwaiter().GetResult();
+
+        results.Add(Measure("streaming-685", "detached-binary-16mb", "stx-detached-stream-sign", "bin", bin16m.Length, 1, 5, bin16mHash, () =>
+        {
+            using var s = new SegmentedMemoryStream(bin16m, 64 * 1024);
+            _ = XmlStreamingSignature.SignDetachedAsync([XmlDetachedResource.FromBinary("urn:bench:bin-16m", s)], creds, signOpts16m).AsTask().GetAwaiter().GetResult();
+        }));
+        results.Add(Measure("streaming-685", "detached-binary-16mb", "stx-detached-stream-verify", "bin", bin16m.Length, 1, 5, bin16mHash, () =>
+        {
+            using var s = new SegmentedMemoryStream(bin16m, 64 * 1024);
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
+                detBin16mSig, [XmlDetachedResource.FromBinary("urn:bench:bin-16m", s)], trustPolicy, verOpts16m).AsTask().GetAwaiter().GetResult();
+            if (b.References[0].ConsumedBytes != bin16m.Length) throw new InvalidOperationException("16 MiB length mismatch.");
+        }));
+        results.Add(Measure("streaming-685", "detached-binary-16mb", "stx-detached-pipe-verify", "bin", bin16m.Length, 1, 5, bin16mHash, () =>
+        {
+            PipeReader pr = PipeReader.Create(new SegmentedMemoryStream(bin16m, 64 * 1024), new StreamPipeReaderOptions(bufferSize: 64 * 1024));
+            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
+                detBin16mSig, [XmlDetachedResource.FromBinary("urn:bench:bin-16m", pr)], trustPolicy, verOpts16m).AsTask().GetAwaiter().GetResult();
+            if (b.References[0].ConsumedBytes != bin16m.Length) throw new InvalidOperationException("16 MiB pipe length mismatch.");
+        }));
+    }
+
+    private static byte[] CreatePlatformEnvelopingSignature(string payloadXml, string objectId, X509Certificate2 cert)
+    {
+        var payloadDoc = new XmlDocument { PreserveWhitespace = true };
+        payloadDoc.LoadXml(payloadXml);
+        using RSA? signingKey = cert.GetRSAPrivateKey();
+        var sx = new SignedXml
+        {
+            SigningKey = signingKey,
+            Resolver = XmlResolver.ThrowingResolver,
+        };
+        sx.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
+        sx.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+        var dataObj = new DataObject { Id = objectId, Data = payloadDoc.ChildNodes };
+        sx.AddObject(dataObj);
+        var reference = new Reference { Uri = "#" + objectId, DigestMethod = SignedXml.XmlDsigSHA256Url };
+        reference.AddTransform(new XmlDsigExcC14NTransform());
+        sx.AddReference(reference);
+        var ki = new KeyInfo();
+        ki.AddClause(new KeyInfoX509Data(cert));
+        sx.KeyInfo = ki;
+        sx.ComputeSignature();
+        return Encoding.UTF8.GetBytes(sx.GetXml().OuterXml);
+    }
+
+    private static byte[] CreatePlatformMultiRefSoapSignature(string unsignedSoap, X509Certificate2 cert)
+    {
+        var doc = new XmlDocument { PreserveWhitespace = true };
+        doc.LoadXml(unsignedSoap);
+        using RSA? signingKey = cert.GetRSAPrivateKey();
+        var sx = new WsuIdSignedXml(doc)
+        {
+            SigningKey = signingKey,
+            Resolver = XmlResolver.ThrowingResolver,
+        };
+        sx.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
+        sx.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+        foreach (string uri in new[] { "#ts-1", "#act-1", "#body-1" })
+        {
+            var r = new Reference { Uri = uri, DigestMethod = SignedXml.XmlDsigSHA256Url };
+            r.AddTransform(new XmlDsigExcC14NTransform());
+            sx.AddReference(r);
+        }
+        var ki = new KeyInfo();
+        ki.AddClause(new KeyInfoX509Data(cert));
+        sx.KeyInfo = ki;
+        sx.ComputeSignature();
+        XmlElement sec = (XmlElement)doc.GetElementsByTagName("Security", "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd")[0]!;
+        sec.AppendChild(doc.ImportNode(sx.GetXml(), deep: true));
+        return Encoding.UTF8.GetBytes(doc.OuterXml);
+    }
+
+    private static List<string> ExtractDigestValues(byte[] signedXmlUtf8)
+    {
+        XmlDocument doc = LoadXmlDoc(signedXmlUtf8);
+        XmlNodeList nodes = doc.GetElementsByTagName("DigestValue", SignedXml.XmlDsigNamespaceUrl);
+        var list = new List<string>(nodes.Count);
+        for (int i = 0; i < nodes.Count; i++)
+            list.Add(nodes[i]!.InnerText.Trim());
+        return list;
     }
 
     private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int chunkSize)
