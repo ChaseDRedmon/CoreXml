@@ -42,8 +42,8 @@ class ProvenanceTests(unittest.TestCase):
                 (self.packages / name).write_bytes(name.encode())
         self.output = self.root / 'bundle'
 
-    def run_cmd(self, *args, success=True):
-        result = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True)
+    def run_cmd(self, *args, success=True, cwd=None):
+        result = subprocess.run(args, cwd=cwd or self.root, env=self.env, capture_output=True)
         if success:
             self.assertEqual(result.returncode, 0, result.stderr)
         else:
@@ -51,14 +51,15 @@ class ProvenanceTests(unittest.TestCase):
         return result.stdout
 
     def tool(self, operation='create', profile='checkpoint', *, tag=TAG, directory='bundle',
-             principal='fixture', checksum=None, success=True):
-        args = [sys.executable, '-I', '-B', str(TOOL), operation, profile, tag, directory,
-                '--allowed-signers', 'trusted', '--principal', principal]
+             principal='fixture', checksum=None, success=True, cwd=None, packages='packages',
+             allowed_signers='trusted'):
+        args = [sys.executable, '-I', '-B', str(TOOL), operation, profile, tag, str(directory),
+                '--allowed-signers', str(allowed_signers), '--principal', principal]
         if operation == 'create' and profile == 'release':
-            args.extend(['--packages', 'packages'])
+            args.extend(['--packages', str(packages)])
         if checksum is not None:
             args.extend(['--manifest-sha256', checksum])
-        return self.run_cmd(*args, success=success)
+        return self.run_cmd(*args, success=success, cwd=cwd)
 
     def test_checkpoint_is_reproducible_and_independent_of_the_working_tree(self):
         first = self.tool()
@@ -124,6 +125,73 @@ class ProvenanceTests(unittest.TestCase):
         self.tool(profile='release', success=False)
         symbol.symlink_to(self.root / 'LICENSE')
         self.tool(profile='release', success=False)
+        self.assertFalse(self.output.exists())
+
+        # Extra non-package stray file and symlinked --packages directory must fail cleanly.
+        symbol.unlink()
+        symbol.write_bytes(symbol.name.encode())
+        stray = self.packages / 'notes.txt'
+        stray.write_bytes(b'stray')
+        self.tool(profile='release', success=False)
+        self.assertFalse(self.output.exists())
+        stray.unlink()
+        pkg_link = self.root / 'pkg-link'
+        pkg_link.symlink_to(self.packages)
+        self.tool(profile='release', packages=pkg_link, success=False)
+        self.assertFalse(self.output.exists())
+
+    def test_release_archive_from_subdirectory_matches_repo_root(self):
+        sub = self.root / 'nested' / 'dir'
+        sub.mkdir(parents=True)
+        (sub / 'child.txt').write_bytes(b'child\n')
+        self.run_cmd('git', 'add', 'nested/dir/child.txt')
+        self.run_cmd('git', 'commit', '-qm', 'add nested file')
+        sub_tag = 'v0.1.0-preview.2'
+        self.run_cmd('git', '-c', 'gpg.format=ssh', '-c', f'user.signingkey={self.root / "ephemeral"}',
+                     'tag', '-s', sub_tag, '-m', 'nested release')
+        sub_pkgs = self.root / 'packages-sub'
+        sub_pkgs.mkdir()
+        for project in PROJECTS:
+            for extension in ('nupkg', 'snupkg'):
+                if project == 'System.Text.Xml.SourceGeneration' and extension == 'snupkg':
+                    continue
+                name = f'{project}.{sub_tag[1:]}.{extension}'
+                (sub_pkgs / name).write_bytes(name.encode())
+
+        root_bundle = self.root / 'bundle-root'
+        sub_bundle = self.root / 'bundle-sub'
+        root_out = self.tool('create', 'release', tag=sub_tag, directory=root_bundle, packages=sub_pkgs)
+        sub_out = self.tool('create', 'release', tag=sub_tag, directory=sub_bundle, packages=sub_pkgs,
+                            allowed_signers=self.root / 'trusted', cwd=sub)
+        self.assertEqual(root_out, sub_out)
+        self.assertEqual((root_bundle / 'source.tar').read_bytes(), (sub_bundle / 'source.tar').read_bytes())
+        checksum = root_out.split()[0].decode()
+        self.assertEqual(root_out, self.tool('verify', 'release', tag=sub_tag, directory=root_bundle,
+                                             checksum=checksum, allowed_signers=self.root / 'trusted', cwd=sub))
+
+    def test_rejects_trailing_extra_ssh_signature_armor(self):
+        crafted_tag = 'v0.1.0-preview.9'
+        self.run_cmd('git', '-c', 'gpg.format=ssh', '-c', f'user.signingkey={self.root / "ephemeral"}',
+                     'tag', '-s', crafted_tag, '-m', 'valid signed payload')
+        raw = self.run_cmd('git', 'cat-file', 'tag', crafted_tag)
+        end = b'-----END SSH SIGNATURE-----\n'
+        self.assertTrue(raw.endswith(end))
+        variants = (
+            raw + b'trailing unsigned bytes\n' + end,
+            raw[:-1] + b'\r\ntrailing unsigned bytes\n' + end,
+        )
+        for variant in variants:
+            oid = subprocess.run(['git', 'hash-object', '-t', 'tag', '-w', '--stdin'],
+                                 cwd=self.root, env=self.env, input=variant,
+                                 capture_output=True, check=True).stdout.decode().strip()
+            self.run_cmd('git', 'update-ref', f'refs/tags/{crafted_tag}', oid)
+            result = subprocess.run(
+                [sys.executable, '-I', '-B', str(TOOL), 'create', 'checkpoint', crafted_tag, 'bundle',
+                 '--allowed-signers', 'trusted', '--principal', 'fixture'],
+                cwd=self.root, env=self.env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(b'expected an SSH-signed tag', result.stderr)
+            self.assertFalse(self.output.exists())
 
     def test_bundle_inventory_is_exact(self):
         self.tool()

@@ -36,8 +36,12 @@ def signed_source(tag, allowed_signers, principal):
         raise ValueError('expected this exact tag name and a direct commit target')
 
     # Check the signed bytes and an explicit identity, not a key shipped in the bundle.
-    message, marker, signature = raw.partition(b'-----BEGIN SSH SIGNATURE-----\n')
-    if not marker or not message.endswith(b'\n') or not signature.endswith(b'-----END SSH SIGNATURE-----\n'):
+    begin = b'-----BEGIN SSH SIGNATURE-----\n'
+    end = b'-----END SSH SIGNATURE-----\n'
+    message, marker, signature = raw.partition(begin)
+    if (not marker or not message.endswith(b'\n')
+            or not signature.endswith(end)
+            or not re.fullmatch(rb'(?:[A-Za-z0-9+/=]+\n)+', signature[:-len(end)])):
         raise ValueError('expected an SSH-signed tag')
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch) / 'signature'
@@ -61,14 +65,17 @@ def signed_source(tag, allowed_signers, principal):
     return metadata, {'tag.txt': raw, 'commit.txt': commit_bytes, 'LICENSE': license_bytes}
 
 
-def release_files(tag, directory):
+def release_files(tag, directory, *, allow_bundle_files=False):
     if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?', tag):
         raise ValueError('expected a v-prefixed release version')
     names = {f'{package}.{tag[1:]}.{extension}' for package in RUNTIME_PROJECTS
              for extension in ('nupkg', 'snupkg')}
     # The analyzer ships a DLL explicitly and does not pack a symbols project.
     names.add(f'System.Text.Xml.SourceGeneration.{tag[1:]}.nupkg')
-    actual = {p.name for p in directory.iterdir() if p.suffix.lower() in ('.nupkg', '.snupkg')}
+    if allow_bundle_files:
+        actual = {p.name for p in directory.iterdir() if p.suffix.lower() in ('.nupkg', '.snupkg')}
+    else:
+        actual = {p.name for p in directory.iterdir()}
     if names != actual:
         raise ValueError(f'package inventory mismatch: missing {sorted(names - actual)}, '
                          f'unexpected {sorted(actual - names)}')
@@ -88,8 +95,12 @@ def bundle(args):
     directory = args.directory
     if bool(args.packages) != (create and release):
         raise ValueError('--packages is required only for create release')
+    if args.packages is not None and (args.packages.is_symlink() or not args.packages.is_dir()):
+        raise ValueError('expected a regular packages directory')
     if create and (directory.exists() or directory.is_symlink()):
         raise ValueError('output must be a new directory')
+    if create and (directory.parent.is_symlink() or not directory.parent.is_dir()):
+        raise ValueError('output parent must be an existing directory')
     if not create and (directory.is_symlink() or not directory.is_dir()):
         raise ValueError('expected a bundle directory')
     if args.manifest_sha256 is not None:
@@ -101,45 +112,53 @@ def bundle(args):
     metadata, files = signed_source(args.tag, args.allowed_signers, args.principal)
     metadata['profile'] = args.profile
     files['provenance.json'] = (json.dumps(metadata, sort_keys=True, indent=2) + '\n').encode()
-    packages = release_files(args.tag, args.packages or directory) if release else set()
-    if create:
-        directory.mkdir()
-    with tempfile.TemporaryDirectory() as scratch:
+    packages = (release_files(args.tag, args.packages or directory, allow_bundle_files=not create)
+                if release else set())
+    toplevel = git('rev-parse', '--show-toplevel').decode('utf-8').strip() if release else None
+
+    with tempfile.TemporaryDirectory(
+            dir=directory.parent if create else None,
+            prefix='.stx-provenance-' if create else None) as scratch:
+        target = Path(scratch) / 'bundle' if create else directory
+        if create:
+            target.mkdir()
         if release:
-            # Archive the signed commit, never the working directory or a moving branch.
+            # Archive the full signed commit tree from repo root, independent of cwd/attributes.
             archive = Path(scratch) / 'source.tar'
-            git('-c', 'tar.umask=0022', 'archive', '--format=tar', f'--output={archive}',
-                metadata['commit'])
+            git('-C', toplevel, '-c', 'core.attributesFile=/dev/null', '-c', 'tar.umask=0022',
+                'archive', '--format=tar', f'--output={archive}', metadata['commit'])
             files[archive.name] = archive
         expected = {}
         for name, value in files.items():
             if isinstance(value, Path):
                 expected[name] = digest(value)
                 if create:
-                    shutil.copyfile(value, directory / name)
+                    shutil.copyfile(value, target / name)
             else:
                 expected[name] = hashlib.sha256(value).hexdigest()
                 if create:
-                    (directory / name).write_bytes(value)
+                    (target / name).write_bytes(value)
         for name in packages:
             source = (args.packages or directory) / name
             expected[name] = digest(source)
             if create:
-                shutil.copyfile(source, directory / name)
+                shutil.copyfile(source, target / name)
 
-    for name, sha in expected.items():
-        if digest(directory / name) != sha:
-            raise ValueError(f'content mismatch: {name}')
-    manifest = ''.join(f'{expected[name]}  {name}\n' for name in sorted(expected)).encode('ascii')
-    if create:
-        (directory / SUMS).write_bytes(manifest)
-    if {p.name for p in directory.iterdir()} != set(expected) | {SUMS}:
-        raise ValueError('unexpected bundle inventory')
-    checksum = hashlib.sha256(manifest).hexdigest()
-    if digest(directory / SUMS) != checksum:
-        raise ValueError('manifest does not match the signed source and bundle contents')
-    if args.manifest_sha256 is not None and checksum != args.manifest_sha256.lower():
-        raise ValueError('manifest does not match the independent digest')
+        for name, sha in expected.items():
+            if digest(target / name) != sha:
+                raise ValueError(f'content mismatch: {name}')
+        manifest = ''.join(f'{expected[name]}  {name}\n' for name in sorted(expected)).encode('ascii')
+        if create:
+            (target / SUMS).write_bytes(manifest)
+        if {p.name for p in target.iterdir()} != set(expected) | {SUMS}:
+            raise ValueError('unexpected bundle inventory')
+        checksum = hashlib.sha256(manifest).hexdigest()
+        if digest(target / SUMS) != checksum:
+            raise ValueError('manifest does not match the signed source and bundle contents')
+        if args.manifest_sha256 is not None and checksum != args.manifest_sha256.lower():
+            raise ValueError('manifest does not match the independent digest')
+        if create:
+            target.rename(directory)
     return checksum
 
 
