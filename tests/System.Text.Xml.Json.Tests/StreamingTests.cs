@@ -3,12 +3,22 @@ using System.IO.Pipelines;
 using System.Text;
 using System.Text.Xml.Json;
 using System.Text.Xml.Serialization;
+using SystemTextXml.TestSupport;
 using Xunit;
 
 namespace SystemTextXml.Json.Tests;
 
 public sealed class StreamingTests
 {
+    [Fact]
+    public void Json_assembly_uses_ConfigureAwaitOptions_for_Task_awaits()
+    {
+        var summary = AsyncMetadataInspector.InspectFile(typeof(XmlJsonTranscoder).Assembly.Location);
+        Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in System.Text.Xml.Json.");
+        Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
+        Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
