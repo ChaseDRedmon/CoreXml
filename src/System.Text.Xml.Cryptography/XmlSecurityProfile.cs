@@ -192,6 +192,9 @@ public sealed class XmlSignatureProfile
     /// <summary>Gets whether explicitly caller-bound detached reference URIs are permitted (file/network resolution always remains disabled).</summary>
     public bool AllowDetachedReferences { get; }
 
+    /// <summary>Gets whether message-local MIME Content-ID (<c>cid:</c>) attachment references are permitted (only for dedicated attachment security profiles).</summary>
+    public bool AllowContentIdReferences { get; }
+
     private readonly ImmutableArray<XmlSignatureAlgorithm> _allowedSignatureAlgorithms;
     private readonly ImmutableArray<XmlDigestAlgorithm> _allowedDigestAlgorithms;
     private readonly ImmutableArray<XmlCanonicalizationAlgorithm> _allowedCanonicalizationAlgorithms;
@@ -209,7 +212,8 @@ public sealed class XmlSignatureProfile
         bool allowWholeDocumentReference = true,
         bool allowSameDocumentIdReference = true,
         bool allowMultipleReferences = false,
-        bool allowDetachedReferences = false)
+        bool allowDetachedReferences = false,
+        bool allowContentIdReferences = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedSignatureAlgorithms);
@@ -222,6 +226,8 @@ public sealed class XmlSignatureProfile
             throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
         if (!allowWholeDocumentReference && !allowSameDocumentIdReference && !allowDetachedReferences)
             throw new ArgumentException("At least one reference form (whole-document, same-document #ID, or caller-bound detached) must be permitted.", nameof(allowWholeDocumentReference));
+        if (allowContentIdReferences && !allowDetachedReferences)
+            throw new ArgumentException("AllowContentIdReferences requires AllowDetachedReferences to be true.", nameof(allowContentIdReferences));
 
         _allowedSignatureAlgorithms = SnapshotEnums(allowedSignatureAlgorithms, nameof(allowedSignatureAlgorithms), allowEmpty: false);
         _allowedDigestAlgorithms = SnapshotEnums(allowedDigestAlgorithms, nameof(allowedDigestAlgorithms), allowEmpty: false);
@@ -235,6 +241,7 @@ public sealed class XmlSignatureProfile
         AllowSameDocumentIdReference = allowSameDocumentIdReference;
         AllowMultipleReferences = allowMultipleReferences;
         AllowDetachedReferences = allowDetachedReferences;
+        AllowContentIdReferences = allowContentIdReferences;
     }
 
     /// <summary>Returns <see langword="true"/> if the signature algorithm URI is permitted by this profile.</summary>
