@@ -2317,18 +2317,31 @@ public ref partial struct Utf8XmlReader
     private static bool ValidateReferenceInSpan(ReadOnlySpan<byte> data, ref int index, bool isFinalBlock, out bool needMore)
     {
         needMore = false;
-        int semi = data[(index + 1)..].IndexOf((byte)';');
-        if (semi < 0)
+        ReadOnlySpan<byte> suffix = data[(index + 1)..];
+        int length;
+        if (suffix.StartsWith("#"u8))
         {
-            // Bound reference length so hostile unbounded '&aaa...' fails fast even in streaming mode.
-            if (data.Length - index > 65) return false;
-            if (!isFinalBlock) { needMore = true; return false; }
+            // The 64-byte body includes '#'. Search at most 63 more bytes and the terminator.
+            ReadOnlySpan<byte> digits = suffix[1..];
+            int semi = digits[..Math.Min(digits.Length, 64)].IndexOf((byte)';');
+            if (semi < 0)
+            {
+                needMore = !isFinalBlock && suffix.Length <= 64;
+                return false;
+            }
+            if (!Utf8XmlPrimitives.TryDecodeCharacterReference(digits[..semi], out _)) return false;
+            length = semi + 2;
+        }
+        else if (suffix.StartsWith("amp;"u8)) length = 4;
+        else if (suffix.StartsWith("lt;"u8) || suffix.StartsWith("gt;"u8)) length = 3;
+        else if (suffix.StartsWith("quot;"u8) || suffix.StartsWith("apos;"u8)) length = 5;
+        else
+        {
+            // Defer incomplete spellings under the same quota as the sequence reader.
+            needMore = !isFinalBlock && suffix.Length <= 64 && !suffix.Contains((byte)';');
             return false;
         }
-        if (semi > 64) return false;
-        ReadOnlySpan<byte> body = data.Slice(index + 1, semi);
-        if (!Utf8XmlPrimitives.IsValidEntityBody(body)) return false;
-        index += semi + 2;
+        index += length + 1;
         return true;
     }
 

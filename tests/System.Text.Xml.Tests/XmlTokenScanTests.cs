@@ -154,6 +154,74 @@ public sealed class XmlTokenScanTests
     }
 
     [Theory]
+    [InlineData(XmlTokenType.Text, '"')]
+    [InlineData(XmlTokenType.Attribute, '"')]
+    [InlineData(XmlTokenType.Attribute, '\'')]
+    public void PredefinedReferences_ConsumeOneSpellingAtEverySplit(XmlTokenType type, char quote)
+    {
+        var (prefix, suffix) = Wrap(type, quote);
+        const string body = "αA&amp;B&lt;&gt;&quot;&apos;&amp;lt;&#x9;&#x1F600;Z";
+        const string expected = "αA&B<>\"'&lt;\t😀Z";
+        byte[] wire = Encoding.UTF8.GetBytes(prefix + body + suffix);
+        byte[] raw = Encoding.UTF8.GetBytes(body);
+        byte[] normalized = Encoding.UTF8.GetBytes(expected);
+        for (int split = 0; split <= wire.Length; split++)
+            AssertValue(type, wire, split, raw, normalized, expected);
+
+        foreach (string bad in new[] { "&;", "&AMP;", "&ampx;", "&ltx;", "&gt", "&quotx;", "&aposx;", "&#x;" })
+        {
+            byte[] invalid = Encoding.UTF8.GetBytes(prefix + body + bad + suffix);
+            for (int split = prefix.Length + raw.Length; split <= invalid.Length; split++)
+                Assert.Throws<FormatException>(() => Consume(Split(invalid, split)));
+        }
+    }
+
+    [Theory]
+    [InlineData(XmlTokenType.Text)]
+    [InlineData(XmlTokenType.Attribute)]
+    public void PartialReference_OnlyWaitsWithinTheBodyLimit(XmlTokenType type)
+    {
+        var (prefix, _) = Wrap(type);
+        string first = prefix + "&amp;&#" + new string('0', 61) + "65";
+        byte[] pending = Encoding.UTF8.GetBytes(first);
+        byte[] tooLong = Encoding.UTF8.GetBytes(first + "0");
+        for (int split = 0; split <= pending.Length; split++)
+        {
+            ConsumePartial(Split(pending, split));
+            Assert.Throws<FormatException>(() => ConsumePartial(Split(tooLong, split)));
+        }
+
+        static void ConsumePartial(ReadOnlySequence<byte> value)
+        {
+            var reader = new Utf8XmlReader(value, isFinalBlock: false);
+            while (reader.Read()) { }
+        }
+    }
+
+    [Fact]
+    public void ScalarReference_MissesDoNotCommitTheElement()
+    {
+        var element = new ScalarElement("v");
+        foreach (string name in new[] { "amp", "lt", "gt", "quot", "apos" })
+        {
+            byte[] wire = Encoding.UTF8.GetBytes($"<r><v>&{name};</v></r>");
+            for (int end = 7; end <= 7 + name.Length; end++)
+            {
+                var reader = new Utf8XmlReader(wire.AsSpan(0, end), isFinalBlock: false);
+                Assert.True(reader.Read());
+                long before = reader.BytesConsumed;
+                Assert.False(reader.TryReadScalarElement(element, out _, out _));
+                Assert.Equal(before, reader.BytesConsumed);
+            }
+            var complete = new Utf8XmlReader(wire);
+            Assert.True(complete.Read());
+            Assert.True(complete.TryReadScalarElement(element, out var raw, out bool escaped));
+            Assert.True(escaped);
+            Assert.Equal($"&{name};", Encoding.UTF8.GetString(raw));
+        }
+    }
+
+    [Theory]
     [InlineData(XmlTokenType.Text)]
     [InlineData(XmlTokenType.Attribute)]
     public void ReferenceBodyLimit_IsIndependentOfSegmentBoundaries(XmlTokenType type)
