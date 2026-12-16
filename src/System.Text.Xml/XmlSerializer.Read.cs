@@ -459,6 +459,9 @@ public static partial class XmlSerializer
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         var extensionData = info.ExtensionData;
+        var wildcards = info.Wildcards;
+        if (wildcards is not null && unmapped == XmlUnmappedMemberHandling.Disallow)
+            throw new InvalidOperationException("XML wildcards cannot be combined with Disallow.");
         if (extensionData is not null && unmapped == XmlUnmappedMemberHandling.Disallow)
             throw new InvalidOperationException($"Type '{info.Type}' cannot combine [XmlExtensionData] with XmlUnmappedMemberHandling.Disallow.");
         object? value = null;
@@ -473,6 +476,10 @@ public static partial class XmlSerializer
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
         var seen = new MemberPresence(info.PropertyArray.Length);
         object? extensionBuffer = null;
+        List<Nodes.XmlElementNode>?[]? wildcardElementBuckets = null;
+        List<Nodes.XmlAttributeNode>? wildcardAttributes = null;
+        Dictionary<string, string>? wildcardOwnerScope = null;
+        bool wildcardScopeCaptured = false;
         List<(string LocalName, string Ns, string Value)>? deferredExtensionAttrs = null;
         List<(System.Xml.Linq.XElement Element, bool IsNil)>? deferredExtensionElems = null;
         if (reader.MoveToFirstAttribute())
@@ -493,6 +500,23 @@ public static partial class XmlSerializer
                     else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, ref seen, index, gathered, assignmentOrder);
                 }
                 else if (options.UseXsiTypeDiscriminator && string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
+                else if (wildcards?.SetAttributes is not null)
+                {
+                    if (IsReservedWildcardAttribute(reader.LocalName, reader.NamespaceURI, options)) continue;
+                    string attrValue = reader.Value;
+                    Dictionary<string, string>? attrBindings = null;
+                    if (attrValue.Contains(':', StringComparison.Ordinal))
+                    {
+                        if (!wildcardScopeCaptured)
+                        {
+                            wildcardOwnerScope = CaptureWildcardScope(reader, ref namespaceBudget);
+                            wildcardScopeCaptured = true;
+                        }
+                        attrBindings = ExtractReferencedAttributeBindings(attrValue, wildcardOwnerScope);
+                    }
+                    (wildcardAttributes ??= []).Add(new Nodes.XmlAttributeNode(reader.LocalName, attrValue,
+                        reader.NamespaceURI, reader.Prefix, trusted: true) { Bindings = attrBindings });
+                }
                 else if (extensionData is { CapturesAttributes: true })
                 {
                     if (gathered is not null)
@@ -611,6 +635,22 @@ public static partial class XmlSerializer
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                                 Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter), reader, options, ref seen, index, gathered, assignmentOrder);
+                            }
+                        }
+                        else if (wildcards is { HasElements: true })
+                        {
+                            int bucketIndex = wildcards.MatchElementBucket(reader.LocalName, reader.NamespaceURI, options.PropertyNameCaseInsensitive);
+                            if (bucketIndex >= 0)
+                            {
+                                wildcardElementBuckets ??= new List<Nodes.XmlElementNode>?[wildcards.ElementBuckets.Length];
+                                (wildcardElementBuckets[bucketIndex] ??= []).Add(Nodes.XmlElementNodeConverter.ReadSnapshot(
+                                    reader, options, ref namespaceBudget));
+                            }
+                            else
+                            {
+                                Unknown(reader, unmapped);
+                                reader.Skip();
+                                ThrowIfReaderFailed(reader);
                             }
                         }
                         else if (extensionData is not null)
@@ -741,6 +781,16 @@ public static partial class XmlSerializer
             }
         }
         extensionData?.CommitRead(value!, extensionBuffer);
+        if (wildcardAttributes is not null) wildcards!.SetAttributes!(value!, wildcardAttributes);
+        if (wildcardElementBuckets is not null)
+        {
+            XmlWildcardElementBucket[] buckets = wildcards!.ElementBuckets;
+            for (int i = 0; i < buckets.Length; i++)
+            {
+                if (wildcardElementBuckets[i] is { } capturedList)
+                    buckets[i].Set(value!, capturedList);
+            }
+        }
         info.OnDeserialized?.Invoke(value!);
         return value!;
     }

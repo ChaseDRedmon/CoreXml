@@ -128,6 +128,9 @@ public static partial class XmlSerializer
             public bool HasTextChunk;
             public bool CollectText;
             public bool CollectBase64;
+            public int WildcardBucketIndex;
+            public List<Nodes.XmlAttributeNode>? WildcardAttributes;
+            public List<Nodes.XmlElementNode>?[]? WildcardElementBuckets;
         }
 
         private readonly Type _rootType;
@@ -259,6 +262,7 @@ public static partial class XmlSerializer
             ref ReadFrame slot = ref _frames[_depth++];
             slot = default;
             slot.ParentPropertyIndex = -1;
+            slot.WildcardBucketIndex = -1;
             return ref slot;
         }
 
@@ -705,6 +709,24 @@ public static partial class XmlSerializer
                     isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
                     itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, memberConverter: p.Converter);
                 return;
+            }
+
+            if (parent.TypeInfo!.Wildcards is { HasElements: true } wildcards)
+            {
+                string localStr = Encoding.UTF8.GetString(localUtf8);
+                string nsStr = nsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsUtf8);
+                int bucketIndex = wildcards.MatchElementBucket(localStr, nsStr, _options.PropertyNameCaseInsensitive);
+                if (bucketIndex >= 0)
+                {
+                    var builder = new Nodes.XmlElementNode.Builder(_options.MaxDepth - _depth, _options.MaxCharactersInDocument);
+                    AppendCapturedStart(builder, root: true);
+                    ref ReadFrame captureFrame = ref PushFrameSlot();
+                    captureFrame.Kind = FrameKind.CapturedElement;
+                    captureFrame.TargetType = typeof(Nodes.XmlElementNode);
+                    captureFrame.Instance = builder;
+                    captureFrame.WildcardBucketIndex = bucketIndex;
+                    return;
+                }
             }
 
             if (parent.Unmapped == XmlUnmappedMemberHandling.Disallow)

@@ -270,6 +270,8 @@ public static partial class XmlSerializer
                 case StreamingReadPlan.Kind.Object:
                 {
                     XmlTypeInfo info = plan.TypeInfo!;
+                    if (info.Wildcards is not null && plan.Unmapped == XmlUnmappedMemberHandling.Disallow)
+                        ThrowHelper.ThrowInvalidOperationException("XML wildcards cannot be combined with Disallow.");
                     if (info.ConstructorParameterIndices is not null && !isOperationRoot)
                         ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
 
@@ -321,11 +323,14 @@ public static partial class XmlSerializer
             }
         }
 
-        private readonly void BindObjectAttributes(ref ReadFrame frame, XmlTypeInfo info, Utf8MemberLookup utf8Members)
+        private void BindObjectAttributes(ref ReadFrame frame, XmlTypeInfo info, Utf8MemberLookup utf8Members)
         {
             ReadOnlySpan<byte> scratch = _tagScratch;
             XmlPropertyInfo[] props = info.PropertyArray;
             int count = _pendingAttrs.Count;
+            XmlWildcardInfo? wildcards = info.Wildcards;
+            Dictionary<string, string>? wildcardOwnerScope = null;
+            bool wildcardScopeCaptured = false;
             for (int i = 0; i < count; i++)
             {
                 PendingAttrSlice attr = _pendingAttrs[i];
@@ -367,6 +372,29 @@ public static partial class XmlSerializer
                 else if (_options.UseXsiTypeDiscriminator && attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("type"u8))
                 {
                     continue;
+                }
+                else if (wildcards?.SetAttributes is not null)
+                {
+                    string localStr = Encoding.UTF8.GetString(attrLocal);
+                    string nsStr = attrNs.IsEmpty ? string.Empty : Encoding.UTF8.GetString(attrNs);
+                    if (IsReservedWildcardAttribute(localStr, nsStr, _options))
+                        continue;
+                    string prefixStr = attr.PrefixLen == 0 ? string.Empty : Encoding.UTF8.GetString(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
+                    string valStr = attr.ValLen == 0 ? string.Empty : Encoding.UTF8.GetString(scratch.Slice(attr.ValOff, attr.ValLen));
+                    Dictionary<string, string>? attrBindings = null;
+                    if (valStr.Contains(':', StringComparison.Ordinal))
+                    {
+                        if (!wildcardScopeCaptured)
+                        {
+                            wildcardOwnerScope = CaptureStreamingWildcardScope();
+                            wildcardScopeCaptured = true;
+                        }
+                        attrBindings = ExtractReferencedAttributeBindings(valStr, wildcardOwnerScope);
+                    }
+                    (frame.WildcardAttributes ??= []).Add(new Nodes.XmlAttributeNode(localStr, valStr, nsStr, prefixStr, trusted: true)
+                    {
+                        Bindings = attrBindings
+                    });
                 }
                 else if (frame.Unmapped == XmlUnmappedMemberHandling.Disallow)
                 {
@@ -504,7 +532,12 @@ public static partial class XmlSerializer
             switch (parent.Kind)
             {
                 case FrameKind.Object:
-                    if (frame.ParentIsUnwrappedItem && frame.ParentPropertyIndex >= 0)
+                    if (frame.WildcardBucketIndex >= 0)
+                    {
+                        parent.WildcardElementBuckets ??= new List<Nodes.XmlElementNode>?[parent.TypeInfo!.Wildcards!.ElementBuckets.Length];
+                        (parent.WildcardElementBuckets[frame.WildcardBucketIndex] ??= []).Add((Nodes.XmlElementNode)completedValue!);
+                    }
+                    else if (frame.ParentIsUnwrappedItem && frame.ParentPropertyIndex >= 0)
                     {
                         for (int i = parent.UnwrappedStart; i < _unwrappedStack.Count; i++)
                         {
@@ -637,6 +670,17 @@ public static partial class XmlSerializer
                 {
                     if (!indices.Contains(index))
                         props[index].Set!(value, frame.Gathered[index]);
+                }
+            }
+            if (frame.WildcardAttributes is not null)
+                info.Wildcards!.SetAttributes!(value!, frame.WildcardAttributes);
+            if (frame.WildcardElementBuckets is { } buckets)
+            {
+                XmlWildcardElementBucket[] defs = info.Wildcards!.ElementBuckets;
+                for (int i = 0; i < defs.Length; i++)
+                {
+                    if (buckets[i] is { } capturedList)
+                        defs[i].Set(value!, capturedList);
                 }
             }
             info.OnDeserialized?.Invoke(value!);

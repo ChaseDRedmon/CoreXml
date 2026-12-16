@@ -68,6 +68,11 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy = 0)
     {
         if (!validated.Add(model) && !structural) return true;
+        if (ValidateWildcardMembers(coreAssembly, module, model, contextPropertyNamingPolicy) is { } wildcardError)
+        {
+            diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), wildcardError, model);
+            return false;
+        }
         if (!structural && IsCSharpUnion(module, model))
             return ValidateUnion(coreAssembly, module, binding, model, diagnostics, validated, contextInferClosed, closedGenericAllowed);
         _ = ResolveConverterInstantiationExpression(coreAssembly, binding, model, model, out bool hasTypeConverter, out string? typeConverterError);
@@ -114,10 +119,20 @@ public sealed partial class XmlSerializerGenerator
                 diagnostics.Report(RedundantClosedInference, model.Locations.FirstOrDefault(), model.ToDisplayString(), null, model);
         }
         bool isPoly = polyPlan is not null;
+        if (polyPlan is not null &&
+            (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length != 0 ||
+             polyPlan.DerivedEntries.Any(entry => ModelSymbolCache.Get(entry.DerivedType).GetCoreFacts(coreAssembly).WildcardMembers.Length != 0)))
+        {
+            diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                "polymorphic base and derived contracts cannot own XML wildcards", model);
+            return false;
+        }
         bool allowClosedGeneric = model.IsGenericType && !IsOpenGeneric(model) && (isPoly || (closedGenericAllowed?.Contains(model) ?? false));
         bool allowAbstractOrInterface = isPoly && (model.IsAbstract || model.TypeKind == TypeKind.Interface);
         string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
         var parameterized = structural || allowAbstractOrInterface ? null : ScalarConstructor(coreAssembly, module, model, out reason, preserveInitOnly);
+        if (parameterized is not null && ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length != 0)
+            reason = "XML wildcards require a parameterless class contract";
         if (reason is not null)
         {
             diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason, model);
