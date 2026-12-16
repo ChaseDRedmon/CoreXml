@@ -1,0 +1,287 @@
+using System.Collections.Immutable;
+
+namespace System.Text.Xml.Cryptography;
+
+/// <summary>Identifies the exact attribute local name and namespace recognized as an XML ID by a security profile.</summary>
+public sealed class XmlIdAttributeRule : IEquatable<XmlIdAttributeRule>
+{
+    /// <summary>Standard unqualified <c>Id</c> attribute.</summary>
+    public static XmlIdAttributeRule Id { get; } = new("Id", string.Empty);
+
+    /// <summary>SAML 2.0 unqualified <c>ID</c> attribute.</summary>
+    public static XmlIdAttributeRule SamlId { get; } = new("ID", string.Empty);
+
+    /// <summary>WS-Security Utility <c>wsu:Id</c> attribute.</summary>
+    public static XmlIdAttributeRule WsuId { get; } = new("Id", "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd");
+
+    /// <summary>XML Core <c>xml:id</c> attribute.</summary>
+    public static XmlIdAttributeRule XmlId { get; } = new("id", "http://www.w3.org/XML/1998/namespace");
+
+    /// <summary>Gets the exact attribute local name.</summary>
+    public string LocalName { get; }
+
+    /// <summary>Gets the exact attribute namespace URI (empty string for unqualified attributes).</summary>
+    public string NamespaceUri { get; }
+
+    /// <summary>Initializes a new exact-match ID attribute rule.</summary>
+    public XmlIdAttributeRule(string localName, string namespaceUri = "")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(localName);
+        ArgumentNullException.ThrowIfNull(namespaceUri);
+        if (localName.Contains(':', StringComparison.Ordinal))
+            throw new ArgumentException("ID attribute local name cannot contain a namespace prefix.", nameof(localName));
+        LocalName = localName;
+        NamespaceUri = namespaceUri;
+    }
+
+    /// <summary>Returns <see langword="true"/> when the supplied attribute expanded name matches this rule.</summary>
+    public bool Matches(string localName, string namespaceUri) =>
+        string.Equals(LocalName, localName, StringComparison.Ordinal) &&
+        string.Equals(NamespaceUri, namespaceUri, StringComparison.Ordinal);
+
+    /// <inheritdoc/>
+    public bool Equals(XmlIdAttributeRule? other) =>
+        other is not null &&
+        string.Equals(LocalName, other.LocalName, StringComparison.Ordinal) &&
+        string.Equals(NamespaceUri, other.NamespaceUri, StringComparison.Ordinal);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is XmlIdAttributeRule other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(
+        StringComparer.Ordinal.GetHashCode(LocalName),
+        StringComparer.Ordinal.GetHashCode(NamespaceUri));
+}
+
+/// <summary>Immutable, versioned XML Signature protection profile specifying exact algorithm and transform allowlists.</summary>
+public sealed class XmlSignatureProfile
+{
+    /// <summary>
+    /// Initial bounded enveloped XMLDSig profile: RSA-SHA256, SHA-256 digest,
+    /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
+    /// minimum 2048-bit RSA key, single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedRsaSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-rsa-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>
+    /// SAML 2.0 assertion enveloped signature profile: RSA-SHA256, SHA-256 digest,
+    /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
+    /// exact <c>ID</c> attribute matching, same-document <c>#ID</c> reference only.
+    /// </summary>
+    public static XmlSignatureProfile Saml2EnvelopedRsaSha256V1 { get; } = new(
+        name: "stx-xmldsig-saml2-enveloped-rsa-sha256/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.SamlId,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>Gets the versioned profile identifier.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the immutable allowlist of permitted signature algorithms.</summary>
+    public IReadOnlyList<XmlSignatureAlgorithm> AllowedSignatureAlgorithms => _allowedSignatureAlgorithms;
+
+    /// <summary>Gets the immutable allowlist of permitted reference digest algorithms.</summary>
+    public IReadOnlyList<XmlDigestAlgorithm> AllowedDigestAlgorithms => _allowedDigestAlgorithms;
+
+    /// <summary>Gets the immutable allowlist of permitted SignedInfo canonicalization algorithms.</summary>
+    public IReadOnlyList<XmlCanonicalizationAlgorithm> AllowedCanonicalizationAlgorithms => _allowedCanonicalizationAlgorithms;
+
+    /// <summary>Gets the immutable required reference transform sequence in exact order.</summary>
+    public IReadOnlyList<XmlTransformAlgorithm> RequiredTransforms => _requiredTransforms;
+
+    /// <summary>Gets the exact ID attribute rule recognized by this profile.</summary>
+    public XmlIdAttributeRule IdAttributeRule { get; }
+
+    /// <summary>Gets the minimum permitted RSA key size in bits (at least 2048).</summary>
+    public int MinimumRsaKeySizeBits { get; }
+
+    /// <summary>Gets whether whole-document empty-URI references (<c>URI=""</c>) are permitted.</summary>
+    public bool AllowWholeDocumentReference { get; }
+
+    /// <summary>Gets whether same-document <c>#ID</c> references are permitted.</summary>
+    public bool AllowSameDocumentIdReference { get; }
+
+    /// <summary>Gets whether more than one <c>ds:Reference</c> is permitted in <c>ds:SignedInfo</c>.</summary>
+    public bool AllowMultipleReferences { get; }
+
+    private readonly ImmutableArray<XmlSignatureAlgorithm> _allowedSignatureAlgorithms;
+    private readonly ImmutableArray<XmlDigestAlgorithm> _allowedDigestAlgorithms;
+    private readonly ImmutableArray<XmlCanonicalizationAlgorithm> _allowedCanonicalizationAlgorithms;
+    private readonly ImmutableArray<XmlTransformAlgorithm> _requiredTransforms;
+
+    /// <summary>Initializes an immutable, versioned XML signature profile.</summary>
+    public XmlSignatureProfile(
+        string name,
+        IEnumerable<XmlSignatureAlgorithm> allowedSignatureAlgorithms,
+        IEnumerable<XmlDigestAlgorithm> allowedDigestAlgorithms,
+        IEnumerable<XmlCanonicalizationAlgorithm> allowedCanonicalizationAlgorithms,
+        IEnumerable<XmlTransformAlgorithm> requiredTransforms,
+        XmlIdAttributeRule idAttributeRule,
+        int minimumRsaKeySizeBits = 2048,
+        bool allowWholeDocumentReference = true,
+        bool allowSameDocumentIdReference = true,
+        bool allowMultipleReferences = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(allowedSignatureAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedDigestAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedCanonicalizationAlgorithms);
+        ArgumentNullException.ThrowIfNull(requiredTransforms);
+        ArgumentNullException.ThrowIfNull(idAttributeRule);
+
+        if (minimumRsaKeySizeBits < 2048)
+            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
+        if (!allowWholeDocumentReference && !allowSameDocumentIdReference)
+            throw new ArgumentException("At least one reference form (whole-document or same-document #ID) must be permitted.", nameof(allowWholeDocumentReference));
+
+        _allowedSignatureAlgorithms = SnapshotEnums(allowedSignatureAlgorithms, nameof(allowedSignatureAlgorithms), allowEmpty: false);
+        _allowedDigestAlgorithms = SnapshotEnums(allowedDigestAlgorithms, nameof(allowedDigestAlgorithms), allowEmpty: false);
+        _allowedCanonicalizationAlgorithms = SnapshotEnums(allowedCanonicalizationAlgorithms, nameof(allowedCanonicalizationAlgorithms), allowEmpty: false);
+        _requiredTransforms = SnapshotEnums(requiredTransforms, nameof(requiredTransforms), allowEmpty: true);
+
+        Name = name;
+        IdAttributeRule = idAttributeRule;
+        MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+        AllowWholeDocumentReference = allowWholeDocumentReference;
+        AllowSameDocumentIdReference = allowSameDocumentIdReference;
+        AllowMultipleReferences = allowMultipleReferences;
+    }
+
+    /// <summary>Returns <see langword="true"/> if the signature algorithm URI is permitted by this profile.</summary>
+    public bool IsSignatureAlgorithmAllowed(string? uri, out XmlSignatureAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(uri, out algorithm) &&
+        _allowedSignatureAlgorithms.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> if the digest algorithm URI is permitted by this profile.</summary>
+    public bool IsDigestAlgorithmAllowed(string? uri, out XmlDigestAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(uri, out algorithm) &&
+        _allowedDigestAlgorithms.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> if the canonicalization algorithm URI is permitted by this profile.</summary>
+    public bool IsCanonicalizationAlgorithmAllowed(string? uri, out XmlCanonicalizationAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(uri, out algorithm) &&
+        _allowedCanonicalizationAlgorithms.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> if the supplied transform URI sequence matches this profile's exact required transform order.</summary>
+    public bool MatchesRequiredTransforms(IReadOnlyList<string> transformUris)
+    {
+        ArgumentNullException.ThrowIfNull(transformUris);
+        if (transformUris.Count != _requiredTransforms.Length)
+            return false;
+        for (int i = 0; i < _requiredTransforms.Length; i++)
+        {
+            if (!XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(transformUris[i], out XmlTransformAlgorithm parsed) ||
+                parsed != _requiredTransforms[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal static ImmutableArray<TEnum> SnapshotEnums<TEnum>(IEnumerable<TEnum> values, string paramName, bool allowEmpty)
+        where TEnum : struct, Enum
+    {
+        var builder = ImmutableArray.CreateBuilder<TEnum>();
+        foreach (TEnum item in values)
+        {
+            if (!Enum.IsDefined(item))
+                throw new ArgumentOutOfRangeException(paramName, $"Undefined algorithm value '{item}'.");
+            builder.Add(item);
+        }
+        if (!allowEmpty && builder.Count == 0)
+            throw new ArgumentException("Allowlist cannot be empty.", paramName);
+        return builder.ToImmutable();
+    }
+}
+
+/// <summary>Immutable, versioned XML Encryption 1.1 protection profile requiring authenticated encryption.</summary>
+public sealed class XmlEncryptionProfile
+{
+    /// <summary>
+    /// Initial bounded XML Encryption 1.1 profile: AES-256-GCM content encryption with
+    /// RSA-OAEP (SHA-256 digest and MGF1-SHA256) key transport; element and content modes permitted.
+    /// </summary>
+    public static XmlEncryptionProfile Aes256GcmRsaOaepSha256V1 { get; } = new(
+        name: "stx-xmlenc11-aes256-gcm-rsa-oaep-sha256/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+        minimumRsaKeySizeBits: 2048,
+        allowElementReplacement: true,
+        allowContentReplacement: true);
+
+    /// <summary>Gets the versioned profile identifier.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the immutable allowlist of permitted authenticated content encryption algorithms.</summary>
+    public IReadOnlyList<XmlContentEncryptionAlgorithm> AllowedContentEncryptionAlgorithms => _allowedContentEncryptionAlgorithms;
+
+    /// <summary>Gets the immutable allowlist of permitted key management algorithms.</summary>
+    public IReadOnlyList<XmlKeyManagementAlgorithm> AllowedKeyManagementAlgorithms => _allowedKeyManagementAlgorithms;
+
+    /// <summary>Gets the minimum permitted RSA recipient key size in bits (at least 2048).</summary>
+    public int MinimumRsaKeySizeBits { get; }
+
+    /// <summary>Gets whether element replacement (<c>#Element</c>) is permitted.</summary>
+    public bool AllowElementReplacement { get; }
+
+    /// <summary>Gets whether element content replacement (<c>#Content</c>) is permitted.</summary>
+    public bool AllowContentReplacement { get; }
+
+    private readonly ImmutableArray<XmlContentEncryptionAlgorithm> _allowedContentEncryptionAlgorithms;
+    private readonly ImmutableArray<XmlKeyManagementAlgorithm> _allowedKeyManagementAlgorithms;
+
+    /// <summary>Initializes an immutable, versioned XML Encryption 1.1 profile.</summary>
+    public XmlEncryptionProfile(
+        string name,
+        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
+        IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
+        int minimumRsaKeySizeBits = 2048,
+        bool allowElementReplacement = true,
+        bool allowContentReplacement = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(allowedContentEncryptionAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedKeyManagementAlgorithms);
+
+        if (minimumRsaKeySizeBits < 2048)
+            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
+        if (!allowElementReplacement && !allowContentReplacement)
+            throw new ArgumentException("At least one encryption replacement mode must be permitted.", nameof(allowElementReplacement));
+
+        _allowedContentEncryptionAlgorithms = XmlSignatureProfile.SnapshotEnums(allowedContentEncryptionAlgorithms, nameof(allowedContentEncryptionAlgorithms), allowEmpty: false);
+        _allowedKeyManagementAlgorithms = XmlSignatureProfile.SnapshotEnums(allowedKeyManagementAlgorithms, nameof(allowedKeyManagementAlgorithms), allowEmpty: false);
+
+        Name = name;
+        MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+        AllowElementReplacement = allowElementReplacement;
+        AllowContentReplacement = allowContentReplacement;
+    }
+
+    /// <summary>Returns <see langword="true"/> if the content encryption URI is permitted by this profile.</summary>
+    public bool IsContentEncryptionAlgorithmAllowed(string? uri, out XmlContentEncryptionAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(uri, out algorithm) &&
+        _allowedContentEncryptionAlgorithms.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> if the key management URI and explicit OAEP parameters are permitted by this profile.</summary>
+    public bool IsKeyManagementAlgorithmAllowed(string? uri, string? digestMethodUri, string? mgfUri, out XmlKeyManagementAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(uri, digestMethodUri, mgfUri, out algorithm) &&
+        _allowedKeyManagementAlgorithms.Contains(algorithm);
+}
