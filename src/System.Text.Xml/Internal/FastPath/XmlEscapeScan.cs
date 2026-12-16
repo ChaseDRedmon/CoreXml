@@ -133,6 +133,11 @@ internal static class XmlEscapeScan
     private static Vector128<byte> ExtraBytesLane =>
         Vector128.Create((byte)0, 0, 5, 0, 0, 0, 4, 0, 0, 4, 4, 0, 3, 4, 3, 0);
 
+    internal static bool CanVectorizeAttributeExpansion =>
+        (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported)) ||
+        (Vector256.IsHardwareAccelerated && Avx2.IsSupported) ||
+        (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported);
+
     internal static long AttributeExpansion(ReadOnlySpan<char> value) => CountExtraBytes(value);
     internal static long AttributeExpansion(ReadOnlySpan<byte> value) => CountExtraBytes(value);
 

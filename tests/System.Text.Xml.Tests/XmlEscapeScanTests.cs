@@ -189,6 +189,67 @@ public sealed class XmlEscapeScanTests
     }
 
     [Theory]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(33)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void MixedStringAttribute_ChargesEachScalarAndEscapeOnce(int length)
+    {
+        const string tail = "é漢\uE000\uFFFD\"&<>\t\n\r😀";
+        const string escaped = "é漢\uE000\uFFFD&quot;&amp;&lt;&gt;&#x9;&#xA;&#xD;😀";
+        string prefix = new string('x', length - tail.Length);
+        byte[] expected = Encoding.UTF8.GetBytes($"<e a=\"{prefix}{escaped}\">x</e>");
+        var output = new ArrayBufferWriter<byte>();
+        void Write(string value, int quota)
+        {
+            output.ResetWrittenCount();
+            using var writer = new Utf8XmlWriter(output, 8, 32, 4, quota, namespaceMode: true);
+            writer.StartElement("e");
+            writer.Attribute("a", value);
+            writer.Text("x");
+            writer.EndElement();
+            writer.Complete();
+        }
+
+        string value = prefix + tail;
+        Assert.True(Utf8XmlPrimitives.HasOnlyValidXmlChars(value));
+        Write(value, expected.Length);
+        Assert.True(expected.AsSpan().SequenceEqual(output.WrittenSpan));
+        Assert.Throws<InvalidOperationException>(() => Write(value, expected.Length - 1));
+
+        byte[] pendingTag = Encoding.UTF8.GetBytes($"<e a=\"{prefix}{escaped}\"/>");
+        output.ResetWrittenCount();
+        using (var exact = new Utf8XmlWriter(output, 8, 32, 4, long.MaxValue, namespaceMode: true,
+                   lexicalMode: false, maxPendingTagBytes: pendingTag.Length))
+        {
+            exact.StartElement("e");
+            exact.Attribute("a", value);
+            exact.EndElement();
+            exact.Complete();
+            Assert.True(pendingTag.AsSpan().SequenceEqual(output.WrittenSpan));
+        }
+        output.ResetWrittenCount();
+        using (var limited = new Utf8XmlWriter(output, 8, 32, 4, long.MaxValue, namespaceMode: true,
+                   lexicalMode: false, maxPendingTagBytes: pendingTag.Length - 1))
+        {
+            limited.StartElement("e");
+            Assert.Throws<InvalidOperationException>(() => limited.Attribute("a", value));
+            Assert.Equal(0, output.WrittenCount);
+        }
+
+        foreach (string suffix in new[] { "\uD800\u0001", "\uDC00\uFFFF", "\uFFFF\uD800", "\u0001\uDC00" })
+        {
+            Assert.False(Utf8XmlPrimitives.HasOnlyValidXmlChars(value + suffix));
+            var error = Assert.Throws<ArgumentException>(() => Write(value + suffix, expected.Length + 32));
+            Assert.Equal("value", error.ParamName);
+            string message = char.IsSurrogate(suffix[0]) ? "Unpaired UTF-16 surrogate" : "An invalid XML character";
+            Assert.StartsWith(message, error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void NamespaceAttribute_QuotasUseEncodedBytesAndRejectInvalidInput(bool utf8)

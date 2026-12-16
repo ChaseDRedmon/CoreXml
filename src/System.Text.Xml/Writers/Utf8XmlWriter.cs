@@ -2080,8 +2080,9 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private static long ValidateAndMeasureAttributeChars(ReadOnlySpan<char> value)
     {
+        // Without a vector shuffle, validate, count and charge for escapes in one pass.
         // GetByteCount returns int, while the quota and the general calculation use long.
-        if (value.Length >= 32 && value.Length <= int.MaxValue / 3)
+        if (XmlEscapeScan.CanVectorizeAttributeExpansion && value.Length >= 32 && value.Length <= int.MaxValue / 3)
         {
             FastWriteValidation.ValidateSpan(value);
             return Utf8.GetByteCount(value) + XmlEscapeScan.AttributeExpansion(value);
