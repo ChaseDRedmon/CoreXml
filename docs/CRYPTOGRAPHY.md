@@ -50,4 +50,19 @@
    dotnet list package --vulnerable --include-transitive
    ```
    Confirm `Microsoft.IdentityModel.Tokens.Saml`, `CoreWCF.*`, and `Microsoft.Bcl.Cryptography` carry no open advisories when deploying `System.Text.Xml.CoreWCF.Security`.
-3. **Review release qualification evidence:** Full interoperability results, dependency audit, NativeAOT verification, and `#681` before/after measurements are recorded in [docs/evidence/p16/qualification-691.md](evidence/p16/qualification-691.md).
+3. **Review release qualification & benchmark evidence:** Full interoperability results, dependency audit, NativeAOT verification, and `#681` before/after measurements are recorded in [docs/evidence/p16/qualification-691.md](evidence/p16/qualification-691.md), [docs/evidence/p16/canonicalization-684-305.md](evidence/p16/canonicalization-684-305.md), and [docs/evidence/p17/tier1-benchmarks.md](evidence/p17/tier1-benchmarks.md).
+
+---
+
+## Measured Performance & Allocation Highlights (`a1cff1c6`)
+
+Measured on Linux x64 (`.NET 10.0.8` and `.NET 11.0.1`) against platform `System.Security.Cryptography.Xml` (`XmlDocument` + `XmlDsigExcC14NTransform` + `SignedXml`) — full methodology, scaling curves (`4 KiB` → `16.63 MiB`), and reproduction commands in [docs/evidence/p17/tier1-benchmarks.md](evidence/p17/tier1-benchmarks.md):
+
+| Workload / Operation | Baseline (Platform / P16) | `System.Text.Xml` (`a1cff1c6`) | Improvement |
+| --- | ---: | ---: | ---: |
+| **Streaming Exc-C14N + SHA-256** (`16.63 MiB`, `.NET 10` / `.NET 11`) | `448.5 ms` / `382.3 ms` · **`674.16–674.17 MiB`** (`4,333 Gen0/1k`) | **`83.0 ms` / `84.8 ms` · `2.81 KiB` (`0 Gen0`)** | **4.5×–5.4× faster · 245,285×–245,286× less alloc** *(up to `253,012×` in `#684`)* |
+| **Enveloped XMLDSig Verify** (`16.63 MiB`, `.NET 10` / `.NET 11`) | `874.5 ms` / `790.0 ms` · **`906.90 MiB`** (`6,000–6,333 Gen0/1k`) · `1,077–1,267 MiB` RSS | **`234.4 ms` / `240.5 ms` · `25.85–25.89 KiB` (`0 Gen0`) · `433–517 MiB` RSS** | **3.3×–3.7× faster · 35,869×–35,923× less alloc · ~2.5× lower RSS** |
+| **Bounded Security Preflight** (`5.98 KiB` → `16.63 MiB`) | `78.45 MiB` (P16 pre-Tier 1) | **`11.61 KiB` (`0 Gen0`, constant O(1) across 2,849× size growth)** | **6,919× less allocation** |
+| **Enveloping `<ds:Object>` Verify** (`4 KiB`, `.NET 11`) | `749.3 µs` · `370.6 KiB` (`SignedXml`) | **`176.0 µs` · `27.3 KiB` (`0 Gen0`)** | **4.26× faster · 13.6× less alloc** |
+| **WS-Security SOAP 1.2** (`SignedOnly` protect / validate, `.NET 11`, p50) | `875.3 µs` / `223.6 KiB` · `685.0 µs` / `331.4 KiB` (P16 p50) | **`763.4 µs` / `111.6 KiB` · `529.8 µs` / `148.6 KiB` (`0 Gen0`, p50)** | **2.0×–2.2× less alloc · 1.15×–1.29× faster (p50)** |
+| **Detached Binary Stream Verify** (`16 MiB`, `.NET 11`) | N/A (not 1-pass streaming in `SignedXml`) | **`7.37 ms` (`>2.1 GiB/s`) · `23.9 KiB` (`0 Gen0`, `0 B` staged)** | **Constant O(1) streaming memory** |
