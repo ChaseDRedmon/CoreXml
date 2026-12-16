@@ -50,6 +50,33 @@ public sealed class XmlTargetSelector
         return new(isWholeDocument: true, expectedRootName, idAttributeRule: null, expectedAncestorPath: []);
     }
 
+    /// <summary>
+    /// Creates a target selector binding a unique element at an exact ancestor path without requiring an ID attribute
+    /// (for example, locating <c>wsse:Security</c> as a signature placement container or <c>s:Body</c> for XML Encryption).
+    /// Same-document <c>#ID</c> XMLDSig references still require <see cref="ForIdentifiedElement"/>.
+    /// </summary>
+    public static XmlTargetSelector ForElement(
+        XmlExpandedName elementName,
+        IEnumerable<XmlExpandedName>? expectedAncestorPath = null)
+    {
+        ArgumentNullException.ThrowIfNull(elementName);
+        if (string.IsNullOrWhiteSpace(elementName.Name))
+            throw new ArgumentException("Target element name cannot be empty.", nameof(elementName));
+
+        var ancestors = ImmutableArray.CreateBuilder<XmlExpandedName>();
+        if (expectedAncestorPath is not null)
+        {
+            foreach (XmlExpandedName ancestor in expectedAncestorPath)
+            {
+                if (ancestor is null || string.IsNullOrWhiteSpace(ancestor.Name))
+                    throw new ArgumentException("Expected ancestor path cannot contain null or empty element names.", nameof(expectedAncestorPath));
+                ancestors.Add(ancestor);
+            }
+        }
+
+        return new(isWholeDocument: false, elementName, idAttributeRule: null, ancestors.ToImmutable());
+    }
+
     /// <summary>Creates a target selector binding a unique identified element at an exact ancestor path.</summary>
     public static XmlTargetSelector ForIdentifiedElement(
         XmlExpandedName elementName,

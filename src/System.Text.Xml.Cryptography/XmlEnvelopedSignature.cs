@@ -511,6 +511,8 @@ public static class XmlEnvelopedSignature
 
     private static void ValidateVerificationProfile(XmlTargetSelector targetSelector, XmlSignatureProfile profile)
     {
+        if (!targetSelector.IsWholeDocument && targetSelector.IdAttributeRule is null)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_RULE_REQUIRED");
         if (targetSelector.IdAttributeRule is not null && !targetSelector.IdAttributeRule.Equals(profile.IdAttributeRule))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_RULE_MISMATCH");
 

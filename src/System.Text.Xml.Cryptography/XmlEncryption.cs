@@ -778,7 +778,7 @@ public static class XmlEncryption
                         isTarget = true;
                     }
                     else if (!selector.IsWholeDocument &&
-                        matchedId is not null &&
+                        (selector.IdAttributeRule is null || matchedId is not null) &&
                         string.Equals(local, selector.ElementName!.Name, StringComparison.Ordinal) &&
                         string.Equals(elemNs, selector.ElementName.Namespace, StringComparison.Ordinal) &&
                         AncestorPathMatches(stack, selector.ExpectedAncestorPath))
@@ -940,7 +940,7 @@ public static class XmlEncryption
                         isSelectorTarget = true;
                     }
                     else if (!selector.IsWholeDocument &&
-                        matchedId is not null &&
+                        (selector.IdAttributeRule is null || matchedId is not null) &&
                         string.Equals(local, selector.ElementName!.Name, StringComparison.Ordinal) &&
                         string.Equals(elemNs, selector.ElementName.Namespace, StringComparison.Ordinal) &&
                         AncestorPathMatches(stack, selector.ExpectedAncestorPath))

@@ -445,8 +445,11 @@ public static class Utf8Canonicalizer
             {
                 targetLocal = Encoding.UTF8.GetBytes(selector.ElementName!.Name);
                 targetNs = Encoding.UTF8.GetBytes(selector.ElementName.Namespace);
-                idAttrLocal = Encoding.UTF8.GetBytes(selector.IdAttributeRule!.LocalName);
-                idAttrNs = Encoding.UTF8.GetBytes(selector.IdAttributeRule.NamespaceUri);
+                if (selector.IdAttributeRule is { } idRule)
+                {
+                    idAttrLocal = Encoding.UTF8.GetBytes(idRule.LocalName);
+                    idAttrNs = Encoding.UTF8.GetBytes(idRule.NamespaceUri);
+                }
                 int ac = selector.ExpectedAncestorPath.Count;
                 ancestorLocals = new byte[ac][];
                 ancestorNamespaces = new byte[ac][];
@@ -484,7 +487,7 @@ public static class Utf8Canonicalizer
         var xmlInheritAttrs = !isExclusive && !isWholeDoc ? new List<XmlInheritAttr>(8) : null;
         var currentAttrs = new List<AttrEntry>(16);
         var nsToEmit = new List<NsEmitEntry>(16);
-        var seenIds = !isWholeDoc && !targetOverride.HasValue ? new HashSet<string>(StringComparer.Ordinal) : null;
+        var seenIds = !isWholeDoc && !targetOverride.HasValue && idAttrLocal is not null ? new HashSet<string>(StringComparer.Ordinal) : null;
 
         int elementOrdinal = 0;
         bool seenRoot = false;
@@ -628,7 +631,7 @@ public static class Utf8Canonicalizer
                                 targetMatchCount = 1;
                             }
                         }
-                        else if (matchedIdAttr &&
+                        else if ((idAttrLocal is null || matchedIdAttr) &&
                             arena.Equals(elemLocal, targetLocal!) &&
                             arena.Equals(elemNs, targetNs!) &&
                             AncestorPathMatches(elementStack, ref arena, ancestorLocals!, ancestorNamespaces!))
