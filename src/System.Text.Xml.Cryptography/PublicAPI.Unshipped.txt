@@ -280,3 +280,25 @@ static System.Text.Xml.Cryptography.XmlSigningCredentials.FromCertificate(System
 static System.Text.Xml.Cryptography.XmlSigningCredentials.FromRsa(System.Security.Cryptography.RSA! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
 static System.Text.Xml.Cryptography.XmlSigningOptions.Default.get -> System.Text.Xml.Cryptography.XmlSigningOptions!
 static System.Text.Xml.Cryptography.XmlVerificationOptions.Default.get -> System.Text.Xml.Cryptography.XmlVerificationOptions!
+System.Text.Xml.Cryptography.Utf8Canonicalizer
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.Algorithm.get -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.Algorithm.init -> void
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.ExcludeEnvelopedSignature.get -> bool
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.ExcludeEnvelopedSignature.init -> void
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.InclusiveNamespacePrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.InclusiveNamespacePrefixes.init -> void
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.TargetSelector.get -> System.Text.Xml.Cryptography.XmlTargetSelector?
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.TargetSelector.init -> void
+System.Text.Xml.Cryptography.XmlCanonicalizationOptions.XmlCanonicalizationOptions() -> void
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.Canonicalize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Buffers.IBufferWriter<byte>! destination, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> long
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.Canonicalize(System.ReadOnlySpan<byte> utf8Xml, System.Buffers.IBufferWriter<byte>! destination, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> long
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.CanonicalizeToUtf8Bytes(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.CanonicalizeToUtf8Bytes(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Span<byte> digestDestination, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> int
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Span<byte> digestDestination, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> int
+static System.Text.Xml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.XmlCanonicalizationOptions.Default.get -> System.Text.Xml.Cryptography.XmlCanonicalizationOptions!

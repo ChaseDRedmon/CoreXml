@@ -76,7 +76,8 @@ internal static class XmlEncodingTranscoder
         ReadOnlySpan<byte> xmlBytes,
         DetectedXmlEncoding detected,
         XmlSecurityLimits limits,
-        out int length)
+        out int length,
+        out string? originalDeclaredEncoding)
     {
         int bomOffset = detected is DetectedXmlEncoding.Utf16LittleEndianWithBom or DetectedXmlEncoding.Utf16BigEndianWithBom ? 2 : 0;
         ReadOnlySpan<byte> payload = xmlBytes[bomOffset..];
@@ -100,7 +101,7 @@ internal static class XmlEncodingTranscoder
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_UTF16", ex);
         }
 
-        string normalized = NormalizeXmlDeclEncodingForUtf8Preflight(decoded);
+        string normalized = NormalizeXmlDeclEncodingForUtf8Preflight(decoded, out originalDeclaredEncoding);
         int utf8ByteCount = StrictUtf8NoBom.GetByteCount(normalized);
         if (utf8ByteCount > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
@@ -117,6 +118,40 @@ internal static class XmlEncodingTranscoder
             ArrayPool<byte>.Shared.Return(rented);
             throw;
         }
+    }
+
+    internal static byte[] EncodeSignedUtf8ToDetectedEncoding(
+        ReadOnlySpan<byte> signedUtf8,
+        DetectedXmlEncoding detected,
+        string? originalDeclaredEncoding)
+    {
+        if (detected == DetectedXmlEncoding.Utf8)
+            return signedUtf8.ToArray();
+
+        if (detected == DetectedXmlEncoding.Utf8WithBom)
+        {
+            // Utf8XmlReader leaves BOM in input; avoid duplicating if already present.
+            if (signedUtf8.Length >= 3 && signedUtf8[0] == 0xEF && signedUtf8[1] == 0xBB && signedUtf8[2] == 0xBF)
+                return signedUtf8.ToArray();
+            byte[] withBom = new byte[3 + signedUtf8.Length];
+            withBom[0] = 0xEF;
+            withBom[1] = 0xBB;
+            withBom[2] = 0xBF;
+            signedUtf8.CopyTo(withBom.AsSpan(3));
+            return withBom;
+        }
+
+        string text = StrictUtf8NoBom.GetString(signedUtf8);
+        if (!string.IsNullOrEmpty(originalDeclaredEncoding))
+            text = RestoreXmlDeclEncoding(text, originalDeclaredEncoding);
+
+        Encoding outEncoding = GetOutputEncoding(detected);
+        ReadOnlySpan<byte> preamble = outEncoding.Preamble;
+        int payloadBytes = outEncoding.GetByteCount(text);
+        byte[] result = new byte[preamble.Length + payloadBytes];
+        preamble.CopyTo(result);
+        outEncoding.GetBytes(text, result.AsSpan(preamble.Length));
+        return result;
     }
 
     internal static byte[] ReadBoundedStream(
@@ -180,8 +215,9 @@ internal static class XmlEncodingTranscoder
         }
     }
 
-    private static string NormalizeXmlDeclEncodingForUtf8Preflight(string xml)
+    private static string NormalizeXmlDeclEncodingForUtf8Preflight(string xml, out string? originalDeclaredEncoding)
     {
+        originalDeclaredEncoding = null;
         if (!xml.StartsWith("<?xml", StringComparison.Ordinal))
             return xml;
 
@@ -219,9 +255,47 @@ internal static class XmlEncodingTranscoder
             declared.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ||
             declared.Equals("utf-16be", StringComparison.OrdinalIgnoreCase))
         {
+            originalDeclaredEncoding = declared.ToString();
             return string.Concat(xml.AsSpan(0, quoteStart + 1), "utf-8", xml.AsSpan(quoteEnd));
         }
 
         return xml;
+    }
+
+    private static string RestoreXmlDeclEncoding(string xml, string originalDeclaredEncoding)
+    {
+        if (!xml.StartsWith("<?xml", StringComparison.Ordinal))
+            return xml;
+
+        int declEnd = xml.IndexOf("?>", StringComparison.Ordinal);
+        if (declEnd < 0)
+            return xml;
+
+        ReadOnlySpan<char> decl = xml.AsSpan(0, declEnd + 2);
+        int encIdx = decl.IndexOf("encoding", StringComparison.Ordinal);
+        if (encIdx < 0)
+            return xml;
+
+        int quoteStart = -1;
+        char quoteChar = '\0';
+        for (int i = encIdx + 8; i < decl.Length; i++)
+        {
+            char c = decl[i];
+            if (c is '"' or '\'')
+            {
+                quoteStart = i;
+                quoteChar = c;
+                break;
+            }
+        }
+        if (quoteStart < 0)
+            return xml;
+
+        int quoteEnd = decl[(quoteStart + 1)..].IndexOf(quoteChar);
+        if (quoteEnd < 0)
+            return xml;
+        quoteEnd += quoteStart + 1;
+
+        return string.Concat(xml.AsSpan(0, quoteStart + 1), originalDeclaredEncoding, xml.AsSpan(quoteEnd));
     }
 }
