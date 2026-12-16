@@ -19,6 +19,7 @@
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
     <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
+    <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <Project Path="src/System.Text.Xml.Json/System.Text.Xml.Json.csproj" />
     <Project Path="src/System.Text.Xml.Json.AspNetCore/System.Text.Xml.Json.AspNetCore.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
@@ -30,6 +31,7 @@
     <Project Path="samples/System.Text.Xml.CoreWCF.Sample/System.Text.Xml.CoreWCF.Sample.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/System.Text.Xml.Cryptography.Benchmarks/System.Text.Xml.Cryptography.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
     <Project Path="benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj" />
   </Folder>
