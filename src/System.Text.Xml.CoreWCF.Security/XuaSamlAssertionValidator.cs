@@ -587,7 +587,7 @@ public sealed class XuaSamlAssertionValidator
         }));
 
         var stack = new List<(string Local, string Ns)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(_options.Limits.MaxNamespaceBindings);
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
 
         int headerCount = 0;
@@ -597,7 +597,6 @@ public sealed class XuaSamlAssertionValidator
         int validDirectAssertionCount = 0;
         long workUnits = 0;
         long maxWorkUnits = _options.Limits.MaxAggregateWorkUnits;
-        int maxBindings = _options.Limits.MaxNamespaceBindings;
 
         try
         {
@@ -611,6 +610,7 @@ public sealed class XuaSamlAssertionValidator
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
+                    nsResolver.PushScope();
 
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
@@ -626,15 +626,11 @@ public sealed class XuaSamlAssertionValidator
                         string aVal = reader.GetString();
                         if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
                         {
-                            if (bindings.Count >= maxBindings)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            bindings.Add((string.Empty, aVal, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, aVal, _options.Limits.MaxNamespaceBindings);
                         }
                         else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
                         {
-                            if (bindings.Count >= maxBindings)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            bindings.Add((aLocal, aVal, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, _options.Limits.MaxNamespaceBindings);
                         }
                         else
                         {
@@ -642,7 +638,7 @@ public sealed class XuaSamlAssertionValidator
                         }
                     }
 
-                    string ns = ResolveNamespace(prefix, bindings, isAttribute: false);
+                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
 
                     if (depth == 1)
                     {
@@ -675,7 +671,7 @@ public sealed class XuaSamlAssertionValidator
                         for (int i = 0; i < rawAttrs.Count; i++)
                         {
                             (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                            string aNs = ResolveNamespace(aPrefix, bindings, isAttribute: true);
+                            string aNs = SecurityFailures.ResolveNamespace(nsResolver, aPrefix, isAttribute: true);
                             if (string.Equals(aNs, Soap12Namespace, StringComparison.Ordinal))
                             {
                                 if (string.Equals(aLocal, "mustUnderstand", StringComparison.Ordinal))
@@ -736,9 +732,10 @@ public sealed class XuaSamlAssertionValidator
                 {
                     int depth = stack.Count;
                     if (depth > 0)
+                    {
                         stack.RemoveAt(depth - 1);
-                    while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                        bindings.RemoveAt(bindings.Count - 1);
+                        nsResolver.PopScope();
+                    }
                 }
 
                 more = reader.Read();
@@ -787,20 +784,4 @@ public sealed class XuaSamlAssertionValidator
 
     private static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew) =>
         DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
-
-    private static string ResolveNamespace(string prefix, List<(string Prefix, string Uri, int Depth)> bindings, bool isAttribute)
-    {
-        if (prefix.Length == 0 && isAttribute)
-            return string.Empty;
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
-            return "http://www.w3.org/XML/1998/namespace";
-        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
-            return "http://www.w3.org/2000/xmlns/";
-        for (int i = bindings.Count - 1; i >= 0; i--)
-        {
-            if (string.Equals(bindings[i].Prefix, prefix, StringComparison.Ordinal))
-                return bindings[i].Uri;
-        }
-        return string.Empty;
-    }
 }
