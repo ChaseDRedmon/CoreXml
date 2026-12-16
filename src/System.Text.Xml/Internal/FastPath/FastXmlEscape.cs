@@ -255,13 +255,20 @@ public static class FastXmlEscape
         }
         else
         {
-            int byteCount = Encoding.UTF8.GetByteCount(chars);
-            Span<byte> dst = buffer.GetSpan(byteCount);
-            int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(chars, dst, out int written);
-            if (consumed != chars.Length)
-                written += Encoding.UTF8.GetBytes(chars[consumed..], dst[written..]);
-            buffer.Advance(written);
+            WriteLongUnescaped(ref buffer, chars);
         }
+    }
+
+    // Avoid duplicating the long transcoder at both inline sites in WriteEscaped.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteLongUnescaped(ref FastUtf8Buffer buffer, ReadOnlySpan<char> chars)
+    {
+        int byteCount = Encoding.UTF8.GetByteCount(chars);
+        Span<byte> dst = buffer.GetSpan(byteCount);
+        int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(chars, dst, out int written);
+        if (consumed != chars.Length)
+            written += Encoding.UTF8.GetBytes(chars[consumed..], dst[written..]);
+        buffer.Advance(written);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

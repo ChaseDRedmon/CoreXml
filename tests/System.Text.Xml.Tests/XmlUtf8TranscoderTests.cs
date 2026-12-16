@@ -122,4 +122,40 @@ public sealed class XmlUtf8TranscoderTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(false, 255)]
+    [InlineData(false, 256)]
+    [InlineData(false, 257)]
+    [InlineData(true, 255)]
+    [InlineData(true, 256)]
+    [InlineData(true, 257)]
+    public void UnescapedRuns_AroundEntityRespectExactBufferBoundary(bool attribute, int length)
+    {
+        string left = new string('漢', length - 2) + "😀";
+        string right = new string('é', length - 1) + "x";
+        string value = left + (attribute ? "\"" : "&") + right;
+        byte[] expected = Encoding.UTF8.GetBytes("!" + left + (attribute ? "&quot;" : "&amp;") + right);
+
+        foreach (int capacity in new[] { expected.Length - 1, expected.Length, expected.Length + 3 * length })
+        {
+            byte[] storage = new byte[capacity + 2];
+            Array.Fill(storage, (byte)0xCC);
+            var buffer = new FastUtf8Buffer(storage.AsSpan(1, capacity));
+            try
+            {
+                buffer.WriteByte((byte)'!');
+                if (attribute) FastXmlEscape.WriteAttribute(ref buffer, value);
+                else FastXmlEscape.WriteText(ref buffer, value);
+
+                Assert.True(expected.AsSpan().SequenceEqual(buffer.WrittenSpan));
+                // Long runs request their exact byte count, even after an entity.
+                if (length > 256 && capacity >= expected.Length)
+                    Assert.True(buffer.WrittenSpan.Overlaps(storage.AsSpan()));
+                Assert.Equal((byte)0xCC, storage[0]);
+                Assert.Equal((byte)0xCC, storage[^1]);
+            }
+            finally { buffer.Dispose(); }
+        }
+    }
 }
