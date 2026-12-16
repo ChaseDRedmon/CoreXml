@@ -1,0 +1,77 @@
+#nullable enable
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.AssertionId.get -> string!
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.Issuer.get -> string!
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.NotBeforeUtc.get -> System.DateTimeOffset
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.NotOnOrAfterUtc.get -> System.DateTimeOffset
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.Principal.get -> System.Security.Claims.ClaimsPrincipal!
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.ReplayKeyHashSha256.get -> string!
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.Signer.get -> System.Text.Xml.Cryptography.XmlVerifiedSigner!
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.SoapBodyIsProtected.get -> bool
+System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache
+System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.BoundedMemoryReplayCache(int maxEntries = 65536) -> void
+System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.Count.get -> int
+System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.MaxEntries.get -> int
+System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.TryAdd(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.IXmlReplayCache
+System.Text.Xml.CoreWCF.Security.IXmlReplayCache.TryAdd(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.ElapsedMicroseconds.get -> double
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.EndpointPath.get -> string!
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.FailureCode.get -> string?
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.FailureKind.get -> System.Text.Xml.Cryptography.XmlSecurityFailureKind?
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.ReplayKeyHashSha256.get -> string?
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.SignerThumbprintSha256.get -> string?
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.SoapSecurityAuditEvent(bool succeeded, string! stage, System.Text.Xml.Cryptography.XmlSecurityFailureKind? failureKind, string? failureCode, string! endpointPath, string? replayKeyHashSha256, string? signerThumbprintSha256, double elapsedMicroseconds, System.DateTimeOffset timestampUtc) -> void
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.Stage.get -> string!
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.Succeeded.get -> bool
+System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.TimestampUtc.get -> System.DateTimeOffset
+System.Text.Xml.CoreWCF.Security.SystemTextXmlCoreWcfSecurityExtensions
+static System.Text.Xml.CoreWCF.Security.SystemTextXmlCoreWcfSecurityExtensions.UseSystemTextXmlXuaSecurity(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions! options) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult.Accepted = 1 -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult.Replayed = 2 -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult.Unavailable = 3 -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.XuaSamlAssertionValidator
+System.Text.Xml.CoreWCF.Security.XuaSamlAssertionValidator.Validate(System.ReadOnlySpan<byte> soapEnvelopeUtf8, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext!
+System.Text.Xml.CoreWCF.Security.XuaSamlAssertionValidator.XuaSamlAssertionValidator(System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions! options) -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AdmissionGate.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AuditCallback.get -> System.Action<System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent!>?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AuditCallback.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AuthenticationType.get -> string!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AuthenticationType.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ClockSkew.get -> System.TimeSpan
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ClockSkew.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ExpectedInResponseTo.get -> string?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ExpectedInResponseTo.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ExpectedRecipient.get -> string?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ExpectedRecipient.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ExpectedSecurityHeaderRole.get -> string?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ExpectedSecurityHeaderRole.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.Limits.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ProtectedPathPrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ProtectedPathPrefixes.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ReplayCache.get -> System.Text.Xml.CoreWCF.Security.IXmlReplayCache!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ReplayCache.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.RequireMustUnderstand.get -> bool
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.RequireMustUnderstand.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SignerTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SignerTrustPolicy.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.TimeProvider.get -> System.TimeProvider!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.TimeProvider.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ValidAudiences.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ValidAudiences.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ValidIssuers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.ValidIssuers.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.VerificationMode.get -> System.Text.Xml.CoreWCF.Security.XuaVerificationMode
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.VerificationMode.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.XuaSamlValidationOptions() -> void
+System.Text.Xml.CoreWCF.Security.XuaSoapSecurityMiddleware
+System.Text.Xml.CoreWCF.Security.XuaSoapSecurityMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
+System.Text.Xml.CoreWCF.Security.XuaSoapSecurityMiddleware.XuaSoapSecurityMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next, System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions! options) -> void
+System.Text.Xml.CoreWCF.Security.XuaVerificationMode
+System.Text.Xml.CoreWCF.Security.XuaVerificationMode.DualVerify = 2 -> System.Text.Xml.CoreWCF.Security.XuaVerificationMode
+System.Text.Xml.CoreWCF.Security.XuaVerificationMode.SingleVerify = 1 -> System.Text.Xml.CoreWCF.Security.XuaVerificationMode

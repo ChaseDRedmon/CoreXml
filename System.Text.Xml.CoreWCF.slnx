@@ -19,6 +19,7 @@
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
     <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
+    <Project Path="src/System.Text.Xml.CoreWCF.Security/System.Text.Xml.CoreWCF.Security.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <Project Path="src/System.Text.Xml.Json/System.Text.Xml.Json.csproj" />
     <Project Path="src/System.Text.Xml.Json.AspNetCore/System.Text.Xml.Json.AspNetCore.csproj" />
@@ -26,6 +27,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/System.Text.Xml.CoreWCF.Sample/System.Text.Xml.CoreWCF.Sample.csproj" />
