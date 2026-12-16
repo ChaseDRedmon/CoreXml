@@ -41,6 +41,7 @@ public sealed class DefaultOptionsTests
         Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling);
         Assert.False(options.UseCollectionPropertyNameAsItemName);
         Assert.False(options.UseXsiTypeDiscriminator);
+        Assert.Null(options.TypeDiscriminatorAttribute);
         Assert.Null(options.TypeInfoResolver);
         Assert.Empty(options.Converters);
         Assert.False(new XmlSerializerOptions().IsReadOnly);
@@ -69,6 +70,7 @@ public sealed class DefaultOptionsTests
             () => options.NewLine = "\r\n",
             () => options.UseCollectionPropertyNameAsItemName = true,
             () => options.UseXsiTypeDiscriminator = true,
+            () => options.TypeDiscriminatorAttribute = new("kind"),
             () => options.InferClosedTypePolymorphism = true,
             () => options.PreserveInitOnlyPropertyDefaults = true,
             () => options.DefaultBufferSize = 4096

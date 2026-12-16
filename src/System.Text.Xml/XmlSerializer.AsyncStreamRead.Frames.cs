@@ -41,7 +41,7 @@ public static partial class XmlSerializer
                     type, shape, null, null, _options.UnmappedMemberHandling, null);
             }
 
-            XmlTypeInfo info = explicitInfo ?? ResolveTypeInfo(type, _options, rootInfo: null);
+            XmlTypeInfo info = explicitInfo ?? ResolveTypeInfo(Nullable.GetUnderlyingType(type) ?? type, _options, rootInfo: null);
             VerifySelectedEditionMemberNames(info, _options);
             if (info.HasPopulateProperties)
             {
@@ -106,7 +106,8 @@ public static partial class XmlSerializer
             XmlTypeInfo? selectedInfo = null;
             if (isOperationRoot && rootInfo?.PolymorphicBase is not null)
             {
-                string? token = hasAttrs && TryFindAttributeUtf8("type"u8, _discNsUtf8, out ReadOnlySpan<byte> tokenUtf8)
+                RejectAlternativeDiscriminator();
+                string? token = hasAttrs && TryFindAttributeUtf8(_discLocalUtf8, _discNsUtf8, out ReadOnlySpan<byte> tokenUtf8)
                     ? Encoding.UTF8.GetString(tokenUtf8) : null;
                 XmlTypeInfo selected = rootInfo.PolymorphicBase;
                 if (token is not null)
@@ -130,7 +131,8 @@ public static partial class XmlSerializer
             {
                 if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
                     ThrowHelper.ThrowXmlProcessingException($"Null cannot represent '{type}'.");
-                if (!participatingRoot && _options.UseXsiTypeDiscriminator && hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out _))
+                RejectAlternativeDiscriminator();
+                if (!participatingRoot && _options.UsesNestedDiscriminator && hasAttrs && TryFindAttributeUtf8(_discLocalUtf8, _discNsUtf8, out _))
                     ThrowHelper.ThrowXmlProcessingException("A nil element cannot carry a discriminator.");
                 if (hasAttrs) ValidateSimpleAttributes(allowKey: false, allowNil: true);
                 ref ReadFrame nilFrame = ref PushFrameSlot();
@@ -158,28 +160,32 @@ public static partial class XmlSerializer
                 return;
             }
 
-            // Polymorphic nested element check when UseXsiTypeDiscriminator is enabled.
-            if (!participatingRoot && _options.UseXsiTypeDiscriminator && type != typeof(object) &&
-                ((hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out _)) || type.IsAbstract))
+            // A custom discriminator belongs only to a declared polymorphic contract.
+            if (!participatingRoot && _options.UsesNestedDiscriminator && type != typeof(object) &&
+                (_options.TypeDiscriminatorAttribute is not null || type.IsAbstract || (hasAttrs && TryFindAttributeUtf8(_discLocalUtf8, _discNsUtf8, out _))))
             {
-                if (!Scalar.IsSupported(type) && _options.GetCollection(type).ItemType is null)
+                Type actualPolyType = Nullable.GetUnderlyingType(type) ?? type;
+                if (!Scalar.IsSupported(actualPolyType) && _options.GetCollection(actualPolyType).ItemType is null)
                 {
-                    string? token = hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out ReadOnlySpan<byte> tokenUtf8)
+                    string? token = hasAttrs && TryFindAttributeUtf8(_discLocalUtf8, _discNsUtf8, out ReadOnlySpan<byte> tokenUtf8)
                         ? Encoding.UTF8.GetString(tokenUtf8) : null;
-                    XmlTypeInfo polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : _options.GetTypeInfoCore(type);
-                    string elemNsStr = elemNsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsUtf8);
-                    if (polyCandidate.PolymorphicBase is not null)
+                    XmlTypeInfo polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualPolyType)
+                        ? rootInfo
+                        : (cachedPlan?.TypeInfo is { } cachedTi && cachedTi.Type == actualPolyType ? cachedTi : _options.GetTypeInfoCore(actualPolyType));
+                    string elemNsStr = token is null || elemNsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsUtf8);
+                    if (polyCandidate.PolymorphicBase is { } baseInfo)
                     {
+                        RejectAlternativeDiscriminator();
                         XmlTypeInfo selected = token is not null
                             ? ResolveStreamingDiscriminator(polyCandidate, token, elemNsStr)
-                            : throw new XmlProcessingException("An abstract element requires a discriminator.");
+                            : !baseInfo.Type.IsAbstract ? baseInfo : throw new XmlProcessingException("An abstract element requires a discriminator.");
                         ValidatePolymorphicConverter(_options, selected);
                         selectedInfo = selected;
                         type = selected.Type;
                         cachedPlan = null;
                         participatingRoot = true;
                     }
-                    else if (token is not null && !MatchesStreamingExpandedDiscriminator(token, polyCandidate.RootName, elemNsStr))
+                    else if (_options.UseXsiTypeDiscriminator && token is not null && !MatchesStreamingExpandedDiscriminator(token, polyCandidate.RootName, elemNsStr))
                     {
                         ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
                     }
@@ -331,7 +337,7 @@ public static partial class XmlSerializer
 
                 if (attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("nil"u8))
                     continue;
-                if (frame.ParticipatingRoot && attrNs.Length == _discNsUtf8.Length && attrNs.SequenceEqual(_discNsUtf8) && attrLocal.SequenceEqual("type"u8))
+                if (frame.ParticipatingRoot && attrNs.Length == _discNsUtf8.Length && attrNs.SequenceEqual(_discNsUtf8) && attrLocal.SequenceEqual(_discLocalUtf8))
                     continue;
 
                 bool found = utf8Members.TryGetAttribute(attrLocal, attrNs, out int index, out bool needsFallback);

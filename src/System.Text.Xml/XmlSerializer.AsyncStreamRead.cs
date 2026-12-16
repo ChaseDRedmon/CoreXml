@@ -272,7 +272,7 @@ public static partial class XmlSerializer
             return false;
         if (span.Length > options.MaxCharactersFromEntities && span.IndexOf((byte)'&') >= 0)
             return false;
-        if (context is not null && !hasExplicitTypeInfo && context.TryDeserialize(returnType, span, out value))
+        if (context is not null && !hasExplicitTypeInfo && context.TryDeserializeFast(returnType, span, out value))
             return true;
         return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value);
     }
@@ -424,7 +424,7 @@ public static partial class XmlSerializer
                         {
                             if (context is not null && !hasExplicitTypeInfo)
                             {
-                                fastHandled = context.TryDeserialize(returnType, buffer.FirstSpan, out fastValue);
+                                fastHandled = context.TryDeserializeFast(returnType, buffer.FirstSpan, out fastValue);
                             }
                             if (!fastHandled)
                             {

@@ -152,6 +152,8 @@ internal static partial class ReflectionFastRead
         value = null;
         if (utf8Xml.IsEmpty || utf8Xml.Length > options.MaxCharactersInDocument)
             return false;
+        if (options.UsesNestedDiscriminator && utf8Xml.IndexOf(":nil"u8) >= 0)
+            return false;
         if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan))
             return false;
 
@@ -205,7 +207,7 @@ internal static partial class ReflectionFastRead
             Span<byte> buf = stackalloc byte[2048];
             if (Utf8.FromUtf16(xml, buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
                 return false;
-            return TryDeserializeSpanWithPlan(buf.Slice(0, written), plan!, out value);
+            return TryDeserializeSpanWithPlan(buf.Slice(0, written), plan!, options, out value);
         }
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
@@ -214,7 +216,7 @@ internal static partial class ReflectionFastRead
         {
             if (Utf8.FromUtf16(xml, rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
                 return false;
-            return TryDeserializeSpanWithPlan(rented.AsSpan(0, written), plan!, out value);
+            return TryDeserializeSpanWithPlan(rented.AsSpan(0, written), plan!, options, out value);
         }
         finally
         {
@@ -237,7 +239,7 @@ internal static partial class ReflectionFastRead
             if (pos < 0 || pos >= seg.Count) return false;
             int len = seg.Count - (int)pos;
             if (len > options.MaxCharactersInDocument) return false;
-            if (!TryDeserializeSpanWithPlan(seg.AsSpan((int)pos, len), plan!, out value))
+            if (!TryDeserializeSpanWithPlan(seg.AsSpan((int)pos, len), plan!, options, out value))
                 return false;
             ms.Position = seg.Count;
             return true;
@@ -256,7 +258,7 @@ internal static partial class ReflectionFastRead
             try
             {
                 int total = xml.ReadAtLeast(stackBuf, expected, throwOnEndOfStream: false);
-                if (TryDeserializeSpanWithPlan(stackBuf[..total], plan!, out value))
+                if (TryDeserializeSpanWithPlan(stackBuf[..total], plan!, options, out value))
                     return true;
                 xml.Position = startPos;
                 return false;
@@ -272,7 +274,7 @@ internal static partial class ReflectionFastRead
         try
         {
             int total = xml.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
-            if (TryDeserializeSpanWithPlan(rented.AsSpan(0, total), plan!, out value))
+            if (TryDeserializeSpanWithPlan(rented.AsSpan(0, total), plan!, options, out value))
                 return true;
             xml.Position = startPos;
             return false;
@@ -288,9 +290,11 @@ internal static partial class ReflectionFastRead
         }
     }
 
-    private static bool TryDeserializeSpanWithPlan(ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, out object? value)
+    private static bool TryDeserializeSpanWithPlan(ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, XmlSerializerOptions options, out object? value)
     {
         value = null;
+        if (options.UsesNestedDiscriminator && utf8Xml.IndexOf(":nil"u8) >= 0)
+            return false;
         int start = 0;
         if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
             start = 3;
