@@ -82,6 +82,25 @@ if (args.Length > 0 && string.Equals(args[0], "--token-peak", StringComparison.O
 #endif
 }
 
+if (args.Length > 0 && string.Equals(args[0], "--node-edit-verify", StringComparison.Ordinal))
+{
+    foreach (int count in new[] { 1, 128 }) new P4Performance.EditableNodeBench { Items = count }.Setup();
+    return;
+}
+
+if (args.Length > 0 && string.Equals(args[0], "--node-edit-bdn", StringComparison.Ordinal))
+{
+#if DEBUG
+    throw new InvalidOperationException("BenchmarkDotNet measurements require a Release build.");
+#else
+    var reports = BenchmarkDotNet.Running.BenchmarkSwitcher.FromTypes([typeof(P4Performance.EditableNodeBench)])
+        .Run(["--filter", "*", .. args[1..]]).ToArray();
+    Environment.ExitCode = reports.Length > 0 && reports.All(s => !s.HasCriticalValidationErrors &&
+        s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
+    return;
+#endif
+}
+
 if (args.Length > 0 && string.Equals(args[0], "--bdn-verify", StringComparison.Ordinal))
 {
     P4Performance.BdnSuite.Verify(args[1..]);

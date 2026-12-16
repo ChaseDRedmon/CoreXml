@@ -391,7 +391,9 @@ public static partial class XmlSerializer
                 InReaderPhase = true;
                 string value = reader.GetString();
                 InReaderPhase = false;
-                ((Nodes.XmlElementNode.Builder)top.Instance!).Text(value);
+                var builder = (Nodes.XmlElementNode.Builder)top.Instance!;
+                if (token == XmlTokenType.CData) builder.CData(value);
+                else builder.Text(value);
                 return;
             }
 

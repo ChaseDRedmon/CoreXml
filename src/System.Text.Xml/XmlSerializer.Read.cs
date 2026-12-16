@@ -32,6 +32,9 @@ public static partial class XmlSerializer
     // tokenization pass while guaranteeing that any valid XML document requiring StandardXmlReader
     // (non-UTF-8 BOM/encoding, XML 1.1, DTDs, xml:space, or MaxCharactersInDocument) is routed to
     // StandardXmlReader before any user constructors, setters, converters, or callbacks execute.
+    internal static bool IsByteReaderEligible(ReadOnlySpan<byte> bytes, XmlSerializerOptions options) =>
+        ByteReaderEligible(bytes, options);
+
     private static bool ByteReaderEligibleCore(ReadOnlySpan<byte> bytes, XmlSerializerOptions options)
     {
         if (bytes.IsEmpty) return false;

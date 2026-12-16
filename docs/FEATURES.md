@@ -78,6 +78,15 @@ subtree with inherited namespace bindings, use `WriteTo(Utf8XmlWriter)` (with `N
 inherited bindings but not skipped events; it preserves content, not quote style, entity spelling,
 or the surrounding declaration and prolog.
 
+## Editable XML nodes (`System.Text.Xml.Nodes`)
+
+`XmlElementNode` represents an owned, mutable XML element subtree with ordered mixed content
+(`XmlElementNode`, `XmlTextNode`, `XmlCDataNode`, `XmlCommentNode`, `XmlProcessingInstructionNode`)
+and standalone immutable attributes (`XmlAttributeNode`). It works both as a mapped serializer
+member (buffered and streaming) and standalone via `XmlElementNode.Parse(...)`,
+`XmlElementView.ToElementNode()`, `WriteTo(CoreXmlWriter)`, `WriteTo(Utf8XmlWriter)`, and
+`ToXmlString()`.
+
 ## SOAP and healthcare examples
 
 These synthetic messages illustrate specific contracts and failure modes.

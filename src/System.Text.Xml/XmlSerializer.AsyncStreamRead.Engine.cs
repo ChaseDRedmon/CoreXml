@@ -456,7 +456,25 @@ public static partial class XmlSerializer
                     break;
 
                 case XmlTokenType.Comment:
+                    if (_depth > 0 && _frames[_depth - 1].Kind == FrameKind.CapturedElement)
+                    {
+                        InReaderPhase = true;
+                        string commentValue = reader.GetString();
+                        InReaderPhase = false;
+                        ((Nodes.XmlElementNode.Builder)_frames[_depth - 1].Instance!).Comment(commentValue);
+                    }
+                    break;
                 case XmlTokenType.ProcessingInstruction:
+                    if (_depth > 0 && _frames[_depth - 1].Kind == FrameKind.CapturedElement)
+                    {
+                        InReaderPhase = true;
+                        string target = reader.HasNameSequence
+                            ? Encoding.UTF8.GetString(reader.NameSequence)
+                            : Encoding.UTF8.GetString(reader.NameSpan);
+                        string piData = reader.GetString();
+                        InReaderPhase = false;
+                        ((Nodes.XmlElementNode.Builder)_frames[_depth - 1].Instance!).ProcessingInstruction(target, piData);
+                    }
                     break;
             }
             InReaderPhase = true;

@@ -230,7 +230,7 @@ internal static partial class ReflectionFastRead
     {
         value = null;
         if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan))
-            return false;
+            return XmlSerializer.TryDeserializeStreamWithByteReader(xml, returnType, options, rootInfo, out value);
 
         if (xml.GetType() == typeof(MemoryStream) && ((MemoryStream)xml).TryGetBuffer(out ArraySegment<byte> seg))
         {

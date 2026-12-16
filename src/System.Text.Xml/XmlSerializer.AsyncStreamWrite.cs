@@ -353,7 +353,7 @@ public static partial class XmlSerializer
             && !isScalar;
         if (layoutBefore) WriteLayout(writer, depth, options);
         if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
-            snapshot.WriteStart(writer, name, ns, depth, options);
+            value = snapshot.WriteStart(writer, name, ns, depth, options);
         else
             writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
