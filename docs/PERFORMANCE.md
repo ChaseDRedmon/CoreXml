@@ -36,11 +36,13 @@ does not establish a speedup.
 ### Reader storage and allocation
 
 The byte reader publishes the declaration one character at a time so the
-parser can select the encoding before it reads the payload. Complete ASCII
-units can bypass decoder construction. A split unit or non-ASCII prefix
-uses a stateful decoder local to the reader. Quoted declaration fields use
-the existing capture buffer, which starts at 64 characters. DTD subset
-capture retains its 16-character starting capacity.
+parser can select the encoding before it reads the payload. The reader keeps
+two pending characters inline. It can retain the first byte of a split UTF-16
+code unit and emit an ASCII character directly when the second byte arrives.
+Non-ASCII prefixes and incomplete UTF-16 units at EOF still go through the
+stateful decoder.
+Quoted declaration fields start with a 64-character capture buffer. DTD
+subset capture starts with 16 characters.
 
 The physical reader can rent scratch space on first use. Character buffers
 up to 4,096 code units qualify for an exact `StringReader` or the internal
@@ -57,6 +59,76 @@ rented capacity** alongside managed bytes per operation. A warm pool can
 reduce allocations while many simultaneous reads still hold significant
 memory. Keep encoding, payload, source chunk sizes, quotas and concurrency
 fixed when comparing results.
+
+## Comparing the XML processing changes
+
+The [README](../README.md#measured-performance) compares each serializer with native XML.
+To measure the effect of the changes themselves, we also ran the same mode
+on [`64c98c8`](https://github.com/ChaseDRedmon/System.Text.Xml/tree/64c98c8164bcd4dd5fc103ddf0e0f1b85cf4e488)
+and the updated library. We kept the benchmark application, generated code,
+wire sizes and request counts fixed. The 38 inputs include ASP.NET Core,
+CoreWCF with SOAP 1.1 and 1.2, and the FHIR HTTP client.
+
+| Runtime | Mode | Managed B/request | Requests/s | p95 latency | Rate CV over 5% |
+| --- | --- | ---: | ---: | ---: | ---: |
+| .NET 11.0.1 | Native | +0.03% | +0.77% | −0.78% | 9/38 |
+| .NET 11.0.1 | Reflection | +0.02% | +3.44% | −2.59% | 5/38 |
+| .NET 11.0.1 | Source generation | +0.26% | +2.34% | −2.06% | 5/38 |
+| .NET 10.0.8 | Native | +0.34% | +0.18% | −0.39% | 9/38 |
+| .NET 10.0.8 | Reflection | −0.15% | +2.97% | −3.57% | 6/38 |
+| .NET 10.0.8 | Source generation | −0.15% | +3.15% | −2.30% | 2/38 |
+
+For each of the 38 workloads the change is the median of four paired percentage
+changes. The summary uses the geometric mean of the workload ratios. We ran
+the original first in pairs one and four, alternating the runtime and suite order
+between pairs. Lower allocation and p95 latency are better. The final column
+counts workloads with throughput variation over 5% on either build.
+
+The older README used fixed warmup counts with the serializer from
+`42e0f4a`. The benchmark then gained a warmup option and a correction to a
+synthetic deferred callback. With the same serializer source and a two-second
+warmup minimum, source generation measured 2.62× native throughput on
+.NET 11 and 2.61× on .NET 10 at `64c98c8`. The older results were
+3.10× and 3.27×. These sessions cannot isolate the effect of warmup.
+Use the paired results above to assess the XML changes.
+
+For the serializer, we ran 29 matched BenchmarkDotNet `DefaultJob` operations
+per runtime including ten native controls. The table counts comparisons with
+fewer than 12 retained samples or a coefficient of variation (CV) above 5%
+on either side. The last column counts native controls whose mean or median
+time changed by more than 5%.
+
+| Runtime | Fewer than 12 samples | CV over 5% | Native time drift over 5% |
+| --- | ---: | ---: | ---: |
+| .NET 11.0.1 | 0 | 0 | 1 |
+| .NET 10.0.8 | 0 | 0 | 1 |
+
+- .NET 11.0.1 had native timing drift in `LongTextBench.NativeWrite Shape=Unicode`.
+- .NET 10.0.8 had native timing drift in `LongTextBench.NativeWrite Shape=Escaped`.
+
+Native control drift exceeded 5% on both runtimes. Under the
+[variance rules](#regression-acceptance-budgets--variancerepeat-policy-160)
+these timings remain provisional. Three library reads exceeded 5% in the
+primary run. The table shows the change in elapsed time and the allocation
+per call, which stayed the same on both builds.
+
+| Runtime | Operation | Default mean | Default median | Fixed median | Fixed range | B/op |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 11.0.1 | Unicode generated read | +9.65% | +9.69% | −3.60% | −4.73% to +0.74% | 20,048 |
+| 11.0.1 | Unicode reflection read | +12.97% | +13.05% | −1.45% | −43.44% to +27.96% | 20,048 |
+| 10.0.8 | Attribute generated read | +5.32% | +5.21% | −1.18% | −7.49% to +3.86% | 128 |
+
+A separate diagnostic used four pairs with the original first in pairs 1
+and 4. Each process ran 24 warmup and 24 measured iterations. The last two
+timing columns show the median and range of the four paired changes in mean
+time. Each read ran faster in three pairs. The range shows why a small median
+can hide substantial variation. The two schedules disagree on timing.
+
+Of the 38 library comparisons, all six async operations allocated less and
+the 32 synchronous operations tied. The async tests used in-memory I/O.
+Both the driver and library used runtime async on .NET 11. The .NET 10 run
+used the standard lowering. The jobs ran on CPU 11 with workstation GC,
+using BenchmarkDotNet 0.16.0-preview.2 and 0.15.8 respectively.
 
 ## Changes on the original requests
 
@@ -120,10 +192,14 @@ added 5,128 B/op to the UTF-8 read.
 ## Reproducing the pipeline comparison
 
 Run from the repository root with the pinned SDK and both runtimes installed.
-The reference host used SDK 11.0.101, Linux x64, a Ryzen 9 5900X, and the .NET
-and ASP.NET Core runtimes at 10.0.8 and 11.0.1. The main comparison used the
-serializer from `42e0f4a`. Later changes added a warmup option and corrected a
-synthetic deferred callback. The serializer source stayed the same.
+The reference host used SDK 11.0.101, Linux x64, a Ryzen 9 5900X with AVX2,
+and the .NET and ASP.NET Core runtimes at 10.0.8 and 11.0.1. Run one process
+at a time. The measurements used four cores with affinity to logical
+CPUs 8–11. Adjust the CPU list for your own Linux host. This example collects
+one build at a time. For the paired study we built both hosts before the
+first trial. We ran four trials, reversing suite and runtime order on alternate
+trials. Within each suite and runtime the original build ran first in trials
+one and four. The updated build ran first in trials two and three.
 
 ```bash
 set -eu
@@ -131,6 +207,7 @@ bench=benchmarks/System.Text.Xml.IntegrationBenchmarks
 mkdir -p artifacts
 out=$(mktemp -d artifacts/xml-pipelines.XXXXXX)
 commit=$(git rev-parse HEAD)
+export DOTNET_PROCESSOR_COUNT=4 DOTNET_gcServer=0
 export DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_ReadyToRun=1
 export DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0
 for tfm in net10.0 net11.0; do
@@ -138,10 +215,10 @@ for tfm in net10.0 net11.0; do
     if [ "$tfm" = net11.0 ]; then use11=true; fi
     dotnet build "$bench" -c Release -p:EnableNet11Benchmarks="$use11"
     app="$bench/bin/Release/$tfm/System.Text.Xml.IntegrationBenchmarks.dll"
-    dotnet "$app" --e2e-verify
-    for trial in 1 2 3; do
+    taskset -c 8-11 dotnet "$app" --e2e-verify
+    for trial in 1 2 3 4; do
         for suite in healthcare aspnetcore corewcf; do
-            dotnet "$app" --run-all --suite "$suite" --commit "$commit" \
+            taskset -c 8-11 dotnet "$app" --run-all --min-warmup-ms 2000 --suite "$suite" --commit "$commit" \
                 --csv "$out/$tfm-$trial-$suite.csv"
         done
     done
@@ -155,7 +232,7 @@ Write generated reports to `artifacts/` or an external
 directory. Git ignores that directory and BenchmarkDotNet's output.
 
 For the serializer in isolation, use the [BenchmarkDotNet guide](../benchmarks/System.Text.Xml.Benchmarks/README.md#running-on-net-11).
-Ten full sweeps produced 3,690 observations, with a further 160 calibrated
+Ten earlier milestone sweeps produced 3,690 observations, with a further 160 calibrated
 observations. The last sweep covered 372 cases per runtime. The
 [Task await comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/662)
 preserved .NET 11 runtime async lowering. Even after 96 warmups, variation
