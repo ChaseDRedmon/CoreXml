@@ -478,6 +478,7 @@ public static class Utf8Canonicalizer
         int arenaCap = Math.Min(Math.Max(limits.MaxDecodedCharacters, 4096), 4 * 1024 * 1024);
         var arena = new Utf8ByteArena(4096, arenaCap);
         var elementStack = new List<ElementFrame>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var inScopeNs = new List<NsBinding>(16);
         var renderedNs = new List<NsBinding>(16);
         var xmlInheritAttrs = !isExclusive && !isWholeDoc ? new List<XmlInheritAttr>(8) : null;
@@ -508,6 +509,7 @@ public static class Utf8Canonicalizer
                     {
                         elementOrdinal++;
                         int depth = elementStack.Count + 1;
+                        nsResolver.PushScope();
 
                         int arenaMark = arena.Mark();
                         int inScopeMark = inScopeNs.Count;
@@ -531,15 +533,10 @@ public static class Utf8Canonicalizer
                             ReadOnlySpan<byte> aPrefixSpan = arena.GetSpan(aPrefix);
                             ReadOnlySpan<byte> aLocalSpan = arena.GetSpan(aLocal);
 
-                            if (aPrefixSpan.IsEmpty && aLocalSpan.SequenceEqual(XmlnsPrefixUtf8))
+                            if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(aPrefixSpan, aLocalSpan, out ReadOnlySpan<byte> declaredPrefix))
                             {
-                                ValidateNamespaceDeclaration(ReadOnlySpan<byte>.Empty, arena.GetSpan(aVal));
-                                PushInScopeNamespace(inScopeNs, ref arena, ArenaSlice.Empty, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
-                            }
-                            else if (aPrefixSpan.SequenceEqual(XmlnsPrefixUtf8))
-                            {
-                                ValidateNamespaceDeclaration(aLocalSpan, arena.GetSpan(aVal));
-                                PushInScopeNamespace(inScopeNs, ref arena, aLocal, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
+                                ArenaSlice declPrefixSlice = declaredPrefix.IsEmpty ? ArenaSlice.Empty : aLocal;
+                                PushInScopeNamespace(nsResolver, inScopeNs, ref arena, declPrefixSlice, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
                             }
                             else
                             {
@@ -548,26 +545,21 @@ public static class Utf8Canonicalizer
                         }
 
                         // Resolve element namespace
-                        ArenaSlice elemNs = ResolveNamespace(inScopeNs, ref arena, elemPrefix, isAttribute: false);
+                        ArenaSlice elemNs = ResolveNamespace(nsResolver, ref arena, elemPrefix, isAttribute: false);
 
                         // Resolve attribute namespaces, verify expanded-name uniqueness, and inspect profile IDs
                         bool matchedIdAttr = false;
+                        if (currentAttrs.Count > 0)
+                            nsResolver.BeginAttributeCheck();
                         for (int i = 0; i < currentAttrs.Count; i++)
                         {
                             AttrEntry attr = currentAttrs[i];
-                            ArenaSlice aNs = ResolveNamespace(inScopeNs, ref arena, attr.Prefix, isAttribute: true);
+                            ArenaSlice aNs = ResolveNamespace(nsResolver, ref arena, attr.Prefix, isAttribute: true);
                             attr = new AttrEntry(attr.Prefix, attr.Local, aNs, attr.Value);
                             currentAttrs[i] = attr;
 
-                            // Check duplicate expanded attribute names (bounded by MaxAttributesPerElement)
-                            for (int j = 0; j < i; j++)
-                            {
-                                if (arena.Equals(currentAttrs[j].Namespace, aNs) &&
-                                    arena.Equals(currentAttrs[j].Local, attr.Local))
-                                {
-                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_ATTRIBUTE");
-                                }
-                            }
+                            if (!nsResolver.TryAddExpandedAttribute(arena.GetSpan(aNs), arena.GetSpan(attr.Local)))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_ATTRIBUTE");
 
                             if (idAttrLocal is not null &&
                                 arena.Equals(attr.Local, idAttrLocal) &&
@@ -715,6 +707,7 @@ public static class Utf8Canonicalizer
                             rootClosed = true;
 
                         // Pop all depth-scoped stacks and rewind UTF-8 arena immediately (O(depth) steady-state memory!)
+                        nsResolver.PopScope();
                         inScopeNs.RemoveRange(frame.InScopeMark, inScopeNs.Count - frame.InScopeMark);
                         renderedNs.RemoveRange(frame.RenderedMark, renderedNs.Count - frame.RenderedMark);
                         if (xmlInheritAttrs is not null)
@@ -1225,33 +1218,8 @@ public static class Utf8Canonicalizer
         }
     }
 
-    private static void ValidateNamespaceDeclaration(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> uri)
-    {
-        if (prefix.IsEmpty)
-        {
-            if (uri.SequenceEqual(XmlNamespaceUtf8) || uri.SequenceEqual(XmlnsNamespaceUtf8))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
-            return;
-        }
-
-        if (uri.IsEmpty)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
-
-        if (prefix.SequenceEqual(XmlnsPrefixUtf8) || uri.SequenceEqual(XmlnsNamespaceUtf8))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
-
-        if (prefix.SequenceEqual(XmlPrefixUtf8))
-        {
-            if (!uri.SequenceEqual(XmlNamespaceUtf8))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
-            return;
-        }
-
-        if (uri.SequenceEqual(XmlNamespaceUtf8))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
-    }
-
     private static void PushInScopeNamespace(
+        Utf8XmlNamespaceResolver nsResolver,
         List<NsBinding> bindings,
         ref Utf8ByteArena arena,
         ArenaSlice prefix,
@@ -1269,36 +1237,31 @@ public static class Utf8Canonicalizer
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_NAMESPACE_DECL");
         }
 
-        bindings.Add(new NsBinding(prefix, uri, depth));
-        if (bindings.Count > limits.MaxNamespaceBindings)
+        if (nsResolver.BindingCount >= limits.MaxNamespaceBindings)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
 
+        try
+        {
+            nsResolver.Declare(arena.GetSpan(prefix), arena.GetSpan(uri));
+        }
+        catch (FormatException ex)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL", ex);
+        }
+
+        bindings.Add(new NsBinding(prefix, uri, depth));
         ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
     }
 
     private static ArenaSlice ResolveNamespace(
-        List<NsBinding> bindings,
+        Utf8XmlNamespaceResolver nsResolver,
         ref Utf8ByteArena arena,
         ArenaSlice prefix,
         bool isAttribute)
     {
-        if (prefix.IsEmpty)
-        {
-            if (isAttribute)
-                return ArenaSlice.Empty;
-            return LookupLatestUri(bindings, ref arena, ArenaSlice.Empty);
-        }
-
-        if (arena.Equals(prefix, XmlPrefixUtf8))
-            return arena.Append(XmlNamespaceUtf8);
-
-        for (int i = bindings.Count - 1; i >= 0; i--)
-        {
-            if (arena.Equals(bindings[i].Prefix, prefix))
-                return bindings[i].Uri;
-        }
-
-        throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
+        if (!nsResolver.TryLookupNamespace(arena.GetSpan(prefix), isAttribute, out ReadOnlySpan<byte> uri))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
+        return uri.IsEmpty ? ArenaSlice.Empty : arena.Append(uri);
     }
 
     private static ArenaSlice LookupLatestUri(List<NsBinding> bindings, ref Utf8ByteArena arena, ArenaSlice prefix)

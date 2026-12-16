@@ -78,6 +78,27 @@ internal static class SecurityFailures
             _ => Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex),
         };
 
+    internal static void DeclareNamespace(Utf8XmlNamespaceResolver resolver, string prefix, string uri, int maxBindings)
+    {
+        if (resolver.BindingCount >= maxBindings)
+            throw Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
+
+        byte[] prefixBytes = prefix.Length == 0 ? [] : System.Text.Encoding.UTF8.GetBytes(prefix);
+        byte[] uriBytes = uri.Length == 0 ? [] : System.Text.Encoding.UTF8.GetBytes(uri);
+        resolver.Declare(prefixBytes, uriBytes);
+    }
+
+    internal static string ResolveNamespace(Utf8XmlNamespaceResolver resolver, string prefix, bool isAttribute)
+    {
+        if (prefix.Length == 0 && isAttribute)
+            return string.Empty;
+
+        byte[] prefixBytes = prefix.Length == 0 ? [] : System.Text.Encoding.UTF8.GetBytes(prefix);
+        return resolver.TryLookupNamespace(prefixBytes, isAttribute, out ReadOnlySpan<byte> uri) && !uri.IsEmpty
+            ? System.Text.Encoding.UTF8.GetString(uri)
+            : string.Empty;
+    }
+
     private static string GetSafeMessage(XmlSecurityFailureKind kind) => kind switch
     {
         XmlSecurityFailureKind.InvalidInput => "The XML security input is invalid or uses a prohibited construct.",

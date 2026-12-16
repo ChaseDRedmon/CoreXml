@@ -452,6 +452,87 @@ public sealed class Utf8XmlDocumentTests
         await Task.WhenAll(tasks);
     }
 
+    [Fact]
+    public void ElementAndAttributeViews_ExposeZeroCopyUtf8SpansOffsetsAndNamespaceUriEquals()
+    {
+        const string xml =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            "<Root xmlns=\"urn:default\" xmlns:u=\"urn:café:🚀\" u:tag=\"v1\">" +
+            "<Empty/>" +
+            "<u:Item a=\"\" b='' gt=\"x>y\" >hello</u:Item>" +
+            "<LastEmpty a=\"x>y\" b = \"\">body</LastEmpty>" +
+            "<Bare xmlns=\"\" />" +
+            "</Root>";
+        byte[] bom = [0xEF, 0xBB, 0xBF];
+        byte[] body = Encoding.UTF8.GetBytes(xml);
+        byte[] full = [.. bom, .. body];
+
+        XmlElementView rootView;
+        XmlAttributeView attrView;
+        using (var doc = XmlDocument.Parse(full))
+        {
+            rootView = doc.RootElement;
+
+            // NamespaceUriEquals(ReadOnlySpan<byte>) — default, non-ASCII UTF-8, empty, invalid UTF-8
+            Assert.True(rootView.NamespaceUriEquals("urn:default"u8));
+            Assert.False(rootView.NamespaceUriEquals("urn:other"u8));
+            Assert.False(rootView.NamespaceUriEquals(ReadOnlySpan<byte>.Empty));
+
+            // Zero-allocation check on NamespaceUriEquals(ReadOnlySpan<byte>) and RawUtf8Span
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            bool eq = rootView.NamespaceUriEquals("urn:default"u8);
+            int spanLen = rootView.RawUtf8Span.Length;
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(eq);
+            Assert.Equal(rootView.RawUtf8Length, spanLen);
+            Assert.Equal(0L, allocated);
+
+            // Exact raw UTF-8 span and start-tag end offset on root (with BOM!)
+            Assert.Equal(full.AsSpan(rootView.RawUtf8StartOffset, rootView.RawUtf8Length).ToArray(), rootView.RawUtf8Span.ToArray());
+            string rootStartTag = Encoding.UTF8.GetString(full.AsSpan(rootView.RawUtf8StartOffset, rootView.StartTagEndOffset - rootView.RawUtf8StartOffset));
+            Assert.Equal("<Root xmlns=\"urn:default\" xmlns:u=\"urn:café:🚀\" u:tag=\"v1\">", rootStartTag);
+
+            // Attribute NamespaceUriEquals(ReadOnlySpan<byte>) & chars
+            attrView = rootView.EnumerateAttributes().Single();
+            Assert.True(attrView.LocalNameEquals("tag"u8));
+            Assert.True(attrView.NamespaceUriEquals("urn:café:🚀"u8));
+            Assert.True(attrView.NamespaceUriEquals("urn:café:🚀".AsSpan()));
+            Assert.False(attrView.NamespaceUriEquals([0xFF, 0xFE])); // Invalid UTF-8 never matches
+
+            XmlElementView[] children = rootView.EnumerateElements().ToArray();
+            Assert.Equal(4, children.Length);
+
+            // Self-closing <Empty/>
+            Assert.Equal("<Empty/>", Encoding.UTF8.GetString(children[0].RawUtf8Span));
+            Assert.Equal(children[0].RawUtf8StartOffset + children[0].RawUtf8Length, children[0].StartTagEndOffset);
+
+            // Non-ASCII namespace URI + empty attrs + '>' inside attr value + trailing whitespace before '>'
+            Assert.True(children[1].NamespaceUriEquals("urn:café:🚀"u8));
+            Assert.False(children[1].NamespaceUriEquals("urn:café"u8));
+            Assert.Equal("<u:Item a=\"\" b='' gt=\"x>y\" >hello</u:Item>", Encoding.UTF8.GetString(children[1].RawUtf8Span));
+            string itemStartTag = Encoding.UTF8.GetString(full.AsSpan(children[1].RawUtf8StartOffset, children[1].StartTagEndOffset - children[1].RawUtf8StartOffset));
+            Assert.Equal("<u:Item a=\"\" b='' gt=\"x>y\" >", itemStartTag);
+
+            // Non-self-closing element whose LAST attribute is empty (exercises attr.Length == 0 path in StartTagEndOffset)
+            Assert.Equal("<LastEmpty a=\"x>y\" b = \"\">body</LastEmpty>", Encoding.UTF8.GetString(children[2].RawUtf8Span));
+            string lastEmptyStartTag = Encoding.UTF8.GetString(full.AsSpan(children[2].RawUtf8StartOffset, children[2].StartTagEndOffset - children[2].RawUtf8StartOffset));
+            Assert.Equal("<LastEmpty a=\"x>y\" b = \"\">", lastEmptyStartTag);
+
+            // Empty namespace undeclaration + self-closing with space
+            Assert.True(children[3].NamespaceUriEquals(ReadOnlySpan<byte>.Empty));
+            Assert.False(children[3].NamespaceUriEquals("urn:default"u8));
+            Assert.Equal("<Bare xmlns=\"\" />", Encoding.UTF8.GetString(children[3].RawUtf8Span));
+            Assert.Equal(children[3].RawUtf8StartOffset + children[3].RawUtf8Length, children[3].StartTagEndOffset);
+        }
+
+        // Disposal safety: accessing spans, offsets, or namespace comparisons after Dispose() throws ObjectDisposedException
+        Assert.Throws<ObjectDisposedException>(() => _ = rootView.RawUtf8StartOffset);
+        Assert.Throws<ObjectDisposedException>(() => _ = rootView.StartTagEndOffset);
+        Assert.Throws<ObjectDisposedException>(() => _ = rootView.RawUtf8Span.Length);
+        Assert.Throws<ObjectDisposedException>(() => rootView.NamespaceUriEquals("urn:default"u8));
+        Assert.Throws<ObjectDisposedException>(() => attrView.NamespaceUriEquals("urn:café:🚀"u8));
+    }
+
     private sealed class NonSeekableStream(byte[] data) : Stream
     {
         private int _pos;

@@ -156,87 +156,26 @@ public sealed class SoapAttachmentMiddleware
         ValidatedSoapAttachmentPackage pkg,
         XmlSecurityLimits limits)
     {
-        var reader = new Utf8XmlReader(soapUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
-        {
-            MaxDepth = limits.MaxDepth,
-            MaxAttributes = limits.MaxAttributesPerElement,
-            SkipComments = false,
-            SkipProcessingInstructions = false,
-            SkipWhitespace = false,
-        }));
-
-        var stack = new List<(string Local, string Ns, int Start, string? XopCid, bool InsideBody)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
-        var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
         var replacements = new List<(int Start, int End, string Cid)>(pkg.Attachments.Count);
-
         try
         {
-            bool more = reader.Read();
-            while (more)
-            {
-            if (reader.TokenType == XmlTokenType.StartElement)
-            {
-                int depth = stack.Count + 1;
-                int startOff = checked((int)reader.TokenStartIndex);
-                string prefix = reader.GetPrefix();
-                string local = reader.GetLocalName();
-                rawAttrs.Clear();
-
-                while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+            using var doc = System.Text.Xml.Dom.XmlDocument.Parse(
+                soapUtf8,
+                new Utf8XmlReaderOptions
                 {
-                    string ap = reader.GetPrefix();
-                    string al = reader.GetLocalName();
-                    string av = reader.GetString();
-                    if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((string.Empty, av, depth));
-                    else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((al, av, depth));
-                    else
-                        rawAttrs.Add((al, ap, av));
-                }
+                    MaxDepth = limits.MaxDepth,
+                    MaxAttributes = limits.MaxAttributesPerElement,
+                },
+                maxDocumentBytes: Math.Max(limits.MaxInputBytes, soapUtf8.Length));
 
-                string ns = ResolveNs(prefix, bindings);
-                bool insideBody = (stack.Count > 0 && stack[^1].InsideBody) ||
-                    (depth == 2 &&
-                     string.Equals(stack[0].Local, "Envelope", StringComparison.Ordinal) &&
-                     string.Equals(stack[0].Ns, WsSecuritySoapProtector.Soap12Namespace, StringComparison.Ordinal) &&
-                     string.Equals(local, "Body", StringComparison.Ordinal) &&
-                     string.Equals(ns, WsSecuritySoapProtector.Soap12Namespace, StringComparison.Ordinal));
-
-                // Strictly scope <xop:Include> reconstruction to <s:Envelope>/<s:Body> (never <s:Header>!).
-                string? xopCid = null;
-                if (insideBody && depth > 2 && string.Equals(local, "Include", StringComparison.Ordinal) && string.Equals(ns, XopNamespace, StringComparison.Ordinal))
-                {
-                    for (int i = 0; i < rawAttrs.Count; i++)
-                    {
-                        if (rawAttrs[i].Prefix.Length == 0 && string.Equals(rawAttrs[i].Local, "href", StringComparison.Ordinal))
-                        {
-                            xopCid = SoapAttachmentProcessor.NormalizeContentIdToken(rawAttrs[i].Value);
-                            break;
-                        }
-                    }
-                }
-
-                stack.Add((local, ns, startOff, xopCid, insideBody));
-                continue;
-            }
-
-            if (reader.TokenType == XmlTokenType.EndElement)
+            System.Text.Xml.Dom.XmlElementView root = doc.RootElement;
+            if (root.LocalNameEquals("Envelope"u8) && root.NamespaceUriEquals("http://www.w3.org/2003/05/soap-envelope"u8))
             {
-                int depth = stack.Count;
-                if (depth > 0)
+                foreach (System.Text.Xml.Dom.XmlElementView child in root.EnumerateElements())
                 {
-                    var top = stack[depth - 1];
-                    stack.RemoveAt(depth - 1);
-                    if (top.XopCid is not null)
-                        replacements.Add((top.Start, checked((int)reader.BytesConsumed), top.XopCid));
+                    if (child.LocalNameEquals("Body"u8) && child.NamespaceUriEquals("http://www.w3.org/2003/05/soap-envelope"u8))
+                        CollectXopIncludeReplacements(child, replacements);
                 }
-                while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                    bindings.RemoveAt(bindings.Count - 1);
-            }
-
-            more = reader.Read();
             }
         }
         catch (XmlSecurityException) { throw; }
@@ -312,11 +251,34 @@ public sealed class SoapAttachmentMiddleware
         return false;
     }
 
-    private static string ResolveNs(string prefix, List<(string Prefix, string Uri, int Depth)> bindings)
+    private static void CollectXopIncludeReplacements(
+        System.Text.Xml.Dom.XmlElementView body,
+        List<(int Start, int End, string Cid)> replacements)
     {
-        for (int i = bindings.Count - 1; i >= 0; i--)
-            if (string.Equals(bindings[i].Prefix, prefix, StringComparison.Ordinal)) return bindings[i].Uri;
-        return string.Empty;
+        // Iterative pre-order traversal preserves document order without recursion depth risk.
+        var stack = new Stack<System.Text.Xml.Dom.XmlElementView.ElementEnumerator>();
+        stack.Push(body.EnumerateElements());
+        while (stack.Count > 0)
+        {
+            var iter = stack.Pop();
+            if (!iter.MoveNext())
+                continue;
+
+            System.Text.Xml.Dom.XmlElementView elem = iter.Current;
+            stack.Push(iter);
+
+            if (elem.LocalNameEquals("Include"u8) && elem.NamespaceUriEquals("http://www.w3.org/2004/08/xop/include"u8))
+            {
+                if (elem.TryGetAttribute("href", out string? href))
+                {
+                    int start = elem.RawUtf8StartOffset;
+                    replacements.Add((start, start + elem.RawUtf8Length, SoapAttachmentProcessor.NormalizeContentIdToken(href)));
+                }
+                continue;
+            }
+
+            stack.Push(elem.EnumerateElements());
+        }
     }
 
     private bool MatchesProtectedPath(PathString requestPath)
