@@ -577,12 +577,10 @@ public sealed class XuaSamlAssertionValidator
 
     private void ValidateSoap12XuaStructure(ReadOnlySpan<byte> utf8, CancellationToken cancellationToken)
     {
-        int maxDepth = _options.Limits.MaxDepth < int.MaxValue ? _options.Limits.MaxDepth + 1 : int.MaxValue;
-        int maxAttrs = Math.Min(_options.Limits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = maxDepth,
-            MaxAttributes = maxAttrs,
+            MaxDepth = _options.Limits.MaxDepth,
+            MaxAttributes = _options.Limits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
@@ -613,8 +611,6 @@ public sealed class XuaSamlAssertionValidator
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
-                    if (depth > _options.Limits.MaxDepth)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
 
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
@@ -760,11 +756,11 @@ public sealed class XuaSamlAssertionValidator
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
         }
-        catch (InvalidOperationException ex)
+        catch (XmlProcessingException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_READER", ex);
+            throw SecurityFailures.FromProcessingException(ex);
         }
-        catch (Exception ex) when (ex is FormatException or XmlProcessingException)
+        catch (FormatException ex)
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }

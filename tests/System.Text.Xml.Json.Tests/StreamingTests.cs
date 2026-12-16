@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Json;
 using System.Text.Xml.Serialization;
 using SystemTextXml.TestSupport;
@@ -94,7 +95,7 @@ public sealed class StreamingTests
         Assert.Throws<InvalidDataException>(() => Wire.ToJson(text, Xml));
         Assert.Throws<InvalidDataException>(() => Wire.ToJson(text, "<Record><Code>abc&amp;</Code></Record>"));
         var depth = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDepth = 1 });
-        Assert.Throws<InvalidOperationException>(() => Wire.ToJson(depth, Xml));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, Assert.Throws<XmlProcessingException>(() => Wire.ToJson(depth, Xml)).FailureKind);
         Assert.Throws<InvalidOperationException>(() => Wire.ToXml(depth, Json));
         var small = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length - 1 });
         Assert.Throws<InvalidOperationException>(() => Wire.ToXml(small, Json));
@@ -169,7 +170,7 @@ public sealed class StreamingTests
     public async Task Resource_limits_apply_before_and_across_stream_boundaries()
     {
         var shallow = new XmlJsonTranscoder(new() { MaxDepth = 1 });
-        Assert.Throws<InvalidOperationException>(() => Wire.ToJson(shallow, "<x><y/></x>"));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, Assert.Throws<XmlProcessingException>(() => Wire.ToJson(shallow, "<x><y/></x>")).FailureKind);
         Assert.Throws<InvalidOperationException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
         var small = new XmlJsonTranscoder(new() { MaxTokenBytes = 20 });
         await using var input = new FragmentStream(Encoding.UTF8.GetBytes("<r>" + new string('x', 50) + "</r>"));

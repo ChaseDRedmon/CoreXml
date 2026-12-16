@@ -1563,12 +1563,10 @@ public static class XmlEncryption
 
     private static Utf8XmlReader CreateReader(ReadOnlySpan<byte> utf8, XmlSecurityLimits limits)
     {
-        int maxDepth = limits.MaxDepth < int.MaxValue ? limits.MaxDepth + 1 : int.MaxValue;
-        int maxAttrs = Math.Min(limits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
         var state = new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = maxDepth,
-            MaxAttributes = maxAttrs,
+            MaxDepth = limits.MaxDepth,
+            MaxAttributes = limits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,

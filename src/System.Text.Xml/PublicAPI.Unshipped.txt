@@ -831,10 +831,18 @@ System.Text.Xml.XmlHexBinary.XmlHexBinary(System.ReadOnlyMemory<byte> bytes) -> 
 System.Text.Xml.XmlNamingPolicy
 System.Text.Xml.XmlNamingPolicy.XmlNamingPolicy() -> void
 System.Text.Xml.XmlProcessingException
+System.Text.Xml.XmlProcessingException.FailureKind.get -> System.Text.Xml.XmlProcessingFailureKind
 System.Text.Xml.XmlProcessingException.LineNumber.get -> int
 System.Text.Xml.XmlProcessingException.LinePosition.get -> int
 System.Text.Xml.XmlProcessingException.SourceUri.get -> string?
 System.Text.Xml.XmlProcessingException.XmlProcessingException(string? message, System.Exception? innerException = null, int lineNumber = 0, int linePosition = 0, string? sourceUri = null) -> void
+System.Text.Xml.XmlProcessingException.XmlProcessingException(string? message, System.Text.Xml.XmlProcessingFailureKind failureKind, System.Exception? innerException = null, int lineNumber = 0, int linePosition = 0, string? sourceUri = null) -> void
+System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.XmlProcessingFailureKind.MaxAttributesExceeded = 2 -> System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.XmlProcessingFailureKind.MaxDepthExceeded = 1 -> System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.XmlProcessingFailureKind.MaxNameLengthExceeded = 3 -> System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.XmlProcessingFailureKind.MaxSizeExceeded = 4 -> System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.XmlProcessingFailureKind.Unspecified = 0 -> System.Text.Xml.XmlProcessingFailureKind
 System.Text.Xml.XmlSerializer
 System.Text.Xml.XmlSerializerOptions
 System.Text.Xml.XmlSerializerOptions.AllowDtd.get -> bool
