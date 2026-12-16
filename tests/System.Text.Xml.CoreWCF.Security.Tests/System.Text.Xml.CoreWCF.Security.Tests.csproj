@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SystemTextXml.CoreWCF.Security.Tests</RootNamespace>
+    <AssemblyName>System.Text.Xml.CoreWCF.Security.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
+    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/System.Text.Xml.CoreWCF.Security/System.Text.Xml.CoreWCF.Security.csproj" />
+    <ProjectReference Include="../../benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

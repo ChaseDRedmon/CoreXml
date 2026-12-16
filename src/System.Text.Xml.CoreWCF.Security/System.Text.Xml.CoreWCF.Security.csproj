@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <Description>Opt-in SOAP 1.2 / CoreWCF pre-dispatch security middleware and validators for IHE XUA SAML 2.0 assertions, WS-Security message protection, and SwA/MTOM attachment security built on System.Text.Xml.Cryptography.</Description>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <RootNamespace>System.Text.Xml.CoreWCF.Security</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.Tokens.Saml" Version="8.25.0" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
+    <ProjectReference Include="../System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

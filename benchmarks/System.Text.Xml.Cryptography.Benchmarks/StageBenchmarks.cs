@@ -8,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.CoreWCF.Security;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Healthcare.Contracts.Carequality;
 using System.Text.Xml.Healthcare.Contracts.Tefca;
@@ -290,6 +291,47 @@ internal static class StageBenchmarks
             nr.MoveToContent();
             _ = handler.ValidateToken(nr, tokenPolicy, out _);
         }));
+
+        var xuaClock = new BenchFixedTimeProvider(new DateTimeOffset(XuaClock, TimeSpan.Zero));
+        var xuaSingleValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([trustedCert], enforceValidityWindow: true, timeProvider: xuaClock),
+            ValidIssuers = [XuaIssuer],
+            ValidAudiences = [XuaAudience],
+            ReplayCache = new BenchNoOpReplayCache(),
+            TimeProvider = xuaClock,
+            VerificationMode = XuaVerificationMode.SingleVerify,
+        });
+        var xuaDualValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([trustedCert], enforceValidityWindow: true, timeProvider: xuaClock),
+            ValidIssuers = [XuaIssuer],
+            ValidAudiences = [XuaAudience],
+            ReplayCache = new BenchNoOpReplayCache(),
+            TimeProvider = xuaClock,
+            VerificationMode = XuaVerificationMode.DualVerify,
+        });
+
+        results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-xua-single-verify", "utf-8", utf8.Length, 35, 60, utf8Hash, () =>
+        {
+            AuthenticatedXuaContext ctx = xuaSingleValidator.Validate(utf8);
+            if (ctx.AssertionId != "_example_intact") throw new InvalidOperationException("Unexpected assertion ID.");
+        }));
+        results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-xua-dual-verify", "utf-8", utf8.Length, 35, 60, utf8Hash, () =>
+        {
+            AuthenticatedXuaContext ctx = xuaDualValidator.Validate(utf8);
+            if (ctx.AssertionId != "_example_intact") throw new InvalidOperationException("Unexpected assertion ID.");
+        }));
+    }
+
+    private sealed class BenchFixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private sealed class BenchNoOpReplayCache : IXmlReplayCache
+    {
+        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 
     private static void MeasureSignedWorkload(
