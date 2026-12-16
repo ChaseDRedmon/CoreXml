@@ -602,6 +602,7 @@ System.Text.Xml.Utf8XmlReader.Position.get -> System.SequencePosition
 System.Text.Xml.Utf8XmlReader.PrefixEquals(System.ReadOnlySpan<byte> utf8Prefix) -> bool
 System.Text.Xml.Utf8XmlReader.PrefixSpan.get -> System.ReadOnlySpan<byte>
 System.Text.Xml.Utf8XmlReader.Read() -> bool
+System.Text.Xml.Utf8XmlReader.TokenStartIndex.get -> long
 System.Text.Xml.Utf8XmlReader.TokenType.get -> System.Text.Xml.XmlTokenType
 System.Text.Xml.Utf8XmlReader.TryCopyValueTo(System.Span<byte> destination, out int bytesWritten) -> bool
 System.Text.Xml.Utf8XmlReader.TryGetBoolean(out bool value) -> bool
@@ -1128,6 +1129,7 @@ static System.Text.Xml.Serialization.XmlUnionAttributeInfo.operator !=(System.Te
 static System.Text.Xml.Serialization.XmlUnionAttributeInfo.operator ==(System.Text.Xml.Serialization.XmlUnionAttributeInfo left, System.Text.Xml.Serialization.XmlUnionAttributeInfo right) -> bool
 static System.Text.Xml.Serialization.XmlUnionElementInfo.operator !=(System.Text.Xml.Serialization.XmlUnionElementInfo left, System.Text.Xml.Serialization.XmlUnionElementInfo right) -> bool
 static System.Text.Xml.Serialization.XmlUnionElementInfo.operator ==(System.Text.Xml.Serialization.XmlUnionElementInfo left, System.Text.Xml.Serialization.XmlUnionElementInfo right) -> bool
+static System.Text.Xml.Utf8XmlReader.TryUnescapeUtf8(System.ReadOnlySpan<byte> rawUtf8, System.Text.Xml.XmlTokenType tokenType, System.Span<byte> destination, out int bytesWritten) -> bool
 static System.Text.Xml.Utf8XmlReaderOptions.operator !=(System.Text.Xml.Utf8XmlReaderOptions left, System.Text.Xml.Utf8XmlReaderOptions right) -> bool
 static System.Text.Xml.Utf8XmlReaderOptions.operator ==(System.Text.Xml.Utf8XmlReaderOptions left, System.Text.Xml.Utf8XmlReaderOptions right) -> bool
 static System.Text.Xml.XmlDtdEntityUse.operator !=(System.Text.Xml.XmlDtdEntityUse? left, System.Text.Xml.XmlDtdEntityUse? right) -> bool

@@ -727,7 +727,7 @@ public static class XmlEncryption
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
-                int startOff = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(utf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                int startOff = checked((int)reader.TokenStartIndex);
                 string rawQName = Encoding.UTF8.GetString(reader.NameSpan);
                 string prefix = reader.GetPrefix();
                 string local = reader.GetLocalName();
@@ -894,7 +894,7 @@ public static class XmlEncryption
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
-                int startOff = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(utf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                int startOff = checked((int)reader.TokenStartIndex);
                 string prefix = reader.GetPrefix();
                 string local = reader.GetLocalName();
 

@@ -177,36 +177,99 @@ public ref partial struct Utf8XmlReader
             bytesWritten = (int)rawLen;
             return true;
         }
-        long len = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
+        if (!_hasValueSequence)
+            return TryUnescapeUtf8(_valueSpan, _tokenType, destination, out bytesWritten);
+
+        long len = _valueSequence.Length;
         if (len <= 512)
         {
-            ReadOnlySpan<byte> raw = _hasValueSequence
-                ? CopySequenceToSpan(_valueSequence, stackalloc byte[(int)len])
-                : _valueSpan;
-            Span<byte> tmp = stackalloc byte[(int)len];
-            int written = UnescapeToUtf8(raw, _tokenType, tmp);
-            if (written > destination.Length) { bytesWritten = 0; return false; }
+            ReadOnlySpan<byte> raw = CopySequenceToSpan(_valueSequence, stackalloc byte[(int)len]);
+            return TryUnescapeUtf8(raw, _tokenType, destination, out bytesWritten);
+        }
+        int ilen = checked((int)len);
+        byte[] rentedRaw = ArrayPool<byte>.Shared.Rent(ilen);
+        try
+        {
+            ReadOnlySpan<byte> raw = CopySequenceToSpan(_valueSequence, rentedRaw.AsSpan(0, ilen));
+            return TryUnescapeUtf8(raw, _tokenType, destination, out bytesWritten);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rentedRaw);
+        }
+    }
+
+    /// <summary>
+    /// Unescapes and normalizes a raw UTF-8 XML value span for <paramref name="tokenType"/> into
+    /// <paramref name="destination"/> without allocating when <paramref name="destination"/> is at least
+    /// as large as <paramref name="rawUtf8"/> and does not forward-overlap <paramref name="rawUtf8"/>.
+    /// </summary>
+    /// <remarks>
+    /// Expands predefined XML entities (<c>&amp;lt;</c>, <c>&amp;gt;</c>, <c>&amp;amp;</c>, <c>&amp;quot;</c>,
+    /// <c>&amp;apos;</c>) and numeric character references for <see cref="XmlTokenType.Text"/> and
+    /// <see cref="XmlTokenType.Attribute"/>, normalizes CR/CRLF line endings, and normalizes attribute whitespace
+    /// per XML 1.0 §3.3.3. Returns <see langword="false"/> without modifying <paramref name="destination"/> if
+    /// <paramref name="destination"/> is too small.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenType"/> is not a value-bearing XML token type.</exception>
+    /// <exception cref="FormatException"><paramref name="rawUtf8"/> contains an unterminated, unrecognized, or illegal XML 1.0 entity or character reference.</exception>
+    public static bool TryUnescapeUtf8(
+        ReadOnlySpan<byte> rawUtf8,
+        XmlTokenType tokenType,
+        Span<byte> destination,
+        out int bytesWritten)
+    {
+        if (tokenType is not (XmlTokenType.Text or XmlTokenType.Attribute or XmlTokenType.Whitespace
+            or XmlTokenType.Comment or XmlTokenType.CData or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration))
+        {
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(tokenType));
+        }
+
+        if (rawUtf8.IsEmpty)
+        {
+            bytesWritten = 0;
+            return true;
+        }
+
+        // XML entity expansion and CR/whitespace normalization never increase UTF-8 byte length.
+        // Direct in-place (offset == 0) and backward-overlapping (offset < 0) writes are safe because
+        // dst <= i at every step; forward-overlapping spans (offset > 0) use the buffered path below.
+        if (destination.Length >= rawUtf8.Length &&
+            (!rawUtf8.Overlaps(destination, out int overlapOffset) || overlapOffset <= 0))
+        {
+            bytesWritten = UnescapeToUtf8(rawUtf8, tokenType, destination);
+            return true;
+        }
+
+        if (rawUtf8.Length <= 512)
+        {
+            Span<byte> tmp = stackalloc byte[rawUtf8.Length];
+            int written = UnescapeToUtf8(rawUtf8, tokenType, tmp);
+            if (written > destination.Length)
+            {
+                bytesWritten = 0;
+                return false;
+            }
             tmp[..written].CopyTo(destination);
             bytesWritten = written;
             return true;
         }
-        int ilen = checked((int)len);
-        byte[]? rentedRaw = _hasValueSequence ? ArrayPool<byte>.Shared.Rent(ilen) : null;
-        byte[] rentedOut = ArrayPool<byte>.Shared.Rent(ilen);
+
+        byte[] rentedOut = ArrayPool<byte>.Shared.Rent(rawUtf8.Length);
         try
         {
-            ReadOnlySpan<byte> raw = rentedRaw is not null
-                ? CopySequenceToSpan(_valueSequence, rentedRaw.AsSpan(0, ilen))
-                : _valueSpan;
-            int written = UnescapeToUtf8(raw, _tokenType, rentedOut);
-            if (written > destination.Length) { bytesWritten = 0; return false; }
+            int written = UnescapeToUtf8(rawUtf8, tokenType, rentedOut);
+            if (written > destination.Length)
+            {
+                bytesWritten = 0;
+                return false;
+            }
             rentedOut.AsSpan(0, written).CopyTo(destination);
             bytesWritten = written;
             return true;
         }
         finally
         {
-            if (rentedRaw is not null) ArrayPool<byte>.Shared.Return(rentedRaw);
             ArrayPool<byte>.Shared.Return(rentedOut);
         }
     }

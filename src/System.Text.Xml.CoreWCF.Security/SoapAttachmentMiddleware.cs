@@ -1,8 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
@@ -178,7 +176,7 @@ public sealed class SoapAttachmentMiddleware
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
-                int startOff = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(soapUtf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                int startOff = checked((int)reader.TokenStartIndex);
                 string prefix = reader.GetPrefix();
                 string local = reader.GetLocalName();
                 rawAttrs.Clear();
