@@ -1,0 +1,1549 @@
+using System.Buffers;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Xml;
+
+namespace System.Text.Xml.Cryptography;
+
+/// <summary>
+/// Options controlling bounded UTF-8 XML canonicalization via <see cref="Utf8Canonicalizer"/>.
+/// </summary>
+public sealed class XmlCanonicalizationOptions
+{
+    private readonly XmlCanonicalizationAlgorithm _algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments;
+    private readonly XmlSecurityLimits _limits = XmlSecurityLimits.Default;
+    private readonly ImmutableArray<string> _inclusiveNamespacePrefixes = [];
+
+    /// <summary>Gets default Exclusive XML Canonicalization 1.0 (without comments) options.</summary>
+    public static XmlCanonicalizationOptions Default { get; } = new();
+
+    /// <summary>
+    /// Gets or initializes the canonicalization algorithm.
+    /// Supported: <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments"/>,
+    /// <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments"/>, and
+    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments"/>.
+    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments"/> fails closed with <see cref="XmlSecurityFailureKind.UnsupportedAlgorithm"/>.
+    /// </summary>
+    public XmlCanonicalizationAlgorithm Algorithm
+    {
+        get => _algorithm;
+        init
+        {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            _algorithm = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or initializes optional Exclusive C14N 1.0 <c>InclusiveNamespaces PrefixList</c> tokens
+    /// (valid NCNames or <c>#default</c>). Permitted only for Exclusive C14N profiles.
+    /// </summary>
+    public IReadOnlyList<string> InclusiveNamespacePrefixes
+    {
+        get => _inclusiveNamespacePrefixes;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            var builder = ImmutableArray.CreateBuilder<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string token in value)
+            {
+                if (string.IsNullOrWhiteSpace(token))
+                    throw new ArgumentException("InclusiveNamespaces PrefixList cannot contain empty tokens.", nameof(value));
+                if (!string.Equals(token, "#default", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        XmlConvert.VerifyNCName(token);
+                    }
+                    catch (XmlException ex)
+                    {
+                        throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(value), ex);
+                    }
+                }
+                if (seen.Add(token))
+                    builder.Add(token);
+            }
+            _inclusiveNamespacePrefixes = builder.ToImmutable();
+        }
+    }
+
+    /// <summary>Gets or initializes the bounded resource limits enforced during canonicalization.</summary>
+    public XmlSecurityLimits Limits
+    {
+        get => _limits;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _limits = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or initializes the optional target selector. When <see langword="null"/> or <see cref="XmlTargetSelector.WholeDocument"/>,
+    /// the whole XML document is canonicalized; otherwise only the selected subtree is canonicalized with preserved ancestor namespace context.
+    /// </summary>
+    public XmlTargetSelector? TargetSelector { get; init; }
+
+    /// <summary>
+    /// Gets or initializes whether to omit direct-child enveloped <c>ds:Signature</c> subtrees of the target element
+    /// (equivalent to the XMLDSig <c>enveloped-signature</c> transform).
+    /// </summary>
+    public bool ExcludeEnvelopedSignature { get; init; }
+}
+
+/// <summary>
+/// Streaming, bounded UTF-8 XML canonicalizer driven directly by <see cref="Utf8XmlReader"/> into
+/// <see cref="IBufferWriter{T}"/> or <see cref="IncrementalHash"/> without constructing a DOM or complete canonical buffer.
+/// </summary>
+public static class Utf8Canonicalizer
+{
+    private static ReadOnlySpan<byte> XmlnsPrefixUtf8 => "xmlns"u8;
+    private static ReadOnlySpan<byte> XmlPrefixUtf8 => "xml"u8;
+    private static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
+    private static ReadOnlySpan<byte> XmlnsNamespaceUtf8 => "http://www.w3.org/2000/xmlns/"u8;
+    private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
+    private static ReadOnlySpan<byte> SignatureLocalNameUtf8 => "Signature"u8;
+    private static ReadOnlySpan<byte> AmpEntity => "&amp;"u8;
+    private static ReadOnlySpan<byte> LtEntity => "&lt;"u8;
+    private static ReadOnlySpan<byte> GtEntity => "&gt;"u8;
+    private static ReadOnlySpan<byte> QuotEntity => "&quot;"u8;
+    private static ReadOnlySpan<byte> TabEntity => "&#x9;"u8;
+    private static ReadOnlySpan<byte> LfEntity => "&#xA;"u8;
+    private static ReadOnlySpan<byte> CrEntity => "&#xD;"u8;
+
+    /// <summary>Canonicalizes UTF-8 XML bytes directly into <paramref name="destination"/>, returning total canonical UTF-8 bytes written.</summary>
+    public static long Canonicalize(
+        ReadOnlySpan<byte> utf8Xml,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        XmlCanonicalizationOptions effective = options ?? XmlCanonicalizationOptions.Default;
+        ValidateOptions(effective);
+        if (utf8Xml.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8Xml.Length > effective.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        var reader = CreateReader(utf8Xml, effective.Limits);
+        var sink = new CanonicalSink(destination, hash: null, effective.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return sink.TotalBytesWritten;
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    /// <summary>Canonicalizes a possibly segmented UTF-8 XML <see cref="ReadOnlySequence{T}"/> directly into <paramref name="destination"/>.</summary>
+    public static long Canonicalize(
+        ReadOnlySequence<byte> utf8Xml,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        XmlCanonicalizationOptions effective = options ?? XmlCanonicalizationOptions.Default;
+        ValidateOptions(effective);
+        if (utf8Xml.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8Xml.Length > effective.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        var reader = CreateReader(utf8Xml, effective.Limits);
+        var sink = new CanonicalSink(destination, hash: null, effective.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return sink.TotalBytesWritten;
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    /// <summary>Canonicalizes UTF-8 XML bytes into a newly allocated canonical UTF-8 byte array.</summary>
+    public static byte[] CanonicalizeToUtf8Bytes(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var writer = new ArrayBufferWriter<byte>(Math.Min(Math.Max(utf8Xml.Length, 256), 65536));
+        _ = Canonicalize(utf8Xml, writer, options, cancellationToken);
+        return writer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Canonicalizes a possibly segmented UTF-8 XML sequence into a newly allocated canonical UTF-8 byte array.</summary>
+    public static byte[] CanonicalizeToUtf8Bytes(
+        ReadOnlySequence<byte> utf8Xml,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        int hint = (int)Math.Min(Math.Max(utf8Xml.Length, 256), 65536);
+        var writer = new ArrayBufferWriter<byte>(hint);
+        _ = Canonicalize(utf8Xml, writer, options, cancellationToken);
+        return writer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// Streams canonical UTF-8 XML directly into an <see cref="IncrementalHash"/> without allocating a complete canonical buffer,
+    /// returning the computed digest bytes.
+    /// </summary>
+    public static byte[] ComputeDigest(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlDigestAlgorithm digestAlgorithm,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        Span<byte> digest = stackalloc byte[64];
+        int written = ComputeDigest(utf8Xml, digestAlgorithm, digest, options, cancellationToken);
+        return digest[..written].ToArray();
+    }
+
+    /// <summary>
+    /// Streams canonical UTF-8 XML from a possibly segmented sequence directly into an <see cref="IncrementalHash"/>
+    /// without allocating a complete canonical buffer, returning the computed digest bytes.
+    /// </summary>
+    public static byte[] ComputeDigest(
+        ReadOnlySequence<byte> utf8Xml,
+        XmlDigestAlgorithm digestAlgorithm,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        Span<byte> digest = stackalloc byte[64];
+        int written = ComputeDigest(utf8Xml, digestAlgorithm, digest, options, cancellationToken);
+        return digest[..written].ToArray();
+    }
+
+    /// <summary>
+    /// Streams canonical UTF-8 XML directly into an <see cref="IncrementalHash"/> and writes the digest into <paramref name="digestDestination"/>.
+    /// </summary>
+    public static int ComputeDigest(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlDigestAlgorithm digestAlgorithm,
+        Span<byte> digestDestination,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        XmlCanonicalizationOptions effective = options ?? XmlCanonicalizationOptions.Default;
+        ValidateOptions(effective);
+        HashAlgorithmName hashName = GetHashAlgorithmName(digestAlgorithm, out int expectedLen);
+        if (digestDestination.Length < expectedLen)
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Digest destination must be at least {expectedLen} bytes."), nameof(digestDestination));
+        if (utf8Xml.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8Xml.Length > effective.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+        var reader = CreateReader(utf8Xml, effective.Limits);
+        var sink = new CanonicalSink(writer: null, hasher, effective.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return hasher.GetHashAndReset(digestDestination);
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Streams canonical UTF-8 XML from a possibly segmented sequence directly into an <see cref="IncrementalHash"/>
+    /// and writes the digest into <paramref name="digestDestination"/>.
+    /// </summary>
+    public static int ComputeDigest(
+        ReadOnlySequence<byte> utf8Xml,
+        XmlDigestAlgorithm digestAlgorithm,
+        Span<byte> digestDestination,
+        XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        XmlCanonicalizationOptions effective = options ?? XmlCanonicalizationOptions.Default;
+        ValidateOptions(effective);
+        HashAlgorithmName hashName = GetHashAlgorithmName(digestAlgorithm, out int expectedLen);
+        if (digestDestination.Length < expectedLen)
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Digest destination must be at least {expectedLen} bytes."), nameof(digestDestination));
+        if (utf8Xml.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8Xml.Length > effective.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+        var reader = CreateReader(utf8Xml, effective.Limits);
+        var sink = new CanonicalSink(writer: null, hasher, effective.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return hasher.GetHashAndReset(digestDestination);
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Internal single-pass dual-sink canonicalization used by <see cref="XmlEnvelopedSignature"/>:
+    /// simultaneously writes canonical UTF-8 bytes to <paramref name="destination"/> AND computes the reference digest.
+    /// </summary>
+    internal static int CanonicalizeAndHash(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlDigestAlgorithm digestAlgorithm,
+        Span<byte> digestDestination,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateOptions(options);
+        HashAlgorithmName hashName = GetHashAlgorithmName(digestAlgorithm, out int expectedLen);
+        if (digestDestination.Length < expectedLen)
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Digest destination must be at least {expectedLen} bytes."), nameof(digestDestination));
+
+        using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+        var reader = CreateReader(utf8Xml, options.Limits);
+        var sink = new CanonicalSink(destination, hasher, options.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return hasher.GetHashAndReset(digestDestination);
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Internal subtree canonicalization selecting a specific element ordinal (1-based <c>StartElement</c> visit index)
+    /// while preserving all ancestor namespace bindings from the outer document (used to canonicalize <c>ds:SignedInfo</c>).
+    /// </summary>
+    internal static long CanonicalizeElementByOrdinal(
+        ReadOnlySpan<byte> utf8Xml,
+        int targetElementOrdinal,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateOptions(options);
+        var reader = CreateReader(utf8Xml, options.Limits);
+        var sink = new CanonicalSink(destination, hash: null, options.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: targetElementOrdinal, cancellationToken);
+            sink.Flush();
+            return sink.TotalBytesWritten;
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    private static void ValidateOptions(XmlCanonicalizationOptions options)
+    {
+        switch (options.Algorithm)
+        {
+            case XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments:
+            case XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments:
+                break;
+            case XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments:
+                if (options.InclusiveNamespacePrefixes.Count > 0)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCLUSIVE_PREFIXES_FOR_INCLUSIVE_C14N");
+                break;
+            case XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments:
+            default:
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
+        }
+    }
+
+    internal static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm, out int expectedBytes) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => (expectedBytes = 32) > 0 ? HashAlgorithmName.SHA256 : default,
+        XmlDigestAlgorithm.Sha384 => (expectedBytes = 48) > 0 ? HashAlgorithmName.SHA384 : default,
+        XmlDigestAlgorithm.Sha512 => (expectedBytes = 64) > 0 ? HashAlgorithmName.SHA512 : default,
+        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG"),
+    };
+
+    private static Utf8XmlReader CreateReader(ReadOnlySpan<byte> utf8Xml, XmlSecurityLimits limits)
+    {
+        var state = CreateReaderState(limits);
+        return new Utf8XmlReader(utf8Xml, isFinalBlock: true, state);
+    }
+
+    private static Utf8XmlReader CreateReader(ReadOnlySequence<byte> utf8Xml, XmlSecurityLimits limits)
+    {
+        var state = CreateReaderState(limits);
+        return new Utf8XmlReader(utf8Xml, isFinalBlock: true, state);
+    }
+
+    private static Utf8XmlReaderState CreateReaderState(XmlSecurityLimits limits)
+    {
+        int readerMaxDepth = limits.MaxDepth < int.MaxValue ? limits.MaxDepth + 1 : int.MaxValue;
+        int readerMaxAttrs = Math.Min(limits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
+        return new Utf8XmlReaderState(new Utf8XmlReaderOptions
+        {
+            MaxDepth = readerMaxDepth,
+            MaxAttributes = readerMaxAttrs,
+            SkipComments = false,
+            SkipProcessingInstructions = false,
+            SkipWhitespace = false,
+        });
+    }
+
+    private static void CanonicalizeCore(
+        ref Utf8XmlReader reader,
+        ref CanonicalSink sink,
+        XmlCanonicalizationOptions options,
+        int? targetOverride,
+        CancellationToken cancellationToken)
+    {
+        XmlSecurityLimits limits = options.Limits;
+        bool isExclusive = options.Algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
+        bool includeComments = options.Algorithm == XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
+
+        XmlTargetSelector? selector = targetOverride.HasValue ? null : options.TargetSelector;
+        bool isWholeDoc = !targetOverride.HasValue && (selector is null || selector.IsWholeDocument);
+
+        // Pre-encode target/ID matching criteria to UTF-8 once (zero per-element string allocations).
+        byte[]? expectedRootLocal = null;
+        byte[]? expectedRootNs = null;
+        byte[]? targetLocal = null;
+        byte[]? targetNs = null;
+        byte[]? idAttrLocal = null;
+        byte[]? idAttrNs = null;
+        byte[][]? ancestorLocals = null;
+        byte[][]? ancestorNamespaces = null;
+
+        if (selector is not null)
+        {
+            if (selector.IsWholeDocument)
+            {
+                if (selector.ElementName is { } er)
+                {
+                    expectedRootLocal = Encoding.UTF8.GetBytes(er.Name);
+                    expectedRootNs = Encoding.UTF8.GetBytes(er.Namespace);
+                }
+            }
+            else
+            {
+                targetLocal = Encoding.UTF8.GetBytes(selector.ElementName!.Name);
+                targetNs = Encoding.UTF8.GetBytes(selector.ElementName.Namespace);
+                idAttrLocal = Encoding.UTF8.GetBytes(selector.IdAttributeRule!.LocalName);
+                idAttrNs = Encoding.UTF8.GetBytes(selector.IdAttributeRule.NamespaceUri);
+                int ac = selector.ExpectedAncestorPath.Count;
+                ancestorLocals = new byte[ac][];
+                ancestorNamespaces = new byte[ac][];
+                for (int i = 0; i < ac; i++)
+                {
+                    ancestorLocals[i] = Encoding.UTF8.GetBytes(selector.ExpectedAncestorPath[i].Name);
+                    ancestorNamespaces[i] = Encoding.UTF8.GetBytes(selector.ExpectedAncestorPath[i].Namespace);
+                }
+            }
+        }
+
+        // Pre-encode InclusiveNamespaces PrefixList to UTF-8 once.
+        bool inclusiveHasDefault = false;
+        byte[][]? inclusiveNamedPrefixes = null;
+        if (options.InclusiveNamespacePrefixes.Count > 0)
+        {
+            var named = new List<byte[]>(options.InclusiveNamespacePrefixes.Count);
+            for (int i = 0; i < options.InclusiveNamespacePrefixes.Count; i++)
+            {
+                string p = options.InclusiveNamespacePrefixes[i];
+                if (string.Equals(p, "#default", StringComparison.Ordinal))
+                    inclusiveHasDefault = true;
+                else
+                    named.Add(Encoding.UTF8.GetBytes(p));
+            }
+            if (named.Count > 0)
+                inclusiveNamedPrefixes = named.ToArray();
+        }
+
+        int arenaCap = Math.Min(Math.Max(limits.MaxDecodedCharacters, 4096), 4 * 1024 * 1024);
+        var arena = new Utf8ByteArena(4096, arenaCap);
+        var elementStack = new List<ElementFrame>(16);
+        var inScopeNs = new List<NsBinding>(16);
+        var renderedNs = new List<NsBinding>(16);
+        var xmlInheritAttrs = !isExclusive && !isWholeDoc ? new List<XmlInheritAttr>(8) : null;
+        var currentAttrs = new List<AttrEntry>(16);
+        var nsToEmit = new List<NsEmitEntry>(16);
+        var seenIds = !isWholeDoc && !targetOverride.HasValue ? new HashSet<string>(StringComparer.Ordinal) : null;
+
+        int elementOrdinal = 0;
+        bool seenRoot = false;
+        bool rootClosed = false;
+        bool inOutputSubtree = false;
+        int outputRootDepth = -1;
+        int skipEnvelopedDepth = -1;
+        int targetMatchCount = 0;
+        long workUnits = 0;
+        long nextCancelCheck = 256;
+
+        try
+        {
+            bool more = reader.Read();
+            while (more)
+            {
+                ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+
+                switch (reader.TokenType)
+                {
+                    case XmlTokenType.StartElement:
+                    {
+                        elementOrdinal++;
+                        int depth = elementStack.Count + 1;
+                        if (depth > limits.MaxDepth)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
+
+                        int arenaMark = arena.Mark();
+                        int inScopeMark = inScopeNs.Count;
+                        int renderedMark = renderedNs.Count;
+                        int xmlInheritMark = xmlInheritAttrs?.Count ?? 0;
+
+                        ArenaSlice elemName = arena.AppendName(ref reader);
+                        ArenaSlice elemPrefix = arena.AppendPrefix(ref reader);
+                        ArenaSlice elemLocal = arena.AppendLocalName(ref reader);
+
+                        currentAttrs.Clear();
+                        int attrCount = 0;
+
+                        while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+                        {
+                            attrCount++;
+                            if (attrCount > limits.MaxAttributesPerElement)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES");
+                            ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+
+                            ArenaSlice aPrefix = arena.AppendPrefix(ref reader);
+                            ArenaSlice aLocal = arena.AppendLocalName(ref reader);
+                            ArenaSlice aVal = arena.AppendNormalizedValue(ref reader);
+
+                            ReadOnlySpan<byte> aPrefixSpan = arena.GetSpan(aPrefix);
+                            ReadOnlySpan<byte> aLocalSpan = arena.GetSpan(aLocal);
+
+                            if (aPrefixSpan.IsEmpty && aLocalSpan.SequenceEqual(XmlnsPrefixUtf8))
+                            {
+                                ValidateNamespaceDeclaration(ReadOnlySpan<byte>.Empty, arena.GetSpan(aVal));
+                                PushInScopeNamespace(inScopeNs, ref arena, ArenaSlice.Empty, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
+                            }
+                            else if (aPrefixSpan.SequenceEqual(XmlnsPrefixUtf8))
+                            {
+                                ValidateNamespaceDeclaration(aLocalSpan, arena.GetSpan(aVal));
+                                PushInScopeNamespace(inScopeNs, ref arena, aLocal, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
+                            }
+                            else
+                            {
+                                currentAttrs.Add(new AttrEntry(aPrefix, aLocal, ArenaSlice.Empty, aVal));
+                            }
+                        }
+
+                        // Resolve element namespace
+                        ArenaSlice elemNs = ResolveNamespace(inScopeNs, ref arena, elemPrefix, isAttribute: false);
+
+                        // Resolve attribute namespaces, verify expanded-name uniqueness, and inspect profile IDs
+                        bool matchedIdAttr = false;
+                        for (int i = 0; i < currentAttrs.Count; i++)
+                        {
+                            AttrEntry attr = currentAttrs[i];
+                            ArenaSlice aNs = ResolveNamespace(inScopeNs, ref arena, attr.Prefix, isAttribute: true);
+                            attr = new AttrEntry(attr.Prefix, attr.Local, aNs, attr.Value);
+                            currentAttrs[i] = attr;
+
+                            // Check duplicate expanded attribute names (bounded by MaxAttributesPerElement)
+                            for (int j = 0; j < i; j++)
+                            {
+                                if (arena.Equals(currentAttrs[j].Namespace, aNs) &&
+                                    arena.Equals(currentAttrs[j].Local, attr.Local))
+                                {
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_ATTRIBUTE");
+                                }
+                            }
+
+                            if (idAttrLocal is not null &&
+                                arena.Equals(attr.Local, idAttrLocal) &&
+                                arena.Equals(aNs, idAttrNs!))
+                            {
+                                string idVal = Encoding.UTF8.GetString(arena.GetSpan(attr.Value));
+                                ValidateNcName(idVal);
+                                if (!seenIds!.Add(idVal))
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
+                                if (seenIds.Count > limits.MaxIdsInDocument)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_IDS");
+                                matchedIdAttr = true;
+                            }
+
+                            // Track ancestor xml:* attributes for Inclusive C14N 1.0 subtree inheritance
+                            if (xmlInheritAttrs is not null && !inOutputSubtree &&
+                                arena.Equals(aNs, XmlNamespaceUtf8))
+                            {
+                                xmlInheritAttrs.Add(new XmlInheritAttr(attr.Prefix, attr.Local, attr.Value, depth));
+                            }
+                        }
+
+                        if (depth == 1)
+                        {
+                            if (seenRoot)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MULTIPLE_ROOTS");
+                            seenRoot = true;
+
+                            if (expectedRootLocal is not null &&
+                                (!arena.Equals(elemLocal, expectedRootLocal) || !arena.Equals(elemNs, expectedRootNs!)))
+                            {
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_ROOT_MISMATCH");
+                            }
+                        }
+
+                        // Determine whether this element starts the output subtree
+                        bool startsOutputSubtree = false;
+                        if (targetOverride.HasValue)
+                        {
+                            if (elementOrdinal == targetOverride.Value)
+                            {
+                                startsOutputSubtree = true;
+                                targetMatchCount++;
+                            }
+                        }
+                        else if (isWholeDoc)
+                        {
+                            if (depth == 1)
+                            {
+                                startsOutputSubtree = true;
+                                targetMatchCount = 1;
+                            }
+                        }
+                        else if (matchedIdAttr &&
+                            arena.Equals(elemLocal, targetLocal!) &&
+                            arena.Equals(elemNs, targetNs!) &&
+                            AncestorPathMatches(elementStack, ref arena, ancestorLocals!, ancestorNamespaces!))
+                        {
+                            targetMatchCount++;
+                            if (targetMatchCount > 1)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
+                            startsOutputSubtree = true;
+                        }
+
+                        if (startsOutputSubtree)
+                        {
+                            inOutputSubtree = true;
+                            outputRootDepth = depth;
+                        }
+
+                        // Check enveloped <ds:Signature> exclusion (direct child of output target root)
+                        if (inOutputSubtree && skipEnvelopedDepth < 0 &&
+                            options.ExcludeEnvelopedSignature &&
+                            depth == outputRootDepth + 1 &&
+                            arena.Equals(elemLocal, SignatureLocalNameUtf8) &&
+                            arena.Equals(elemNs, XmlDsigNamespaceUtf8))
+                        {
+                            skipEnvelopedDepth = depth;
+                        }
+
+                        bool emitThisElement = inOutputSubtree && skipEnvelopedDepth < 0;
+
+                        if (emitThisElement)
+                        {
+                            // Inclusive C14N 1.0 §2.4: inherit ancestor xml:* attributes onto subtree root if not already present.
+                            if (startsOutputSubtree && xmlInheritAttrs is not null && xmlInheritAttrs.Count > 0)
+                            {
+                                AppendInheritedXmlAttributes(xmlInheritAttrs, currentAttrs, ref arena);
+                            }
+
+                            EmitCanonicalStartElement(
+                                ref sink,
+                                ref arena,
+                                elemName,
+                                elemPrefix,
+                                depth,
+                                isExclusive,
+                                inclusiveHasDefault,
+                                inclusiveNamedPrefixes,
+                                inScopeNs,
+                                renderedNs,
+                                currentAttrs,
+                                nsToEmit,
+                                limits,
+                                ref workUnits,
+                                ref nextCancelCheck,
+                                cancellationToken);
+                        }
+
+                        // Note: once we finish processing the start tag, we can rewind the temporary attribute values
+                        // ONLY if we didn't store them in inScopeNs/renderedNs/xmlInheritAttrs. Because inScopeNs/renderedNs
+                        // slices sit in the arena and are popped cleanly on EndElement, keeping arenaMark per depth bounds memory to O(depth * width)!
+                        elementStack.Add(new ElementFrame(elemName, elemLocal, elemNs, depth, arenaMark, inScopeMark, renderedMark, xmlInheritMark, emitThisElement));
+                        continue; // `more` is already positioned on the token following attributes
+                    }
+
+                    case XmlTokenType.EndElement:
+                    {
+                        if (elementStack.Count == 0)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBALANCED_XML");
+
+                        ElementFrame frame = elementStack[^1];
+                        elementStack.RemoveAt(elementStack.Count - 1);
+
+                        if (frame.Emitted)
+                        {
+                            sink.WriteByte((byte)'<');
+                            sink.WriteByte((byte)'/');
+                            sink.WriteRaw(arena.GetSpan(frame.Name));
+                            sink.WriteByte((byte)'>');
+                        }
+
+                        if (skipEnvelopedDepth == frame.Depth)
+                            skipEnvelopedDepth = -1;
+
+                        if (inOutputSubtree && frame.Depth == outputRootDepth)
+                        {
+                            inOutputSubtree = false;
+                            outputRootDepth = -1;
+                            if (targetOverride.HasValue)
+                                return; // Caller already preflighted whole document; stop right after selected element closes.
+                        }
+
+                        if (frame.Depth == 1)
+                            rootClosed = true;
+
+                        // Pop all depth-scoped stacks and rewind UTF-8 arena immediately (O(depth) steady-state memory!)
+                        inScopeNs.RemoveRange(frame.InScopeMark, inScopeNs.Count - frame.InScopeMark);
+                        renderedNs.RemoveRange(frame.RenderedMark, renderedNs.Count - frame.RenderedMark);
+                        if (xmlInheritAttrs is not null)
+                            xmlInheritAttrs.RemoveRange(frame.XmlInheritMark, xmlInheritAttrs.Count - frame.XmlInheritMark);
+                        arena.Rewind(frame.ArenaMark);
+                        break;
+                    }
+
+                    case XmlTokenType.Text:
+                    case XmlTokenType.Whitespace:
+                    case XmlTokenType.CData:
+                    {
+                        if (inOutputSubtree && skipEnvelopedDepth < 0)
+                        {
+                            WriteCanonicalText(ref reader, ref sink);
+                        }
+                        break;
+                    }
+
+                    case XmlTokenType.Comment:
+                    {
+                        if (!includeComments)
+                            break;
+
+                        if (inOutputSubtree && skipEnvelopedDepth < 0)
+                        {
+                            sink.WriteRaw("<!--"u8);
+                            WriteNormalizedCommentOrPiValue(ref reader, ref sink);
+                            sink.WriteRaw("-->"u8);
+                        }
+                        else if (isWholeDoc && elementStack.Count == 0)
+                        {
+                            if (rootClosed)
+                                sink.WriteByte((byte)'\n');
+                            sink.WriteRaw("<!--"u8);
+                            WriteNormalizedCommentOrPiValue(ref reader, ref sink);
+                            sink.WriteRaw("-->"u8);
+                            if (!seenRoot)
+                                sink.WriteByte((byte)'\n');
+                        }
+                        break;
+                    }
+
+                    case XmlTokenType.ProcessingInstruction:
+                    {
+                        if (inOutputSubtree && skipEnvelopedDepth < 0)
+                        {
+                            WriteCanonicalProcessingInstruction(ref reader, ref sink, addLeadingNewline: false, addTrailingNewline: false);
+                        }
+                        else if (isWholeDoc && elementStack.Count == 0)
+                        {
+                            WriteCanonicalProcessingInstruction(ref reader, ref sink, addLeadingNewline: rootClosed, addTrailingNewline: !seenRoot);
+                        }
+                        break;
+                    }
+
+                    case XmlTokenType.XmlDeclaration:
+                        // C14N omits XML declarations.
+                        break;
+
+                    default:
+                        break;
+                }
+
+                more = reader.Read();
+            }
+
+            if (elementStack.Count != 0 || !seenRoot)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBALANCED_XML");
+
+            if (targetMatchCount == 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
+        }
+        catch (XmlSecurityException)
+        {
+            throw;
+        }
+        catch (FormatException ex)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
+        }
+        catch (NotSupportedException ex)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
+        }
+        finally
+        {
+            arena.Dispose();
+        }
+    }
+
+    private static void EmitCanonicalStartElement(
+        ref CanonicalSink sink,
+        ref Utf8ByteArena arena,
+        ArenaSlice elemName,
+        ArenaSlice elemPrefix,
+        int depth,
+        bool isExclusive,
+        bool inclusiveHasDefault,
+        byte[][]? inclusiveNamedPrefixes,
+        List<NsBinding> inScopeNs,
+        List<NsBinding> renderedNs,
+        List<AttrEntry> attrs,
+        List<NsEmitEntry> nsToEmit,
+        XmlSecurityLimits limits,
+        ref long workUnits,
+        ref long nextCancelCheck,
+        CancellationToken cancellationToken)
+    {
+        nsToEmit.Clear();
+
+        if (isExclusive)
+        {
+            // 1. Element's own prefix (including empty "" for unprefixed element)
+            TryAddExclusiveNamespace(elemPrefix, inScopeNs, renderedNs, nsToEmit, ref arena);
+
+            // 2. Prefixes of visibly utilized qualified ordinary attributes
+            for (int i = 0; i < attrs.Count; i++)
+            {
+                if (!attrs[i].Prefix.IsEmpty)
+                    TryAddExclusiveNamespace(attrs[i].Prefix, inScopeNs, renderedNs, nsToEmit, ref arena);
+            }
+
+            // 3. InclusiveNamespaces PrefixList tokens (#default and named prefixes in scope)
+            if (inclusiveHasDefault)
+                TryAddExclusiveNamespace(ArenaSlice.Empty, inScopeNs, renderedNs, nsToEmit, ref arena);
+
+            if (inclusiveNamedPrefixes is not null)
+            {
+                for (int i = 0; i < inclusiveNamedPrefixes.Length; i++)
+                {
+                    ReadOnlySpan<byte> prefixBytes = inclusiveNamedPrefixes[i];
+                    if (prefixBytes.SequenceEqual(XmlPrefixUtf8))
+                        continue;
+
+                    if (TryLookupLatestInScope(inScopeNs, ref arena, prefixBytes, out ArenaSlice prefixSlice, out ArenaSlice uriSlice) &&
+                        !uriSlice.IsEmpty)
+                    {
+                        TryAddNamespaceEmitCandidate(prefixSlice, uriSlice, renderedNs, nsToEmit, ref arena);
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Inclusive C14N 1.0: consider every distinct active in-scope prefix (innermost binding wins).
+            for (int i = inScopeNs.Count - 1; i >= 0; i--)
+            {
+                NsBinding b = inScopeNs[i];
+                if (arena.Equals(b.Prefix, XmlPrefixUtf8))
+                    continue;
+
+                // Skip shadowed outer bindings (keep innermost only).
+                bool shadowed = false;
+                for (int j = inScopeNs.Count - 1; j > i; j--)
+                {
+                    if (arena.Equals(inScopeNs[j].Prefix, b.Prefix))
+                    {
+                        shadowed = true;
+                        break;
+                    }
+                }
+                if (shadowed)
+                    continue;
+
+                TryAddNamespaceEmitCandidate(b.Prefix, b.Uri, renderedNs, nsToEmit, ref arena);
+            }
+        }
+
+        // Charge sorting work cleanly against MaxAggregateWorkUnits.
+        if (nsToEmit.Count > 1)
+        {
+            ChargeWork((long)nsToEmit.Count * nsToEmit.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            SortNamespaces(nsToEmit, ref arena);
+        }
+        if (attrs.Count > 1)
+        {
+            ChargeWork((long)attrs.Count * attrs.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            SortAttributes(attrs, ref arena);
+        }
+
+        // Emit <name
+        sink.WriteByte((byte)'<');
+        sink.WriteRaw(arena.GetSpan(elemName));
+
+        // Emit sorted namespace declarations & update rendered stack
+        for (int i = 0; i < nsToEmit.Count; i++)
+        {
+            NsEmitEntry ns = nsToEmit[i];
+            sink.WriteRaw(" xmlns"u8);
+            if (!ns.Prefix.IsEmpty)
+            {
+                sink.WriteByte((byte)':');
+                sink.WriteRaw(arena.GetSpan(ns.Prefix));
+            }
+            sink.WriteRaw("=\""u8);
+            WriteCanonicalAttributeValue(arena.GetSpan(ns.Uri), ref sink);
+            sink.WriteByte((byte)'"');
+
+            renderedNs.Add(new NsBinding(ns.Prefix, ns.Uri, depth));
+        }
+
+        // Emit sorted ordinary attributes
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            AttrEntry attr = attrs[i];
+            sink.WriteByte((byte)' ');
+            if (!attr.Prefix.IsEmpty)
+            {
+                sink.WriteRaw(arena.GetSpan(attr.Prefix));
+                sink.WriteByte((byte)':');
+            }
+            sink.WriteRaw(arena.GetSpan(attr.Local));
+            sink.WriteRaw("=\""u8);
+            WriteCanonicalAttributeValue(arena.GetSpan(attr.Value), ref sink);
+            sink.WriteByte((byte)'"');
+        }
+
+        sink.WriteByte((byte)'>');
+    }
+
+    private static void TryAddExclusiveNamespace(
+        ArenaSlice prefix,
+        List<NsBinding> inScopeNs,
+        List<NsBinding> renderedNs,
+        List<NsEmitEntry> nsToEmit,
+        ref Utf8ByteArena arena)
+    {
+        if (arena.Equals(prefix, XmlPrefixUtf8))
+            return;
+
+        ArenaSlice uri = LookupLatestUri(inScopeNs, ref arena, prefix);
+        TryAddNamespaceEmitCandidate(prefix, uri, renderedNs, nsToEmit, ref arena);
+    }
+
+    private static void TryAddNamespaceEmitCandidate(
+        ArenaSlice prefix,
+        ArenaSlice inScopeUri,
+        List<NsBinding> renderedNs,
+        List<NsEmitEntry> nsToEmit,
+        ref Utf8ByteArena arena)
+    {
+        // Already queued on this start element?
+        for (int i = 0; i < nsToEmit.Count; i++)
+        {
+            if (arena.Equals(nsToEmit[i].Prefix, prefix))
+                return;
+        }
+
+        ArenaSlice renderedUri = LookupLatestUri(renderedNs, ref arena, prefix);
+        if (arena.Equals(inScopeUri, renderedUri))
+            return;
+
+        // Default namespace with empty in-scope and empty rendered needs no xmlns="".
+        if (prefix.IsEmpty && inScopeUri.IsEmpty && renderedUri.IsEmpty)
+            return;
+
+        nsToEmit.Add(new NsEmitEntry(prefix, inScopeUri));
+    }
+
+    private static void AppendInheritedXmlAttributes(
+        List<XmlInheritAttr> xmlInheritAttrs,
+        List<AttrEntry> currentAttrs,
+        ref Utf8ByteArena arena)
+    {
+        // Walk innermost to outermost so nearer ancestors win.
+        for (int i = xmlInheritAttrs.Count - 1; i >= 0; i--)
+        {
+            XmlInheritAttr inherited = xmlInheritAttrs[i];
+            bool alreadyPresent = false;
+            for (int j = 0; j < currentAttrs.Count; j++)
+            {
+                if (arena.Equals(currentAttrs[j].Namespace, XmlNamespaceUtf8) &&
+                    arena.Equals(currentAttrs[j].Local, inherited.Local))
+                {
+                    alreadyPresent = true;
+                    break;
+                }
+            }
+            if (!alreadyPresent)
+            {
+                ArenaSlice xmlNsSlice = arena.Append(XmlNamespaceUtf8);
+                currentAttrs.Add(new AttrEntry(inherited.Prefix, inherited.Local, xmlNsSlice, inherited.Value));
+            }
+        }
+    }
+
+    private static void SortNamespaces(List<NsEmitEntry> list, ref Utf8ByteArena arena)
+    {
+        // Insertion sort — optimal for typical small namespace counts and zero delegate/closure allocation.
+        for (int i = 1; i < list.Count; i++)
+        {
+            NsEmitEntry key = list[i];
+            int j = i - 1;
+            while (j >= 0 && arena.Compare(list[j].Prefix, key.Prefix) > 0)
+            {
+                list[j + 1] = list[j];
+                j--;
+            }
+            list[j + 1] = key;
+        }
+    }
+
+    private static void SortAttributes(List<AttrEntry> list, ref Utf8ByteArena arena)
+    {
+        for (int i = 1; i < list.Count; i++)
+        {
+            AttrEntry key = list[i];
+            int j = i - 1;
+            while (j >= 0 && CompareAttributes(list[j], key, ref arena) > 0)
+            {
+                list[j + 1] = list[j];
+                j--;
+            }
+            list[j + 1] = key;
+        }
+    }
+
+    private static int CompareAttributes(AttrEntry a, AttrEntry b, ref Utf8ByteArena arena)
+    {
+        int nsCmp = arena.Compare(a.Namespace, b.Namespace);
+        return nsCmp != 0 ? nsCmp : arena.Compare(a.Local, b.Local);
+    }
+
+    private static void WriteCanonicalText(ref Utf8XmlReader reader, ref CanonicalSink sink)
+    {
+        if (!reader.ValueIsEscaped)
+        {
+            if (!reader.HasValueSequence)
+            {
+                WriteCanonicalTextSpan(reader.ValueSpan, ref sink);
+                return;
+            }
+            foreach (ReadOnlyMemory<byte> seg in reader.ValueSequence)
+                WriteCanonicalTextSpan(seg.Span, ref sink);
+            return;
+        }
+
+        long rawLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (rawLen == 0)
+            return;
+
+        if (rawLen <= 512)
+        {
+            Span<byte> stackBuf = stackalloc byte[(int)rawLen];
+            if (!reader.TryCopyValueTo(stackBuf, out int written))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            WriteCanonicalTextSpan(stackBuf[..written], ref sink);
+            return;
+        }
+
+        int len = checked((int)rawLen);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+        int copied = 0;
+        try
+        {
+            if (!reader.TryCopyValueTo(rented.AsSpan(0, len), out copied))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            WriteCanonicalTextSpan(rented.AsSpan(0, copied), ref sink);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static readonly SearchValues<byte> TextEscapeBytes = SearchValues.Create("&<>\r"u8);
+
+    private static void WriteCanonicalTextSpan(ReadOnlySpan<byte> utf8Text, ref CanonicalSink sink)
+    {
+        int start = 0;
+        while (start < utf8Text.Length)
+        {
+            int special = utf8Text[start..].IndexOfAny(TextEscapeBytes);
+            if (special < 0)
+            {
+                sink.WriteRaw(utf8Text[start..]);
+                return;
+            }
+            if (special > 0)
+                sink.WriteRaw(utf8Text.Slice(start, special));
+
+            byte b = utf8Text[start + special];
+            switch (b)
+            {
+                case (byte)'&': sink.WriteRaw(AmpEntity); break;
+                case (byte)'<': sink.WriteRaw(LtEntity); break;
+                case (byte)'>': sink.WriteRaw(GtEntity); break;
+                case (byte)'\r': sink.WriteRaw(CrEntity); break;
+            }
+            start += special + 1;
+        }
+    }
+
+    private static void WriteCanonicalAttributeValue(ReadOnlySpan<byte> utf8Value, ref CanonicalSink sink)
+    {
+        int start = 0;
+        while (start < utf8Value.Length)
+        {
+            int special = IndexOfAttrEscape(utf8Value[start..]);
+            if (special < 0)
+            {
+                sink.WriteRaw(utf8Value[start..]);
+                return;
+            }
+            if (special > 0)
+                sink.WriteRaw(utf8Value.Slice(start, special));
+
+            byte b = utf8Value[start + special];
+            switch (b)
+            {
+                case (byte)'&': sink.WriteRaw(AmpEntity); break;
+                case (byte)'<': sink.WriteRaw(LtEntity); break;
+                case (byte)'"': sink.WriteRaw(QuotEntity); break;
+                case (byte)'\t': sink.WriteRaw(TabEntity); break;
+                case (byte)'\n': sink.WriteRaw(LfEntity); break;
+                case (byte)'\r': sink.WriteRaw(CrEntity); break;
+            }
+            start += special + 1;
+        }
+    }
+
+    private static readonly SearchValues<byte> AttrEscapeBytes = SearchValues.Create("&<\"\t\n\r"u8);
+
+    private static int IndexOfAttrEscape(ReadOnlySpan<byte> span) => span.IndexOfAny(AttrEscapeBytes);
+
+    private static void WriteCanonicalProcessingInstruction(
+        ref Utf8XmlReader reader,
+        ref CanonicalSink sink,
+        bool addLeadingNewline,
+        bool addTrailingNewline)
+    {
+        if (addLeadingNewline)
+            sink.WriteByte((byte)'\n');
+
+        sink.WriteRaw("<?"u8);
+        if (!reader.HasNameSequence)
+        {
+            sink.WriteRaw(reader.NameSpan);
+        }
+        else
+        {
+            foreach (ReadOnlyMemory<byte> seg in reader.NameSequence)
+                sink.WriteRaw(seg.Span);
+        }
+
+        long valLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (valLen > 0)
+        {
+            sink.WriteByte((byte)' ');
+            WriteNormalizedCommentOrPiValue(ref reader, ref sink);
+        }
+
+        sink.WriteRaw("?>"u8);
+        if (addTrailingNewline)
+            sink.WriteByte((byte)'\n');
+    }
+
+    private static void WriteNormalizedCommentOrPiValue(ref Utf8XmlReader reader, ref CanonicalSink sink)
+    {
+        if (!reader.ValueIsEscaped)
+        {
+            if (!reader.HasValueSequence)
+            {
+                sink.WriteRaw(reader.ValueSpan);
+                return;
+            }
+            foreach (ReadOnlyMemory<byte> seg in reader.ValueSequence)
+                sink.WriteRaw(seg.Span);
+            return;
+        }
+
+        long rawLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (rawLen == 0)
+            return;
+
+        if (rawLen <= 512)
+        {
+            Span<byte> stackBuf = stackalloc byte[(int)rawLen];
+            if (!reader.TryCopyValueTo(stackBuf, out int written))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            sink.WriteRaw(stackBuf[..written]);
+            return;
+        }
+
+        int len = checked((int)rawLen);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+        int copied = 0;
+        try
+        {
+            if (!reader.TryCopyValueTo(rented.AsSpan(0, len), out copied))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            sink.WriteRaw(rented.AsSpan(0, copied));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static void ValidateNamespaceDeclaration(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> uri)
+    {
+        if (prefix.IsEmpty)
+        {
+            if (uri.SequenceEqual(XmlNamespaceUtf8) || uri.SequenceEqual(XmlnsNamespaceUtf8))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
+            return;
+        }
+
+        if (uri.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
+
+        if (prefix.SequenceEqual(XmlnsPrefixUtf8) || uri.SequenceEqual(XmlnsNamespaceUtf8))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
+
+        if (prefix.SequenceEqual(XmlPrefixUtf8))
+        {
+            if (!uri.SequenceEqual(XmlNamespaceUtf8))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
+            return;
+        }
+
+        if (uri.SequenceEqual(XmlNamespaceUtf8))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL");
+    }
+
+    private static void PushInScopeNamespace(
+        List<NsBinding> bindings,
+        ref Utf8ByteArena arena,
+        ArenaSlice prefix,
+        ArenaSlice uri,
+        int depth,
+        XmlSecurityLimits limits,
+        ref long workUnits,
+        ref long nextCancelCheck,
+        CancellationToken cancellationToken)
+    {
+        // Reject duplicate xmlns declarations for the same prefix on the same element.
+        for (int i = bindings.Count - 1; i >= 0 && bindings[i].Depth == depth; i--)
+        {
+            if (arena.Equals(bindings[i].Prefix, prefix))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_NAMESPACE_DECL");
+        }
+
+        bindings.Add(new NsBinding(prefix, uri, depth));
+        if (bindings.Count > limits.MaxNamespaceBindings)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
+
+        ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+    }
+
+    private static ArenaSlice ResolveNamespace(
+        List<NsBinding> bindings,
+        ref Utf8ByteArena arena,
+        ArenaSlice prefix,
+        bool isAttribute)
+    {
+        if (prefix.IsEmpty)
+        {
+            if (isAttribute)
+                return ArenaSlice.Empty;
+            return LookupLatestUri(bindings, ref arena, ArenaSlice.Empty);
+        }
+
+        if (arena.Equals(prefix, XmlPrefixUtf8))
+            return arena.Append(XmlNamespaceUtf8);
+
+        for (int i = bindings.Count - 1; i >= 0; i--)
+        {
+            if (arena.Equals(bindings[i].Prefix, prefix))
+                return bindings[i].Uri;
+        }
+
+        throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
+    }
+
+    private static ArenaSlice LookupLatestUri(List<NsBinding> bindings, ref Utf8ByteArena arena, ArenaSlice prefix)
+    {
+        for (int i = bindings.Count - 1; i >= 0; i--)
+        {
+            if (arena.Equals(bindings[i].Prefix, prefix))
+                return bindings[i].Uri;
+        }
+        return ArenaSlice.Empty;
+    }
+
+    private static bool TryLookupLatestInScope(
+        List<NsBinding> bindings,
+        ref Utf8ByteArena arena,
+        ReadOnlySpan<byte> prefixBytes,
+        out ArenaSlice prefixSlice,
+        out ArenaSlice uriSlice)
+    {
+        for (int i = bindings.Count - 1; i >= 0; i--)
+        {
+            if (arena.Equals(bindings[i].Prefix, prefixBytes))
+            {
+                prefixSlice = bindings[i].Prefix;
+                uriSlice = bindings[i].Uri;
+                return true;
+            }
+        }
+        prefixSlice = ArenaSlice.Empty;
+        uriSlice = ArenaSlice.Empty;
+        return false;
+    }
+
+    private static bool AncestorPathMatches(
+        List<ElementFrame> stack,
+        ref Utf8ByteArena arena,
+        byte[][] expectedLocals,
+        byte[][] expectedNamespaces)
+    {
+        if (stack.Count != expectedLocals.Length)
+            return false;
+        for (int i = 0; i < expectedLocals.Length; i++)
+        {
+            if (!arena.Equals(stack[i].Local, expectedLocals[i]) ||
+                !arena.Equals(stack[i].Namespace, expectedNamespaces[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void ValidateNcName(string value)
+    {
+        try
+        {
+            XmlConvert.VerifyNCName(value);
+        }
+        catch (XmlException ex)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID", ex);
+        }
+    }
+
+    private static void ChargeWork(
+        long units,
+        ref long workUnits,
+        ref long nextCancelCheck,
+        XmlSecurityLimits limits,
+        CancellationToken cancellationToken)
+    {
+        workUnits += units;
+        if (workUnits > limits.MaxAggregateWorkUnits)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
+        if (workUnits >= nextCancelCheck)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            nextCancelCheck = workUnits + 256;
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct NsBinding(ArenaSlice prefix, ArenaSlice uri, int depth)
+    {
+        public readonly ArenaSlice Prefix = prefix;
+        public readonly ArenaSlice Uri = uri;
+        public readonly int Depth = depth;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct NsEmitEntry(ArenaSlice prefix, ArenaSlice uri)
+    {
+        public readonly ArenaSlice Prefix = prefix;
+        public readonly ArenaSlice Uri = uri;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct AttrEntry(ArenaSlice prefix, ArenaSlice local, ArenaSlice ns, ArenaSlice value)
+    {
+        public readonly ArenaSlice Prefix = prefix;
+        public readonly ArenaSlice Local = local;
+        public readonly ArenaSlice Namespace = ns;
+        public readonly ArenaSlice Value = value;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct XmlInheritAttr(ArenaSlice prefix, ArenaSlice local, ArenaSlice value, int depth)
+    {
+        public readonly ArenaSlice Prefix = prefix;
+        public readonly ArenaSlice Local = local;
+        public readonly ArenaSlice Value = value;
+        public readonly int Depth = depth;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct ElementFrame(
+        ArenaSlice name,
+        ArenaSlice local,
+        ArenaSlice ns,
+        int depth,
+        int arenaMark,
+        int inScopeMark,
+        int renderedMark,
+        int xmlInheritMark,
+        bool emitted)
+    {
+        public readonly ArenaSlice Name = name;
+        public readonly ArenaSlice Local = local;
+        public readonly ArenaSlice Namespace = ns;
+        public readonly int Depth = depth;
+        public readonly int ArenaMark = arenaMark;
+        public readonly int InScopeMark = inScopeMark;
+        public readonly int RenderedMark = renderedMark;
+        public readonly int XmlInheritMark = xmlInheritMark;
+        public readonly bool Emitted = emitted;
+    }
+
+    /// <summary>
+    /// Fixed-size pooled chunk sink (4 KiB) enforcing <see cref="XmlSecurityLimits.MaxExpandedCanonicalBytes"/>
+    /// while streaming directly into <see cref="IBufferWriter{T}"/> and/or <see cref="IncrementalHash"/>.
+    /// </summary>
+    [StructLayout(LayoutKind.Auto)]
+    private struct CanonicalSink : IDisposable
+    {
+        private const int ChunkSize = 4096;
+        private readonly IBufferWriter<byte>? _writer;
+        private readonly IncrementalHash? _hash;
+        private readonly int _maxBytes;
+        private byte[]? _chunk;
+        private int _pos;
+        private long _totalBytes;
+
+        public readonly long TotalBytesWritten => _totalBytes;
+
+        public CanonicalSink(IBufferWriter<byte>? writer, IncrementalHash? hash, int maxBytes)
+        {
+            _writer = writer;
+            _hash = hash;
+            _maxBytes = maxBytes;
+            _chunk = ArrayPool<byte>.Shared.Rent(ChunkSize);
+            _pos = 0;
+            _totalBytes = 0;
+        }
+
+        public void WriteByte(byte value)
+        {
+            if (_totalBytes + 1 > _maxBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_CANONICAL_BYTES");
+            if (_pos == ChunkSize)
+                Flush();
+            _chunk![_pos++] = value;
+            _totalBytes++;
+        }
+
+        public void WriteRaw(ReadOnlySpan<byte> data)
+        {
+            if (data.IsEmpty)
+                return;
+            if (_totalBytes + data.Length > _maxBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_CANONICAL_BYTES");
+
+            _totalBytes += data.Length;
+
+            while (!data.IsEmpty)
+            {
+                int space = ChunkSize - _pos;
+                if (space == 0)
+                {
+                    Flush();
+                    space = ChunkSize;
+                }
+
+                if (data.Length <= space)
+                {
+                    data.CopyTo(_chunk.AsSpan(_pos));
+                    _pos += data.Length;
+                    return;
+                }
+
+                // If chunk is empty and data is larger than a chunk, stream directly without extra copy.
+                if (_pos == 0)
+                {
+                    WriteDirectly(data);
+                    return;
+                }
+
+                data[..space].CopyTo(_chunk.AsSpan(_pos));
+                _pos += space;
+                Flush();
+                data = data[space..];
+            }
+        }
+
+        public void Flush()
+        {
+            if (_pos == 0)
+                return;
+            WriteDirectly(_chunk.AsSpan(0, _pos));
+            _pos = 0;
+        }
+
+        private readonly void WriteDirectly(ReadOnlySpan<byte> bytes)
+        {
+            _hash?.AppendData(bytes);
+            if (_writer is not null)
+            {
+                Span<byte> dest = _writer.GetSpan(bytes.Length);
+                bytes.CopyTo(dest);
+                _writer.Advance(bytes.Length);
+            }
+        }
+
+        public void Dispose()
+        {
+            byte[]? chunk = _chunk;
+            if (chunk is not null)
+            {
+                _chunk = null;
+                CryptographicOperations.ZeroMemory(chunk.AsSpan(0, Math.Min(ChunkSize, chunk.Length)));
+                ArrayPool<byte>.Shared.Return(chunk);
+                _pos = 0;
+            }
+        }
+    }
+}
