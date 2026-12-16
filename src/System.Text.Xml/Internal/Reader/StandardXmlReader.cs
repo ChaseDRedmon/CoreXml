@@ -433,7 +433,10 @@ internal sealed partial class StandardXmlReader
                 if (compact && _input.BufferedCharacters == 0 &&
                     await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0)
                     break;
-                if (bufferedText && _input.TryReadBufferedPrintableText(out var run, out bool beforeMarkup))
+                // Wait for a scratch buffer so a long run of closing
+                // marks cannot determine its initial capacity.
+                bool allowClosingMarks = compact && brackets == 0 && value is not null;
+                if (bufferedText && _input.TryReadBufferedPrintableText(allowClosingMarks, out var run, out bool beforeMarkup))
                 {
                     if (compact)
                     {

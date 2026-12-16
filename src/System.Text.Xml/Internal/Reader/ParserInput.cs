@@ -172,7 +172,7 @@ internal sealed class ParserInput : IDisposable
         return true;
     }
 
-    internal bool TryReadBufferedPrintableText(out ReadOnlySpan<char> text, out bool beforeMarkup)
+    internal bool TryReadBufferedPrintableText(bool allowClosingMarks, out ReadOnlySpan<char> text, out bool beforeMarkup)
     {
         var span = BufferedXml10();
         int count = XmlBufferedScan.CountText(span);
@@ -180,6 +180,10 @@ internal sealed class ParserInput : IDisposable
         {
             if (span[0] == '\t') count = XmlBufferedScan.CountHorizontalWhitespace(span);
             else if (span[0] >= '\uD800') count = XmlBufferedScan.CountHighText(span);
+            // A single mark before a control or markup cannot start a useful run.
+            else if (allowClosingMarks && span[0] is (']' or '>') && span.Length >= 4 &&
+                span[1] is >= ' ' and <= '\uD7FF' and not ('<' or '&'))
+                count = XmlBufferedScan.CountTextWithClosingMarks(span);
         }
         text = span[..count];
         beforeMarkup = count < span.Length && span[count] == '<';

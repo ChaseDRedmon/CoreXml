@@ -154,6 +154,31 @@ internal static class XmlBufferedScan
         return limit == value.Length ? limit : CountTextBlocks(value);
     }
 
+    // Start only when there is no pending ']' from an earlier frame.
+    // This less common path can include literal '>' and ']' in the same
+    // run. Bound all three searches even when one finds an early stop.
+    internal static int CountTextWithClosingMarks(ReadOnlySpan<char> value)
+    {
+        if (value.Length < 4) return 0;
+        value = value[..Math.Min(value.Length, 512)];
+        int end = value.IndexOfAny('<', '&');
+        if (end >= 0) value = value[..end];
+        end = value.IndexOfAnyExceptInRange(' ', '\uD7FF');
+        if (end >= 0) value = value[..end];
+
+        // Leave the entire forbidden delimiter for the lexer's error at
+        // '>'. Also leave a possible start of it across either boundary.
+        end = value.IndexOf("]]>");
+        if (end >= 0) return end;
+        int count = value.Length;
+        if (count > 0 && value[count - 1] == ']')
+        {
+            count--;
+            if (count > 0 && value[count - 1] == ']') count--;
+        }
+        return count;
+    }
+
     // The unsigned range excludes controls, surrogates and the high BMP. The
     // other masks leave markup, references and the forbidden ]]> sequence to
     // the existing reader. Setting bit 1 maps exactly '<' and '>' to '>'.
