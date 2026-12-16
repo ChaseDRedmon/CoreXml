@@ -12,6 +12,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <!-- Temporary serviced SignedXml adapter for #683; replaced by native streaming UTF-8 canonicalizer in #684. -->
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
