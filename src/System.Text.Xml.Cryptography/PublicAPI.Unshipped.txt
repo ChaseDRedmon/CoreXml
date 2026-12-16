@@ -385,3 +385,80 @@ static System.Text.Xml.Cryptography.XmlStreamingSignature.VerifyEnvelopingAsync(
 static System.Text.Xml.Cryptography.XmlStreamingSignature.VerifyMultiReferenceAsync(System.IO.Pipelines.PipeReader! xmlPipeReader, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlExpectedReference!>! expectedReferences, System.Text.Xml.Cryptography.XmlTargetSelector? expectedSignatureParent, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.VerifiedXmlSignatureBundle!>
 static System.Text.Xml.Cryptography.XmlStreamingSignature.VerifyMultiReferenceAsync(System.IO.Stream! xmlStream, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlExpectedReference!>! expectedReferences, System.Text.Xml.Cryptography.XmlTargetSelector? expectedSignatureParent, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.VerifiedXmlSignatureBundle!>
 static System.Text.Xml.Cryptography.XmlStreamingSignature.VerifyMultiReferenceAsync(System.ReadOnlyMemory<byte> xmlInput, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlExpectedReference!>! expectedReferences, System.Text.Xml.Cryptography.XmlTargetSelector? expectedSignatureParent, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.VerifiedXmlSignatureBundle!>
+
+System.Text.Xml.Cryptography.DecryptedXmlResult
+System.Text.Xml.Cryptography.DecryptedXmlResult.ContentEncryptionAlgorithm.get -> System.Text.Xml.Cryptography.XmlContentEncryptionAlgorithm
+System.Text.Xml.Cryptography.DecryptedXmlResult.DecryptedUtf8Length.get -> int
+System.Text.Xml.Cryptography.DecryptedXmlResult.DeserializeDecrypted<T>(System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+System.Text.Xml.Cryptography.DecryptedXmlResult.DeserializeDecrypted<T>(System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+System.Text.Xml.Cryptography.DecryptedXmlResult.Dispose() -> void
+System.Text.Xml.Cryptography.DecryptedXmlResult.KeyManagementAlgorithm.get -> System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm
+System.Text.Xml.Cryptography.DecryptedXmlResult.Mode.get -> System.Text.Xml.Cryptography.XmlEncryptionMode
+System.Text.Xml.Cryptography.DecryptedXmlResult.OpenDecryptedDocument() -> System.Text.Xml.Dom.XmlDocument!
+System.Text.Xml.Cryptography.DecryptedXmlResult.ProfileName.get -> string!
+System.Text.Xml.Cryptography.DecryptedXmlResult.RecipientKeyId.get -> string!
+System.Text.Xml.Cryptography.DecryptedXmlResult.ToDecryptedUtf8Bytes() -> byte[]!
+System.Text.Xml.Cryptography.DecryptedXmlResult.ToReconstructedDocumentUtf8Bytes() -> byte[]!
+System.Text.Xml.Cryptography.DecryptedXmlResult.UnauthenticatedScope.get -> string!
+System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver
+System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver.TryResolveKey(System.Text.Xml.Cryptography.XmlEncryptedKeyHint hint, out System.Text.Xml.Cryptography.XmlResolvedDecryptionKey resolvedKey) -> bool
+System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver
+System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver.TryResolveKey(System.Text.Xml.Cryptography.XmlEncryptedKeyHint hint, out System.Text.Xml.Cryptography.XmlResolvedDecryptionKey resolvedKey) -> bool
+static System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyId = null) -> System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver!
+static System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver.FromKeyRing(System.Collections.Generic.IEnumerable<(string! KeyId, System.Security.Cryptography.RSA! PrivateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate)>! keys, bool allowFallbackToFirstKey = false) -> System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver!
+static System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver.FromRsa(System.Security.Cryptography.RSA! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.StaticRsaDecryptionKeyResolver!
+System.Text.Xml.Cryptography.XmlDecryptionOptions
+System.Text.Xml.Cryptography.XmlDecryptionOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
+System.Text.Xml.Cryptography.XmlDecryptionOptions.AdmissionGate.init -> void
+System.Text.Xml.Cryptography.XmlDecryptionOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.Cryptography.XmlDecryptionOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XmlDecryptionOptions.Profile.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+System.Text.Xml.Cryptography.XmlDecryptionOptions.Profile.init -> void
+System.Text.Xml.Cryptography.XmlDecryptionOptions.XmlDecryptionOptions() -> void
+static System.Text.Xml.Cryptography.XmlDecryptionOptions.Default.get -> System.Text.Xml.Cryptography.XmlDecryptionOptions!
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint.CertificateDer.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint.CertificateThumbprintSha256.get -> string?
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint.KeyName.get -> string?
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint.XmlEncryptedKeyHint() -> void
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint.XmlEncryptedKeyHint(string? keyName, System.ReadOnlyMemory<byte> certificateDer) -> void
+static System.Text.Xml.Cryptography.XmlEncryptedKeyHint.Empty.get -> System.Text.Xml.Cryptography.XmlEncryptedKeyHint
+System.Text.Xml.Cryptography.XmlEncryption
+static System.Text.Xml.Cryptography.XmlEncryption.Decrypt(System.ReadOnlySpan<byte> xmlBytes, System.Text.Xml.Cryptography.XmlTargetSelector! encryptedDataSelector, System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Cryptography.DecryptedXmlResult!
+static System.Text.Xml.Cryptography.XmlEncryption.DecryptAsync(System.IO.Pipelines.PipeReader! source, System.Text.Xml.Cryptography.XmlTargetSelector! encryptedDataSelector, System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.DecryptedXmlResult!>
+static System.Text.Xml.Cryptography.XmlEncryption.DecryptAsync(System.IO.Stream! source, System.Text.Xml.Cryptography.XmlTargetSelector! encryptedDataSelector, System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.DecryptedXmlResult!>
+static System.Text.Xml.Cryptography.XmlEncryption.Encrypt(System.ReadOnlySpan<byte> xmlBytes, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlEncryptionMode mode, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.XmlEncryption.EncryptAsync(System.IO.Pipelines.PipeReader! source, System.IO.Pipelines.PipeWriter! destination, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlEncryptionMode mode, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static System.Text.Xml.Cryptography.XmlEncryption.EncryptAsync(System.IO.Stream! source, System.IO.Stream! destination, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlEncryptionMode mode, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static System.Text.Xml.Cryptography.XmlEncryption.SerializeAndEncrypt<T>(T value, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.XmlEncryption.SerializeAndEncrypt<T>(T value, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.XmlSerializerOptions? serializerOptions = null, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+System.Text.Xml.Cryptography.XmlEncryptionMode
+System.Text.Xml.Cryptography.XmlEncryptionMode.Content = 2 -> System.Text.Xml.Cryptography.XmlEncryptionMode
+System.Text.Xml.Cryptography.XmlEncryptionMode.Element = 1 -> System.Text.Xml.Cryptography.XmlEncryptionMode
+System.Text.Xml.Cryptography.XmlEncryptionOptions
+System.Text.Xml.Cryptography.XmlEncryptionOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
+System.Text.Xml.Cryptography.XmlEncryptionOptions.AdmissionGate.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.ContentEncryptionAlgorithm.get -> System.Text.Xml.Cryptography.XmlContentEncryptionAlgorithm
+System.Text.Xml.Cryptography.XmlEncryptionOptions.ContentEncryptionAlgorithm.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.IncludeRecipientCertificate.get -> bool
+System.Text.Xml.Cryptography.XmlEncryptionOptions.IncludeRecipientCertificate.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.KeyManagementAlgorithm.get -> System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm
+System.Text.Xml.Cryptography.XmlEncryptionOptions.KeyManagementAlgorithm.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.Cryptography.XmlEncryptionOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.Profile.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+System.Text.Xml.Cryptography.XmlEncryptionOptions.Profile.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.XmlEncryptionOptions() -> void
+static System.Text.Xml.Cryptography.XmlEncryptionOptions.Default.get -> System.Text.Xml.Cryptography.XmlEncryptionOptions!
+System.Text.Xml.Cryptography.XmlEncryptionRecipient
+System.Text.Xml.Cryptography.XmlEncryptionRecipient.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+System.Text.Xml.Cryptography.XmlEncryptionRecipient.KeyName.get -> string?
+System.Text.Xml.Cryptography.XmlEncryptionRecipient.RsaPublicKey.get -> System.Security.Cryptography.RSA?
+static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyName = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
+static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromRsaPublicKey(System.Security.Cryptography.RSA! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.KeyId.get -> string!
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.OwnsKey.get -> bool
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.PrivateKey.get -> System.Security.Cryptography.RSA!
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey() -> void
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey(string! keyId, System.Security.Cryptography.RSA! privateKey, bool ownsKey = false) -> void
