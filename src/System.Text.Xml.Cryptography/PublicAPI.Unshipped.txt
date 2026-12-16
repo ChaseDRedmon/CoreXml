@@ -239,3 +239,44 @@ static System.Text.Xml.Cryptography.XmlTargetSelector.ForWholeDocument(System.Te
 static System.Text.Xml.Cryptography.XmlTargetSelector.WholeDocument.get -> System.Text.Xml.Cryptography.XmlTargetSelector!
 static System.Text.Xml.Cryptography.XmlTrustDecision.Trusted(System.Text.Xml.Cryptography.XmlVerifiedSigner! signer, string! diagnosticCode = "STX_TRUST_OK") -> System.Text.Xml.Cryptography.XmlTrustDecision!
 static System.Text.Xml.Cryptography.XmlTrustDecision.Untrusted(string! diagnosticCode) -> System.Text.Xml.Cryptography.XmlTrustDecision!
+
+System.Text.Xml.Cryptography.XmlEnvelopedSignature
+System.Text.Xml.Cryptography.XmlSigningCredentials
+System.Text.Xml.Cryptography.XmlSigningCredentials.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+System.Text.Xml.Cryptography.XmlSigningCredentials.RsaPrivateKey.get -> System.Security.Cryptography.RSA?
+System.Text.Xml.Cryptography.XmlSigningOptions
+System.Text.Xml.Cryptography.XmlSigningOptions.CanonicalizationAlgorithm.get -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm
+System.Text.Xml.Cryptography.XmlSigningOptions.CanonicalizationAlgorithm.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
+System.Text.Xml.Cryptography.XmlSigningOptions.DigestAlgorithm.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.IncludeKeyInfoCertificate.get -> bool
+System.Text.Xml.Cryptography.XmlSigningOptions.IncludeKeyInfoCertificate.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.InclusiveNamespacePrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Cryptography.XmlSigningOptions.InclusiveNamespacePrefixes.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.KeyName.get -> string?
+System.Text.Xml.Cryptography.XmlSigningOptions.KeyName.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.Cryptography.XmlSigningOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.Profile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+System.Text.Xml.Cryptography.XmlSigningOptions.Profile.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.SignatureAlgorithm.get -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XmlSigningOptions.SignatureAlgorithm.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.XmlSigningOptions() -> void
+System.Text.Xml.Cryptography.XmlVerificationOptions
+System.Text.Xml.Cryptography.XmlVerificationOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
+System.Text.Xml.Cryptography.XmlVerificationOptions.AdmissionGate.init -> void
+System.Text.Xml.Cryptography.XmlVerificationOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.Cryptography.XmlVerificationOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XmlVerificationOptions.Profile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+System.Text.Xml.Cryptography.XmlVerificationOptions.Profile.init -> void
+System.Text.Xml.Cryptography.XmlVerificationOptions.XmlVerificationOptions() -> void
+static System.Text.Xml.Cryptography.XmlEnvelopedSignature.SerializeAndSign<T>(T value, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Cryptography.XmlSigningOptions? options = null) -> byte[]!
+static System.Text.Xml.Cryptography.XmlEnvelopedSignature.SerializeAndSign<T>(T value, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.XmlSerializerOptions? serializerOptions = null, System.Text.Xml.Cryptography.XmlSigningOptions? options = null) -> byte[]!
+static System.Text.Xml.Cryptography.XmlEnvelopedSignature.Sign(System.IO.Stream! source, System.IO.Stream! destination, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlSigningOptions? options = null) -> void
+static System.Text.Xml.Cryptography.XmlEnvelopedSignature.Sign(System.ReadOnlySpan<byte> xmlBytes, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlSigningOptions? options = null) -> byte[]!
+static System.Text.Xml.Cryptography.XmlEnvelopedSignature.Verify(System.IO.Stream! source, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? options = null) -> System.Text.Xml.Cryptography.VerifiedXmlSelection!
+static System.Text.Xml.Cryptography.XmlEnvelopedSignature.Verify(System.ReadOnlySpan<byte> xmlBytes, System.Text.Xml.Cryptography.XmlTargetSelector! targetSelector, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? options = null) -> System.Text.Xml.Cryptography.VerifiedXmlSelection!
+static System.Text.Xml.Cryptography.XmlSigningCredentials.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+static System.Text.Xml.Cryptography.XmlSigningCredentials.FromRsa(System.Security.Cryptography.RSA! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+static System.Text.Xml.Cryptography.XmlSigningOptions.Default.get -> System.Text.Xml.Cryptography.XmlSigningOptions!
+static System.Text.Xml.Cryptography.XmlVerificationOptions.Default.get -> System.Text.Xml.Cryptography.XmlVerificationOptions!

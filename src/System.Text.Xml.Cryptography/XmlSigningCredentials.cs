@@ -1,0 +1,207 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Xml;
+
+namespace System.Text.Xml.Cryptography;
+
+/// <summary>
+/// Borrowed signing credentials for XMLDSig generation.
+/// Caller-supplied <see cref="RSA"/> keys and <see cref="X509Certificate2"/> instances are never exported or disposed by this library.
+/// </summary>
+public sealed class XmlSigningCredentials
+{
+    /// <summary>Gets the borrowed RSA private key, if supplied directly.</summary>
+    public RSA? RsaPrivateKey { get; }
+
+    /// <summary>Gets the optional borrowed X.509 certificate associated with the signing key.</summary>
+    public X509Certificate2? Certificate { get; }
+
+    private XmlSigningCredentials(RSA? rsaPrivateKey, X509Certificate2? certificate)
+    {
+        RsaPrivateKey = rsaPrivateKey;
+        Certificate = certificate;
+    }
+
+    /// <summary>
+    /// Creates signing credentials backed by a borrowed <see cref="RSA"/> handle (including non-exportable hardware or CNG/OpenSSL keys)
+    /// and an optional public <see cref="X509Certificate2"/> for <c>ds:KeyInfo</c> emission.
+    /// </summary>
+    public static XmlSigningCredentials FromRsa(RSA privateKey, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(privateKey);
+        return new XmlSigningCredentials(privateKey, certificate);
+    }
+
+    /// <summary>
+    /// Creates signing credentials backed by a borrowed <see cref="X509Certificate2"/> containing a private key.
+    /// The certificate is never exported or disposed by the library.
+    /// </summary>
+    public static XmlSigningCredentials FromCertificate(X509Certificate2 certificate)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        if (!certificate.HasPrivateKey)
+            throw new ArgumentException("Signing certificate must have an associated private key.", nameof(certificate));
+        return new XmlSigningCredentials(rsaPrivateKey: null, certificate);
+    }
+
+    internal RSA AcquireRsaHandle(out bool shouldDispose)
+    {
+        if (RsaPrivateKey is not null)
+        {
+            shouldDispose = false;
+            return RsaPrivateKey;
+        }
+
+        RSA? key = Certificate?.GetRSAPrivateKey();
+        if (key is null)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_SIGNING_KEY_UNAVAILABLE");
+
+        shouldDispose = true;
+        return key;
+    }
+}
+
+/// <summary>Options controlling bounded enveloped XMLDSig signing behavior.</summary>
+public sealed class XmlSigningOptions
+{
+    private readonly XmlSignatureProfile _profile = XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1;
+    private readonly XmlSecurityLimits _limits = XmlSecurityLimits.Default;
+    private readonly XmlSignatureAlgorithm _signatureAlgorithm = XmlSignatureAlgorithm.RsaSha256;
+    private readonly XmlDigestAlgorithm _digestAlgorithm = XmlDigestAlgorithm.Sha256;
+    private readonly XmlCanonicalizationAlgorithm _canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments;
+    private readonly ImmutableArray<string> _inclusiveNamespacePrefixes = [];
+
+    /// <summary>Gets the default signing options using <see cref="XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1"/>.</summary>
+    public static XmlSigningOptions Default { get; } = new();
+
+    /// <summary>Gets or initializes the immutable signature profile enforced during signing.</summary>
+    public XmlSignatureProfile Profile
+    {
+        get => _profile;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _profile = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the bounded resource limits enforced during preflight and canonicalization.</summary>
+    public XmlSecurityLimits Limits
+    {
+        get => _limits;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _limits = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the signature algorithm to emit (must be permitted by <see cref="Profile"/>).</summary>
+    public XmlSignatureAlgorithm SignatureAlgorithm
+    {
+        get => _signatureAlgorithm;
+        init
+        {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            _signatureAlgorithm = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the reference digest algorithm to emit (must be permitted by <see cref="Profile"/>).</summary>
+    public XmlDigestAlgorithm DigestAlgorithm
+    {
+        get => _digestAlgorithm;
+        init
+        {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            _digestAlgorithm = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the canonicalization algorithm to emit (must be permitted by <see cref="Profile"/>).</summary>
+    public XmlCanonicalizationAlgorithm CanonicalizationAlgorithm
+    {
+        get => _canonicalizationAlgorithm;
+        init
+        {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentOutOfRangeException(nameof(value));
+            _canonicalizationAlgorithm = value;
+        }
+    }
+
+    /// <summary>Gets or initializes whether to embed the signer certificate in <c>ds:KeyInfo/ds:X509Data/ds:X509Certificate</c> when supplied (default <see langword="true"/>).</summary>
+    public bool IncludeKeyInfoCertificate { get; init; } = true;
+
+    /// <summary>Gets or initializes an optional non-empty <c>ds:KeyName</c> hint to embed in <c>ds:KeyInfo</c>.</summary>
+    public string? KeyName { get; init; }
+
+    /// <summary>Gets or initializes optional Exclusive C14N <c>InclusiveNamespaces PrefixList</c> tokens (valid NCNames or <c>#default</c>).</summary>
+    public IReadOnlyList<string> InclusiveNamespacePrefixes
+    {
+        get => _inclusiveNamespacePrefixes;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            var builder = ImmutableArray.CreateBuilder<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string token in value)
+            {
+                if (string.IsNullOrWhiteSpace(token))
+                    throw new ArgumentException("InclusiveNamespaces PrefixList cannot contain empty tokens.", nameof(value));
+                if (!string.Equals(token, "#default", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        XmlConvert.VerifyNCName(token);
+                    }
+                    catch (XmlException ex)
+                    {
+                        throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(value), ex);
+                    }
+                }
+                if (seen.Add(token))
+                    builder.Add(token);
+            }
+            _inclusiveNamespacePrefixes = builder.ToImmutable();
+        }
+    }
+}
+
+/// <summary>Options controlling bounded enveloped XMLDSig verification behavior.</summary>
+public sealed class XmlVerificationOptions
+{
+    private readonly XmlSignatureProfile _profile = XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1;
+    private readonly XmlSecurityLimits _limits = XmlSecurityLimits.Default;
+
+    /// <summary>Gets the default verification options using <see cref="XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1"/>.</summary>
+    public static XmlVerificationOptions Default { get; } = new();
+
+    /// <summary>Gets or initializes the immutable signature profile enforced during verification.</summary>
+    public XmlSignatureProfile Profile
+    {
+        get => _profile;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _profile = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the bounded resource limits enforced before and during verification.</summary>
+    public XmlSecurityLimits Limits
+    {
+        get => _limits;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _limits = value;
+        }
+    }
+
+    /// <summary>Gets or initializes an optional bounded concurrent admission gate.</summary>
+    public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
+}

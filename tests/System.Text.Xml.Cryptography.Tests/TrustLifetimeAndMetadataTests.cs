@@ -155,7 +155,7 @@ public sealed class TrustLifetimeAndMetadataTests
     }
 
     [Fact]
-    public void Cryptography_assembly_uses_ConfigureAwaitOptions_and_has_zero_SystemSecurityCryptographyXml_reference()
+    public void Cryptography_assembly_uses_ConfigureAwaitOptions_and_enforces_dependency_boundaries()
     {
         var assembly = typeof(XmlSecurityPreflight).Assembly;
         var summary = AsyncMetadataInspector.InspectFile(assembly.Location);
@@ -163,10 +163,16 @@ public sealed class TrustLifetimeAndMetadataTests
         Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
         Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) in System.Text.Xml.Cryptography.");
 
-        // Core #682 contract must not pull in System.Security.Cryptography.Xml, CoreWCF, or IdentityModel.
+        // System.Text.Xml.Cryptography must never pull in CoreWCF or IdentityModel.
+        // Note: temporary serviced System.Security.Cryptography.Xml adapter is quarantined in #683 and removed in #684.
         string[] refs = assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
-        Assert.DoesNotContain(refs, n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
+
+        // Core System.Text.Xml must remain 100% free of cryptography, CoreWCF, and IdentityModel references.
+        string[] coreRefs = typeof(XmlSerializer).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
+        Assert.DoesNotContain(coreRefs, n => n.Contains("Cryptography", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(coreRefs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(coreRefs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
     }
 }

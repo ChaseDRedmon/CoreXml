@@ -138,23 +138,39 @@ internal static class StageBenchmarks
 
         // 3. Construct & measure synthetic signed workloads lazily in ascending size order so large fixtures
         //    never contaminate peak managed memory or RSS of smaller workloads.
-        string iti55Body = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
-        MeasureSignedWorkload("soap-body-iti55", CreateSignedSoapBody(iti55Body, rsa2048, cert2048), cert2048, cek32, includeUtf16: true, isSoapBody: true, iters: 40, results);
+        {
+            string iti55Body = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
+            MeasureSignedWorkload("soap-body-iti55", CreateSignedSoapBody(iti55Body, rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: true, isSoapBody: true, iters: 40, results);
+        }
         CompactHeap();
 
-        MeasureSignedWorkload("clinical-4k", CreateSignedDocument(BuildClinicalXml(4 * 1024), rsa2048, cert2048), cert2048, cek32, includeUtf16: true, isSoapBody: false, iters: 40, results);
+        {
+            string unsignedXml = BuildClinicalXml(4 * 1024);
+            MeasureSignedWorkload("clinical-4k", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: true, isSoapBody: false, iters: 40, results);
+        }
         CompactHeap();
 
-        MeasureSignedWorkload("ns-wide-64ns-48attr", CreateSignedDocument(BuildNamespaceWideXml(namespaceCount: 64, attrCount: 48), rsa2048, cert2048), cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 40, results);
+        {
+            string unsignedXml = BuildNamespaceWideXml(namespaceCount: 64, attrCount: 48);
+            MeasureSignedWorkload("ns-wide-64ns-48attr", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 40, results);
+        }
         CompactHeap();
 
-        MeasureSignedWorkload("clinical-64k", CreateSignedDocument(BuildClinicalXml(64 * 1024), rsa2048, cert2048), cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 25, results);
+        {
+            string unsignedXml = BuildClinicalXml(64 * 1024);
+            MeasureSignedWorkload("clinical-64k", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 25, results);
+        }
         CompactHeap();
 
-        MeasureSignedWorkload("clinical-1mb", CreateSignedDocument(BuildClinicalXml(1 * 1024 * 1024), rsa2048, cert2048), cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 10, results);
+        {
+            string unsignedXml = BuildClinicalXml(1 * 1024 * 1024);
+            MeasureSignedWorkload("clinical-1mb", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 10, results);
+        }
         CompactHeap();
 
-        MeasureSignedWorkload("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results);
+        {
+            MeasureSignedWorkload("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results);
+        }
         CompactHeap();
 
         return results;
@@ -244,6 +260,14 @@ internal static class StageBenchmarks
             _ = handler.ValidateToken(nr, tokenPolicy, out _);
         }));
 
+        var xuaTrustPolicy = new PinnedCertificateTrustPolicy([trustedCert], enforceValidityWindow: false);
+        var xuaVerifyOptions = new XmlVerificationOptions { Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1 };
+        results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-enveloped-verify", "utf-8", utf8.Length, 10, 60, utf8Hash, () =>
+        {
+            using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(utf8, xuaSelector, xuaTrustPolicy, xuaVerifyOptions);
+            if (verified.TargetId != "_example_intact") throw new InvalidOperationException("Unexpected target ID.");
+        }));
+
         results.Add(Measure("xua-stages", "xua-saml-envelope", "xmldoc-plus-saml2-single-verify", "utf-8", utf8.Length, 10, 50, utf8Hash, () =>
         {
             XmlDocument doc = LoadXmlDoc(utf8);
@@ -257,6 +281,8 @@ internal static class StageBenchmarks
     private static void MeasureSignedWorkload(
         string name,
         string signedXml,
+        string? unsignedXml,
+        RSA signingRsa,
         X509Certificate2 cert,
         byte[] cek32,
         bool includeUtf16,
@@ -340,6 +366,33 @@ internal static class StageBenchmarks
             if (!sx.CheckSignature(cert, verifySignatureOnly: true))
                 throw new InvalidOperationException($"SignedXml verify failed for {name}.");
         }));
+
+        // 4b. STX #683 Enveloped XMLDSig Verify & Sign (whole-document workloads using internal SignedXml adapter).
+        if (!isSoapBody)
+        {
+            var stxTrust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+            var stxVerifyOptions = new XmlVerificationOptions { Profile = profile, Limits = limits };
+            results.Add(Measure("workload", name, "stx-enveloped-verify", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
+            {
+                using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(utf8, selector, stxTrust, stxVerifyOptions);
+                if (verified.VerifiedUtf8Length <= 0)
+                    throw new InvalidOperationException($"Empty verified selection for {name}.");
+            }));
+
+            if (unsignedXml is not null)
+            {
+                byte[] unsignedUtf8 = Encoding.UTF8.GetBytes(unsignedXml);
+                string unsignedHash = Sha256Hex(unsignedUtf8);
+                var creds = XmlSigningCredentials.FromRsa(signingRsa, cert);
+                var stxSignOptions = new XmlSigningOptions { Profile = profile, Limits = limits };
+                results.Add(Measure("workload", name, "stx-enveloped-sign", "utf-8", unsignedUtf8.Length, warmup, iters, unsignedHash, () =>
+                {
+                    byte[] output = XmlEnvelopedSignature.Sign(unsignedUtf8, selector, creds, stxSignOptions);
+                    if (output.Length <= unsignedUtf8.Length)
+                        throw new InvalidOperationException($"Signed output unexpectedly short for {name}.");
+                }));
+            }
+        }
 
         // 5. UTF-16 equivalent input comparison where requested.
         if (includeUtf16)
