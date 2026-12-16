@@ -145,7 +145,7 @@ System.Text.Xml.Cryptography.XmlSignatureProfile.MatchesRequiredTransforms(Syste
 System.Text.Xml.Cryptography.XmlSignatureProfile.MinimumRsaKeySizeBits.get -> int
 System.Text.Xml.Cryptography.XmlSignatureProfile.Name.get -> string!
 System.Text.Xml.Cryptography.XmlSignatureProfile.RequiredTransforms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlTransformAlgorithm>!
-System.Text.Xml.Cryptography.XmlSignatureProfile.XmlSignatureProfile(string! name, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlSignatureAlgorithm>! allowedSignatureAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlDigestAlgorithm>! allowedDigestAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm>! allowedCanonicalizationAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlTransformAlgorithm>! requiredTransforms, System.Text.Xml.Cryptography.XmlIdAttributeRule! idAttributeRule, int minimumRsaKeySizeBits = 2048, bool allowWholeDocumentReference = true, bool allowSameDocumentIdReference = true, bool allowMultipleReferences = false, bool allowDetachedReferences = false) -> void
+System.Text.Xml.Cryptography.XmlSignatureProfile.XmlSignatureProfile(string! name, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlSignatureAlgorithm>! allowedSignatureAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlDigestAlgorithm>! allowedDigestAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm>! allowedCanonicalizationAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlTransformAlgorithm>! requiredTransforms, System.Text.Xml.Cryptography.XmlIdAttributeRule! idAttributeRule, int minimumRsaKeySizeBits = 2048, bool allowWholeDocumentReference = true, bool allowSameDocumentIdReference = true, bool allowMultipleReferences = false, bool allowDetachedReferences = false, bool allowContentIdReferences = false) -> void
 System.Text.Xml.Cryptography.XmlSignerHint
 System.Text.Xml.Cryptography.XmlSignerHint.IsEmpty.get -> bool
 System.Text.Xml.Cryptography.XmlSignerHint.KeyName.get -> string?
@@ -347,8 +347,11 @@ System.Text.Xml.Cryptography.XmlReferenceKind.DetachedXml = 6 -> System.Text.Xml
 System.Text.Xml.Cryptography.XmlReferenceKind.EnvelopingBase64Object = 3 -> System.Text.Xml.Cryptography.XmlReferenceKind
 System.Text.Xml.Cryptography.XmlReferenceKind.EnvelopingXmlObject = 2 -> System.Text.Xml.Cryptography.XmlReferenceKind
 System.Text.Xml.Cryptography.XmlReferenceKind.SameDocumentXml = 1 -> System.Text.Xml.Cryptography.XmlReferenceKind
+System.Text.Xml.Cryptography.XmlSignatureProfile.AllowContentIdReferences.get -> bool
 System.Text.Xml.Cryptography.XmlSignatureProfile.AllowDetachedReferences.get -> bool
 System.Text.Xml.Cryptography.XmlStreamingSignature
+static System.Text.Xml.Cryptography.XmlDetachedResource.ForAttachmentContentId(string! contentIdUri, System.IO.Stream! stream) -> System.Text.Xml.Cryptography.XmlDetachedResource!
+static System.Text.Xml.Cryptography.XmlDetachedResource.ForAttachmentContentId(string! contentIdUri, System.ReadOnlyMemory<byte> octets) -> System.Text.Xml.Cryptography.XmlDetachedResource!
 static System.Text.Xml.Cryptography.XmlDetachedResource.FromBase64(string! referenceUri, System.IO.Pipelines.PipeReader! base64PipeReader) -> System.Text.Xml.Cryptography.XmlDetachedResource!
 static System.Text.Xml.Cryptography.XmlDetachedResource.FromBase64(string! referenceUri, System.IO.Stream! base64Stream) -> System.Text.Xml.Cryptography.XmlDetachedResource!
 static System.Text.Xml.Cryptography.XmlDetachedResource.FromBase64(string! referenceUri, System.ReadOnlyMemory<byte> base64Utf8) -> System.Text.Xml.Cryptography.XmlDetachedResource!
