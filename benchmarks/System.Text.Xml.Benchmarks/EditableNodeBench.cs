@@ -35,9 +35,6 @@ public class EditableNodeBench
         foreach (byte[] bytes in new[] { NativeEdit(), MappedEdit() })
         {
             var actual = XElement.Parse(Encoding.UTF8.GetString(bytes), LoadOptions.PreserveWhitespace);
-            // Expanded names and ordered content must agree. A redundant empty default
-            // declaration is not an ordinary attribute and can vary between writers.
-            actual.DescendantsAndSelf().Attributes().Where(a => a.IsNamespaceDeclaration && a.Value.Length == 0).Remove();
             if (!XNode.DeepEquals(expected, actual))
                 throw new InvalidOperationException("Edited XML differs from the independently specified fixture.");
         }

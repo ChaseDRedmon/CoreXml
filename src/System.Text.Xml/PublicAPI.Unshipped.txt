@@ -257,25 +257,51 @@ System.Text.Xml.Nodes.XmlAttributeNode.LocalName.get -> string!
 System.Text.Xml.Nodes.XmlAttributeNode.NamespaceUri.get -> string!
 System.Text.Xml.Nodes.XmlAttributeNode.Prefix.get -> string!
 System.Text.Xml.Nodes.XmlAttributeNode.Value.get -> string!
+System.Text.Xml.Nodes.XmlAttributeNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
 System.Text.Xml.Nodes.XmlAttributeNode.XmlAttributeNode(string! localName, string! value, string! namespaceUri = "", string! prefix = "") -> void
+System.Text.Xml.Nodes.XmlCDataNode
+System.Text.Xml.Nodes.XmlCDataNode.Value.get -> string!
+System.Text.Xml.Nodes.XmlCDataNode.XmlCDataNode(string! value) -> void
+System.Text.Xml.Nodes.XmlCommentNode
+System.Text.Xml.Nodes.XmlCommentNode.Value.get -> string!
+System.Text.Xml.Nodes.XmlCommentNode.XmlCommentNode(string! value) -> void
 System.Text.Xml.Nodes.XmlElementNode
 System.Text.Xml.Nodes.XmlElementNode.AppendChild(System.Text.Xml.Nodes.XmlNode! child) -> void
 System.Text.Xml.Nodes.XmlElementNode.Attributes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Nodes.XmlAttributeNode!>!
 System.Text.Xml.Nodes.XmlElementNode.ChildNodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Nodes.XmlNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Clone() -> System.Text.Xml.Nodes.XmlElementNode!
+System.Text.Xml.Nodes.XmlElementNode.Detach() -> bool
+System.Text.Xml.Nodes.XmlElementNode.Elements() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Elements(string! localName, string! namespaceUri = "") -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.GetAttribute(string! localName, string! namespaceUri = "") -> string?
+System.Text.Xml.Nodes.XmlElementNode.GetInnerText() -> string!
+System.Text.Xml.Nodes.XmlElementNode.HasAttributes.get -> bool
 System.Text.Xml.Nodes.XmlElementNode.InsertChild(int index, System.Text.Xml.Nodes.XmlNode! child) -> void
 System.Text.Xml.Nodes.XmlElementNode.LocalName.get -> string!
 System.Text.Xml.Nodes.XmlElementNode.NamespaceUri.get -> string!
+System.Text.Xml.Nodes.XmlElementNode.Parent.get -> System.Text.Xml.Nodes.XmlElementNode?
 System.Text.Xml.Nodes.XmlElementNode.Prefix.get -> string!
 System.Text.Xml.Nodes.XmlElementNode.RemoveAttribute(string! localName, string! namespaceUri = "") -> bool
 System.Text.Xml.Nodes.XmlElementNode.RemoveChild(System.Text.Xml.Nodes.XmlNode! child) -> bool
+System.Text.Xml.Nodes.XmlElementNode.RemoveChildAt(int index) -> void
+System.Text.Xml.Nodes.XmlElementNode.ReplaceChild(System.Text.Xml.Nodes.XmlNode! oldChild, System.Text.Xml.Nodes.XmlNode! newChild) -> void
 System.Text.Xml.Nodes.XmlElementNode.SetAttribute(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> void
+System.Text.Xml.Nodes.XmlElementNode.ToXmlString(System.Text.Xml.XmlSerializerOptions? options = null) -> string!
+System.Text.Xml.Nodes.XmlElementNode.TryGetAttribute(string! localName, out string? value, string! namespaceUri = "") -> bool
 System.Text.Xml.Nodes.XmlElementNode.XmlElementNode(string! localName, string! namespaceUri = "", string! prefix = "") -> void
 System.Text.Xml.Nodes.XmlElementNodeConverter
 System.Text.Xml.Nodes.XmlElementNodeConverter.XmlElementNodeConverter() -> void
 System.Text.Xml.Nodes.XmlNode
+System.Text.Xml.Nodes.XmlProcessingInstructionNode
+System.Text.Xml.Nodes.XmlProcessingInstructionNode.Data.get -> string!
+System.Text.Xml.Nodes.XmlProcessingInstructionNode.Target.get -> string!
+System.Text.Xml.Nodes.XmlProcessingInstructionNode.XmlProcessingInstructionNode(string! target, string! data = "") -> void
 System.Text.Xml.Nodes.XmlTextNode
 System.Text.Xml.Nodes.XmlTextNode.Value.get -> string!
 System.Text.Xml.Nodes.XmlTextNode.XmlTextNode(string! value) -> void
+static System.Text.Xml.Nodes.XmlElementNode.Parse(System.IO.Stream! utf8Xml, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.Nodes.XmlElementNode.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.Nodes.XmlElementNode.Parse(string! xml, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
 System.Text.Xml.Schema.XmlSchemaProjection
 System.Text.Xml.Serialization.IXmlOnDeserialized
 System.Text.Xml.Serialization.IXmlOnDeserialized.OnDeserialized() -> void
@@ -958,6 +984,7 @@ abstract System.Text.Xml.CoreXmlWriter.WriteString(string? text) -> void
 abstract System.Text.Xml.CoreXmlWriter.WriteSurrogateCharEntity(char lowChar, char highChar) -> void
 abstract System.Text.Xml.CoreXmlWriter.WriteWhitespace(string? ws) -> void
 abstract System.Text.Xml.Nodes.XmlNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+abstract System.Text.Xml.Nodes.XmlNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
 abstract System.Text.Xml.Serialization.XmlConverter.Type.get -> System.Type?
 abstract System.Text.Xml.Serialization.XmlConverter<T>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> T?
 abstract System.Text.Xml.Serialization.XmlConverter<T>.Write(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlSerializerOptions! options) -> void
@@ -978,11 +1005,18 @@ const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectNullableA
 const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectNullableElementHandlers = true -> bool
 const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectTextHandlers = true -> bool
 const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectWideNumericHandlers = true -> bool
-override System.Text.Xml.Nodes.XmlAttributeNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlCDataNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlCDataNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlCommentNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlCommentNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
 override System.Text.Xml.Nodes.XmlElementNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlElementNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
 override System.Text.Xml.Nodes.XmlElementNodeConverter.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> System.Text.Xml.Nodes.XmlElementNode!
 override System.Text.Xml.Nodes.XmlElementNodeConverter.Write(System.Text.Xml.CoreXmlWriter! writer, System.Text.Xml.Nodes.XmlElementNode! value, System.Text.Xml.XmlSerializerOptions! options) -> void
+override System.Text.Xml.Nodes.XmlProcessingInstructionNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlProcessingInstructionNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
 override System.Text.Xml.Nodes.XmlTextNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+override System.Text.Xml.Nodes.XmlTextNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
 override System.Text.Xml.Serialization.XmlUnionAttributeInfo.Equals(object? obj) -> bool
 override System.Text.Xml.Serialization.XmlUnionAttributeInfo.GetHashCode() -> int
 override System.Text.Xml.Serialization.XmlUnionElementInfo.Equals(object? obj) -> bool

@@ -1439,9 +1439,19 @@ public sealed class XmlDocument : IDisposable
                     _ = builder.End();
                     break;
                 case XmlTokenType.Text:
-                case XmlTokenType.CData:
                 case XmlTokenType.Whitespace:
                     builder.Text(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                    break;
+                case XmlTokenType.CData:
+                    builder.CData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                    break;
+                case XmlTokenType.Comment:
+                    builder.Comment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                    break;
+                case XmlTokenType.ProcessingInstruction:
+                    builder.ProcessingInstruction(
+                        GetCachedName(data, token.Offset, token.NameLength),
+                        DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
                     break;
             }
         }
@@ -1465,11 +1475,10 @@ public sealed class XmlDocument : IDisposable
                 if ((seen ??= new(StringComparer.Ordinal)).Add(declPrefix) && ancestor != index)
                 {
                     string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
-                    builder.Declaration(declPrefix, declVal);
+                    if (declPrefix.Length != 0 || declVal.Length != 0)
+                        builder.Declaration(declPrefix, declVal);
                 }
             }
         }
-        if (seen?.Contains(string.Empty) != true)
-            builder.Declaration(string.Empty, string.Empty);
     }
 }

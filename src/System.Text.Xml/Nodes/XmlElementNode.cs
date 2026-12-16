@@ -1,134 +1,958 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Serialization;
 
 namespace System.Text.Xml.Nodes;
 
 /// <summary>An owned XML element with editable attributes and ordered mixed content.</summary>
 /// <remarks>
-/// Declare a property of this type with the element's mapped name and namespace.
-/// The snapshot retains strings independently of the reader. Text and CDATA share
-/// the same representation. Comments and processing instructions are omitted.
+/// Declare a property of this type with the element's mapped name and namespace, or parse
+/// standalone XML with <see cref="Parse(ReadOnlySpan{byte}, XmlSerializerOptions?)"/>.
+/// The subtree owns its strings independently of the reader and preserves elements, attributes,
+/// text, CDATA sections, comments, processing instructions, and effective namespace bindings.
 /// </remarks>
 [XmlConverter(typeof(XmlElementNodeConverter))]
 public sealed partial class XmlElementNode : XmlNode
 {
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
-    private enum Kind : byte { Start, Attribute, Text, End }
-    private readonly record struct Part(Kind Kind, string Prefix, string Name, string Namespace, string Value);
 
-    // Grow without copying earlier events or creating a document-sized array.
-    // Keep small snapshots small. The largest event block is about 5 KiB on x64.
-    private class Block(int capacity)
+    private readonly string _localName;
+    private readonly string _namespaceUri;
+    private readonly string _prefix;
+    private XmlElementNode? _parent;
+    // Inline single-item optimization: null (0), XmlNode / XmlAttributeNode (1), or List<T> (2+).
+    private object? _children;
+    private object? _attributes;
+    private List<KeyValuePair<string, string>>? _declarations;
+    private ChildNodeList? _childView;
+    private AttributeNodeList? _attributeView;
+    // Cached subtree height (>= 1), or 0 when invalidated by a child mutation.
+    private int _maxRelativeDepth;
+
+    private XmlElementNode(string localName, string namespaceUri, string prefix, XmlElementNode? parent)
     {
-        internal readonly Part[] Parts = new Part[capacity];
-        internal int Count;
-        internal Block? Next;
+        _localName = localName;
+        _namespaceUri = namespaceUri;
+        _prefix = prefix;
+        _parent = parent;
+        _maxRelativeDepth = 1;
     }
 
-    private Block _first;
-    private int _depth;
+    /// <summary>The local name of the element.</summary>
+    public string LocalName => _localName;
 
-    private XmlElementNode() => _first = new Block(4);
+    /// <summary>The namespace URI of the element, or the empty string.</summary>
+    public string NamespaceUri => _namespaceUri;
 
-    /// <summary>The local name of the captured element.</summary>
-    public string LocalName => _first.Parts[0].Name;
+    /// <summary>The namespace prefix, or the empty string for an unprefixed name.</summary>
+    public string Prefix => _prefix;
 
-    /// <summary>The namespace URI of the captured element.</summary>
-    public string NamespaceUri => _first.Parts[0].Namespace;
+    /// <summary>The containing parent element, or <see langword="null"/> if this element is a standalone root.</summary>
+    public XmlElementNode? Parent => _parent;
 
-    /// <summary>The original prefix, or the empty string for an unprefixed name.</summary>
-    public string Prefix => _first.Parts[0].Prefix;
+    /// <summary>Indicates whether this element has any ordinary (non-declaration) attributes.</summary>
+    public bool HasAttributes => _attributes is not null;
+
+    internal bool HasChildren => _children is not null;
+
+    /// <summary>Parses a standalone UTF-8 XML document into an owned <see cref="XmlElementNode"/>.</summary>
+    public static XmlElementNode Parse(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
+    {
+        options = XmlSerializer.PrepareOptions(options);
+        if (XmlSerializer.IsByteReaderEligible(utf8Xml, options))
+        {
+            byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+            try
+            {
+                utf8Xml.CopyTo(rented);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                return ParseFromReader(byteReader, options);
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented); }
+        }
+        using var stream = new MemoryStream(utf8Xml.ToArray(), writable: false);
+        return ParseFromStream(stream, options);
+    }
+
+    /// <summary>Parses a standalone XML string into an owned <see cref="XmlElementNode"/>.</summary>
+    public static XmlElementNode Parse(string xml, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        options = XmlSerializer.PrepareOptions(options);
+        using var text = new StringReader(xml);
+        using CoreXmlReader reader = options.CreateReader(text);
+        return ParseFromReader(reader, options);
+    }
+
+    /// <summary>Parses a standalone UTF-8/UTF-16 XML stream into an owned <see cref="XmlElementNode"/>; leaves the stream open.</summary>
+    public static XmlElementNode Parse(Stream utf8Xml, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        options = XmlSerializer.PrepareOptions(options);
+        return ParseFromStream(utf8Xml, options);
+    }
+
+    private static XmlElementNode ParseFromStream(Stream stream, XmlSerializerOptions options)
+    {
+        if (Internal.Platform.StreamCompat.IsDirectMemoryReadStream(stream) && !options.AllowDtd)
+        {
+            long startPos = stream.Position;
+            long remaining = stream.Length - startPos;
+            if (remaining > 0 && remaining <= 16 * 1024 * 1024)
+            {
+                int expected = (int)remaining;
+                byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(expected);
+                try
+                {
+                    int total = stream.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
+                    if (XmlSerializer.IsByteReaderEligible(rented.AsSpan(0, total), options))
+                    {
+                        using var byteReader = new Internal.Reader.XmlByteReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
+                        return ParseFromReader(byteReader, options);
+                    }
+                    stream.Position = startPos;
+                }
+                finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented); }
+            }
+        }
+        using CoreXmlReader reader = options.CreateReader(stream);
+        return ParseFromReader(reader, options);
+    }
+
+    private static XmlElementNode ParseFromReader(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        while (reader.Read())
+        {
+            XmlSerializer.ThrowIfReaderFailed(reader);
+            switch (reader.NodeType)
+            {
+                case CoreXmlNodeType.XmlDeclaration:
+                case CoreXmlNodeType.DocumentType:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
+                    continue;
+                case CoreXmlNodeType.Element:
+                {
+                    long? budget = options.MaxCharactersInDocument;
+                    XmlElementNode root = XmlElementNodeConverter.ReadSnapshot(reader, options, ref budget);
+                    // ReadSnapshot already advanced one node past the matching EndElement.
+                    while (!reader.EOF)
+                    {
+                        XmlSerializer.ThrowIfReaderFailed(reader);
+                        switch (reader.NodeType)
+                        {
+                            case CoreXmlNodeType.None:
+                            case CoreXmlNodeType.Whitespace:
+                            case CoreXmlNodeType.Comment:
+                            case CoreXmlNodeType.ProcessingInstruction:
+                                break;
+                            default:
+                                ThrowHelper.ThrowXmlProcessingException("Unexpected content after the root element.");
+                                break;
+                        }
+                        if (!reader.Read()) break;
+                    }
+                    XmlSerializer.ThrowIfReaderFailed(reader);
+                    return root;
+                }
+                default:
+                    ThrowHelper.ThrowXmlProcessingException("Expected an XML root element.");
+                    break;
+            }
+        }
+        XmlSerializer.ThrowIfReaderFailed(reader);
+        ThrowHelper.ThrowXmlProcessingException("Expected an XML root element.");
+        return null!;
+    }
+
+    /// <summary>Serializes this element subtree to an XML string using the specified options.</summary>
+    public string ToXmlString(XmlSerializerOptions? options = null)
+    {
+        options = XmlSerializer.PrepareOptions(options);
+        int limit = options.MaxDepth;
+        if (GetSubtreeDepth(limit) > limit)
+            ThrowHelper.ThrowXmlProcessingException("The element subtree exceeds the XML depth limit.");
+        var sb = new StringBuilder();
+        using var text = new StringWriter(sb, CultureInfo.InvariantCulture);
+        using (CoreXmlWriter writer = options.CreateCandidateWriter(text))
+        {
+            WriteTo(writer);
+            writer.Flush();
+        }
+        return sb.ToString();
+    }
 
     /// <summary>Writes the entire subtree through normal escaped XML writer operations.</summary>
     public override void WriteTo(CoreXmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        writer.WriteStartElement(Prefix, LocalName, NamespaceUri);
+        writer.WriteStartElement(_prefix, _localName, _namespaceUri);
         WriteContent(writer);
         writer.WriteEndElement();
     }
 
+    /// <summary>
+    /// Writes the entire subtree to a <see cref="Utf8XmlWriter"/>.
+    /// Enable namespace and lexical modes on the writer as required by the subtree content.
+    /// </summary>
+    public override void WriteTo(Utf8XmlWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        var stack = new Stack<Utf8WriteFrame>();
+        string rootDefaultNs = ResolveEffectiveDefaultNamespace();
+        writer.StartElement(FormatQName(_prefix, _localName));
+        // Read InheritsDefaultNamespace after StartElement so any pending xmlns on an open enclosing start tag is committed.
+        bool outerHasDefaultNs = writer.InheritsDefaultNamespace;
+        WriteUtf8RootDeclarations(writer, rootDefaultNs, outerHasDefaultNs);
+        WriteUtf8Attributes(writer, this);
+        stack.Push(new Utf8WriteFrame(this, 0, rootDefaultNs));
+
+        while (stack.Count > 0)
+        {
+            Utf8WriteFrame frame = stack.Pop();
+            XmlElementNode node = frame.Node;
+            int childCount = node.ChildCount;
+            if (frame.NextChild >= childCount)
+            {
+                writer.EndElement();
+                continue;
+            }
+
+            XmlNode child = node.GetChildAt(frame.NextChild);
+            stack.Push(new Utf8WriteFrame(node, frame.NextChild + 1, frame.DefaultNs));
+
+            switch (child)
+            {
+                case XmlElementNode childElem:
+                    writer.StartElement(FormatQName(childElem._prefix, childElem._localName));
+                    string childDefaultNs = WriteUtf8ChildDeclarations(writer, childElem, frame.DefaultNs);
+                    WriteUtf8Attributes(writer, childElem);
+                    stack.Push(new Utf8WriteFrame(childElem, 0, childDefaultNs));
+                    break;
+                case XmlTextNode text:
+                    writer.Text(text.Value);
+                    break;
+                case XmlCDataNode cdata:
+                    writer.CData(cdata.Value);
+                    break;
+                case XmlCommentNode comment:
+                    writer.Comment(comment.Value);
+                    break;
+                case XmlProcessingInstructionNode pi:
+                    writer.ProcessingInstruction(pi.Target, pi.Data);
+                    break;
+            }
+        }
+    }
+
+    private readonly struct Utf8WriteFrame(XmlElementNode node, int nextChild, string defaultNs)
+    {
+        internal readonly XmlElementNode Node = node;
+        internal readonly int NextChild = nextChild;
+        internal readonly string DefaultNs = defaultNs;
+    }
+
+    private static string FormatQName(string prefix, string localName) =>
+        prefix.Length == 0 ? localName : string.Concat(prefix, ":", localName);
+
+    private void WriteUtf8RootDeclarations(Utf8XmlWriter writer, string effectiveDefaultNs, bool outerHasDefaultNs)
+    {
+        if (effectiveDefaultNs.Length != 0)
+            writer.Attribute("xmlns", effectiveDefaultNs);
+        else if (outerHasDefaultNs)
+            writer.Attribute("xmlns", string.Empty);
+
+        HashSet<string>? emitted = null;
+        string? firstPrefix = null;
+
+        void EmitPrefixed(string prefix, string uri)
+        {
+            if (prefix.Length == 0 || string.Equals(prefix, "xml", StringComparison.Ordinal)) return;
+            if (firstPrefix is null)
+            {
+                firstPrefix = prefix;
+            }
+            else if (emitted is null)
+            {
+                if (string.Equals(firstPrefix, prefix, StringComparison.Ordinal)) return;
+                emitted = new HashSet<string>(StringComparer.Ordinal) { firstPrefix, prefix };
+            }
+            else if (!emitted.Add(prefix))
+            {
+                return;
+            }
+            writer.Attribute(string.Concat("xmlns:", prefix), uri);
+        }
+
+        if (_declarations is { } ownDecls)
+        {
+            for (int i = 0; i < ownDecls.Count; i++)
+                EmitPrefixed(ownDecls[i].Key, ownDecls[i].Value);
+        }
+        if (_prefix.Length != 0)
+            EmitPrefixed(_prefix, _namespaceUri);
+        // Emit own prefixed attribute bindings before walking ancestors so shadowed ancestor bindings never override them.
+        switch (_attributes)
+        {
+            case XmlAttributeNode singleAttr when singleAttr.Prefix.Length != 0:
+                EmitPrefixed(singleAttr.Prefix, singleAttr.NamespaceUri);
+                break;
+            case List<XmlAttributeNode> attrList:
+                for (int i = 0; i < attrList.Count; i++)
+                {
+                    XmlAttributeNode attr = attrList[i];
+                    if (attr.Prefix.Length != 0)
+                        EmitPrefixed(attr.Prefix, attr.NamespaceUri);
+                }
+                break;
+        }
+        for (XmlElementNode? ancestor = _parent; ancestor is not null; ancestor = ancestor._parent)
+        {
+            if (ancestor._declarations is { } ancDecls)
+            {
+                for (int i = 0; i < ancDecls.Count; i++)
+                    EmitPrefixed(ancDecls[i].Key, ancDecls[i].Value);
+            }
+            if (ancestor._prefix.Length != 0)
+                EmitPrefixed(ancestor._prefix, ancestor._namespaceUri);
+        }
+    }
+
+    private static string WriteUtf8ChildDeclarations(Utf8XmlWriter writer, XmlElementNode child, string parentDefaultNs)
+    {
+        bool explicitDefault = false;
+        string childDefaultNs = parentDefaultNs;
+        HashSet<string>? declaredPrefixes = null;
+        string? firstDeclaredPrefix = null;
+
+        bool TrackPrefix(string prefix)
+        {
+            if (firstDeclaredPrefix is null)
+            {
+                firstDeclaredPrefix = prefix;
+                return true;
+            }
+            if (declaredPrefixes is null)
+            {
+                if (string.Equals(firstDeclaredPrefix, prefix, StringComparison.Ordinal)) return false;
+                declaredPrefixes = new HashSet<string>(StringComparer.Ordinal) { firstDeclaredPrefix, prefix };
+                return true;
+            }
+            return declaredPrefixes.Add(prefix);
+        }
+
+        if (child._declarations is { } decls)
+        {
+            for (int i = 0; i < decls.Count; i++)
+            {
+                string p = decls[i].Key;
+                string u = decls[i].Value;
+                if (p.Length == 0)
+                {
+                    explicitDefault = true;
+                    childDefaultNs = u;
+                    if (!string.Equals(u, parentDefaultNs, StringComparison.Ordinal))
+                        writer.Attribute("xmlns", u);
+                }
+                else if (TrackPrefix(p))
+                {
+                    writer.Attribute(string.Concat("xmlns:", p), u);
+                }
+            }
+        }
+
+        if (!explicitDefault && child._prefix.Length == 0)
+        {
+            childDefaultNs = child._namespaceUri;
+            if (!string.Equals(childDefaultNs, parentDefaultNs, StringComparison.Ordinal))
+                writer.Attribute("xmlns", childDefaultNs);
+        }
+        else if (child._prefix.Length != 0 && !string.Equals(child._prefix, "xml", StringComparison.Ordinal) &&
+            TrackPrefix(child._prefix))
+        {
+            if (!TryLookupPrefixInAncestors(child._parent, child._prefix, out string? existingUri) ||
+                !string.Equals(existingUri, child._namespaceUri, StringComparison.Ordinal))
+            {
+                writer.Attribute(string.Concat("xmlns:", child._prefix), child._namespaceUri);
+            }
+        }
+
+        // Also ensure prefixed attributes whose binding was shadowed by an ancestor re-declare their actual URI.
+        switch (child._attributes)
+        {
+            case XmlAttributeNode singleAttr when singleAttr.Prefix.Length != 0 &&
+                !string.Equals(singleAttr.Prefix, "xml", StringComparison.Ordinal) &&
+                TrackPrefix(singleAttr.Prefix):
+                if (!TryLookupPrefixInAncestors(child._parent, singleAttr.Prefix, out string? singleUri) ||
+                    !string.Equals(singleUri, singleAttr.NamespaceUri, StringComparison.Ordinal))
+                    writer.Attribute(string.Concat("xmlns:", singleAttr.Prefix), singleAttr.NamespaceUri);
+                break;
+            case List<XmlAttributeNode> attrList:
+                for (int i = 0; i < attrList.Count; i++)
+                {
+                    XmlAttributeNode attr = attrList[i];
+                    if (attr.Prefix.Length != 0 && !string.Equals(attr.Prefix, "xml", StringComparison.Ordinal) &&
+                        TrackPrefix(attr.Prefix))
+                    {
+                        if (!TryLookupPrefixInAncestors(child._parent, attr.Prefix, out string? existingAttrUri) ||
+                            !string.Equals(existingAttrUri, attr.NamespaceUri, StringComparison.Ordinal))
+                            writer.Attribute(string.Concat("xmlns:", attr.Prefix), attr.NamespaceUri);
+                    }
+                }
+                break;
+        }
+
+        return childDefaultNs;
+    }
+
+    private static void WriteUtf8Attributes(Utf8XmlWriter writer, XmlElementNode node)
+    {
+        switch (node._attributes)
+        {
+            case null:
+                return;
+            case XmlAttributeNode single:
+                writer.Attribute(FormatQName(single.Prefix, single.LocalName), single.Value);
+                return;
+            case List<XmlAttributeNode> list:
+                for (int i = 0; i < list.Count; i++)
+                {
+                    XmlAttributeNode attr = list[i];
+                    writer.Attribute(FormatQName(attr.Prefix, attr.LocalName), attr.Value);
+                }
+                return;
+        }
+    }
+
     internal XmlElementNode WriteStart(CoreXmlWriter writer, string name, string ns, int depth, XmlSerializerOptions options)
     {
-        if (!string.Equals(LocalName, name, options.PropertyNameCaseInsensitive
+        if (!string.Equals(_localName, name, options.PropertyNameCaseInsensitive
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
-            !string.Equals(NamespaceUri, ns, StringComparison.Ordinal))
+            !string.Equals(_namespaceUri, ns, StringComparison.Ordinal))
             ThrowHelper.ThrowXmlProcessingException("The captured element does not match the mapped XML member.");
-        // Pass this exact checked snapshot on to the converter/chunker. An
-        // attached subtree may inherit new declarations on the next write.
-        XmlElementNode snapshot = Snapshot(options.MaxDepth - depth);
-        if (snapshot._depth > options.MaxDepth - depth)
+        int remainingDepth = options.MaxDepth - depth;
+        if (GetSubtreeDepth(remainingDepth) > remainingDepth)
             ThrowHelper.ThrowXmlProcessingException("The captured element exceeds the XML depth limit.");
-        writer.WriteStartElement(Prefix, LocalName, NamespaceUri);
-        return snapshot;
+        writer.WriteStartElement(_prefix, _localName, _namespaceUri);
+        return this;
+    }
+
+    [InlineArray(8)]
+    private struct InlineWalkFrames
+    {
+        private WalkFrame _e0;
+    }
+
+    private struct WalkFrame(XmlElementNode node, int nextChild)
+    {
+        internal XmlElementNode Node = node;
+        internal int NextChild = nextChild;
     }
 
     internal void WriteContent(CoreXmlWriter writer)
     {
-        var cursor = new ContentCursor(this);
-        while (cursor.WriteNext(writer, out string? text))
-            if (text is not null) writer.WriteString(text);
+        if (writer is Internal.Writer.CoreUtf8XmlWriter coreWriter &&
+            coreWriter.TryWriteSimpleElementNodeContent(this))
+            return;
+
+        WriteRootDeclarationsCore(writer);
+        WriteAttributesCore(writer, this);
+        if (_children is null) return;
+
+        // Zero-allocation iterative walk for trees up to depth 8; seamlessly spills to heap for deeper trees.
+        InlineWalkFrames inlineBuf = default;
+        Span<WalkFrame> inlineSpan = inlineBuf;
+        WalkFrame[]? heapStack = null;
+        int top = 0;
+        inlineSpan[0] = new WalkFrame(this, 0);
+
+        while (top >= 0)
+        {
+            ref WalkFrame frame = ref (heapStack is not null ? ref heapStack[top] : ref inlineSpan[top]);
+            XmlElementNode node = frame.Node;
+            int count = node.ChildCount;
+            if (frame.NextChild >= count)
+            {
+                if (top > 0) writer.WriteEndElement();
+                top--;
+                continue;
+            }
+
+            XmlNode child = node.GetChildAt(frame.NextChild++);
+            switch (child)
+            {
+                case XmlElementNode childElem:
+                    writer.WriteStartElement(childElem._prefix, childElem._localName, childElem._namespaceUri);
+                    WriteChildDeclarationsCore(writer, childElem);
+                    WriteAttributesCore(writer, childElem);
+                    if (childElem._children is null)
+                    {
+                        writer.WriteEndElement();
+                    }
+                    else
+                    {
+                        top++;
+                        if (heapStack is null)
+                        {
+                            if (top < 8)
+                            {
+                                inlineSpan[top] = new WalkFrame(childElem, 0);
+                            }
+                            else
+                            {
+                                heapStack = new WalkFrame[16];
+                                inlineSpan.CopyTo(heapStack);
+                                heapStack[top] = new WalkFrame(childElem, 0);
+                            }
+                        }
+                        else
+                        {
+                            if (top == heapStack.Length)
+                                Array.Resize(ref heapStack, heapStack.Length * 2);
+                            heapStack[top] = new WalkFrame(childElem, 0);
+                        }
+                    }
+                    break;
+                case XmlTextNode text:
+                    writer.WriteString(text.Value);
+                    break;
+                case XmlCDataNode cdata:
+                    writer.WriteCData(cdata.Value);
+                    break;
+                case XmlCommentNode comment:
+                    writer.WriteComment(comment.Value);
+                    break;
+                case XmlProcessingInstructionNode pi:
+                    writer.WriteProcessingInstruction(pi.Target, pi.Data);
+                    break;
+            }
+        }
     }
 
-    // The surrounding serializer owns the root start and end. Give streaming
-    // writers the text separately so large values can use the normal chunker.
-    internal struct ContentCursor(XmlElementNode element)
+    private void WriteRootDeclarationsCore(CoreXmlWriter writer)
     {
-        private Block _block = element.Snapshot(int.MaxValue)._first;
-        private int _index = 1;
+        bool hasDefaultDecl = false;
+        HashSet<string>? seen = null;
+        string? firstPrefix = null;
+
+        bool RecordPrefix(string prefix)
+        {
+            if (prefix.Length == 0)
+            {
+                if (hasDefaultDecl) return false;
+                hasDefaultDecl = true;
+                return true;
+            }
+            if (firstPrefix is null)
+            {
+                firstPrefix = prefix;
+                return true;
+            }
+            if (seen is null)
+            {
+                if (string.Equals(firstPrefix, prefix, StringComparison.Ordinal)) return false;
+                seen = new HashSet<string>(StringComparer.Ordinal) { firstPrefix, prefix };
+                return true;
+            }
+            return seen.Add(prefix);
+        }
+
+        if (_prefix.Length == 0)
+        {
+            // WriteStartElement("", _localName, _namespaceUri) already established the default namespace on this element.
+            hasDefaultDecl = true;
+        }
+
+        if (_declarations is { } ownDecls)
+        {
+            for (int i = 0; i < ownDecls.Count; i++)
+            {
+                string p = ownDecls[i].Key;
+                string u = ownDecls[i].Value;
+                if (!RecordPrefix(p)) continue;
+                EmitDeclarationCore(writer, this, p, u);
+            }
+        }
+
+        if (_parent is not null)
+        {
+            // Attached subtree written standalone: preserve own element and attribute prefix bindings
+            // before walking ancestors so shadowed ancestor bindings cannot overwrite them.
+            if (_prefix.Length != 0)
+                RecordPrefix(_prefix);
+            switch (_attributes)
+            {
+                case XmlAttributeNode singleAttr when singleAttr.Prefix.Length != 0:
+                    if (RecordPrefix(singleAttr.Prefix))
+                        EmitDeclarationCore(writer, this, singleAttr.Prefix, singleAttr.NamespaceUri);
+                    break;
+                case List<XmlAttributeNode> attrList:
+                    for (int i = 0; i < attrList.Count; i++)
+                    {
+                        XmlAttributeNode attr = attrList[i];
+                        if (attr.Prefix.Length != 0 && RecordPrefix(attr.Prefix))
+                            EmitDeclarationCore(writer, this, attr.Prefix, attr.NamespaceUri);
+                    }
+                    break;
+            }
+            for (XmlElementNode? ancestor = _parent; ancestor is not null; ancestor = ancestor._parent)
+            {
+                if (ancestor._declarations is { } ancDecls)
+                {
+                    for (int i = 0; i < ancDecls.Count; i++)
+                    {
+                        string p = ancDecls[i].Key;
+                        string u = ancDecls[i].Value;
+                        if (!RecordPrefix(p)) continue;
+                        EmitDeclarationCore(writer, this, p, u);
+                    }
+                }
+                if (ancestor._prefix.Length == 0)
+                {
+                    if (RecordPrefix(string.Empty))
+                        EmitDeclarationCore(writer, this, string.Empty, ancestor._namespaceUri);
+                }
+                else
+                {
+                    if (RecordPrefix(ancestor._prefix))
+                        EmitDeclarationCore(writer, this, ancestor._prefix, ancestor._namespaceUri);
+                }
+            }
+        }
+
+        // If this root is prefixed and has no default namespace in its effective scope,
+        // reset any inherited non-empty default namespace from the outer writer.
+        if (!hasDefaultDecl && writer.LookupPrefix(string.Empty) is null)
+            writer.WriteAttributeString(string.Empty, "xmlns", Xmlns, string.Empty);
+    }
+
+    private static void WriteChildDeclarationsCore(CoreXmlWriter writer, XmlElementNode child)
+    {
+        if (child._declarations is not { } decls) return;
+        for (int i = 0; i < decls.Count; i++)
+            EmitDeclarationCore(writer, child, decls[i].Key, decls[i].Value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EmitDeclarationCore(CoreXmlWriter writer, XmlElementNode elem, string prefix, string uri)
+    {
+        if (prefix.Length == 0)
+        {
+            if (elem._prefix.Length == 0 && string.Equals(uri, elem._namespaceUri, StringComparison.Ordinal))
+                return; // Already established by WriteStartElement.
+            if (uri.Length == 0 && writer.LookupPrefix(string.Empty) is not null)
+                return; // Default namespace is already empty; avoid redundant xmlns="".
+            writer.WriteAttributeString(string.Empty, "xmlns", Xmlns, uri);
+            return;
+        }
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return;
+        if (string.Equals(prefix, elem._prefix, StringComparison.Ordinal) &&
+            string.Equals(uri, elem._namespaceUri, StringComparison.Ordinal))
+            return; // Already established by WriteStartElement.
+        writer.WriteAttributeString("xmlns", prefix, Xmlns, uri);
+    }
+
+    internal void WriteSimpleUnqualifiedAttributes(CoreXmlWriter writer) => WriteAttributesCore(writer, this);
+
+    internal bool TrySerializeSimpleNoNamespaceContent(int remainingDepth, int maxNameLength, int maxAttributes,
+        long remainingBytes, bool spaceBeforeEmptyClose, ref Internal.FastUtf8Buffer sb)
+    {
+        if (_parent is not null || _declarations is not null || _prefix.Length != 0 || _namespaceUri.Length != 0)
+            return false;
+        if (!AreAttributesSimpleUnqualified(this, maxNameLength, maxAttributes))
+            return false;
+        if (_children is null) return true;
+
+        ReadOnlySpan<byte> emptyClose = spaceBeforeEmptyClose ? " />"u8 : "/>"u8;
+        InlineWalkFrames inlineBuf = default;
+        Span<WalkFrame> inlineSpan = inlineBuf;
+        WalkFrame[]? heapStack = null;
+        int top = 0;
+        inlineSpan[0] = new WalkFrame(this, 0);
+
+        while (top >= 0)
+        {
+            if (sb.Length > remainingBytes) return false;
+            ref WalkFrame frame = ref (heapStack is not null ? ref heapStack[top] : ref inlineSpan[top]);
+            XmlElementNode node = frame.Node;
+            int count = node.ChildCount;
+            if (frame.NextChild >= count)
+            {
+                if (top > 0)
+                {
+                    sb.Write("</"u8);
+                    WriteUtf8Name(ref sb, node._localName);
+                    sb.WriteByte((byte)'>');
+                }
+                top--;
+                continue;
+            }
+
+            XmlNode child = node.GetChildAt(frame.NextChild++);
+            switch (child)
+            {
+                case XmlElementNode childElem:
+                    if (childElem._prefix.Length != 0 || childElem._namespaceUri.Length != 0 || childElem._declarations is not null)
+                        return false;
+                    if (childElem._localName.Length > maxNameLength)
+                        return false;
+                    if (top + 1 > remainingDepth)
+                        return false;
+                    if (!AreAttributesSimpleUnqualified(childElem, maxNameLength, maxAttributes))
+                        return false;
+
+                    sb.WriteByte((byte)'<');
+                    WriteUtf8Name(ref sb, childElem._localName);
+                    WriteSimpleAttributesToBuffer(ref sb, childElem);
+                    if (childElem._children is null)
+                    {
+                        sb.Write(emptyClose);
+                    }
+                    else
+                    {
+                        sb.WriteByte((byte)'>');
+                        top++;
+                        if (heapStack is null)
+                        {
+                            if (top < 8)
+                            {
+                                inlineSpan[top] = new WalkFrame(childElem, 0);
+                            }
+                            else
+                            {
+                                heapStack = new WalkFrame[16];
+                                inlineSpan.CopyTo(heapStack);
+                                heapStack[top] = new WalkFrame(childElem, 0);
+                            }
+                        }
+                        else
+                        {
+                            if (top == heapStack.Length)
+                                Array.Resize(ref heapStack, heapStack.Length * 2);
+                            heapStack[top] = new WalkFrame(childElem, 0);
+                        }
+                    }
+                    break;
+                case XmlTextNode text:
+                    Internal.FastXmlEscape.WriteText(ref sb, text.Value);
+                    break;
+                case XmlCDataNode cdata:
+                    sb.Write("<![CDATA["u8);
+                    WriteUtf8Name(ref sb, cdata.Value);
+                    sb.Write("]]>"u8);
+                    break;
+                case XmlCommentNode comment:
+                    sb.Write("<!--"u8);
+                    WriteUtf8Name(ref sb, comment.Value);
+                    sb.Write("-->"u8);
+                    break;
+                case XmlProcessingInstructionNode pi:
+                    if (pi.Target.Length > maxNameLength) return false;
+                    sb.Write("<?"u8);
+                    WriteUtf8Name(ref sb, pi.Target);
+                    if (pi.Data.Length != 0)
+                    {
+                        sb.WriteByte((byte)' ');
+                        WriteUtf8Name(ref sb, pi.Data);
+                    }
+                    sb.Write("?>"u8);
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool AreAttributesSimpleUnqualified(XmlElementNode node, int maxNameLength, int maxAttributes)
+    {
+        switch (node._attributes)
+        {
+            case null:
+                return true;
+            case XmlAttributeNode single:
+                return maxAttributes >= 1 && single.Prefix.Length == 0 && single.NamespaceUri.Length == 0 && single.LocalName.Length <= maxNameLength;
+            case List<XmlAttributeNode> list:
+                if (list.Count > maxAttributes) return false;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    XmlAttributeNode attr = list[i];
+                    if (attr.Prefix.Length != 0 || attr.NamespaceUri.Length != 0 || attr.LocalName.Length > maxNameLength)
+                        return false;
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteSimpleAttributesToBuffer(ref Internal.FastUtf8Buffer sb, XmlElementNode node)
+    {
+        switch (node._attributes)
+        {
+            case null:
+                return;
+            case XmlAttributeNode single:
+                sb.WriteByte((byte)' ');
+                WriteUtf8Name(ref sb, single.LocalName);
+                sb.Write("=\""u8);
+                Internal.FastXmlEscape.WriteAttribute(ref sb, single.Value);
+                sb.WriteByte((byte)'"');
+                return;
+            case List<XmlAttributeNode> list:
+                for (int i = 0; i < list.Count; i++)
+                {
+                    XmlAttributeNode attr = list[i];
+                    sb.WriteByte((byte)' ');
+                    WriteUtf8Name(ref sb, attr.LocalName);
+                    sb.Write("=\""u8);
+                    Internal.FastXmlEscape.WriteAttribute(ref sb, attr.Value);
+                    sb.WriteByte((byte)'"');
+                }
+                return;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteUtf8Name(ref Internal.FastUtf8Buffer sb, string value)
+    {
+        ReadOnlySpan<char> chars = value.AsSpan();
+        if (chars.Length <= 256)
+        {
+            Span<byte> dst = sb.GetSpan(chars.Length * 3);
+            System.Text.Unicode.Utf8.FromUtf16(chars, dst, out _, out int written, replaceInvalidSequences: false);
+            sb.Advance(written);
+        }
+        else
+        {
+            int byteCount = Encoding.UTF8.GetByteCount(chars);
+            Span<byte> dst = sb.GetSpan(byteCount);
+            sb.Advance(Encoding.UTF8.GetBytes(chars, dst));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteAttributesCore(CoreXmlWriter writer, XmlElementNode node)
+    {
+        switch (node._attributes)
+        {
+            case null:
+                return;
+            case XmlAttributeNode single:
+                writer.WriteAttributeString(single.Prefix, single.LocalName, single.NamespaceUri, single.Value);
+                return;
+            case List<XmlAttributeNode> list:
+                for (int i = 0; i < list.Count; i++)
+                {
+                    XmlAttributeNode attr = list[i];
+                    writer.WriteAttributeString(attr.Prefix, attr.LocalName, attr.NamespaceUri, attr.Value);
+                }
+                return;
+        }
+    }
+
+    // The surrounding streaming serializer owns the root start and end. Walk the live tree
+    // directly with zero second-copy Block allocation, yielding text strings separately so
+    // large values use the streaming chunker.
+    internal struct ContentCursor
+    {
+        private readonly XmlElementNode _root;
+        private WalkFrame[]? _stack;
+        private int _top;
+        private bool _started;
+
+        internal ContentCursor(XmlElementNode element)
+        {
+            _root = element;
+            _stack = null;
+            _top = -1;
+            _started = false;
+        }
 
         internal bool WriteNext(CoreXmlWriter writer, out string? text)
         {
             text = null;
-            if (_index == _block.Count)
+            if (!_started)
             {
-                if (_block.Next is null) return false;
-                _block = _block.Next;
-                _index = 0;
+                _started = true;
+                _root.WriteRootDeclarationsCore(writer);
+                WriteAttributesCore(writer, _root);
+                if (_root._children is not null)
+                {
+                    _stack = new WalkFrame[8];
+                    _stack[0] = new WalkFrame(_root, 0);
+                    _top = 0;
+                }
+                return true;
             }
-            ref readonly Part part = ref _block.Parts[_index++];
-            switch (part.Kind)
+
+            if (_top < 0) return false;
+
+            ref WalkFrame frame = ref _stack![_top];
+            XmlElementNode node = frame.Node;
+            if (frame.NextChild >= node.ChildCount)
             {
-                case Kind.Start:
-                    writer.WriteStartElement(part.Prefix, part.Name, part.Namespace);
+                if (_top > 0) writer.WriteEndElement();
+                _top--;
+                return _top >= 0;
+            }
+
+            XmlNode child = node.GetChildAt(frame.NextChild++);
+            switch (child)
+            {
+                case XmlElementNode childElem:
+                    writer.WriteStartElement(childElem._prefix, childElem._localName, childElem._namespaceUri);
+                    WriteChildDeclarationsCore(writer, childElem);
+                    WriteAttributesCore(writer, childElem);
+                    if (childElem._children is null)
+                    {
+                        writer.WriteEndElement();
+                    }
+                    else
+                    {
+                        _top++;
+                        if (_top == _stack.Length)
+                            Array.Resize(ref _stack, _stack.Length * 2);
+                        _stack[_top] = new WalkFrame(childElem, 0);
+                    }
                     break;
-                case Kind.Attribute:
-                    writer.WriteAttributeString(part.Prefix, part.Name, part.Namespace, part.Value);
+                case XmlTextNode textNode:
+                    text = textNode.Value;
                     break;
-                case Kind.Text:
-                    text = part.Value;
+                case XmlCDataNode cdata:
+                    writer.WriteCData(cdata.Value);
                     break;
-                case Kind.End:
-                    writer.WriteEndElement();
+                case XmlCommentNode comment:
+                    writer.WriteComment(comment.Value);
+                    break;
+                case XmlProcessingInstructionNode pi:
+                    writer.WriteProcessingInstruction(pi.Target, pi.Data);
                     break;
             }
             return true;
         }
     }
 
-    // Store events in one owned sequence. No node holds a reference to a
-    // reader, transport, namespace stack or pooled buffer.
+    // Builds the compact XmlElementNode tree directly in a single pass. No node holds
+    // a reference to a reader, transport, namespace stack, or pooled buffer.
     internal sealed class Builder(int maxDepth, long characterLimit)
     {
-        private readonly XmlElementNode _element = new();
-        private Block? _last;
-        // In a streaming read each active namespace binding owns one UTF-8 array.
-        // Decode it once, even if many descendant names reuse a long URI.
+        private XmlElementNode? _root;
+        private XmlElementNode[] _stack = new XmlElementNode[Math.Min(Math.Max(maxDepth, 4), 16)];
+        private int _depth;
         private Dictionary<byte[], string>? _uris;
         private long _remaining = characterLimit;
-        private int _depth;
 
-        private void Add(Part part)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void Charge(long count)
         {
-            _remaining -= (long)part.Prefix.Length + part.Name.Length + part.Value.Length;
-            if (_remaining < 0) ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the character limit.");
-            Block block = _last ??= _element._first;
-            if (block.Count == block.Parts.Length)
-            {
-                block.Next = new Block(Math.Min(128, block.Count * 2));
-                block = block.Next;
-                _last = block;
-            }
-            block.Parts[block.Count++] = part;
+            _remaining -= count;
+            if (_remaining < 0)
+                ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the character limit.");
         }
 
         internal string DecodeUri(byte[] utf8)
@@ -142,9 +966,19 @@ public sealed partial class XmlElementNode : XmlNode
 
         internal void Start(string prefix, string local, string ns)
         {
-            if (++_depth > maxDepth) ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the depth limit.");
-            _element._depth = Math.Max(_depth, _element._depth);
-            Add(new Part(Kind.Start, prefix, local, ns, ""));
+            if (++_depth > maxDepth)
+                ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the depth limit.");
+            Charge((long)prefix.Length + local.Length);
+            XmlElementNode? parent = _depth > 1 ? _stack[_depth - 2] : null;
+            var node = new XmlElementNode(local, ns, prefix, parent);
+            if (parent is null)
+                _root = node;
+            else
+                parent.AddChildUnchecked(node);
+
+            if (_depth > _stack.Length)
+                Array.Resize(ref _stack, _stack.Length * 2);
+            _stack[_depth - 1] = node;
         }
 
         internal static void ChargeBinding(ref long remaining, int prefixLength, int uriLength)
@@ -161,33 +995,70 @@ public sealed partial class XmlElementNode : XmlNode
             foreach ((string prefix, string uri) in scope)
             {
                 if (prefix is "xml" or "xmlns") continue;
+                if (prefix.Length == 0 && uri.Length == 0) continue;
                 Declaration(prefix, uri);
             }
-            if (!scope.ContainsKey(string.Empty)) Declaration("", "");
         }
 
         internal void Declaration(string prefix, string uri)
         {
-            if (prefix.Length == 0) Attribute("", "xmlns", Xmlns, uri);
-            else Attribute("xmlns", prefix, Xmlns, uri);
+            // Charge identically to an xmlns attribute to keep quota behavior consistent.
+            Charge(5L + prefix.Length + uri.Length);
+            XmlElementNode current = _stack[_depth - 1];
+            current.SetDeclarationInternal(prefix, uri);
         }
 
-        internal void Attribute(string prefix, string local, string ns, string value) =>
-            Add(new Part(Kind.Attribute, prefix, local, ns, value));
+        internal void Attribute(string prefix, string local, string ns, string value)
+        {
+            Charge((long)prefix.Length + local.Length + value.Length);
+            XmlElementNode current = _stack[_depth - 1];
+            if (string.Equals(ns, Xmlns, StringComparison.Ordinal))
+            {
+                string declPrefix = prefix.Length == 0 ? string.Empty : local;
+                current.SetDeclarationInternal(declPrefix, value);
+                return;
+            }
+            current.AddAttributeUnchecked(new XmlAttributeNode(local, value, ns, prefix, trusted: true));
+        }
 
         internal void Text(string value)
         {
-            if (value.Length != 0) Add(new Part(Kind.Text, "", "", "", value));
+            if (value.Length == 0) return;
+            Charge(value.Length);
+            _stack[_depth - 1].AddChildUnchecked(new XmlTextNode(value, trusted: true));
+        }
+
+        internal void CData(string value)
+        {
+            Charge(value.Length);
+            _stack[_depth - 1].AddChildUnchecked(new XmlCDataNode(value, trusted: true));
+        }
+
+        internal void Comment(string value)
+        {
+            Charge(value.Length);
+            _stack[_depth - 1].AddChildUnchecked(new XmlCommentNode(value, trusted: true));
+        }
+
+        internal void ProcessingInstruction(string target, string data)
+        {
+            Charge((long)target.Length + data.Length);
+            _stack[_depth - 1].AddChildUnchecked(new XmlProcessingInstructionNode(target, data, trusted: true));
         }
 
         internal bool End()
         {
-            if (--_depth == 0) return true;
-            Add(new Part(Kind.End, "", "", "", ""));
+            XmlElementNode closing = _stack[--_depth];
+            _stack[_depth] = null!;
+            if (_depth == 0) return true;
+            XmlElementNode parent = _stack[_depth - 1];
+            int candidate = closing._maxRelativeDepth + 1;
+            if (candidate > parent._maxRelativeDepth)
+                parent._maxRelativeDepth = candidate;
             return false;
         }
 
-        internal XmlElementNode Finish() => _element;
+        internal XmlElementNode Finish() => _root!;
     }
 }
 
@@ -221,11 +1092,14 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
                     if (root)
                     {
                         var scope = reader.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml);
-                        foreach ((string prefix, string uri) in scope)
-                            if (prefix is not ("xml" or "xmlns") && uri.Length != 0)
-                                XmlElementNode.Builder.ChargeBinding(ref remaining, prefix.Length, uri.Length);
-                        namespaceBudget = remaining;
-                        builder.RootBindings(scope);
+                        if (scope.Count > 0)
+                        {
+                            foreach ((string prefix, string uri) in scope)
+                                if (prefix is not ("xml" or "xmlns") && uri.Length != 0)
+                                    XmlElementNode.Builder.ChargeBinding(ref remaining, prefix.Length, uri.Length);
+                            namespaceBudget = remaining;
+                            builder.RootBindings(scope);
+                        }
                     }
                     if (reader.MoveToFirstAttribute())
                     {
@@ -242,16 +1116,21 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
                     root = false;
                     break;
                 case CoreXmlNodeType.Text:
-                case CoreXmlNodeType.CDATA:
                 case CoreXmlNodeType.Whitespace:
                 case CoreXmlNodeType.SignificantWhitespace:
                     builder.Text(reader.Value);
                     break;
-                case CoreXmlNodeType.EndElement:
-                    complete = builder.End();
+                case CoreXmlNodeType.CDATA:
+                    builder.CData(reader.Value);
                     break;
                 case CoreXmlNodeType.Comment:
+                    builder.Comment(reader.Value);
+                    break;
                 case CoreXmlNodeType.ProcessingInstruction:
+                    builder.ProcessingInstruction(reader.Name, reader.Value);
+                    break;
+                case CoreXmlNodeType.EndElement:
+                    complete = builder.End();
                     break;
                 default:
                     ThrowHelper.ThrowXmlProcessingException("Unsupported node in captured XML.");
