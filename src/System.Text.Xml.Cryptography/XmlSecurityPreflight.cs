@@ -309,7 +309,7 @@ public static class XmlSecurityPreflight
                             targetId = matchedIdOnThisElement;
                         }
                     }
-                    else if (matchedIdOnThisElement is not null &&
+                    else if ((targetSelector.IdAttributeRule is null || matchedIdOnThisElement is not null) &&
                         string.Equals(elemLocal, targetSelector.ElementName!.Name, StringComparison.Ordinal) &&
                         string.Equals(elemNs, targetSelector.ElementName.Namespace, StringComparison.Ordinal) &&
                         AncestorPathMatches(elementStack, targetSelector.ExpectedAncestorPath))
