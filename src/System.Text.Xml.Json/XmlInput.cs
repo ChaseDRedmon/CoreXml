@@ -8,6 +8,9 @@ internal sealed class QName
     internal QName(ReadOnlySpan<byte> bytes)
     {
         Bytes = bytes.ToArray();
+        int colonByte = bytes.IndexOf((byte)':');
+        PrefixByteLength = colonByte < 0 ? 0 : colonByte;
+        LocalByteOffset = colonByte < 0 ? 0 : colonByte + 1;
         Name = Encoding.UTF8.GetString(bytes);
         int colon = Name.IndexOf(':', StringComparison.Ordinal);
         Local = colon < 0 ? Name : Name[(colon + 1)..];
@@ -15,64 +18,61 @@ internal sealed class QName
     }
 
     internal byte[] Bytes { get; }
+    internal int PrefixByteLength { get; }
+    internal int LocalByteOffset { get; }
+    internal ReadOnlySpan<byte> PrefixUtf8 => Bytes.AsSpan(0, PrefixByteLength);
+    internal ReadOnlySpan<byte> LocalUtf8 => Bytes.AsSpan(LocalByteOffset);
     internal string Name { get; }
     internal string Local { get; }
     internal string Prefix { get; }
-    internal bool Declaration => string.Equals(Prefix, "xmlns", StringComparison.Ordinal) ||
-        string.Equals(Name, "xmlns", StringComparison.Ordinal);
+    internal bool Declaration => Utf8XmlNamespaceResolver.IsNamespaceDeclaration(PrefixUtf8, LocalUtf8, out _);
 }
 
 /// <summary>Resolves each complete tag after collecting declarations in any attribute order.</summary>
-internal sealed class XmlNamespaces
+internal sealed class XmlNamespaces : IDisposable
 {
     internal const string Xml = "http://www.w3.org/XML/1998/namespace";
     internal const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
-    private const string Xmlns = "http://www.w3.org/2000/xmlns/";
 
-    private readonly List<(int Depth, string Prefix, string Uri)> _scope = [];
-    private readonly HashSet<(string Local, string Uri)> _expanded = [];
+    private readonly Utf8XmlNamespaceResolver _resolver = new();
 
-    internal bool Empty => _scope.Count == 0;
+    internal bool Empty => !_resolver.HasBindings;
 
-    internal void Resolve(Tag tag, int depth)
+    internal void Push() => _resolver.PushScope();
+
+    internal void Resolve(Tag tag)
     {
-        foreach (TagAttribute a in tag.Attributes)
+        try
         {
-            if (!a.Name.Declaration) continue;
-            string prefix = a.Name.Prefix.Length == 0 ? "" : a.Name.Local;
-            string uri = Encoding.UTF8.GetString(tag.Value(a));
-            if (string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, Xmlns, StringComparison.Ordinal) ||
-                string.Equals(prefix, "xml", StringComparison.Ordinal) != string.Equals(uri, Xml, StringComparison.Ordinal) ||
-                (prefix.Length != 0 && uri.Length == 0))
-                throw new InvalidDataException("Invalid XML namespace binding.");
-            _scope.Add((depth, prefix, uri));
+            foreach (TagAttribute a in tag.Attributes)
+            {
+                if (!Utf8XmlNamespaceResolver.IsNamespaceDeclaration(a.Name.PrefixUtf8, a.Name.LocalUtf8, out ReadOnlySpan<byte> declaredPrefix))
+                    continue;
+                _resolver.Declare(declaredPrefix, tag.Value(a));
+            }
+
+            ReadOnlySpan<byte> elemNs = _resolver.LookupNamespace(tag.Name.PrefixUtf8, isAttribute: false);
+            tag.Namespace = elemNs.IsEmpty ? "" : Encoding.UTF8.GetString(elemNs);
+
+            _resolver.BeginAttributeCheck();
+            for (int i = 0; i < tag.Attributes.Count; i++)
+            {
+                TagAttribute a = tag.Attributes[i];
+                if (a.Name.Declaration) continue;
+                ReadOnlySpan<byte> attrNs = _resolver.LookupNamespace(a.Name.PrefixUtf8, isAttribute: true);
+                _resolver.AddExpandedAttribute(attrNs, a.Name.LocalUtf8);
+                tag.Attributes[i] = a with { Namespace = attrNs.IsEmpty ? "" : Encoding.UTF8.GetString(attrNs) };
+            }
         }
-        tag.Namespace = Lookup(tag.Name.Prefix);
-        _expanded.Clear();
-        for (int i = 0; i < tag.Attributes.Count; i++)
+        catch (FormatException ex)
         {
-            TagAttribute a = tag.Attributes[i];
-            if (a.Name.Declaration) continue;
-            string ns = a.Name.Prefix.Length == 0 ? "" : Lookup(a.Name.Prefix);
-            if (!_expanded.Add((a.Name.Local, ns)))
-                throw new InvalidDataException("Duplicate expanded attribute name.");
-            tag.Attributes[i] = a with { Namespace = ns };
+            throw new InvalidDataException(ex.Message, ex);
         }
     }
 
-    private string Lookup(string prefix)
-    {
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return Xml;
-        for (int i = _scope.Count - 1; i >= 0; --i)
-            if (string.Equals(prefix, _scope[i].Prefix, StringComparison.Ordinal)) return _scope[i].Uri;
-        return prefix.Length == 0 ? "" : throw new InvalidDataException("Undeclared XML prefix.");
-    }
+    internal void Pop() => _resolver.PopScope();
 
-    internal void Pop(int depth)
-    {
-        while (_scope.Count != 0 && _scope[^1].Depth == depth)
-            _scope.RemoveAt(_scope.Count - 1);
-    }
+    public void Dispose() => _resolver.Dispose();
 }
 
 internal readonly record struct TagAttribute(QName Name, int Start, int Length, string Namespace)
@@ -170,7 +170,7 @@ internal abstract class XmlSource : TranscodeSession
             CheckToken(Math.Max(_textBytes, reader.ValueSpan.Length));
             if (_pending && reader.TokenType != XmlTokenType.Attribute)
             {
-                _namespaces.Resolve(_tag, _depth);
+                _namespaces.Resolve(_tag);
                 Open(_tag);
                 _pending = false;
             }
@@ -197,6 +197,7 @@ internal abstract class XmlSource : TranscodeSession
                         _root = true;
                     }
                     if (++_depth > Options.MaxDepth) throw new InvalidDataException("Too many XML levels.");
+                    _namespaces.Push();
                     _tag.Start(Name(reader.NameSpan));
                     if (this is SchemaInput schema && reader.InElementContent && _namespaces.Empty &&
                         _tag.Name.Prefix.Length == 0)
@@ -219,7 +220,8 @@ internal abstract class XmlSource : TranscodeSession
                     break;
                 case XmlTokenType.EndElement:
                     Close();
-                    _namespaces.Pop(_depth--);
+                    _namespaces.Pop();
+                    _depth--;
                     break;
             }
         }
@@ -230,6 +232,7 @@ internal abstract class XmlSource : TranscodeSession
 
     public override void Dispose()
     {
+        _namespaces.Dispose();
         _tag.Dispose();
         _decoded.Dispose();
     }

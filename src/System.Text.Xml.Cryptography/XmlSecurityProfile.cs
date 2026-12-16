@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 
 namespace System.Text.Xml.Cryptography;
 
@@ -23,6 +24,9 @@ public sealed class XmlIdAttributeRule : IEquatable<XmlIdAttributeRule>
     /// <summary>Gets the exact attribute namespace URI (empty string for unqualified attributes).</summary>
     public string NamespaceUri { get; }
 
+    internal byte[] LocalNameUtf8 { get; }
+    internal byte[] NamespaceUriUtf8 { get; }
+
     /// <summary>Initializes a new exact-match ID attribute rule.</summary>
     public XmlIdAttributeRule(string localName, string namespaceUri = "")
     {
@@ -32,12 +36,18 @@ public sealed class XmlIdAttributeRule : IEquatable<XmlIdAttributeRule>
             throw new ArgumentException("ID attribute local name cannot contain a namespace prefix.", nameof(localName));
         LocalName = localName;
         NamespaceUri = namespaceUri;
+        LocalNameUtf8 = Encoding.UTF8.GetBytes(localName);
+        NamespaceUriUtf8 = namespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(namespaceUri);
     }
 
     /// <summary>Returns <see langword="true"/> when the supplied attribute expanded name matches this rule.</summary>
     public bool Matches(string localName, string namespaceUri) =>
         string.Equals(LocalName, localName, StringComparison.Ordinal) &&
         string.Equals(NamespaceUri, namespaceUri, StringComparison.Ordinal);
+
+    internal bool MatchesUtf8(ReadOnlySpan<byte> localNameUtf8, ReadOnlySpan<byte> namespaceUriUtf8) =>
+        localNameUtf8.SequenceEqual(LocalNameUtf8) &&
+        namespaceUriUtf8.SequenceEqual(NamespaceUriUtf8);
 
     /// <inheritdoc/>
     public bool Equals(XmlIdAttributeRule? other) =>

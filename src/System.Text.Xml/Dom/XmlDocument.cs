@@ -831,6 +831,12 @@ public sealed class XmlDocument : IDisposable
         return _namespaces[rows[index].NamespaceId].AsSpan().SequenceEqual(text);
     }
 
+    internal bool NamespaceUriEqualsUtf8(int index, ReadOnlySpan<byte> utf8Text)
+    {
+        Row[] rows = GetLiveRows(out _);
+        return CharsEqualsUtf8Exact(_namespaces[rows[index].NamespaceId].AsSpan(), utf8Text);
+    }
+
     internal bool HasOrdinaryAttributes(int index)
     {
         Row[] rows = GetLiveRows(out _);
@@ -844,10 +850,60 @@ public sealed class XmlDocument : IDisposable
         return parent >= 0 ? new XmlElementView(this, parent) : null;
     }
 
+    internal int RawStartOffset(int index)
+    {
+        Row[] rows = GetLiveRows(out _);
+        return rows[index].Offset;
+    }
+
     internal int RawLength(int index)
     {
         Row[] rows = GetLiveRows(out _);
         return rows[index].Length;
+    }
+
+    internal int StartTagEndOffset(int index)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        ref readonly Row element = ref rows[index];
+        int elementEnd = element.Offset + element.Length;
+        int endIdx = element.Next;
+
+        int lastAttr = -1;
+        for (int i = index + 1; i < endIdx && rows[i].Kind == XmlTokenType.Attribute; i++)
+            lastAttr = i;
+
+        int scanFrom;
+        if (lastAttr < 0)
+        {
+            scanFrom = element.Offset + 1 + element.NameLength;
+        }
+        else
+        {
+            ref readonly Row attr = ref rows[lastAttr];
+            if (attr.Length > 0)
+            {
+                scanFrom = attr.Aux + attr.Length + 1;
+            }
+            else
+            {
+                // Empty attribute value (a="" or a=''): advance past '=' and the opening+closing quote pair.
+                int pos = attr.Offset + attr.NameLength;
+                while (pos < elementEnd && data[pos] is not ((byte)'"' or (byte)'\''))
+                    pos++;
+                scanFrom = pos + 2;
+            }
+        }
+
+        int gtRel = data.AsSpan(scanFrom, elementEnd - scanFrom).IndexOf((byte)'>');
+        return gtRel >= 0 ? scanFrom + gtRel + 1 : elementEnd;
+    }
+
+    internal ReadOnlySpan<byte> RawSpan(int index)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        ref readonly Row element = ref rows[index];
+        return data.AsSpan(element.Offset, element.Length);
     }
 
     internal int SubtreeEnd(int index)
@@ -941,6 +997,40 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    private static bool CharsEqualsUtf8Exact(ReadOnlySpan<char> chars, ReadOnlySpan<byte> utf8)
+    {
+        if (chars.IsEmpty) return utf8.IsEmpty;
+        if (utf8.IsEmpty) return false;
+
+        if (utf8.Length == chars.Length)
+        {
+            bool allAscii = true;
+            for (int i = 0; i < utf8.Length; i++)
+            {
+                byte b = utf8[i];
+                char c = chars[i];
+                if ((b | c) >= 0x80) { allAscii = false; break; }
+                if (b != c) return false;
+            }
+            if (allAscii) return true;
+        }
+
+        int byteCount = Encoding.UTF8.GetByteCount(chars);
+        if (byteCount != utf8.Length) return false;
+
+        byte[]? rented = null;
+        Span<byte> buf = byteCount <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(chars, buf);
+            return buf[..written].SequenceEqual(utf8);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

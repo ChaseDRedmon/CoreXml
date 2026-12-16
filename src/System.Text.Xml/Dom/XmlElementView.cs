@@ -58,6 +58,9 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
     /// <summary>Compares the element's local name against a character span without allocating.</summary>
     public bool LocalNameEquals(ReadOnlySpan<char> text) => Document.LocalNameEqualsChars(_index, text);
 
+    /// <summary>Compares the element's namespace URI against a UTF-8 byte span without allocating.</summary>
+    public bool NamespaceUriEquals(ReadOnlySpan<byte> utf8Text) => Document.NamespaceUriEqualsUtf8(_index, utf8Text);
+
     /// <summary>Compares the element's namespace URI against a character span without allocating.</summary>
     public bool NamespaceUriEquals(ReadOnlySpan<char> text) => Document.NamespaceUriEqualsChars(_index, text);
 
@@ -106,8 +109,23 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
     /// <summary>Gets decoded descendant text, including retained whitespace and CDATA, in document order.</summary>
     public string GetInnerText() => Document.InnerText(_index);
 
+    /// <summary>Gets the zero-based starting byte offset of this element's raw UTF-8 slice within the owning <see cref="XmlDocument"/>.</summary>
+    public int RawUtf8StartOffset => Document.RawStartOffset(_index);
+
     /// <summary>Gets the byte count of this element's exact input slice, including its markup.</summary>
     public int RawUtf8Length => Document.RawLength(_index);
+
+    /// <summary>
+    /// Gets the zero-based byte offset immediately following the closing <c>&gt;</c> of this element's opening tag
+    /// (or following <c>/&gt;</c> for a self-closing element) within the owning <see cref="XmlDocument"/>.
+    /// </summary>
+    public int StartTagEndOffset => Document.StartTagEndOffset(_index);
+
+    /// <summary>
+    /// Gets a zero-copy read-only span over this element's exact UTF-8 input slice, including its markup.
+    /// The returned span is only valid while the owning <see cref="XmlDocument"/> remains alive and undisposed.
+    /// </summary>
+    public ReadOnlySpan<byte> RawUtf8Span => Document.RawSpan(_index);
 
     /// <summary>
     /// Copies the original UTF-8 slice, including skipped events but not inherited declarations.
@@ -330,6 +348,12 @@ public readonly struct XmlAttributeView : IEquatable<XmlAttributeView>
 
     /// <summary>Compares the attribute's local name against a UTF-8 byte span without allocating.</summary>
     public bool LocalNameEquals(ReadOnlySpan<byte> utf8Text) => Document.LocalNameEqualsUtf8(_index, utf8Text);
+
+    /// <summary>Compares the attribute's namespace URI against a UTF-8 byte span without allocating.</summary>
+    public bool NamespaceUriEquals(ReadOnlySpan<byte> utf8Text) => Document.NamespaceUriEqualsUtf8(_index, utf8Text);
+
+    /// <summary>Compares the attribute's namespace URI against a character span without allocating.</summary>
+    public bool NamespaceUriEquals(ReadOnlySpan<char> text) => Document.NamespaceUriEqualsChars(_index, text);
 
     /// <summary>Compares the attribute's decoded value against a UTF-8 byte span without allocating.</summary>
     public bool ValueEquals(ReadOnlySpan<byte> utf8Text) => Document.AttributeValueEqualsUtf8(_index, utf8Text);

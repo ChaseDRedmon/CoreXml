@@ -1,0 +1,664 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace System.Text.Xml;
+
+/// <summary>
+/// A reusable, UTF-8-native XML Namespaces 1.0 scope and resolver for <see cref="Utf8XmlReader"/> consumers.
+/// Stores active namespace bindings and per-element expanded-attribute scratch in pooled byte buffers with
+/// zero per-tag <see cref="string"/> allocations.
+/// </summary>
+public sealed class Utf8XmlNamespaceResolver : IDisposable
+{
+    private const int InitialByteCapacity = 512;
+    private const int InitialBindingCapacity = 16;
+    private const int InitialAttrCapacity = 16;
+    private const int LinearAttrThreshold = 32;
+
+    private readonly int _maxBindings;
+
+    private byte[]? _byteBuffer;
+    private int _bytesUsed;
+    private Binding[]? _bindings;
+    private int _bindingCount;
+    private int _depth;
+
+    private byte[]? _attrBytes;
+    private int _attrBytesUsed;
+    private ExpandedAttr[]? _attrs;
+    private int _attrCount;
+    private int[]? _attrBuckets;
+    private int _attrBucketCapacity;
+
+    private bool _disposed;
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct Binding(int depth, int byteStart, int prefixLength, int uriLength)
+    {
+        public readonly int Depth = depth;
+        public readonly int ByteStart = byteStart;
+        public readonly int PrefixLength = prefixLength;
+        public readonly int UriLength = uriLength;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct ExpandedAttr(int nsOffset, int nsLength, int localOffset, int localLength, int hash)
+    {
+        public readonly int NsOffset = nsOffset;
+        public readonly int NsLength = nsLength;
+        public readonly int LocalOffset = localOffset;
+        public readonly int LocalLength = localLength;
+        public readonly int Hash = hash;
+    }
+
+    /// <summary>Gets the built-in <c>xml</c> prefix in UTF-8.</summary>
+    public static ReadOnlySpan<byte> XmlPrefixUtf8 => "xml"u8;
+
+    /// <summary>Gets the reserved <c>xmlns</c> prefix in UTF-8.</summary>
+    public static ReadOnlySpan<byte> XmlnsPrefixUtf8 => "xmlns"u8;
+
+    /// <summary>Gets the built-in <c>http://www.w3.org/XML/1998/namespace</c> URI in UTF-8.</summary>
+    public static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
+
+    /// <summary>Gets the reserved <c>http://www.w3.org/2000/xmlns/</c> URI in UTF-8.</summary>
+    public static ReadOnlySpan<byte> XmlnsNamespaceUtf8 => "http://www.w3.org/2000/xmlns/"u8;
+
+    /// <summary>Initializes a new <see cref="Utf8XmlNamespaceResolver"/> with an optional maximum active binding count.</summary>
+    /// <param name="maxBindings">Maximum number of simultaneously in-scope namespace declarations permitted (default unbounded).</param>
+    public Utf8XmlNamespaceResolver(int maxBindings = int.MaxValue)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBindings);
+        _maxBindings = maxBindings;
+    }
+
+    /// <summary>Gets the configured maximum number of simultaneously active namespace bindings.</summary>
+    public int MaxBindings => _maxBindings;
+
+    /// <summary>Gets the current pushed element scope depth (0 when outside any element).</summary>
+    public int CurrentDepth
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _depth;
+        }
+    }
+
+    /// <summary>Gets the number of currently active namespace bindings across all pushed scopes.</summary>
+    public int BindingCount
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _bindingCount;
+        }
+    }
+
+    /// <summary>Gets a value indicating whether any explicit namespace bindings are currently in scope.</summary>
+    public bool HasBindings
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _bindingCount > 0;
+        }
+    }
+
+    /// <summary>
+    /// Determines whether an attribute's UTF-8 prefix and local name represent an XML namespace declaration
+    /// (<c>xmlns</c> or <c>xmlns:prefix</c>), returning the declared prefix (empty for default namespace).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsNamespaceDeclaration(
+        ReadOnlySpan<byte> prefixUtf8,
+        ReadOnlySpan<byte> localNameUtf8,
+        out ReadOnlySpan<byte> declaredPrefixUtf8)
+    {
+        if (prefixUtf8.IsEmpty && localNameUtf8.SequenceEqual(XmlnsPrefixUtf8))
+        {
+            declaredPrefixUtf8 = default;
+            return true;
+        }
+
+        if (prefixUtf8.SequenceEqual(XmlnsPrefixUtf8))
+        {
+            declaredPrefixUtf8 = localNameUtf8;
+            return true;
+        }
+
+        declaredPrefixUtf8 = default;
+        return false;
+    }
+
+    /// <summary>Enters a new element namespace scope.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void PushScope()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _depth = checked(_depth + 1);
+    }
+
+    /// <summary>Exits the current element namespace scope, reclaiming all bindings declared at this depth.</summary>
+    public void PopScope()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_depth == 0)
+            ThrowHelper.ThrowInvalidOperationException("Cannot pop namespace scope when depth is zero.");
+
+        int depth = _depth;
+        int count = _bindingCount;
+        if (count > 0)
+        {
+            Binding[] bindings = _bindings!;
+            int newBytesUsed = _bytesUsed;
+            while (count > 0 && bindings[count - 1].Depth == depth)
+            {
+                count--;
+                newBytesUsed = bindings[count].ByteStart;
+            }
+            _bindingCount = count;
+            _bytesUsed = newBytesUsed;
+        }
+
+        _depth = depth - 1;
+        _attrCount = 0;
+        _attrBytesUsed = 0;
+        _attrBucketCapacity = 0;
+    }
+
+    /// <summary>
+    /// Declares a namespace binding in the current scope, enforcing Namespaces in XML 1.0 reservation
+    /// and undeclaration rules as well as <see cref="MaxBindings"/>.
+    /// </summary>
+    /// <param name="prefixUtf8">Declared prefix in UTF-8, or empty for the default namespace (<c>xmlns="..."</c>).</param>
+    /// <param name="namespaceUriUtf8">Unescaped namespace URI in UTF-8.</param>
+    /// <exception cref="InvalidOperationException">No scope is currently active (<see cref="CurrentDepth"/> is 0).</exception>
+    /// <exception cref="FormatException">The binding violates Namespaces in XML 1.0 rules.</exception>
+    /// <exception cref="XmlProcessingException">Adding the binding would exceed <see cref="MaxBindings"/>.</exception>
+    public void Declare(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_depth == 0)
+            ThrowHelper.ThrowInvalidOperationException("PushScope must be called before declaring a namespace binding.");
+
+        if (!IsValidDeclarationUtf8(prefixUtf8, namespaceUriUtf8))
+            ThrowHelper.ThrowFormatException("Invalid XML namespace binding.");
+
+        if (_bindingCount >= _maxBindings)
+            throw new XmlProcessingException("XML namespace binding quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+
+        int neededBytes = checked(prefixUtf8.Length + namespaceUriUtf8.Length);
+        EnsureByteCapacity(neededBytes);
+        EnsureBindingCapacity(_bindingCount + 1);
+
+        int byteStart = _bytesUsed;
+        if (!prefixUtf8.IsEmpty)
+            prefixUtf8.CopyTo(_byteBuffer.AsSpan(byteStart));
+        if (!namespaceUriUtf8.IsEmpty)
+            namespaceUriUtf8.CopyTo(_byteBuffer.AsSpan(byteStart + prefixUtf8.Length));
+        _bytesUsed = byteStart + neededBytes;
+
+        _bindings![_bindingCount++] = new Binding(_depth, byteStart, prefixUtf8.Length, namespaceUriUtf8.Length);
+    }
+
+    /// <summary>
+    /// If the attribute is a namespace declaration (<c>xmlns</c> or <c>xmlns:*</c>), validates and declares it
+    /// in the current scope and returns <see langword="true"/>; otherwise returns <see langword="false"/>.
+    /// </summary>
+    public bool TryDeclare(
+        ReadOnlySpan<byte> prefixUtf8,
+        ReadOnlySpan<byte> localNameUtf8,
+        ReadOnlySpan<byte> valueUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!IsNamespaceDeclaration(prefixUtf8, localNameUtf8, out ReadOnlySpan<byte> declaredPrefix))
+            return false;
+
+        Declare(declaredPrefix, valueUtf8);
+        return true;
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="prefixUtf8"/> in the current namespace scope without allocating.
+    /// The returned span remains valid until the next <see cref="Declare"/>, <see cref="PopScope"/>,
+    /// <see cref="Reset"/>, or <see cref="Dispose"/> call.
+    /// </summary>
+    public bool TryLookupNamespace(
+        ReadOnlySpan<byte> prefixUtf8,
+        bool isAttribute,
+        out ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (prefixUtf8.IsEmpty)
+        {
+            if (isAttribute)
+            {
+                namespaceUriUtf8 = default;
+                return true;
+            }
+
+            if (_bindingCount > 0)
+            {
+                Binding[] bindings = _bindings!;
+                byte[] buffer = _byteBuffer!;
+                for (int i = _bindingCount - 1; i >= 0; i--)
+                {
+                    ref readonly Binding b = ref bindings[i];
+                    if (b.PrefixLength == 0)
+                    {
+                        namespaceUriUtf8 = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.UriLength);
+                        return true;
+                    }
+                }
+            }
+
+            namespaceUriUtf8 = default;
+            return true;
+        }
+
+        if (prefixUtf8.SequenceEqual(XmlPrefixUtf8))
+        {
+            namespaceUriUtf8 = XmlNamespaceUtf8;
+            return true;
+        }
+
+        if (prefixUtf8.SequenceEqual(XmlnsPrefixUtf8))
+        {
+            namespaceUriUtf8 = default;
+            return false;
+        }
+
+        if (_bindingCount > 0)
+        {
+            Binding[] bindings = _bindings!;
+            byte[] buffer = _byteBuffer!;
+            for (int i = _bindingCount - 1; i >= 0; i--)
+            {
+                ref readonly Binding b = ref bindings[i];
+                if (b.PrefixLength == prefixUtf8.Length &&
+                    buffer.AsSpan(b.ByteStart, b.PrefixLength).SequenceEqual(prefixUtf8))
+                {
+                    namespaceUriUtf8 = buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+                    return true;
+                }
+            }
+        }
+
+        namespaceUriUtf8 = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="prefixUtf8"/> in the current namespace scope, throwing <see cref="FormatException"/>
+    /// if the prefix is undeclared or reserved (<c>xmlns</c>).
+    /// </summary>
+    public ReadOnlySpan<byte> LookupNamespace(ReadOnlySpan<byte> prefixUtf8, bool isAttribute = false)
+    {
+        if (!TryLookupNamespace(prefixUtf8, isAttribute, out ReadOnlySpan<byte> uri))
+            ThrowHelper.ThrowFormatException("Undeclared or reserved XML namespace prefix.");
+        return uri;
+    }
+
+    /// <summary>
+    /// Attempts to find an in-scope, unshadowed prefix bound to <paramref name="namespaceUriUtf8"/>.
+    /// </summary>
+    public bool TryLookupPrefix(ReadOnlySpan<byte> namespaceUriUtf8, out ReadOnlySpan<byte> prefixUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (namespaceUriUtf8.SequenceEqual(XmlNamespaceUtf8))
+        {
+            prefixUtf8 = XmlPrefixUtf8;
+            return true;
+        }
+
+        if (namespaceUriUtf8.IsEmpty)
+        {
+            if (TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> defUri) &&
+                defUri.IsEmpty)
+            {
+                prefixUtf8 = default;
+                return true;
+            }
+            prefixUtf8 = default;
+            return false;
+        }
+
+        if (_bindingCount > 0)
+        {
+            Binding[] bindings = _bindings!;
+            byte[] buffer = _byteBuffer!;
+            for (int i = _bindingCount - 1; i >= 0; i--)
+            {
+                ref readonly Binding b = ref bindings[i];
+                if (b.UriLength != namespaceUriUtf8.Length ||
+                    !buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength).SequenceEqual(namespaceUriUtf8))
+                {
+                    continue;
+                }
+
+                ReadOnlySpan<byte> candidatePrefix = b.PrefixLength == 0
+                    ? default
+                    : buffer.AsSpan(b.ByteStart, b.PrefixLength);
+
+                // Ensure candidatePrefix was not rebound by a more recent inner binding.
+                bool shadowed = false;
+                for (int j = _bindingCount - 1; j > i; j--)
+                {
+                    ref readonly Binding newer = ref bindings[j];
+                    if (newer.PrefixLength == b.PrefixLength &&
+                        (b.PrefixLength == 0 || buffer.AsSpan(newer.ByteStart, newer.PrefixLength).SequenceEqual(candidatePrefix)))
+                    {
+                        shadowed = true;
+                        break;
+                    }
+                }
+
+                if (!shadowed)
+                {
+                    prefixUtf8 = candidatePrefix;
+                    return true;
+                }
+            }
+        }
+
+        prefixUtf8 = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the active binding at <paramref name="index"/> (<c>0 &lt;= index &lt; BindingCount</c>) without allocating.
+    /// </summary>
+    public void GetBinding(int index, out int depth, out ReadOnlySpan<byte> prefixUtf8, out ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if ((uint)index >= (uint)_bindingCount)
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(index));
+
+        ref readonly Binding b = ref _bindings![index];
+        byte[] buffer = _byteBuffer!;
+        depth = b.Depth;
+        prefixUtf8 = b.PrefixLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.PrefixLength);
+        namespaceUriUtf8 = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+    }
+
+    /// <summary>Resets per-element duplicate expanded-attribute tracking before checking attributes on a start tag.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void BeginAttributeCheck()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_attrCount > LinearAttrThreshold && _attrBuckets is not null)
+            Array.Clear(_attrBuckets, 0, _attrBucketCapacity);
+        _attrCount = 0;
+        _attrBytesUsed = 0;
+        _attrBucketCapacity = 0;
+    }
+
+    /// <summary>
+    /// Records an expanded attribute name (<paramref name="namespaceUriUtf8"/>, <paramref name="localNameUtf8"/>)
+    /// for the current start tag. Returns <see langword="false"/> if the expanded name was already added since
+    /// the last <see cref="BeginAttributeCheck"/>.
+    /// </summary>
+    public bool TryAddExpandedAttribute(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var hashBuilder = new HashCode();
+        hashBuilder.AddBytes(namespaceUriUtf8);
+        hashBuilder.Add((byte)0xFF);
+        hashBuilder.AddBytes(localNameUtf8);
+        int hash = hashBuilder.ToHashCode();
+
+        int count = _attrCount;
+        if (count <= LinearAttrThreshold)
+        {
+            if (count > 0)
+            {
+                ExpandedAttr[] attrs = _attrs!;
+                byte[] bytes = _attrBytes!;
+                for (int i = 0; i < count; i++)
+                {
+                    ref readonly ExpandedAttr existing = ref attrs[i];
+                    if (existing.Hash == hash &&
+                        existing.NsLength == namespaceUriUtf8.Length &&
+                        existing.LocalLength == localNameUtf8.Length &&
+                        bytes.AsSpan(existing.NsOffset, existing.NsLength).SequenceEqual(namespaceUriUtf8) &&
+                        bytes.AsSpan(existing.LocalOffset, existing.LocalLength).SequenceEqual(localNameUtf8))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            AppendExpandedAttribute(namespaceUriUtf8, localNameUtf8, hash);
+            if (_attrCount > LinearAttrThreshold)
+                BuildAttributeBuckets(_attrCount);
+            return true;
+        }
+
+        // Open-addressed hash table path for wide tags (> 32 attributes).
+        EnsureAttrBucketCapacity(_attrCount + 1);
+        int[] buckets = _attrBuckets!;
+        int mask = _attrBucketCapacity - 1;
+        int slot = hash & mask;
+        ExpandedAttr[] allAttrs = _attrs!;
+        byte[] allBytes = _attrBytes!;
+        while (true)
+        {
+            int entry = buckets[slot];
+            if (entry == 0)
+            {
+                int newIdx = AppendExpandedAttribute(namespaceUriUtf8, localNameUtf8, hash);
+                buckets[slot] = newIdx + 1;
+                return true;
+            }
+
+            ref readonly ExpandedAttr existing = ref allAttrs[entry - 1];
+            if (existing.Hash == hash &&
+                existing.NsLength == namespaceUriUtf8.Length &&
+                existing.LocalLength == localNameUtf8.Length &&
+                allBytes.AsSpan(existing.NsOffset, existing.NsLength).SequenceEqual(namespaceUriUtf8) &&
+                allBytes.AsSpan(existing.LocalOffset, existing.LocalLength).SequenceEqual(localNameUtf8))
+            {
+                return false;
+            }
+
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    /// <summary>
+    /// Records an expanded attribute name for the current start tag, throwing <see cref="FormatException"/>
+    /// if a duplicate expanded name is detected.
+    /// </summary>
+    public void AddExpandedAttribute(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
+    {
+        if (!TryAddExpandedAttribute(namespaceUriUtf8, localNameUtf8))
+            ThrowHelper.ThrowFormatException("Duplicate expanded attribute name.");
+    }
+
+    /// <summary>
+    /// Clears all active scopes, bindings, and attribute-check state while retaining pooled backing buffers
+    /// for zero-allocation reuse across documents.
+    /// </summary>
+    public void Reset()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_attrCount > LinearAttrThreshold && _attrBuckets is not null)
+            Array.Clear(_attrBuckets, 0, _attrBucketCapacity);
+        _depth = 0;
+        _bindingCount = 0;
+        _bytesUsed = 0;
+        _attrCount = 0;
+        _attrBytesUsed = 0;
+        _attrBucketCapacity = 0;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        if (_byteBuffer is not null)
+        {
+            ArrayPool<byte>.Shared.Return(_byteBuffer, clearArray: true);
+            _byteBuffer = null;
+        }
+        if (_bindings is not null)
+        {
+            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: false);
+            _bindings = null;
+        }
+        if (_attrBytes is not null)
+        {
+            ArrayPool<byte>.Shared.Return(_attrBytes, clearArray: true);
+            _attrBytes = null;
+        }
+        if (_attrs is not null)
+        {
+            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: false);
+            _attrs = null;
+        }
+        if (_attrBuckets is not null)
+        {
+            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: false);
+            _attrBuckets = null;
+        }
+
+        _depth = 0;
+        _bindingCount = 0;
+        _bytesUsed = 0;
+        _attrCount = 0;
+        _attrBytesUsed = 0;
+        _attrBucketCapacity = 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsValidDeclarationUtf8(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<byte> uriUtf8)
+    {
+        if (prefixUtf8.SequenceEqual(XmlnsPrefixUtf8) || uriUtf8.SequenceEqual(XmlnsNamespaceUtf8))
+            return false;
+
+        bool isXmlPrefix = prefixUtf8.SequenceEqual(XmlPrefixUtf8);
+        bool isXmlUri = uriUtf8.SequenceEqual(XmlNamespaceUtf8);
+        if (isXmlPrefix != isXmlUri)
+            return false;
+
+        if (!prefixUtf8.IsEmpty && uriUtf8.IsEmpty)
+            return false;
+
+        return true;
+    }
+
+    private void EnsureByteCapacity(int additionalBytes)
+    {
+        int required = checked(_bytesUsed + additionalBytes);
+        if (_byteBuffer is not null && required <= _byteBuffer.Length)
+            return;
+
+        int nextLen = _byteBuffer is null ? Math.Max(InitialByteCapacity, required) : Math.Max(_byteBuffer.Length * 2, required);
+        byte[] next = ArrayPool<byte>.Shared.Rent(nextLen);
+        if (_byteBuffer is not null)
+        {
+            _byteBuffer.AsSpan(0, _bytesUsed).CopyTo(next);
+            ArrayPool<byte>.Shared.Return(_byteBuffer, clearArray: true);
+        }
+        _byteBuffer = next;
+    }
+
+    private void EnsureBindingCapacity(int required)
+    {
+        if (_bindings is not null && required <= _bindings.Length)
+            return;
+
+        int nextLen = _bindings is null ? Math.Max(InitialBindingCapacity, required) : Math.Max(_bindings.Length * 2, required);
+        Binding[] next = ArrayPool<Binding>.Shared.Rent(nextLen);
+        if (_bindings is not null)
+        {
+            _bindings.AsSpan(0, _bindingCount).CopyTo(next);
+            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: false);
+        }
+        _bindings = next;
+    }
+
+    private int AppendExpandedAttribute(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8, int hash)
+    {
+        int needed = checked(namespaceUriUtf8.Length + localNameUtf8.Length);
+        int reqBytes = checked(_attrBytesUsed + needed);
+        if (_attrBytes is null || reqBytes > _attrBytes.Length)
+        {
+            int nextLen = _attrBytes is null ? Math.Max(InitialByteCapacity, reqBytes) : Math.Max(_attrBytes.Length * 2, reqBytes);
+            byte[] next = ArrayPool<byte>.Shared.Rent(nextLen);
+            if (_attrBytes is not null)
+            {
+                _attrBytes.AsSpan(0, _attrBytesUsed).CopyTo(next);
+                ArrayPool<byte>.Shared.Return(_attrBytes, clearArray: true);
+            }
+            _attrBytes = next;
+        }
+
+        int reqAttrs = _attrCount + 1;
+        if (_attrs is null || reqAttrs > _attrs.Length)
+        {
+            int nextLen = _attrs is null ? Math.Max(InitialAttrCapacity, reqAttrs) : Math.Max(_attrs.Length * 2, reqAttrs);
+            ExpandedAttr[] next = ArrayPool<ExpandedAttr>.Shared.Rent(nextLen);
+            if (_attrs is not null)
+            {
+                _attrs.AsSpan(0, _attrCount).CopyTo(next);
+                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: false);
+            }
+            _attrs = next;
+        }
+
+        int nsOff = _attrBytesUsed;
+        if (!namespaceUriUtf8.IsEmpty)
+            namespaceUriUtf8.CopyTo(_attrBytes.AsSpan(nsOff));
+        int localOff = nsOff + namespaceUriUtf8.Length;
+        if (!localNameUtf8.IsEmpty)
+            localNameUtf8.CopyTo(_attrBytes.AsSpan(localOff));
+        _attrBytesUsed = localOff + localNameUtf8.Length;
+
+        int idx = _attrCount++;
+        _attrs[idx] = new ExpandedAttr(nsOff, namespaceUriUtf8.Length, localOff, localNameUtf8.Length, hash);
+        return idx;
+    }
+
+    private void BuildAttributeBuckets(int minEntries)
+    {
+        long minCapacity = (long)minEntries * 2L;
+        int targetSize = 128;
+        while (targetSize < minCapacity)
+            targetSize = checked(targetSize << 1);
+
+        if (_attrBuckets is null || _attrBuckets.Length < targetSize)
+        {
+            int[] next = ArrayPool<int>.Shared.Rent(targetSize);
+            if (_attrBuckets is not null)
+                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: false);
+            _attrBuckets = next;
+        }
+
+        _attrBucketCapacity = targetSize;
+        Array.Clear(_attrBuckets, 0, targetSize);
+
+        int mask = targetSize - 1;
+        ExpandedAttr[] attrs = _attrs!;
+        for (int i = 0; i < _attrCount; i++)
+        {
+            int slot = attrs[i].Hash & mask;
+            while (_attrBuckets[slot] != 0)
+                slot = (slot + 1) & mask;
+            _attrBuckets[slot] = i + 1;
+        }
+    }
+
+    private void EnsureAttrBucketCapacity(int requiredEntries)
+    {
+        if (_attrBuckets is not null && (long)requiredEntries * 2L <= _attrBucketCapacity)
+            return;
+        BuildAttributeBuckets(requiredEntries);
+    }
+}

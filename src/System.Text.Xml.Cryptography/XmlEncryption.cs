@@ -711,7 +711,7 @@ public static class XmlEncryption
     {
         var reader = CreateReader(utf8, limits);
         var stack = new List<(string Local, string Ns, int StartOffset, string RawName, bool IsTarget)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var localDeclaredPrefixes = new HashSet<string>(StringComparer.Ordinal);
         var missingAncestorNs = new List<(string Prefix, string Uri)>(8);
 
@@ -727,6 +727,7 @@ public static class XmlEncryption
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
+                nsResolver.PushScope();
                 int startOff = checked((int)reader.TokenStartIndex);
                 string rawQName = Encoding.UTF8.GetString(reader.NameSpan);
                 string prefix = reader.GetPrefix();
@@ -743,12 +744,12 @@ public static class XmlEncryption
 
                     if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
                     {
-                        bindings.Add((string.Empty, aVal, depth));
+                        nsResolver.Declare(ReadOnlySpan<byte>.Empty, Encoding.UTF8.GetBytes(aVal));
                         localDeclaredPrefixes.Add(string.Empty);
                     }
                     else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
                     {
-                        bindings.Add((aLocal, aVal, depth));
+                        nsResolver.Declare(Encoding.UTF8.GetBytes(aLocal), Encoding.UTF8.GetBytes(aVal));
                         localDeclaredPrefixes.Add(aLocal);
                     }
                     else
@@ -763,13 +764,13 @@ public static class XmlEncryption
                     for (int i = 0; i < rawAttrs.Count; i++)
                     {
                         (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                        string aNs = ResolveNamespace(aPrefix, bindings, isAttribute: true);
+                        string aNs = ResolveNamespace(nsResolver, aPrefix, isAttribute: true);
                         if (selector.IdAttributeRule.Matches(aLocal, aNs))
                             matchedId = aVal;
                     }
                 }
 
-                string elemNs = ResolveNamespace(prefix, bindings, isAttribute: false);
+                string elemNs = ResolveNamespace(nsResolver, prefix, isAttribute: false);
                 bool isTarget = false;
                 if (!found)
                 {
@@ -792,7 +793,7 @@ public static class XmlEncryption
                     found = true;
                     elemStart = startOff;
                     rawName = rawQName;
-                    CollectMissingAncestorNamespaces(bindings, depth, localDeclaredPrefixes, missingAncestorNs);
+                    CollectMissingAncestorNamespaces(nsResolver, depth, localDeclaredPrefixes, missingAncestorNs);
                 }
 
                 stack.Add((local, elemNs, startOff, rawQName, isTarget));
@@ -811,8 +812,7 @@ public static class XmlEncryption
                     break;
                 }
 
-                while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                    bindings.RemoveAt(bindings.Count - 1);
+                nsResolver.PopScope();
             }
 
             more = reader.Read();
@@ -848,7 +848,7 @@ public static class XmlEncryption
     {
         var reader = CreateReader(utf8, limits);
         var stack = new List<(string Local, string Ns, int StartOffset, bool IsSelectorTarget)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
 
         int encDataStart = -1;
         int encDataEnd = -1;
@@ -894,6 +894,7 @@ public static class XmlEncryption
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
+                nsResolver.PushScope();
                 int startOff = checked((int)reader.TokenStartIndex);
                 string prefix = reader.GetPrefix();
                 string local = reader.GetLocalName();
@@ -910,19 +911,19 @@ public static class XmlEncryption
                     string aVal = reader.GetString();
 
                     if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((string.Empty, aVal, depth));
+                        nsResolver.Declare(ReadOnlySpan<byte>.Empty, Encoding.UTF8.GetBytes(aVal));
                     else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((aLocal, aVal, depth));
+                        nsResolver.Declare(Encoding.UTF8.GetBytes(aLocal), Encoding.UTF8.GetBytes(aVal));
                     else
                         rawAttrs.Add((aLocal, aPrefix, aVal));
                 }
 
-                string elemNs = ResolveNamespace(prefix, bindings, isAttribute: false);
+                string elemNs = ResolveNamespace(nsResolver, prefix, isAttribute: false);
 
                 for (int i = 0; i < rawAttrs.Count; i++)
                 {
                     (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                    string aNs = ResolveNamespace(aPrefix, bindings, isAttribute: true);
+                    string aNs = ResolveNamespace(nsResolver, aPrefix, isAttribute: true);
                     if (selector.IdAttributeRule is not null && selector.IdAttributeRule.Matches(aLocal, aNs))
                         matchedId = aVal;
                     if (aNs.Length == 0)
@@ -961,12 +962,12 @@ public static class XmlEncryption
                         mode = ParseEncryptionMode(typeAttr, profile);
                         if (mode == XmlEncryptionMode.Content && depth == 1)
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_MISMATCH");
-                        SnapshotEffectiveNamespaces(bindings, depth - 1, containerNamespaces);
+                        SnapshotEffectiveNamespaces(nsResolver, depth - 1, containerNamespaces);
                     }
                     else
                     {
                         selectorTargetIsContainer = true;
-                        SnapshotEffectiveNamespaces(bindings, depth, containerNamespaces);
+                        SnapshotEffectiveNamespaces(nsResolver, depth, containerNamespaces);
                     }
                 }
                 else if (insideSelectorTarget && selectorTargetIsContainer && depth == selectorTargetDepth + 1)
@@ -1189,8 +1190,7 @@ public static class XmlEncryption
                     break;
                 }
 
-                while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                    bindings.RemoveAt(bindings.Count - 1);
+                nsResolver.PopScope();
             }
             else if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
             {
@@ -1435,42 +1435,44 @@ public static class XmlEncryption
     }
 
     private static void CollectMissingAncestorNamespaces(
-        List<(string Prefix, string Uri, int Depth)> bindings,
+        Utf8XmlNamespaceResolver nsResolver,
         int targetDepth,
         HashSet<string> localDeclaredPrefixes,
         List<(string Prefix, string Uri)> output)
     {
         output.Clear();
         var seen = new HashSet<string>(localDeclaredPrefixes, StringComparer.Ordinal);
-        for (int i = bindings.Count - 1; i >= 0; i--)
+        for (int i = nsResolver.BindingCount - 1; i >= 0; i--)
         {
-            (string pfx, string uri, int depth) = bindings[i];
+            nsResolver.GetBinding(i, out int depth, out ReadOnlySpan<byte> pfxSpan, out ReadOnlySpan<byte> uriSpan);
             if (depth >= targetDepth)
                 continue;
+            string pfx = pfxSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(pfxSpan);
             if (!seen.Add(pfx))
                 continue;
-            if (pfx.Length == 0 && uri.Length == 0)
+            if (pfx.Length == 0 && uriSpan.IsEmpty)
                 continue;
-            output.Add((pfx, uri));
+            output.Add((pfx, uriSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriSpan)));
         }
         output.Reverse();
     }
 
     private static void SnapshotEffectiveNamespaces(
-        List<(string Prefix, string Uri, int Depth)> bindings,
+        Utf8XmlNamespaceResolver nsResolver,
         int maxDepth,
         List<(string Prefix, string Uri)> output)
     {
         output.Clear();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = bindings.Count - 1; i >= 0; i--)
+        for (int i = nsResolver.BindingCount - 1; i >= 0; i--)
         {
-            (string pfx, string uri, int depth) = bindings[i];
+            nsResolver.GetBinding(i, out int depth, out ReadOnlySpan<byte> pfxSpan, out ReadOnlySpan<byte> uriSpan);
             if (depth > maxDepth)
                 continue;
+            string pfx = pfxSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(pfxSpan);
             if (!seen.Add(pfx))
                 continue;
-            output.Add((pfx, uri));
+            output.Add((pfx, uriSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriSpan)));
         }
         output.Reverse();
     }
@@ -1508,21 +1510,25 @@ public static class XmlEncryption
         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
     }
 
-    private static string ResolveNamespace(string prefix, List<(string Prefix, string Uri, int Depth)> bindings, bool isAttribute)
+    private static string ResolveNamespace(Utf8XmlNamespaceResolver nsResolver, string prefix, bool isAttribute)
     {
         if (prefix.Length == 0 && isAttribute)
             return string.Empty;
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
-            return "http://www.w3.org/XML/1998/namespace";
-        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
-            return XmlnsNamespace;
-
-        for (int i = bindings.Count - 1; i >= 0; i--)
+        Span<byte> stackBuf = stackalloc byte[64];
+        byte[]? rented = null;
+        int byteCount = Encoding.UTF8.GetByteCount(prefix);
+        Span<byte> prefixBytes = byteCount <= stackBuf.Length ? stackBuf[..byteCount] : (rented = ArrayPool<byte>.Shared.Rent(byteCount)).AsSpan(0, byteCount);
+        try
         {
-            if (string.Equals(bindings[i].Prefix, prefix, StringComparison.Ordinal))
-                return bindings[i].Uri;
+            Encoding.UTF8.GetBytes(prefix, prefixBytes);
+            if (nsResolver.TryLookupNamespace(prefixBytes, isAttribute, out ReadOnlySpan<byte> uri))
+                return uri.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uri);
+            return string.Empty;
         }
-        return string.Empty;
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     private static int SaturatingAdd(int a, int b)

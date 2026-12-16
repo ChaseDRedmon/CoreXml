@@ -7,6 +7,8 @@ override System.Text.Xml.Dom.XmlAttributeView.GetHashCode() -> int
 System.Text.Xml.Dom.XmlAttributeView.LocalName.get -> string!
 System.Text.Xml.Dom.XmlAttributeView.LocalNameEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
 System.Text.Xml.Dom.XmlAttributeView.NamespaceUri.get -> string!
+System.Text.Xml.Dom.XmlAttributeView.NamespaceUriEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
+System.Text.Xml.Dom.XmlAttributeView.NamespaceUriEquals(System.ReadOnlySpan<char> text) -> bool
 System.Text.Xml.Dom.XmlAttributeView.Prefix.get -> string!
 System.Text.Xml.Dom.XmlAttributeView.Value.get -> string!
 System.Text.Xml.Dom.XmlAttributeView.ValueEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
@@ -67,10 +69,14 @@ System.Text.Xml.Dom.XmlElementView.LocalName.get -> string!
 System.Text.Xml.Dom.XmlElementView.LocalNameEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
 System.Text.Xml.Dom.XmlElementView.LocalNameEquals(System.ReadOnlySpan<char> text) -> bool
 System.Text.Xml.Dom.XmlElementView.NamespaceUri.get -> string!
+System.Text.Xml.Dom.XmlElementView.NamespaceUriEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
 System.Text.Xml.Dom.XmlElementView.NamespaceUriEquals(System.ReadOnlySpan<char> text) -> bool
 System.Text.Xml.Dom.XmlElementView.Parent.get -> System.Text.Xml.Dom.XmlElementView?
 System.Text.Xml.Dom.XmlElementView.Prefix.get -> string!
 System.Text.Xml.Dom.XmlElementView.RawUtf8Length.get -> int
+System.Text.Xml.Dom.XmlElementView.RawUtf8Span.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Dom.XmlElementView.RawUtf8StartOffset.get -> int
+System.Text.Xml.Dom.XmlElementView.StartTagEndOffset.get -> int
 System.Text.Xml.Dom.XmlElementView.ToElementNode(int maxDepth = 64, long maxCharacters = 16777216) -> System.Text.Xml.Nodes.XmlElementNode!
 System.Text.Xml.Dom.XmlElementView.TryCopyRawUtf8(System.Span<byte> destination, out int bytesWritten) -> bool
 System.Text.Xml.Dom.XmlElementView.TryGetAttribute(string! localName, out string? value, string! namespaceUri = "") -> bool
@@ -572,6 +578,30 @@ System.Text.Xml.Serialization.XmlUnionTypeClassifierFactory.XmlUnionTypeClassifi
 System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute
 System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute.UnmappedMemberHandling.get -> System.Text.Xml.XmlUnmappedMemberHandling
 System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute.XmlUnmappedMemberHandlingAttribute(System.Text.Xml.XmlUnmappedMemberHandling unmappedMemberHandling) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver
+System.Text.Xml.Utf8XmlNamespaceResolver.AddExpandedAttribute(System.ReadOnlySpan<byte> namespaceUriUtf8, System.ReadOnlySpan<byte> localNameUtf8) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.BeginAttributeCheck() -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.BindingCount.get -> int
+System.Text.Xml.Utf8XmlNamespaceResolver.CurrentDepth.get -> int
+System.Text.Xml.Utf8XmlNamespaceResolver.Declare(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> namespaceUriUtf8) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.Dispose() -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.GetBinding(int index, out int depth, out System.ReadOnlySpan<byte> prefixUtf8, out System.ReadOnlySpan<byte> namespaceUriUtf8) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.HasBindings.get -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.LookupNamespace(System.ReadOnlySpan<byte> prefixUtf8, bool isAttribute = false) -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlNamespaceResolver.MaxBindings.get -> int
+System.Text.Xml.Utf8XmlNamespaceResolver.PopScope() -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.PushScope() -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.Reset() -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.TryAddExpandedAttribute(System.ReadOnlySpan<byte> namespaceUriUtf8, System.ReadOnlySpan<byte> localNameUtf8) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.TryDeclare(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> localNameUtf8, System.ReadOnlySpan<byte> valueUtf8) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.TryLookupNamespace(System.ReadOnlySpan<byte> prefixUtf8, bool isAttribute, out System.ReadOnlySpan<byte> namespaceUriUtf8) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.TryLookupPrefix(System.ReadOnlySpan<byte> namespaceUriUtf8, out System.ReadOnlySpan<byte> prefixUtf8) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings = 2147483647) -> void
+static System.Text.Xml.Utf8XmlNamespaceResolver.IsNamespaceDeclaration(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> localNameUtf8, out System.ReadOnlySpan<byte> declaredPrefixUtf8) -> bool
+static System.Text.Xml.Utf8XmlNamespaceResolver.XmlNamespaceUtf8.get -> System.ReadOnlySpan<byte>
+static System.Text.Xml.Utf8XmlNamespaceResolver.XmlPrefixUtf8.get -> System.ReadOnlySpan<byte>
+static System.Text.Xml.Utf8XmlNamespaceResolver.XmlnsNamespaceUtf8.get -> System.ReadOnlySpan<byte>
+static System.Text.Xml.Utf8XmlNamespaceResolver.XmlnsPrefixUtf8.get -> System.ReadOnlySpan<byte>
 System.Text.Xml.Utf8XmlReader
 System.Text.Xml.Utf8XmlReader.BytesConsumed.get -> long
 System.Text.Xml.Utf8XmlReader.CurrentDepth.get -> int

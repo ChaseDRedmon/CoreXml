@@ -1595,7 +1595,7 @@ public static class SoapAttachmentProcessor
         }));
 
         var stack = new List<(string Local, string Ns, int StartOff)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
         var descriptors = new List<AttachmentEncryptionDescriptor>(4);
 
@@ -1631,6 +1631,7 @@ public static class SoapAttachmentProcessor
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
+                    nsResolver.PushScope();
                     if (inSecEncData && textRole != 0)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNEXPECTED_CHILD_IN_LEAF");
 
@@ -1653,21 +1654,17 @@ public static class SoapAttachmentProcessor
 
                         if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
                         {
-                            if (bindings.Count >= limits.MaxNamespaceBindings)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            bindings.Add((string.Empty, av, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, av, limits.MaxNamespaceBindings);
                         }
                         else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
                         {
-                            if (bindings.Count >= limits.MaxNamespaceBindings)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            bindings.Add((al, av, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, al, av, limits.MaxNamespaceBindings);
                         }
                         else
                             rawAttrs.Add((al, ap, av));
                     }
 
-                    string ns = ResolveNs(prefix, bindings, isAttribute: false);
+                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
 
                     if (!inSecEncData && depth == 4 &&
                         stack.Count == 3 &&
@@ -1883,9 +1880,11 @@ public static class SoapAttachmentProcessor
                         secEncDepth = -1;
                     }
 
-                    if (depth > 0) stack.RemoveAt(depth - 1);
-                    while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                        bindings.RemoveAt(bindings.Count - 1);
+                    if (depth > 0)
+                    {
+                        stack.RemoveAt(depth - 1);
+                        nsResolver.PopScope();
+                    }
                 }
 
                 more = reader.Read();
@@ -1924,7 +1923,7 @@ public static class SoapAttachmentProcessor
         }));
 
         var stack = new List<(string Local, string Ns, string? DocId, bool IsXopInclude)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
 
         try
@@ -1938,6 +1937,7 @@ public static class SoapAttachmentProcessor
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_ATT_INVALID_XOP_INCLUDE");
 
                 int depth = stack.Count + 1;
+                nsResolver.PushScope();
                 string prefix = reader.GetPrefix();
                 string local = reader.GetLocalName();
                 rawAttrs.Clear();
@@ -1948,14 +1948,14 @@ public static class SoapAttachmentProcessor
                     string al = reader.GetLocalName();
                     string av = reader.GetString();
                     if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((string.Empty, av, depth));
+                        SecurityFailures.DeclareNamespace(nsResolver, string.Empty, av, limits.MaxNamespaceBindings);
                     else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((al, av, depth));
+                        SecurityFailures.DeclareNamespace(nsResolver, al, av, limits.MaxNamespaceBindings);
                     else
                         rawAttrs.Add((al, ap, av));
                 }
 
-                string ns = ResolveNs(prefix, bindings, isAttribute: false);
+                string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
                 string? curDocId = stack.Count > 0 ? stack[^1].DocId : null;
                 bool isXop = false;
 
@@ -1998,9 +1998,11 @@ public static class SoapAttachmentProcessor
             else if (reader.TokenType == XmlTokenType.EndElement)
             {
                 int depth = stack.Count;
-                if (depth > 0) stack.RemoveAt(depth - 1);
-                while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                    bindings.RemoveAt(bindings.Count - 1);
+                if (depth > 0)
+                {
+                    stack.RemoveAt(depth - 1);
+                    nsResolver.PopScope();
+                }
             }
 
             more = reader.Read();
@@ -2035,7 +2037,7 @@ public static class SoapAttachmentProcessor
         }));
 
         var stack = new List<(string Local, string Ns, int Start, int NameEnd, string RawQName, string? WsuId, int Slot)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
         var envPrefixes = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2060,6 +2062,7 @@ public static class SoapAttachmentProcessor
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
+                    nsResolver.PushScope();
                     int startOff = checked((int)reader.TokenStartIndex);
                     int nameEnd = startOff + 1 + reader.NameSpan.Length;
                 string rawQName = Encoding.UTF8.GetString(reader.NameSpan);
@@ -2073,10 +2076,10 @@ public static class SoapAttachmentProcessor
                     string al = reader.GetLocalName();
                     string av = reader.GetString();
                     if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
-                        bindings.Add((string.Empty, av, depth));
+                        SecurityFailures.DeclareNamespace(nsResolver, string.Empty, av, limits.MaxNamespaceBindings);
                     else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
                     {
-                        bindings.Add((al, av, depth));
+                        SecurityFailures.DeclareNamespace(nsResolver, al, av, limits.MaxNamespaceBindings);
                         if (depth == 1)
                         {
                             envPrefixes.Add(al);
@@ -2088,11 +2091,11 @@ public static class SoapAttachmentProcessor
                         rawAttrs.Add((al, ap, av));
                 }
 
-                string ns = ResolveNs(prefix, bindings, isAttribute: false);
+                string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
                 string? wsuId = null;
                 for (int i = 0; i < rawAttrs.Count; i++)
                 {
-                    string aNs = ResolveNs(rawAttrs[i].Prefix, bindings, isAttribute: true);
+                    string aNs = SecurityFailures.ResolveNamespace(nsResolver, rawAttrs[i].Prefix, isAttribute: true);
                     if (string.Equals(aNs, WsSecuritySoapProtector.WsuNamespace, StringComparison.Ordinal) &&
                         string.Equals(rawAttrs[i].Local, "Id", StringComparison.Ordinal))
                     {
@@ -2160,9 +2163,8 @@ public static class SoapAttachmentProcessor
                             case 7: rel = val; break;
                         }
                     }
+                    nsResolver.PopScope();
                 }
-                while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                    bindings.RemoveAt(bindings.Count - 1);
             }
 
             more = reader.Read();
@@ -2269,7 +2271,7 @@ public static class SoapAttachmentProcessor
         }));
 
         var stack = new List<(string Local, string Ns, int Start, int Slot)>(16);
-        var bindings = new List<(string Prefix, string Uri, int Depth)>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
         var seenWsuIds = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2294,6 +2296,7 @@ public static class SoapAttachmentProcessor
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
+                    nsResolver.PushScope();
                     int startOff = checked((int)reader.TokenStartIndex);
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
@@ -2313,28 +2316,24 @@ public static class SoapAttachmentProcessor
 
                         if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
                         {
-                            if (bindings.Count >= limits.MaxNamespaceBindings)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            bindings.Add((string.Empty, av, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, av, limits.MaxNamespaceBindings);
                         }
                         else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
                         {
-                            if (bindings.Count >= limits.MaxNamespaceBindings)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            bindings.Add((al, av, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, al, av, limits.MaxNamespaceBindings);
                         }
                         else
                             rawAttrs.Add((al, ap, av));
                     }
 
-                    string ns = ResolveNs(prefix, bindings, isAttribute: false);
+                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
                     string? wsuId = null;
                     string? mu = null;
                     string? soapRole = null;
                     string? typeAttr = null;
                     for (int i = 0; i < rawAttrs.Count; i++)
                     {
-                        string aNs = ResolveNs(rawAttrs[i].Prefix, bindings, isAttribute: true);
+                        string aNs = SecurityFailures.ResolveNamespace(nsResolver, rawAttrs[i].Prefix, isAttribute: true);
                         if (string.Equals(aNs, WsSecuritySoapProtector.WsuNamespace, StringComparison.Ordinal) && string.Equals(rawAttrs[i].Local, "Id", StringComparison.Ordinal))
                         {
                             if (string.IsNullOrWhiteSpace(rawAttrs[i].Value) || !seenWsuIds.Add(rawAttrs[i].Value))
@@ -2453,9 +2452,8 @@ public static class SoapAttachmentProcessor
                         if (stack[depth - 1].Slot == 3)
                             secEnd = checked((int)reader.BytesConsumed);
                         stack.RemoveAt(depth - 1);
+                        nsResolver.PopScope();
                     }
-                    while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                        bindings.RemoveAt(bindings.Count - 1);
                 }
 
                 more = reader.Read();
@@ -2800,7 +2798,7 @@ public static class SoapAttachmentProcessor
             }));
 
             var stack = new List<(string Local, string Ns)>(4);
-            var bindings = new List<(string Prefix, string Uri, int Depth)>(8);
+            using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
             string? created = null, expires = null;
             int createdCount = 0, expiresCount = 0;
             int mode = 0;
@@ -2812,6 +2810,7 @@ public static class SoapAttachmentProcessor
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
+                    nsResolver.PushScope();
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
                     while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
@@ -2820,12 +2819,12 @@ public static class SoapAttachmentProcessor
                         string al = reader.GetLocalName();
                         string av = reader.GetString();
                         if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
-                            bindings.Add((string.Empty, av, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, av, limits.MaxNamespaceBindings);
                         else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
-                            bindings.Add((al, av, depth));
+                            SecurityFailures.DeclareNamespace(nsResolver, al, av, limits.MaxNamespaceBindings);
                     }
 
-                    string ns = ResolveNs(prefix, bindings, isAttribute: false);
+                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
                     if (depth == 1)
                     {
                         if (!string.Equals(local, "Timestamp", StringComparison.Ordinal) ||
@@ -2873,9 +2872,11 @@ public static class SoapAttachmentProcessor
                         else if (mode == 2) expires = sb.ToString().Trim();
                         mode = 0;
                     }
-                    if (depth > 0) stack.RemoveAt(depth - 1);
-                    while (bindings.Count > 0 && bindings[^1].Depth == depth)
-                        bindings.RemoveAt(bindings.Count - 1);
+                    if (depth > 0)
+                    {
+                        stack.RemoveAt(depth - 1);
+                        nsResolver.PopScope();
+                    }
                 }
                 more = reader.Read();
             }
@@ -3008,16 +3009,6 @@ public static class SoapAttachmentProcessor
             string c = "stxwsu" + i.ToString(CultureInfo.InvariantCulture);
             if (!used.Contains(c)) return c;
         }
-    }
-
-    private static string ResolveNs(string prefix, List<(string Prefix, string Uri, int Depth)> bindings, bool isAttribute)
-    {
-        if (prefix.Length == 0 && isAttribute) return string.Empty;
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return "http://www.w3.org/XML/1998/namespace";
-        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) return "http://www.w3.org/2000/xmlns/";
-        for (int i = bindings.Count - 1; i >= 0; i--)
-            if (string.Equals(bindings[i].Prefix, prefix, StringComparison.Ordinal)) return bindings[i].Uri;
-        return string.Empty;
     }
 
     private static string EscapeXmlText(string s) =>
