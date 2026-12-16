@@ -127,14 +127,10 @@ public static class XmlSecurityPreflight
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Allow +1 in Utf8XmlReader (capped below int.MaxValue for MaxAttributes) so our own loop reports
-        // deterministic LimitExceeded codes at N+1.
-        int readerMaxDepth = effectiveLimits.MaxDepth < int.MaxValue ? effectiveLimits.MaxDepth + 1 : int.MaxValue;
-        int readerMaxAttrs = Math.Min(effectiveLimits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
         var readerState = new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = readerMaxDepth,
-            MaxAttributes = readerMaxAttrs,
+            MaxDepth = effectiveLimits.MaxDepth,
+            MaxAttributes = effectiveLimits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
@@ -183,8 +179,6 @@ public static class XmlSecurityPreflight
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = elementStack.Count + 1;
-                    if (depth > effectiveLimits.MaxDepth)
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
 
                     // Reject any child element nested inside a Base64 or KeyName leaf element.
                     if (elementStack.Count > 0 && IsLeafRole(elementStack[^1].Role))
@@ -196,14 +190,10 @@ public static class XmlSecurityPreflight
                     string elemLocal = reader.GetLocalName();
 
                     attrBuffer.Clear();
-                    int attrCount = 0;
                     int localNsBytes = 0;
 
                     while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                     {
-                        attrCount++;
-                        if (attrCount > effectiveLimits.MaxAttributesPerElement)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES");
                         ChargeWork(1, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
 
                         string aPrefix = reader.GetPrefix();
@@ -684,11 +674,11 @@ public static class XmlSecurityPreflight
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
-        catch (InvalidOperationException ex)
+        catch (XmlProcessingException ex)
         {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_READER", ex);
+            throw XmlSecurityException.FromProcessingException(ex);
         }
-        catch (Exception ex) when (ex is FormatException or XmlProcessingException)
+        catch (FormatException ex)
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }

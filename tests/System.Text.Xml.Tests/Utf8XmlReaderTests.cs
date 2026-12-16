@@ -335,10 +335,16 @@ public sealed class Utf8XmlReaderTests
         // Non-UTF-8 encoding declaration rejected with NotSupportedException
         Assert.Throws<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>")));
 
-        // Quotas
-        Assert.Throws<InvalidOperationException>(() => ReadAllContiguous(s_utf8.GetBytes("<a><b/></a>"), new Utf8XmlReaderOptions { MaxDepth = 1 }));
-        Assert.Throws<InvalidOperationException>(() => ReadAllContiguous(s_utf8.GetBytes("<toolong/>"), new Utf8XmlReaderOptions { MaxNameLength = 3 }));
-        Assert.Throws<InvalidOperationException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 1 }));
+        // Quotas (typed XmlProcessingException with machine-readable XmlProcessingFailureKind)
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<a><b/></a>"), new Utf8XmlReaderOptions { MaxDepth = 1 })).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<toolong/>"), new Utf8XmlReaderOptions { MaxNameLength = 3 })).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 1 })).FailureKind);
+        // MaxAttributes accepts int.MaxValue without overflow
+        Assert.Equal(int.MaxValue, new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.MaxAttributes);
+        Assert.Equal(XmlProcessingFailureKind.Unspecified, new XmlProcessingException("generic").FailureKind);
 
         // Well-formedness rejections
         Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></b>")));
@@ -431,9 +437,12 @@ public sealed class Utf8XmlReaderTests
         Assert.Throws<FormatException>(() => ReadAllContiguous([]));
         Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("   \n\t ")));
 
-        // MaxAttributes = 0 allows attribute-free elements and rejects any attribute
+        // MaxAttributes = 0 allows attribute-free elements and rejects any attribute (including xmlns declarations)
         Assert.Equal(2, ReadAllContiguous(s_utf8.GetBytes("<r/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 }).Count);
-        Assert.Throws<InvalidOperationException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 }));
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r xmlns=\"urn:x\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
 
         // Numeric character reference with many leading zeros
         var refTokens = ReadAllContiguous(s_utf8.GetBytes("<r>&#00000000000000000065;</r>"));
@@ -494,33 +503,33 @@ public sealed class Utf8XmlReaderTests
 
         // 3. Streaming quota enforcement without waiting for terminator (isFinalBlock: false)
         var tinyQuota = new Utf8XmlReaderOptions { MaxNameLength = 4, MaxAttributes = 0 };
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        });
-        Assert.Throws<InvalidOperationException>(() =>
+        }).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader(SplitIntoSequence("<abcdef"u8.ToArray(), 2), isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        });
-        Assert.Throws<InvalidOperationException>(() =>
+        }).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<?abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        });
-        Assert.Throws<InvalidOperationException>(() =>
+        }).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<?abcdef?><r/>"u8, isFinalBlock: true, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        });
-        Assert.Throws<InvalidOperationException>(() =>
+        }).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, Assert.Throws<XmlProcessingException>(() =>
         {
             // MaxAttributes = 0 fails immediately on attribute start even when value is unterminated
             var r = new Utf8XmlReader("<a x=\"unterminated"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             Assert.True(r.Read()); // StartElement("a")
-            r.Read(); // throws InvalidOperationException
-        });
+            r.Read(); // throws XmlProcessingException(MaxAttributesExceeded)
+        }).FailureKind);
 
         // 4. Long reference (> 64 bytes) rejected consistently in single- and multi-segment modes
         byte[] longRef = s_utf8.GetBytes("<r>&#" + new string('0', 70) + "65;</r>");
@@ -598,5 +607,39 @@ public sealed class Utf8XmlReaderTests
             while (r.Read()) n++;
             return n;
         }
+    }
+
+    [Fact]
+    public void XmlProcessingException_And_Utf8XmlReaderOptions_MaxAttributes_Contracts()
+    {
+        var inner = new InvalidOperationException("inner");
+        var typed = new XmlProcessingException(
+            "quota exceeded",
+            XmlProcessingFailureKind.MaxNameLengthExceeded,
+            inner,
+            lineNumber: 7,
+            linePosition: 19,
+            sourceUri: "urn:test");
+
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, typed.FailureKind);
+        Assert.Equal(7, typed.LineNumber);
+        Assert.Equal(19, typed.LinePosition);
+        Assert.Equal("urn:test", typed.SourceUri);
+        Assert.Same(inner, typed.InnerException);
+        Assert.Equal(unchecked((int)0x80131940), typed.HResult);
+        Assert.Contains("Line 7, position 19.", typed.Message, StringComparison.Ordinal);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxAttributes = -1 });
+
+        Utf8XmlReaderOptions defaultOpts = default;
+        var explicitDefault = new Utf8XmlReaderOptions { MaxAttributes = 256 };
+        Assert.Equal(defaultOpts, explicitDefault);
+        Assert.Equal(defaultOpts.GetHashCode(), explicitDefault.GetHashCode());
+
+        var maxAttrsOpts = new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue };
+        Assert.Equal(int.MaxValue, maxAttrsOpts.MaxAttributes);
+        Assert.Equal(maxAttrsOpts, new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue });
+        Assert.Equal(maxAttrsOpts.GetHashCode(), new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.GetHashCode());
+        Assert.Equal(4, ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), maxAttrsOpts).Count);
     }
 }

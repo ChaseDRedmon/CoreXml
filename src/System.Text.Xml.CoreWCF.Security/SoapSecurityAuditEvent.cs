@@ -69,6 +69,15 @@ internal static class SecurityFailures
     internal static XmlSecurityException Create(XmlSecurityFailureKind kind, string code, Exception? inner = null) =>
         new(kind, code, GetSafeMessage(kind), inner);
 
+    internal static XmlSecurityException FromProcessingException(XmlProcessingException ex) =>
+        ex.FailureKind switch
+        {
+            XmlProcessingFailureKind.MaxDepthExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH", ex),
+            XmlProcessingFailureKind.MaxAttributesExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES", ex),
+            XmlProcessingFailureKind.MaxNameLengthExceeded or XmlProcessingFailureKind.MaxSizeExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_READER", ex),
+            _ => Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex),
+        };
+
     private static string GetSafeMessage(XmlSecurityFailureKind kind) => kind switch
     {
         XmlSecurityFailureKind.InvalidInput => "The XML security input is invalid or uses a prohibited construct.",

@@ -42,7 +42,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     private readonly byte _edition;
     private readonly int _maxDepth;
     private readonly int _maxNameLength;
-    private readonly int _maxAttributesPlusOne;
+    private readonly uint _maxAttributesPlusOne;
 
     public Xml10Edition Edition
     {
@@ -55,6 +55,10 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         }
     }
 
+    /// <summary>
+    /// Gets or sets the maximum element nesting depth (default 64). Exceeding this limit throws
+    /// <see cref="XmlProcessingException"/> with <see cref="XmlProcessingFailureKind.MaxDepthExceeded"/>.
+    /// </summary>
     public int MaxDepth
     {
         get => _maxDepth == 0 ? 64 : _maxDepth;
@@ -65,6 +69,10 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         }
     }
 
+    /// <summary>
+    /// Gets or sets the maximum XML name length in UTF-8 bytes (default 4096). Exceeding this limit throws
+    /// <see cref="XmlProcessingException"/> with <see cref="XmlProcessingFailureKind.MaxNameLengthExceeded"/>.
+    /// </summary>
     public int MaxNameLength
     {
         get => _maxNameLength == 0 ? 4096 : _maxNameLength;
@@ -75,14 +83,18 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         }
     }
 
+    /// <summary>
+    /// Gets or sets the maximum number of lexical attributes permitted on a single start tag (default 256),
+    /// including <c>xmlns</c> and <c>xmlns:*</c> namespace declarations. Exceeding this limit throws
+    /// <see cref="XmlProcessingException"/> with <see cref="XmlProcessingFailureKind.MaxAttributesExceeded"/>.
+    /// </summary>
     public int MaxAttributes
     {
-        get => _maxAttributesPlusOne == 0 ? 256 : _maxAttributesPlusOne - 1;
+        get => _maxAttributesPlusOne == 0u ? 256 : (int)(_maxAttributesPlusOne - 1u);
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
-            ArgumentOutOfRangeException.ThrowIfEqual(value, int.MaxValue);
-            _maxAttributesPlusOne = value + 1;
+            _maxAttributesPlusOne = (uint)value + 1u;
         }
     }
 
@@ -987,7 +999,7 @@ public ref partial struct Utf8XmlReader
         if ((_docFlags & FlagRootClosed) != 0)
             ThrowHelper.ThrowFormatException("Multiple root elements are not allowed.");
         if (_depth >= _options.MaxDepth)
-            ThrowHelper.ThrowElementDepthQuotaExceeded();
+            ThrowHelper.ThrowReaderElementDepthQuotaExceeded();
 
         long startConsumed = BytesConsumed;
         if (_isSingleSegment || _consumed + 1 < _buffer.Length)
@@ -999,7 +1011,7 @@ public ref partial struct Utf8XmlReader
                 if (!_isSingleSegment)
                     return ReadStartElementMultiSegment(startConsumed);
                 if (rem.Length > _options.MaxNameLength)
-                    ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                    ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
                 if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
                 return false;
             }
@@ -1070,7 +1082,7 @@ public ref partial struct Utf8XmlReader
             }
             nameLen++;
             if (nameLen > _options.MaxNameLength)
-                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         }
         if (!foundTerm)
         {
@@ -1175,7 +1187,7 @@ public ref partial struct Utf8XmlReader
             if (wsCount == 0)
                 ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
             if (_attrCount >= _options.MaxAttributes)
-                ThrowHelper.ThrowAttributeQuotaExceeded();
+                ThrowHelper.ThrowReaderAttributeQuotaExceeded();
             int pos = wsCount;
             ReadOnlySpan<byte> afterWs = rem[pos..];
             int nameLen = afterWs.IndexOfAny(s_nameTerminators);
@@ -1183,14 +1195,14 @@ public ref partial struct Utf8XmlReader
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                 if (afterWs.Length > _options.MaxNameLength)
-                    ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                    ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
                 if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated attribute name.");
                 return false;
             }
             if (nameLen == 0) ThrowHelper.ThrowFormatException("Invalid attribute name.");
             ReadOnlySpan<byte> attrName = afterWs[..nameLen];
             if (attrName.Length > _options.MaxNameLength)
-                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
             int eqIdx = pos + nameLen;
             while (eqIdx < rem.Length && IsXmlSpace(rem[eqIdx])) eqIdx++;
             if (eqIdx >= rem.Length)
@@ -1257,7 +1269,7 @@ public ref partial struct Utf8XmlReader
             }
             ValidateTagName(attrName, out int colonIndex);
             if (_attrCount >= _options.MaxAttributes)
-                ThrowHelper.ThrowAttributeQuotaExceeded();
+                ThrowHelper.ThrowReaderAttributeQuotaExceeded();
             if (!_attributeNames.TryAdd(attrName))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             _attrCount++;
@@ -1320,7 +1332,7 @@ public ref partial struct Utf8XmlReader
         if (wsCount == 0)
             ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
         if (_attrCount >= _options.MaxAttributes)
-            ThrowHelper.ThrowAttributeQuotaExceeded();
+            ThrowHelper.ThrowReaderAttributeQuotaExceeded();
 
         // Read attribute name starting at 'first' (which was already read).
         long nameLen = 1;
@@ -1337,7 +1349,7 @@ public ref partial struct Utf8XmlReader
             }
             nameLen++;
             if (nameLen > _options.MaxNameLength)
-                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         }
         if (!foundAfterName)
         {
@@ -1976,14 +1988,14 @@ public ref partial struct Utf8XmlReader
             if (targetEnd < 0)
             {
                 if (rem.Length > _options.MaxNameLength)
-                    ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                    ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
                 if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                 return false;
             }
             if (targetEnd == 0) ThrowHelper.ThrowFormatException("Empty processing instruction target.");
             ReadOnlySpan<byte> target = rem[..targetEnd];
             if (target.Length > _options.MaxNameLength)
-                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
             if (!XmlNameCharacters.IsUtf8NCName(target, _fourthEdition))
                 ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
 
@@ -2086,7 +2098,7 @@ public ref partial struct Utf8XmlReader
             }
             targetLen++;
             if (targetLen > _options.MaxNameLength)
-                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         }
         if (!foundTerm)
         {
@@ -2105,7 +2117,7 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
         }
         if (targetLen > _options.MaxNameLength)
-            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+            ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         if (targetSeq.IsSingleSegment)
         {
             if (!XmlNameCharacters.IsUtf8NCName(targetSeq.FirstSpan, _fourthEdition))
@@ -2349,7 +2361,7 @@ public ref partial struct Utf8XmlReader
     private readonly void ValidateTagName(ReadOnlySpan<byte> name, out int colonIndex)
     {
         if (name.Length > _options.MaxNameLength)
-            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+            ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         if (!XmlNameCharacters.TryValidateUtf8QName(name, _fourthEdition, out colonIndex))
             ThrowHelper.ThrowFormatException("Invalid XML name.");
     }
@@ -2357,7 +2369,7 @@ public ref partial struct Utf8XmlReader
     private int ValidateAndPushStartNameSequence(ReadOnlySequence<byte> nameSeq)
     {
         if (nameSeq.Length > _options.MaxNameLength)
-            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+            ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         if (nameSeq.IsSingleSegment)
         {
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;
@@ -2392,9 +2404,9 @@ public ref partial struct Utf8XmlReader
     private int ValidateAndPushAttributeNameSequence(ReadOnlySequence<byte> nameSeq)
     {
         if (nameSeq.Length > _options.MaxNameLength)
-            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+            ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
         if (_attrCount >= _options.MaxAttributes)
-            ThrowHelper.ThrowAttributeQuotaExceeded();
+            ThrowHelper.ThrowReaderAttributeQuotaExceeded();
         if (nameSeq.IsSingleSegment)
         {
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;
