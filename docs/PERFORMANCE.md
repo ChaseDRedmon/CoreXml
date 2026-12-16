@@ -100,8 +100,14 @@ For the serializer in isolation, use the [BenchmarkDotNet guide](../benchmarks/S
 Ten full sweeps produced 3,690 observations, with a further 160 calibrated
 observations. The last sweep covered 372 cases per runtime. The
 [Task await comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/662)
-preserved .NET 11 runtime async lowering. Even after 96 warmups, variation
-limited the timing comparison. Strict parity remains open in [#659](https://github.com/ChaseDRedmon/System.Text.Xml/issues/659).
+preserved .NET 11 runtime async lowering across all shipping libraries, matched all
+44 diffable non-tiered JIT listings across three serializer methods, and held
+identical median B/op in 27 of 28 comparisons (−0.5 B/op on the 28th) across the
+seven benchmark cases that reached a changed `Task` call (every positive allocation
+delta occurred in unvisited cases, while host timing variation persisted across both
+visited and unvisited cases even after 96 warmups). Permanent PE-metadata regression
+tests enforce `ConfigureAwait(ConfigureAwaitOptions)` for all `Task`/`Task<T>`
+awaits across the five async shipping assemblies ([#659](https://github.com/ChaseDRedmon/System.Text.Xml/issues/659)).
 
 ## Checking HTTP warmup sensitivity
 
