@@ -16,8 +16,8 @@ Core entry points on `System.Text.Xml.XmlSerializer`:
 |---|---|
 | Write string | `string Serialize<T>(T value, XmlSerializerOptions? options = null)` |
 | Write UTF-8 bytes | `byte[] SerializeToUtf8Bytes<T>(T value, ...)` |
-| Write stream | `void Serialize<T>(Stream utf8Xml, T value, ...)` (also non-generic and async overloads) |
-| Read | `T? Deserialize<T>(string xml, ...)`, span and `(string, Type, options)` forms; streams for the bounded async profile |
+| Write stream or pipe | `Serialize<T>(Stream, T, ...)`; `SerializeAsync<T>` accepts a `Stream` or `PipeWriter` |
+| Read | `Deserialize<T>` accepts strings, spans and streams; `DeserializeAsync<T>` accepts a `Stream` or `PipeReader` |
 
 Ordinary object binding can lose mixed content, comments, processing instructions and lexical
 structure. An [ordered subtree member](#ordered-subtree-members) preserves text and element order
@@ -56,8 +56,8 @@ Capture uses the normal reader's depth, character and DTD policy. Each detached 
 
 ## Contracts and mapping
 
-- Public properties (and eligible public writable scalar fields in bounded profiles) map to XML by
-  default; CLR names are used unless attributes rename them.
+- Public properties map by default. Opt eligible fields in with `[XmlIncludeMember]` or
+  `[XmlElement]`. Naming policies and explicit names can change the XML spelling.
 - Mapping attributes live in `System.Text.Xml.Serialization` (`XmlRoot`, `XmlElement`,
   `XmlAttribute`, `XmlText`, ...). They are **not** `System.Xml.Serialization` attributes and imply
   no wire-format compatibility with the BCL serializer.
@@ -94,10 +94,10 @@ Built-in scalar text forms (invariant culture, XML whitespace tolerated around v
 - Binary: `byte[]`, `Memory<byte>`, `ReadOnlyMemory<byte>` as Base64 (Convert profile, not strict
   XSD Base64 validation). Default/empty means empty bytes, not nil.
 
-Enum wire contract (standalone scalar parts): reads accept **exact member names only** — numeric
-text, case variants and comma lists are rejected; `[Flags]` combinations read as whitespace-separated
-member names. Writes of values outside the defined set currently emit numeric text instead of
-failing; full stock alignment is tracked in [#365](https://github.com/ChaseDRedmon/System.Text.Xml/issues/365).
+Use exact enum member names, not numbers, case variants or comma lists. Combine `[Flags]`
+names with whitespace. An undefined ordinary value or an uncovered flag bit throws
+`InvalidOperationException` on write. A zero flags value without a named zero uses empty text.
+See the [enum wire cases](../tests/System.Text.Xml.Tests/EnumWireContractTests.cs).
 
 ## Nil and null semantics
 
@@ -141,24 +141,27 @@ A bounded C0 family covers constructor-bound reads beyond the default public-par
 - C# `required` members are supported only within these profiles; keyword `required` alone is not
   XML presence or nullability enforcement — explicit `XmlRequired` remains authoritative for XML
   occurrence.
-- All subsets are flat scalar profiles with documented constructor admission rules.
-  General constructor binding, polymorphic construction and population remain open.
+- Constructor selection and collection population depend on the contract. The
+  [streaming read tests](../tests/System.Text.Xml.Tests/StreamingDeserializeAsyncTests.cs)
+  include a parameterized constructor and a list populated after its initializer.
 
 ## Async (bounded profile)
 
-Implemented and bounded (P2):
+Choose the operation by the shape of the input:
 
-- `DeserializeAsync<T>` for built-in scalars only (no custom converters), DTDs disabled, positive
-  finite document/entity character quotas required.
-- `DeserializeAsyncEnumerable<T>`: cold, single-use pull enumeration of one List scalar document;
-  rejects overlapping operations; full completion validates EOF, early disposal does not drain the
-  tail.
-- `SerializeAsync` for flat class contracts with string/int/bool and nullable int/bool members —
-  no nested objects, collections, converters or polymorphic dispatch.
+- **One object or collection:** `DeserializeAsync<T>` and `SerializeAsync<T>` handle nested
+  contracts as well as scalars. See [read cases](../tests/System.Text.Xml.Tests/StreamingDeserializeAsyncTests.cs)
+  and [write cases](../tests/System.Text.Xml.Tests/StreamingSerializeAsyncTests.cs). The
+  [generic Stream reader](../src/System.Text.Xml/XmlSerializer.AsyncRead.cs) requires DTDs off
+  and positive character quotas, and rejects a custom root converter.
+- **Produce a sequence:** `SerializeAsyncEnumerable<T>` writes one wrapped document by default.
+  Use `XmlAsyncSequenceMode.FramedDocuments` for record-separated documents. Async object
+  writers also accept [nested async sequences](../tests/System.Text.Xml.Tests/P7GAsyncSequenceAndWriterResetTests.cs).
+- **Pull scalar items:** [`DeserializeAsyncEnumerable<T>`](../src/System.Text.Xml/XmlSerializer.AsyncEnumerable.cs)
+  reads one List document from a stream, not the framed format. This is a single-use sequence
+  of built-in scalars. Early disposal does not drain or validate the tail.
 
-Streams remain open at current (possibly read-ahead) offsets; cancellation awaits pending transport
-work but is not immediate interruption; failure/cancellation can retain partial effects — no
-rollback, no concurrent-stream safety. General async object reading remains open.
+Streams remain open and input may be read ahead. Cancellation does not roll back partial output.
 
 ## Engines and editions
 
@@ -171,22 +174,33 @@ full-spec conformance. Historical System.Xml comparisons and W3C corpus observat
 
 ## Hosting adapters
 
-- **CoreWCF SOAP adapter** (`System.Text.Xml.CoreWCF`, preview 0.1.0): operation-level selection of
-  the System.Text.Xml formatter with stock-oracle-pinned wire semantics; see its
-  [README](../src/System.Text.Xml.CoreWCF/README.md) for the supported surface and known limits.
-- **ASP.NET Core XML formatters**: planned (#247), not yet implemented.
+- [System.Net.Http.Xml](../src/System.Net.Http.Xml/README.md) adds `HttpClient` and `HttpContent`
+  extensions such as `GetFromXmlAsync<T>`, plus `XmlContent` for requests.
+- [System.Text.Xml.AspNetCore](../src/System.Text.Xml.AspNetCore/README.md) registers MVC input
+  and output formatters with `builder.Services.AddControllers().AddSystemTextXmlFormatters()`.
+- [System.Text.Xml.CoreWCF](../src/System.Text.Xml.CoreWCF/README.md) selects a SOAP formatter
+  per operation through the public CoreWCF behavior API.
+
+## Derived types and cycles
+
+Register concrete types with `[XmlDerivedType]`, `[XmlInclude]` or `WithDerivedTypes`
+(and `[XmlPolymorphic]` for closed-hierarchy inference). The default discriminator
+is `{urn:system-text-xml:polymorphism:v1}type` at the root. Set
+[`UseXsiTypeDiscriminator`](../src/System.Text.Xml/XmlSerializerOptions.cs) for `xsi:type` on
+supported roots, members and collection items. Only registered types participate.
+
+`IgnoreReferenceCycles` writes an active cycle as `xsi:nil`. It does not restore shared object
+identity on read, and a non-nullable member can reject that nil.
 
 ## Limits and known gaps
 
-Open, tracked in issues — none of these are currently supported:
-
-- Polymorphism/type discriminators, reference preservation (`ReferenceHandler` equivalent) and
-  population of existing object graphs.
-- General async object reads/writes beyond the bounded P2 profile; hosted HTTP adapters.
-- XML 1.1, schema export/validation, mutable XML node APIs, mixed-content DOM.
+- [`XmlSchemaProjection.Export`](../src/System.Text.Xml/Schema/XmlSchemaProjection.cs) projects
+  a supplied flat write contract in the empty namespace. It is not a general schema exporter
+  or validator, and it rejects open extension-data contracts with `NotSupportedException`.
+- No XML 1.1, object identity preservation, mutable XML document API or complex-item async
+  sequence input.
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
   general AOT support. Generated paths are the trim/AOT-friendly route within their bounded profiles.
 - Public NuGet publication (local preview packages only) and full conformance claims.
-- Enum write strictness for undefined values (#365); entity-expanded name validation gaps (#366).
 
 The authoritative, per-issue status lives in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
