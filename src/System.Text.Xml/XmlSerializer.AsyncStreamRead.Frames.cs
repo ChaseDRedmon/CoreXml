@@ -41,7 +41,7 @@ public static partial class XmlSerializer
                     type, shape, null, null, _options.UnmappedMemberHandling, null);
             }
 
-            XmlTypeInfo info = explicitInfo ?? ResolveTypeInfo(type, _options, rootInfo: null);
+            XmlTypeInfo info = explicitInfo ?? ResolveTypeInfo(Nullable.GetUnderlyingType(type) ?? type, _options, rootInfo: null);
             VerifySelectedEditionMemberNames(info, _options);
             if (info.HasPopulateProperties)
             {
@@ -164,11 +164,14 @@ public static partial class XmlSerializer
             if (!participatingRoot && _options.UsesNestedDiscriminator && type != typeof(object) &&
                 (_options.TypeDiscriminatorAttribute is not null || type.IsAbstract || (hasAttrs && TryFindAttributeUtf8(_discLocalUtf8, _discNsUtf8, out _))))
             {
-                if (!Scalar.IsSupported(type) && _options.GetCollection(type).ItemType is null)
+                Type actualPolyType = Nullable.GetUnderlyingType(type) ?? type;
+                if (!Scalar.IsSupported(actualPolyType) && _options.GetCollection(actualPolyType).ItemType is null)
                 {
                     string? token = hasAttrs && TryFindAttributeUtf8(_discLocalUtf8, _discNsUtf8, out ReadOnlySpan<byte> tokenUtf8)
                         ? Encoding.UTF8.GetString(tokenUtf8) : null;
-                    XmlTypeInfo polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : _options.GetTypeInfoCore(type);
+                    XmlTypeInfo polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualPolyType)
+                        ? rootInfo
+                        : (cachedPlan?.TypeInfo is { } cachedTi && cachedTi.Type == actualPolyType ? cachedTi : _options.GetTypeInfoCore(actualPolyType));
                     string elemNsStr = token is null || elemNsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsUtf8);
                     if (polyCandidate.PolymorphicBase is { } baseInfo)
                     {

@@ -125,12 +125,17 @@ public sealed partial class XmlSerializerGenerator
         string editionCheck = editionGuard ?? "";
         bool canGuardCollectionItemName = CanEmitCollectionItemOptionGuard(coreAssembly);
         bool canGuardXsiType = CanEmitXsiTypeDiscriminatorOptionGuard(coreAssembly);
+        bool canGuardTypeDisc = CanEmitTypeDiscriminatorAttributeOptionGuard(coreAssembly);
+        bool readXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, readModels);
+        bool writeXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, writeModels);
         string readInteropCheck =
             (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, readModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
-            (canGuardXsiType && HasFastXsiTypeSensitiveModel(coreAssembly, module, readModels) ? "Options.UseXsiTypeDiscriminator || " : "");
+            (canGuardXsiType && readXsiSensitive ? "Options.UseXsiTypeDiscriminator || " : "") +
+            (canGuardTypeDisc && readXsiSensitive ? "Options.TypeDiscriminatorAttribute is not null || " : "");
         string writeInteropCheck =
             (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, writeModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
-            (canGuardXsiType && HasFastXsiTypeSensitiveModel(coreAssembly, module, writeModels) ? "Options.UseXsiTypeDiscriminator || " : "");
+            (canGuardXsiType && writeXsiSensitive ? "Options.UseXsiTypeDiscriminator || " : "") +
+            (canGuardTypeDisc && writeXsiSensitive ? "Options.TypeDiscriminatorAttribute is not null || " : "");
         if (readModels.Count > 0)
         {
             var canSkipElement = CanEmitTrySkipElement(coreAssembly);

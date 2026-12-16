@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Internal;
@@ -25,6 +26,20 @@ public class Delivery { public string Method { get; set; } = ""; }
 public sealed class Express : Delivery { public int Days { get; set; } }
 public sealed class Parcel { public Delivery? Shipping { get; set; } }
 public sealed class Stamp { public int Code { get; set; } }
+public sealed class NoteBox { public string? Note { get; set; } }
+[StructLayout(LayoutKind.Auto)]
+public struct GridPoint { public int X { get; set; } public int Y { get; set; } }
+public sealed class PinEnvelope { public GridPoint? Location { get; set; } }
+[StructLayout(LayoutKind.Auto)]
+public struct NullableUnionSample
+{
+    public static XmlTypeInfo<NullableUnionSample> CreateUnionTypeInfo() =>
+        XmlTypeInfo.CreateUnion(
+            "NullableUnionSample",
+            [new XmlUnionCaseInfo(typeof(string), "Text")],
+            static (_, _) => default(NullableUnionSample),
+            static _ => (typeof(string), null));
+}
 
 public sealed class Drawing
 {
@@ -49,6 +64,9 @@ public sealed class ClashChild : Clash;
 [XmlSerializable(typeof(Parcel))]
 [XmlSerializable(typeof(Stamp))]
 public partial class DrawingContext : XmlSerializerContext;
+
+[XmlSerializable(typeof(NoteBox))]
+public partial class AuxiliaryFastContext : XmlSerializerContext;
 
 public sealed class CustomDiscriminatorTests
 {
@@ -258,5 +276,118 @@ public sealed class CustomDiscriminatorTests
         Assert.Equal(new XmlExpandedName("kind", Ns), copy.TypeDiscriminatorAttribute);
         copy.MakeReadOnly();
         Assert.Throws<InvalidOperationException>(() => copy.TypeDiscriminatorAttribute = null);
+    }
+
+    [Theory]
+    [InlineData("<NoteBox xmlns:p='urn:shape' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><Note xsi:nil='true' p:kind='circle'/></NoteBox>")]
+    [InlineData("<NoteBox xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><Note xsi:nil='true' xsi:type='circle'/></NoteBox>")]
+    [InlineData("<NoteBox xmlns:p='urn:shape' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' p:kind='circle'/>")]
+    [InlineData("<NoteBox xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' xsi:type='circle'/>")]
+    public async Task Rejects_nil_discriminator_on_fast_path_models_under_skip(string xml)
+    {
+        var options = new XmlSerializerOptions
+        {
+            TypeDiscriminatorAttribute = new("kind", Ns),
+            UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip
+        };
+        var context = new AuxiliaryFastContext(new XmlSerializerOptions(options));
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<NoteBox>(xml, options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<NoteBox>(utf8, options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<NoteBox>(utf8, context));
+        using (var coreReader = options.CreateReader(new StringReader(xml)))
+        {
+            coreReader.MoveToContent();
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<NoteBox>(coreReader, context));
+        }
+        using var stream = new MemoryStream(utf8);
+        await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync<NoteBox>(stream, options).AsTask());
+        stream.Position = 0;
+        var pipe = PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true));
+        try { await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync<NoteBox>(pipe, context).AsTask()); }
+        finally { await pipe.CompleteAsync(); }
+    }
+
+    [Theory]
+    [InlineData("<String xmlns:p='urn:shape' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' p:kind='circle'/>")]
+    [InlineData("<String xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' xsi:type='circle'/>")]
+    public async Task Rejects_nil_discriminator_on_async_scalar_stream_under_skip(string xml)
+    {
+        var options = new XmlSerializerOptions
+        {
+            TypeDiscriminatorAttribute = new("kind", Ns),
+            UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip
+        };
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync<string>(stream, options).AsTask());
+    }
+
+    [Theory]
+    [InlineData("<NullableUnionSample xmlns:p='urn:shape' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' p:kind='circle'/>")]
+    [InlineData("<NullableUnionSample xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' xsi:type='circle'/>")]
+    public void Rejects_nil_discriminator_on_union_under_skip(string xml)
+    {
+        var options = new XmlSerializerOptions
+        {
+            TypeDiscriminatorAttribute = new("kind", Ns),
+            UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip
+        };
+        var unionInfo = NullableUnionSample.CreateUnionTypeInfo();
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, options, unionInfo));
+    }
+
+    [Fact]
+    public async Task Nullable_struct_property_roundtrips_with_custom_discriminator_on_stream_and_pipe()
+    {
+        var gridInfo = new XmlTypeInfo(
+            typeof(GridPoint),
+            "GridPoint",
+            static () => default(GridPoint),
+            [
+                new XmlPropertyInfo("X", typeof(int), static o => ((GridPoint)o).X, static (o, v) => { }, XmlMemberKind.Element),
+                new XmlPropertyInfo("Y", typeof(int), static o => ((GridPoint)o).Y, static (o, v) => { }, XmlMemberKind.Element)
+            ]);
+        var envInfo = new XmlTypeInfo(
+            typeof(PinEnvelope),
+            "PinEnvelope",
+            static () => new PinEnvelope(),
+            [
+                new XmlPropertyInfo("Location", typeof(GridPoint?), static o => ((PinEnvelope)o).Location, static (o, v) => ((PinEnvelope)o).Location = (GridPoint?)v, XmlMemberKind.Element)
+            ]);
+        var resolver = new ExplicitStructResolver(gridInfo, envInfo);
+        var options = new XmlSerializerOptions
+        {
+            TypeDiscriminatorAttribute = new("kind", Ns),
+            TypeInfoResolver = resolver
+        };
+        var value = new PinEnvelope { Location = new GridPoint { X = 3, Y = 7 } };
+        byte[] wire = S.SerializeToUtf8Bytes(value, options);
+
+        var syncCopy = S.Deserialize<PinEnvelope>(wire, options);
+        Assert.NotNull(syncCopy?.Location);
+
+        using var stream = new MemoryStream(wire);
+        var streamCopy = await S.DeserializeAsync<PinEnvelope>(stream, options);
+        Assert.NotNull(streamCopy?.Location);
+
+        stream.Position = 0;
+        var pipe = PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true));
+        try
+        {
+            var pipeCopy = await S.DeserializeAsync<PinEnvelope>(pipe, options);
+            Assert.NotNull(pipeCopy?.Location);
+        }
+        finally { await pipe.CompleteAsync(); }
+    }
+
+    private sealed class ExplicitStructResolver(XmlTypeInfo gridInfo, XmlTypeInfo envInfo) : IXmlTypeInfoResolver
+    {
+        public XmlTypeInfo? GetTypeInfo(Type type)
+        {
+            if (type == typeof(GridPoint)) return gridInfo;
+            if (type == typeof(PinEnvelope)) return envInfo;
+            return null;
+        }
     }
 }

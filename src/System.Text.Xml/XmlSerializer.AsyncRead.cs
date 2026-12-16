@@ -68,8 +68,14 @@ public static partial class XmlSerializer
     {
         string? nil = reader.GetAttribute("nil", Xsi);
         bool isNil = nil is not null && Scalar.ParseBoolean(nil);
-        if (isNil && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
-            throw Error(reader, $"Null cannot represent '{type}'.");
+        if (isNil)
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+                throw Error(reader, $"Null cannot represent '{type}'.");
+            RejectAlternativeDiscriminator(reader, options);
+            if (options.UsesNestedDiscriminator && reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options)) is not null)
+                throw Error(reader, "A nil element cannot carry a discriminator.");
+        }
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         string? single = null;
         StringBuilder? combined = null;
