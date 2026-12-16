@@ -270,19 +270,69 @@ public sealed class XmlLiteralRunTests
     }
 
     [Fact]
-    public void HighRunsStopOnScalarBoundariesEvenInTheLastVector()
+    public void HighRunsOnlyBatchLegalCodeUnitsAndCompletePairs()
+    {
+        Span<char> value = stackalloc char[67];
+        value.Fill('\uFFFD');
+        for (int length = 0; length < 4; length++)
+            Assert.Equal(0, XmlBufferedScan.CountHighText(value[..length]));
+
+        for (int code = 0; code <= char.MaxValue; code++)
+        {
+            int at = 1 + code % (value.Length - 2);
+            value[at] = (char)code;
+            int expected = code is >= 0xE000 and <= 0xFFFD ? value.Length : at;
+            Assert.Equal(expected, XmlBufferedScan.CountHighText(value));
+            Assert.Equal(expected, XmlBufferedScan.CountLiteral(value, '"'));
+
+            value[at + 1] = '\uDC00';
+            expected = code is >= 0xD800 and <= 0xDBFF ? value.Length : Math.Min(expected, at + 1);
+            Assert.Equal(expected, XmlBufferedScan.CountHighText(value));
+            value[at] = value[at + 1] = '\uFFFD';
+        }
+    }
+
+    [Fact]
+    public void BatchedScalarTextKeepsTheSmallScratchAcrossRefills()
     {
         bool accelerated = System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated ||
             System.Runtime.Intrinsics.Vector64.IsHardwareAccelerated;
+        foreach (int n in new[] { 16, 17, 32, 33, 124, 457, 997, 1024, 1025 })
+        {
+            foreach (string run in new[] { new string('x', n), new string('\uE001', n), "😀" + new string('\uE001', n - 2) })
+            {
+                var scratch = XmlTextBuffer.StartText(run);
+                int expected = !accelerated && run[0] >= '\uD800' && n is > 32 and <= 1024
+                    ? 32 : XmlTextBuffer.Start(n).Capacity;
+                Assert.Equal(expected, scratch.Capacity);
+                XmlTextBuffer blocks = default;
+                try
+                {
+                    blocks.AppendRun(scratch, run);
+                    Assert.Equal(n > expected, !blocks.IsEmpty);
+                    Assert.Equal(expected, scratch.Capacity);
+                    Assert.Equal(run + "😀", blocks.Finish(scratch, "😀"));
+                }
+                finally
+                {
+                    blocks.Dispose();
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void HighRunsStopOnScalarBoundariesEvenInTheLastVector()
+    {
         for (int i = 2; i < 260; i++)
         {
             string prefix = new string('\uE000', i) + "📋";
             foreach (char trailing in new[] { 'x', '\uD800', '\uDC00', '\uFFFE', '\uFFFF', '\r', '<' })
             {
                 string sample = prefix + trailing + "\uF000";
-                Assert.Equal(accelerated ? prefix.Length : 0, XmlBufferedScan.CountHighText(sample));
+                Assert.Equal(prefix.Length, XmlBufferedScan.CountHighText(sample));
             }
-            Assert.Equal(accelerated ? prefix.Length : 0, XmlBufferedScan.CountHighText(prefix));
+            Assert.Equal(prefix.Length, XmlBufferedScan.CountHighText(prefix));
         }
     }
 

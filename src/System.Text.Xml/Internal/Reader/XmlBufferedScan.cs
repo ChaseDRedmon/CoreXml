@@ -106,12 +106,12 @@ internal static class XmlBufferedScan
     // punctuation. Only take complete, validated scalars in this physical frame.
     internal static int CountHighText(ReadOnlySpan<char> value)
     {
-        if (value.Length < 4 || !(Vector128.IsHardwareAccelerated || Vector64.IsHardwareAccelerated)) return 0;
+        if (value.Length < 4) return 0;
         int end = value.IndexOfAnyExceptInRange('\uD800', '\uFFFD');
         if (end >= 0) value = value[..end];
         int count = XmlCharacterScan.ValidPrefixLength(value);
-        // The last vector can end just before a pair. Prove the short
-        // suffix too, leaving an unpaired or split surrogate for the lexer.
+        // Finish on a scalar boundary. Without hardware acceleration the
+        // validated prefix is empty and this loop handles the whole run.
         while (count < value.Length)
         {
             char ch = value[count];

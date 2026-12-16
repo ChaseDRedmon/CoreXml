@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.Intrinsics;
 
 namespace System.Text.Xml.Internal.Reader;
 
@@ -25,6 +26,18 @@ internal struct XmlTextBuffer : IDisposable
     // Larger runs go straight to pages, so they need only the small scratch.
     internal static StringBuilder Start(int count) =>
         count is > 16 and <= SmallBlock ? new StringBuilder(Math.Max(count, 32)) : new StringBuilder();
+
+    // Without SIMD, high text used to reach the spill threshold one scalar
+    // at a time. Keep that small scratch when batching those scalars so a
+    // partial run does not determine the reader's retained array size.
+    internal static StringBuilder StartText(ReadOnlySpan<char> run)
+    {
+        if (!Vector128.IsHardwareAccelerated && !Vector64.IsHardwareAccelerated &&
+            run.Length is > 32 and <= SmallBlock && run[0] >= '\uD800')
+            return new StringBuilder(32);
+
+        return Start(run.Length);
+    }
 
     // Use all the space we own. Keep tiny continuations in the builder,
     // but avoid doubling a full scratch for a split scalar or a short refill.

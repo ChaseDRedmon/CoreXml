@@ -446,7 +446,7 @@ internal sealed partial class StandardXmlReader
                             PublishText(text, origin);
                             return;
                         }
-                        value ??= XmlTextBuffer.Start(run.Length);
+                        value ??= XmlTextBuffer.StartText(run);
                         blocks.AppendRun(value, run);
                     }
                     else (value ??= new StringBuilder()).Append(run);
