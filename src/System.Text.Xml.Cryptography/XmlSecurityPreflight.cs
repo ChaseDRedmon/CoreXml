@@ -101,7 +101,17 @@ public static class XmlSecurityPreflight
         XmlSignatureProfile? signatureProfile = null,
         XmlEncryptionProfile? encryptionProfile = null,
         XmlSecurityLimits? limits = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        AnalyzeCore(utf8Xml, targetSelector, signatureProfile, encryptionProfile, limits, requireTargetReferenceMatch: true, cancellationToken);
+
+    internal static XmlSecurityPreflightResult AnalyzeCore(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlTargetSelector targetSelector,
+        XmlSignatureProfile? signatureProfile,
+        XmlEncryptionProfile? encryptionProfile,
+        XmlSecurityLimits? limits,
+        bool requireTargetReferenceMatch,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(targetSelector);
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
@@ -551,6 +561,7 @@ public static class XmlSecurityPreflight
 
                         case ElementRole.DsTransforms:
                             if (signatureProfile is not null &&
+                                signatureProfile.RequiredTransforms.Count > 0 &&
                                 !signatureProfile.MatchesRequiredTransforms(frame.TransformUris ?? (IReadOnlyList<string>)[]))
                             {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TRANSFORM_MISMATCH");
@@ -674,7 +685,7 @@ public static class XmlSecurityPreflight
             throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
 
         // When a signature profile is active and references were found, ensure the target matches the declared reference.
-        if (signatureProfile is not null && referenceUris.Count > 0)
+        if (requireTargetReferenceMatch && signatureProfile is not null && referenceUris.Count > 0)
         {
             string expectedUri = targetSelector.IsWholeDocument ? string.Empty : "#" + targetId;
             bool matchedRef = false;
@@ -897,11 +908,32 @@ public static class XmlSecurityPreflight
             return;
         }
 
-        if (uri[0] != '#' || uri.Length < 2 || !IsValidNcName(uri.AsSpan(1)))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
+        if (uri[0] == '#')
+        {
+            if (uri.Length < 2 || !IsValidNcName(uri.AsSpan(1)))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
 
-        if (profile is not null && !profile.AllowSameDocumentIdReference)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
+            if (profile is not null && !profile.AllowSameDocumentIdReference)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
+            return;
+        }
+
+        if (uri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
+
+        if (profile is null || !profile.AllowDetachedReferences || uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
+    }
+
+    private static bool ContainsWhitespaceOrControl(string value)
+    {
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c <= 0x20 || c == 0x7F)
+                return true;
+        }
+        return false;
     }
 
     private static void ValidateEncryptionDataType(string? typeAttr, XmlEncryptionProfile profile)

@@ -91,6 +91,74 @@ public sealed class XmlSignatureProfile
         allowSameDocumentIdReference: true,
         allowMultipleReferences: false);
 
+    /// <summary>
+    /// Enveloping XMLDSig profile over a single <c>ds:Object</c> XML element (<c>URI="#objId"</c>):
+    /// RSA-SHA256, SHA-256 digest, Exclusive C14N 1.0 without comments, single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopingRsaSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloping-rsa-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false);
+
+    /// <summary>
+    /// Enveloping XMLDSig profile over a single Base64-encoded <c>ds:Object</c> (<c>URI="#objId"</c>):
+    /// RSA-SHA256, SHA-256 digest, XMLDSig Base64 transform, single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopingBase64RsaSha256V1 { get; } = new(
+        name: "stx-xmldsig-enveloping-base64-rsa-sha256/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.Base64],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false);
+
+    /// <summary>
+    /// Detached XMLDSig profile over one or more explicitly caller-bound binary, Base64, or canonicalized XML resources.
+    /// File, network, and general URI resolution remain disabled.
+    /// </summary>
+    public static XmlSignatureProfile DetachedRsaSha256V1 { get; } = new(
+        name: "stx-xmldsig-detached-rsa-sha256/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: false,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true);
+
+    /// <summary>
+    /// Bounded multi-reference XMLDSig profile supporting exact caller-expected sets of same-document <c>#ID</c>
+    /// elements and/or caller-bound detached resources under RSA-SHA256, SHA-256, and Exclusive C14N 1.0.
+    /// </summary>
+    public static XmlSignatureProfile MultiReferenceRsaSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-multiref-rsa-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true);
+
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
 
@@ -121,6 +189,9 @@ public sealed class XmlSignatureProfile
     /// <summary>Gets whether more than one <c>ds:Reference</c> is permitted in <c>ds:SignedInfo</c>.</summary>
     public bool AllowMultipleReferences { get; }
 
+    /// <summary>Gets whether explicitly caller-bound detached reference URIs are permitted (file/network resolution always remains disabled).</summary>
+    public bool AllowDetachedReferences { get; }
+
     private readonly ImmutableArray<XmlSignatureAlgorithm> _allowedSignatureAlgorithms;
     private readonly ImmutableArray<XmlDigestAlgorithm> _allowedDigestAlgorithms;
     private readonly ImmutableArray<XmlCanonicalizationAlgorithm> _allowedCanonicalizationAlgorithms;
@@ -137,7 +208,8 @@ public sealed class XmlSignatureProfile
         int minimumRsaKeySizeBits = 2048,
         bool allowWholeDocumentReference = true,
         bool allowSameDocumentIdReference = true,
-        bool allowMultipleReferences = false)
+        bool allowMultipleReferences = false,
+        bool allowDetachedReferences = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedSignatureAlgorithms);
@@ -148,8 +220,8 @@ public sealed class XmlSignatureProfile
 
         if (minimumRsaKeySizeBits < 2048)
             throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
-        if (!allowWholeDocumentReference && !allowSameDocumentIdReference)
-            throw new ArgumentException("At least one reference form (whole-document or same-document #ID) must be permitted.", nameof(allowWholeDocumentReference));
+        if (!allowWholeDocumentReference && !allowSameDocumentIdReference && !allowDetachedReferences)
+            throw new ArgumentException("At least one reference form (whole-document, same-document #ID, or caller-bound detached) must be permitted.", nameof(allowWholeDocumentReference));
 
         _allowedSignatureAlgorithms = SnapshotEnums(allowedSignatureAlgorithms, nameof(allowedSignatureAlgorithms), allowEmpty: false);
         _allowedDigestAlgorithms = SnapshotEnums(allowedDigestAlgorithms, nameof(allowedDigestAlgorithms), allowEmpty: false);
@@ -162,6 +234,7 @@ public sealed class XmlSignatureProfile
         AllowWholeDocumentReference = allowWholeDocumentReference;
         AllowSameDocumentIdReference = allowSameDocumentIdReference;
         AllowMultipleReferences = allowMultipleReferences;
+        AllowDetachedReferences = allowDetachedReferences;
     }
 
     /// <summary>Returns <see langword="true"/> if the signature algorithm URI is permitted by this profile.</summary>
