@@ -321,7 +321,7 @@ public static partial class XmlSerializer
         bool hasConverters = options.Converters.Count != 0;
         var resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
         bool isScalar = Scalar.IsSupported(actualType);
-        if (value is not null && !participatingRoot && options.UseXsiTypeDiscriminator && discriminator is null &&
+        if (value is not null && !participatingRoot && options.UsesNestedDiscriminator && discriminator is null &&
             actualType.IsInstanceOfType(value) &&
             resolvedConverter is null && !isScalar &&
             options.GetCollection(type).ItemType is null && type != typeof(object))
@@ -358,10 +358,7 @@ public static partial class XmlSerializer
             writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
-            if (options.UseXsiTypeDiscriminator)
-                writer.WriteAttributeString("xsi", "type", Xsi, discriminator);
-            else
-                writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
+            WriteDiscriminator(writer, options, discriminator);
         }
         if (value is null)
         {

@@ -35,6 +35,9 @@ internal sealed class Utf8XmlNamespaceScope
 
     internal bool FourthEdition => fourthEdition;
 
+    internal bool HasDefaultNamespace => activePrefixes is not null &&
+        activePrefixes.TryGetValue("", out Binding? binding) && binding.Uri.Length != 0;
+
     internal void Reset()
     {
         activeUris?.Clear();

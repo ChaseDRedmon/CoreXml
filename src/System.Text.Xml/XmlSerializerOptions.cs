@@ -17,6 +17,7 @@ public sealed class XmlSerializerOptions
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults;
+    private DiscriminatorName? _typeDiscriminator;
     private int _maxDepth = 64;
     private int _defaultBufferSize = 16 * 1024;
     private char _indentCharacter = ' ';
@@ -97,6 +98,7 @@ public sealed class XmlSerializerOptions
         _respectNullableAnnotations = options._respectNullableAnnotations;
         _useCollectionPropertyNameAsItemName = options._useCollectionPropertyNameAsItemName;
         _useXsiTypeDiscriminator = options._useXsiTypeDiscriminator;
+        _typeDiscriminator = options._typeDiscriminator;
         _inferClosedTypePolymorphism = options._inferClosedTypePolymorphism;
         _preserveInitOnlyPropertyDefaults = options._preserveInitOnlyPropertyDefaults;
         _maxDepth = options._maxDepth;
@@ -199,7 +201,52 @@ public sealed class XmlSerializerOptions
     /// <summary>Uses the collection member's element name and namespace as item element names for non-dictionary collections; defaults to false (&lt;Item&gt;).</summary>
     public bool UseCollectionPropertyNameAsItemName { get => _useCollectionPropertyNameAsItemName; set { VerifyMutable(); _useCollectionPropertyNameAsItemName = value; } }
     /// <summary>Uses standard XML Schema instance xsi:type discriminators for root, member and collection-item polymorphism; defaults to false.</summary>
-    public bool UseXsiTypeDiscriminator { get => _useXsiTypeDiscriminator; set { VerifyMutable(); _useXsiTypeDiscriminator = value; } }
+    public bool UseXsiTypeDiscriminator
+    {
+        get => _useXsiTypeDiscriminator;
+        set
+        {
+            VerifyMutable();
+            if (value && _typeDiscriminator is not null)
+                throw new InvalidOperationException("UseXsiTypeDiscriminator and TypeDiscriminatorAttribute cannot both be enabled.");
+            _useXsiTypeDiscriminator = value;
+        }
+    }
+    /// <summary>Uses a custom attribute for allowlisted polymorphic roots, members, collection items and dictionary values.</summary>
+    /// <remarks>Null retains the default root-only discriminator unless UseXsiTypeDiscriminator is enabled.
+    /// The local name and tokens are Fourth Edition NCNames. The optional namespace must use visible ASCII
+    /// and cannot be the XML, xmlns or XML Schema instance namespace. This setting does not configure unions.</remarks>
+    public XmlExpandedName? TypeDiscriminatorAttribute
+    {
+        get => _typeDiscriminator?.Name;
+        set
+        {
+            VerifyMutable();
+            if (value is null) { _typeDiscriminator = null; return; }
+            if (_useXsiTypeDiscriminator)
+                throw new InvalidOperationException("UseXsiTypeDiscriminator and TypeDiscriminatorAttribute cannot both be enabled.");
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(value.Name);
+            if (value.Name is "xmlns" || value.Namespace is Utf8XmlNamespaceScope.XmlnsNamespace or
+                "http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2001/XMLSchema-instance")
+                throw new ArgumentException("The discriminator cannot use a reserved XML attribute or namespace.", nameof(value));
+            if (value.Namespace.AsSpan().IndexOfAnyExceptInRange('!', '~') >= 0)
+                throw new ArgumentException("The discriminator namespace must contain only visible ASCII characters.", nameof(value));
+            _typeDiscriminator = new DiscriminatorName(value);
+        }
+    }
+
+    // The immutable configuration is shared by copies. No per-operation transcoding is needed.
+    private sealed class DiscriminatorName(XmlExpandedName name)
+    {
+        internal XmlExpandedName Name { get; } = name;
+        internal byte[] LocalUtf8 { get; } = Encoding.UTF8.GetBytes(name.Name);
+        internal byte[] NamespaceUtf8 { get; } = Encoding.UTF8.GetBytes(name.Namespace);
+    }
+
+    internal bool UsesNestedDiscriminator => _useXsiTypeDiscriminator || _typeDiscriminator is not null;
+    internal byte[]? DiscriminatorLocalUtf8 => _typeDiscriminator?.LocalUtf8;
+    internal byte[]? DiscriminatorNamespaceUtf8 => _typeDiscriminator?.NamespaceUtf8;
+
     /// <summary>Enables opt-in discovery of polymorphic derived types from C# 15 <c>closed</c> type hierarchies; defaults to false.</summary>
     public bool InferClosedTypePolymorphism { get => _inferClosedTypePolymorphism; set { VerifyMutable(); _inferClosedTypePolymorphism = value; } }
     /// <summary>Preserves constructor and property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve existing XML wire behavior.</summary>

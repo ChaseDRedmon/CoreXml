@@ -14,7 +14,8 @@ public static class XmlSchemaProjection
     private const int OutputLimit = 64 * 1024;
 
     /// <summary>Exports empty-namespace Element/Attribute contracts over string, bool, int and nullable bool/int.</summary>
-    /// <remarks>Uses exactly these options and this definition, never resolver lookup. Converter registrations
+    /// <remarks>Open content (extension data) cannot be projected.
+    /// Uses exactly these options and this definition, never resolver lookup. Converter registrations
     /// reject before freezing; otherwise options freeze even when projection subsequently rejects.
     /// As with serialization, concurrent mutation of mutable options is not supported.</remarks>
     public static string Export(XmlTypeInfo typeInfo, XmlSerializerOptions options)
@@ -32,7 +33,7 @@ public static class XmlSchemaProjection
         if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters || type == typeof(object) ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
             typeof(Delegate).IsAssignableFrom(type) || typeInfo.PolymorphicBase is not null || typeInfo.IsUnion ||
-            typeInfo.DerivedTypes is not null || options.IgnoreReferenceCycles ||
+            typeInfo.DerivedTypes is not null || typeInfo.ExtensionData is not null || options.IgnoreReferenceCycles ||
             typeInfo.RootName.Namespace.Length != 0 || typeInfo.PropertyArray.Length > 64)
             throw Unsupported();
         VerifyName(typeInfo.RootName.Name);

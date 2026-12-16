@@ -1,4 +1,95 @@
 #nullable enable
+System.Text.Xml.Dom.XmlAttributeView
+System.Text.Xml.Dom.XmlAttributeView.XmlAttributeView() -> void
+override System.Text.Xml.Dom.XmlAttributeView.Equals(object? obj) -> bool
+System.Text.Xml.Dom.XmlAttributeView.Equals(System.Text.Xml.Dom.XmlAttributeView other) -> bool
+override System.Text.Xml.Dom.XmlAttributeView.GetHashCode() -> int
+System.Text.Xml.Dom.XmlAttributeView.LocalName.get -> string!
+System.Text.Xml.Dom.XmlAttributeView.LocalNameEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
+System.Text.Xml.Dom.XmlAttributeView.NamespaceUri.get -> string!
+System.Text.Xml.Dom.XmlAttributeView.Prefix.get -> string!
+System.Text.Xml.Dom.XmlAttributeView.Value.get -> string!
+System.Text.Xml.Dom.XmlAttributeView.ValueEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
+System.Text.Xml.Dom.XmlAttributeView.ValueEquals(System.ReadOnlySpan<char> text) -> bool
+static System.Text.Xml.Dom.XmlAttributeView.operator ==(System.Text.Xml.Dom.XmlAttributeView left, System.Text.Xml.Dom.XmlAttributeView right) -> bool
+static System.Text.Xml.Dom.XmlAttributeView.operator !=(System.Text.Xml.Dom.XmlAttributeView left, System.Text.Xml.Dom.XmlAttributeView right) -> bool
+System.Text.Xml.Dom.XmlDocument
+System.Text.Xml.Dom.XmlDocument.Dispose() -> void
+System.Text.Xml.Dom.XmlDocument.RootElement.get -> System.Text.Xml.Dom.XmlElementView
+static System.Text.Xml.Dom.XmlDocument.Parse(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.IO.Stream! utf8Xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(string! xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.ParseAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Dom.XmlDocument!>
+static System.Text.Xml.Dom.XmlDocument.ParseAsync(System.IO.Stream! utf8Xml, System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions), int maxDocumentBytes = 16777216, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Dom.XmlDocument!>
+System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlDomNodeKind.CData = 3 -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlDomNodeKind.Comment = 4 -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlDomNodeKind.Element = 1 -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlDomNodeKind.ProcessingInstruction = 5 -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlDomNodeKind.Text = 2 -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlDomNodeKind.Whitespace = 6 -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlElementView
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator.AttributeEnumerator() -> void
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator.Current.get -> System.Text.Xml.Dom.XmlAttributeView
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator.Dispose() -> void
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator.GetEnumerator() -> System.Text.Xml.Dom.XmlElementView.AttributeEnumerator
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator.MoveNext() -> bool
+System.Text.Xml.Dom.XmlElementView.AttributeEnumerator.Reset() -> void
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator.ElementEnumerator() -> void
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator.Current.get -> System.Text.Xml.Dom.XmlElementView
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator.Dispose() -> void
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator.GetEnumerator() -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator.MoveNext() -> bool
+System.Text.Xml.Dom.XmlElementView.ElementEnumerator.Reset() -> void
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator.NodeEnumerator() -> void
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator.Current.get -> System.Text.Xml.Dom.XmlNodeView
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator.Dispose() -> void
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator.GetEnumerator() -> System.Text.Xml.Dom.XmlElementView.NodeEnumerator
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator.MoveNext() -> bool
+System.Text.Xml.Dom.XmlElementView.NodeEnumerator.Reset() -> void
+System.Text.Xml.Dom.XmlElementView.XmlElementView() -> void
+System.Text.Xml.Dom.XmlElementView.EnumerateAttributes() -> System.Text.Xml.Dom.XmlElementView.AttributeEnumerator
+System.Text.Xml.Dom.XmlElementView.EnumerateElements() -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.EnumerateElements(string! localName, string! namespaceUri = "") -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.EnumerateNodes() -> System.Text.Xml.Dom.XmlElementView.NodeEnumerator
+override System.Text.Xml.Dom.XmlElementView.Equals(object? obj) -> bool
+System.Text.Xml.Dom.XmlElementView.Equals(System.Text.Xml.Dom.XmlElementView other) -> bool
+System.Text.Xml.Dom.XmlElementView.GetAttribute(string! localName, string! namespaceUri = "") -> string?
+override System.Text.Xml.Dom.XmlElementView.GetHashCode() -> int
+System.Text.Xml.Dom.XmlElementView.GetInnerText() -> string!
+System.Text.Xml.Dom.XmlElementView.HasAttributes.get -> bool
+System.Text.Xml.Dom.XmlElementView.LocalName.get -> string!
+System.Text.Xml.Dom.XmlElementView.LocalNameEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
+System.Text.Xml.Dom.XmlElementView.LocalNameEquals(System.ReadOnlySpan<char> text) -> bool
+System.Text.Xml.Dom.XmlElementView.NamespaceUri.get -> string!
+System.Text.Xml.Dom.XmlElementView.NamespaceUriEquals(System.ReadOnlySpan<char> text) -> bool
+System.Text.Xml.Dom.XmlElementView.Parent.get -> System.Text.Xml.Dom.XmlElementView?
+System.Text.Xml.Dom.XmlElementView.Prefix.get -> string!
+System.Text.Xml.Dom.XmlElementView.RawUtf8Length.get -> int
+System.Text.Xml.Dom.XmlElementView.ToElementNode(int maxDepth = 64, long maxCharacters = 16777216) -> System.Text.Xml.Nodes.XmlElementNode!
+System.Text.Xml.Dom.XmlElementView.TryCopyRawUtf8(System.Span<byte> destination, out int bytesWritten) -> bool
+System.Text.Xml.Dom.XmlElementView.TryGetAttribute(string! localName, out string? value, string! namespaceUri = "") -> bool
+System.Text.Xml.Dom.XmlElementView.TryGetElement(string! localName, out System.Text.Xml.Dom.XmlElementView element, string! namespaceUri = "") -> bool
+System.Text.Xml.Dom.XmlElementView.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+System.Text.Xml.Dom.XmlElementView.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
+static System.Text.Xml.Dom.XmlElementView.operator ==(System.Text.Xml.Dom.XmlElementView left, System.Text.Xml.Dom.XmlElementView right) -> bool
+static System.Text.Xml.Dom.XmlElementView.operator !=(System.Text.Xml.Dom.XmlElementView left, System.Text.Xml.Dom.XmlElementView right) -> bool
+System.Text.Xml.Dom.XmlNodeView
+System.Text.Xml.Dom.XmlNodeView.XmlNodeView() -> void
+System.Text.Xml.Dom.XmlNodeView.AsElement() -> System.Text.Xml.Dom.XmlElementView
+override System.Text.Xml.Dom.XmlNodeView.Equals(object? obj) -> bool
+System.Text.Xml.Dom.XmlNodeView.Equals(System.Text.Xml.Dom.XmlNodeView other) -> bool
+override System.Text.Xml.Dom.XmlNodeView.GetHashCode() -> int
+System.Text.Xml.Dom.XmlNodeView.Kind.get -> System.Text.Xml.Dom.XmlDomNodeKind
+System.Text.Xml.Dom.XmlNodeView.Target.get -> string!
+System.Text.Xml.Dom.XmlNodeView.Value.get -> string!
+static System.Text.Xml.Dom.XmlNodeView.operator ==(System.Text.Xml.Dom.XmlNodeView left, System.Text.Xml.Dom.XmlNodeView right) -> bool
+static System.Text.Xml.Dom.XmlNodeView.operator !=(System.Text.Xml.Dom.XmlNodeView left, System.Text.Xml.Dom.XmlNodeView right) -> bool
 System.Text.Xml.CoreXmlConformanceLevel
 System.Text.Xml.CoreXmlConformanceLevel.Auto = 0 -> System.Text.Xml.CoreXmlConformanceLevel
 System.Text.Xml.CoreXmlConformanceLevel.Document = 2 -> System.Text.Xml.CoreXmlConformanceLevel
@@ -774,6 +865,8 @@ System.Text.Xml.XmlSerializerOptions.UnmappedMemberHandling.get -> System.Text.X
 System.Text.Xml.XmlSerializerOptions.UnmappedMemberHandling.set -> void
 System.Text.Xml.XmlSerializerOptions.UseCollectionPropertyNameAsItemName.get -> bool
 System.Text.Xml.XmlSerializerOptions.UseCollectionPropertyNameAsItemName.set -> void
+System.Text.Xml.XmlSerializerOptions.TypeDiscriminatorAttribute.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.XmlSerializerOptions.TypeDiscriminatorAttribute.set -> void
 System.Text.Xml.XmlSerializerOptions.UseXsiTypeDiscriminator.get -> bool
 System.Text.Xml.XmlSerializerOptions.UseXsiTypeDiscriminator.set -> void
 System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(System.IO.Stream! input) -> System.Text.Xml.XmlDtdValidationResult!

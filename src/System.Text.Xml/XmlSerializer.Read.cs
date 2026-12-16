@@ -164,8 +164,8 @@ public static partial class XmlSerializer
         bool participating = rootInfo?.PolymorphicBase is not null;
         if (participating)
         {
-            string discriminatorNs = GetDiscriminatorNamespace(options);
-            var token = reader.GetAttribute("type", discriminatorNs);
+            RejectAlternativeDiscriminator(reader, options);
+            var token = reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options));
             var nil = reader.GetAttribute("nil", Xsi);
             bool isNil = nil is not null && Scalar.ParseBoolean(nil);
             var selected = rootInfo!.PolymorphicBase!;
@@ -193,8 +193,14 @@ public static partial class XmlSerializer
         return result;
     }
 
-    private static string GetDiscriminatorNamespace(XmlSerializerOptions options) =>
-        options.UseXsiTypeDiscriminator ? Xsi : XmlTypeInfo.DiscriminatorNamespace;
+    private static void RejectAlternativeDiscriminator(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        if (options.TypeDiscriminatorAttribute is not { } custom) return;
+        if (reader.GetAttribute("type", Xsi) is not null ||
+            (custom is not { Name: "type", Namespace: XmlTypeInfo.DiscriminatorNamespace } &&
+             reader.GetAttribute("type", XmlTypeInfo.DiscriminatorNamespace) is not null))
+            ThrowError(reader, "The element carries a different discriminator than the configured attribute.");
+    }
 
     private static XmlTypeInfo ResolveDiscriminator(CoreXmlReader reader, XmlTypeInfo polyInfo, string token, XmlSerializerOptions options)
     {
@@ -329,7 +335,8 @@ public static partial class XmlSerializer
                     return ReadNilUnion(reader, type, nilUnionInfo, options);
                 ThrowError(reader, $"Null cannot represent '{type}'.");
             }
-            if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
+            RejectAlternativeDiscriminator(reader, options);
+            if (options.UsesNestedDiscriminator && reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options)) is not null)
                 ThrowError(reader, "A nil element cannot carry a discriminator.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
             if (!ReadNilContentIsXmlWhitespace(reader)) ThrowError(reader, "A nil element must not contain text.");
@@ -383,26 +390,27 @@ public static partial class XmlSerializer
                 ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
             return ReadCollection(reader, ref namespaceBudget, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace);
         }
-        if (!participatingRoot && options.UseXsiTypeDiscriminator && type != typeof(object))
+        if (!participatingRoot && options.UsesNestedDiscriminator && type != typeof(object))
         {
-            var token = reader.GetAttribute("type", Xsi);
-            if (token is not null || type.IsAbstract)
+            var token = reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options));
+            if (token is not null || type.IsAbstract || options.TypeDiscriminatorAttribute is not null)
             {
                 Type actualPolyType = Nullable.GetUnderlyingType(type) ?? type;
                 var polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualPolyType) ? rootInfo : options.GetTypeInfoCore(actualPolyType);
                 if (polyCandidate.IsUnion)
                     return ReadUnion(reader, ref namespaceBudget, polyCandidate, options);
-                if (polyCandidate.PolymorphicBase is not null)
+                if (polyCandidate.PolymorphicBase is { } baseInfo)
                 {
+                    RejectAlternativeDiscriminator(reader, options);
                     var selected = token is not null
                         ? ResolveDiscriminator(reader, polyCandidate, token, options)
-                        : throw Error(reader, "An abstract element requires a discriminator.");
+                        : !baseInfo.Type.IsAbstract ? baseInfo : throw Error(reader, "An abstract element requires a discriminator.");
                     ValidatePolymorphicConverter(options, selected);
                     rootInfo = selected;
                     type = selected.Type;
                     participatingRoot = true;
                 }
-                else if (token is not null && !MatchesExpandedDiscriminator(reader, token, polyCandidate.RootName))
+                else if (options.UseXsiTypeDiscriminator && token is not null && !MatchesExpandedDiscriminator(reader, token, polyCandidate.RootName))
                 {
                     ThrowError(reader, "Unknown root discriminator.");
                 }
@@ -469,7 +477,7 @@ public static partial class XmlSerializer
             do
             {
                 if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) || (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))) continue;
-                if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
+                if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, GetDiscriminatorLocalName(options), StringComparison.Ordinal)) continue;
                 if (ignoredAttributeName is not null && string.Equals(reader.LocalName, ignoredAttributeName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, ignoredAttributeNs ?? string.Empty, StringComparison.Ordinal)) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
                 {

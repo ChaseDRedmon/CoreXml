@@ -240,6 +240,15 @@ public static partial class XmlSerializer
             return IsXmlWhitespaceOrEmpty(reader.GetString());
         }
 
+        private readonly void RejectAlternativeDiscriminator()
+        {
+            if (_options.TypeDiscriminatorAttribute is not { } custom) return;
+            if (TryFindAttributeUtf8("type"u8, s_xsiUtf8, out _) ||
+                (custom is not { Name: "type", Namespace: XmlTypeInfo.DiscriminatorNamespace } &&
+                 TryFindAttributeUtf8("type"u8, s_discriminatorNsUtf8, out _)))
+                ThrowHelper.ThrowXmlProcessingException("The element carries a different discriminator than the configured attribute.");
+        }
+
         private readonly XmlTypeInfo ResolveStreamingDiscriminator(XmlTypeInfo polyInfo, string token, string elemNs)
         {
             if (token.Length == 0 || polyInfo.DerivedTypes is null)
