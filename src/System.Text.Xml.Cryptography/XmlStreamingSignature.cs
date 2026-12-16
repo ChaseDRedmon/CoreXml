@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -2008,7 +2007,7 @@ public static class XmlStreamingSignature
             if (reader.TokenType != XmlTokenType.StartElement)
                 continue;
 
-            int nameEnd = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(bodyWithoutDecl), ref MemoryMarshal.GetReference(reader.NameSpan)) + reader.NameSpan.Length;
+            int nameEnd = checked((int)reader.TokenStartIndex) + 1 + reader.NameSpan.Length;
             bool hasDefaultXmlns = false;
             while (reader.Read() && reader.TokenType == XmlTokenType.Attribute)
             {

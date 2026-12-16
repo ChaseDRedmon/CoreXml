@@ -341,8 +341,9 @@ internal static class Utf8XmlPrimitives
     }
 
     /// <summary>
-    /// Normalizes line endings (and optional attribute whitespace) and optionally expands pre-validated
-    /// predefined/numeric entity references from UTF-8 into UTF-8 <paramref name="destination"/>.
+    /// Normalizes line endings (and optional attribute whitespace) and optionally expands predefined
+    /// and numeric XML 1.0 entity references from UTF-8 into UTF-8 <paramref name="destination"/>.
+    /// Throws <see cref="FormatException"/> on unterminated, unrecognized, or illegal entity/character references.
     /// </summary>
     internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, bool expandEntities, bool isAttribute, Span<byte> destination)
     {
@@ -353,7 +354,8 @@ internal static class Utf8XmlPrimitives
             if (expandEntities && b == (byte)'&')
             {
                 int semi = raw[(i + 1)..].IndexOf((byte)';');
-                TryAppendEntityUtf8(raw.Slice(i + 1, semi), destination, ref dst);
+                if (semi < 0 || !TryAppendEntityUtf8(raw.Slice(i + 1, semi), destination, ref dst))
+                    ThrowHelper.ThrowFormatException("Invalid or unrecognized XML entity or character reference.");
                 i += semi + 2;
                 continue;
             }

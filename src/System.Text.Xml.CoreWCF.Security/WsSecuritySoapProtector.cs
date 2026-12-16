@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -1028,7 +1026,7 @@ public static class WsSecuritySoapProtector
                     if (depth > limits.MaxDepth)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
 
-                    int elemStart = (int)Unsafe.ByteOffset(ref MemoryMarshal.GetReference(utf8), ref MemoryMarshal.GetReference(reader.NameSpan)) - 1;
+                    int elemStart = checked((int)reader.TokenStartIndex);
                     int elemNameEnd = elemStart + 1 + reader.NameSpan.Length;
                     string rawQName = Encoding.UTF8.GetString(reader.NameSpan);
                     string prefix = reader.GetPrefix();

@@ -150,7 +150,9 @@ internal abstract class XmlSource : TranscodeSession
     protected ReadOnlySpan<byte> DecodeText(ReadOnlySpan<byte> raw)
     {
         _decoded.Reset();
-        _decoded.Advance(Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Text, _decoded.GetSpan(raw.Length)));
+        if (!Utf8XmlReader.TryUnescapeUtf8(raw, XmlTokenType.Text, _decoded.GetSpan(raw.Length), out int written))
+            throw new InvalidDataException("Invalid XML text.");
+        _decoded.Advance(written);
         return _decoded.Written;
     }
 
