@@ -29,6 +29,44 @@ internal sealed partial class CoreUtf8XmlWriter
         finally { _busy = false; }
     }
 
+    internal bool TryWriteSimpleElementNodeContent(Nodes.XmlElementNode root)
+    {
+        if (_busy || _fourthEdition || _asyncStage || _namespacesActive || _base64Active || _attribute is not null || _closed || _failed || _completed || !_startOpen)
+            return false;
+
+        long remainingBytes = _maxDocumentBytes - _writer.BytesWritten;
+        Span<byte> init = stackalloc byte[512];
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            if (!root.TrySerializeSimpleNoNamespaceContent(_writer.MaxDepth - _depth, _maxNameLength, _maxAttributes, remainingBytes, _writer.SpaceBeforeEmptyClose, ref sb))
+                return false;
+
+            root.WriteSimpleUnqualifiedAttributes(this);
+            if (!root.HasChildren) return true;
+
+            ReadOnlySpan<byte> payload = sb.WrittenSpan;
+            if (_busy) _failed = true;
+            if (_closed || _failed)
+                ThrowHelper.ThrowWriterClosedOrFaulted();
+            _busy = true;
+            try
+            {
+                _writer.WriteValidatedRawContent(payload);
+                _startOpen = false;
+                _state = CoreXmlWriteState.Content;
+                if (_failed) ThrowHelper.ThrowSinkReentered();
+            }
+            catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
+            finally { _busy = false; }
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
     private void Text(string? text)
     {
         text ??= string.Empty;

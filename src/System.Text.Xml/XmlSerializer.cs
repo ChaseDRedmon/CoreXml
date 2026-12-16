@@ -27,6 +27,40 @@ public static partial class XmlSerializer
         return options;
     }
 
+    internal static XmlSerializerOptions PrepareOptions(XmlSerializerOptions? options) => Prepare(options);
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TryDeserializeStreamWithByteReader(Stream xml, Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out object? value)
+    {
+        value = null;
+        if (!Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) || options.AllowDtd)
+            return false;
+        long startPos = xml.Position;
+        long remaining = xml.Length - startPos;
+        if (remaining <= 0 || remaining > 16 * 1024 * 1024)
+            return false;
+
+        int expected = (int)remaining;
+        byte[] rented = ArrayPool<byte>.Shared.Rent(expected);
+        try
+        {
+            int total = xml.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
+            if (!ByteReaderEligible(rented.AsSpan(0, total), options))
+            {
+                xml.Position = startPos;
+                return false;
+            }
+            using var byteReader = new Internal.Reader.XmlByteReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
+            value = ReadRoot(byteReader, returnType, options, rootInfo);
+            return true;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
     // All synchronous registrations use the actual owned writer without probing collaborators.
     // Writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
     private static CoreXmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)

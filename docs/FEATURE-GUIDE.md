@@ -50,9 +50,33 @@ Register the containing type as usual with an `XmlSerializerContext` or use refl
 
 Use an ordinary element member on the containing type. A direct case that shares a union wrapper cannot own the wrapper's attributes. Structural or custom classifier replay can lose inherited bindings. Reading a snapshot during that replay or using the built-in converter as a direct non-tagged union case throws `NotSupportedException`.
 
-The snapshot records start and end elements, attributes, [namespace bindings](https://www.w3.org/TR/xml-names/) including inherited prefixes used only in values, and text in order. Unprefixed attributes remain unqualified. Indented serializer output adds no layout inside the snapshot. The reader's XML line ending, attribute and character reference normalization applies. CDATA becomes text. Text boundaries, comments, processing instructions, attribute order, namespace declaration placement, quoting and empty element syntax can change or disappear. Map ancestor attributes such as `xml:lang` and `xml:space` on the containing DTO if they matter outside the element.
+The snapshot records start and end elements, attributes, [namespace bindings](https://www.w3.org/TR/xml-names/) including inherited prefixes used only in values, text, CDATA sections (`XmlCDataNode`), comments (`XmlCommentNode`), and processing instructions (`XmlProcessingInstructionNode`) in order. Unprefixed attributes remain unqualified. Indented serializer output adds no layout inside the snapshot. The reader's XML line ending, attribute and character reference normalization applies. Attribute order, namespace declaration placement, quoting and empty element syntax can change. Map ancestor attributes such as `xml:lang` and `xml:space` on the containing DTO if they matter outside the element.
 
-Capture uses the normal reader's depth, character and DTD policy. Each detached root copies its effective namespace bindings. To bound repeated copies across siblings, one operation shares a separate budget of `MaxCharactersInDocument` units. Each nonempty binding other than the predefined XML binding costs one plus the prefix and URI lengths in UTF-16 code units. Shadowed bindings do not count. A short document that repeats a large ancestor scope can exceed this budget. The complete selected content and scope cost memory proportional to the captured data. Use finite quotas appropriate to the endpoint. Detached output still uses escaped writer operations. A snapshot provides no wildcard binding, document-wide editing, signature preservation, XHTML sanitization or clinical validation. See [the synthetic examples and ordered comparisons](../tests/System.Text.Xml.Tests/OrderedSubtreeTests.cs).
+Capture uses the normal reader's depth, character and DTD policy. Each detached root copies its effective namespace bindings. To bound repeated copies across siblings, one operation shares a separate budget of `MaxCharactersInDocument` units. Each nonempty binding other than the predefined XML binding costs one plus the prefix and URI lengths in UTF-16 code units. Shadowed bindings do not count. A short document that repeats a large ancestor scope can exceed this budget. The complete selected content and scope cost memory proportional to the captured data. Use finite quotas appropriate to the endpoint. Detached output still uses escaped writer operations. A snapshot provides no wildcard binding, signature preservation, XHTML sanitization or clinical validation. See [the synthetic examples and ordered comparisons](../tests/System.Text.Xml.Tests/OrderedSubtreeTests.cs).
+
+### Edit a mapped subtree
+
+Create a node, parse standalone XML with `XmlElementNode.Parse(...)`, materialize one from `XmlElementView.ToElementNode()`, or edit the object returned by the serializer. For the `Section` above:
+
+```csharp
+const string ns = "urn:hl7-org:v3";
+var narrative = new XmlElementNode("text", ns);
+var paragraph = new XmlElementNode("paragraph", ns);
+var content = new XmlElementNode("content", ns);
+content.SetAttribute(new XmlAttributeNode("ID", "dose"));
+content.AppendChild(new XmlTextNode("two"));
+paragraph.AppendChild(new XmlTextNode("Take "));
+paragraph.AppendChild(content);
+paragraph.AppendChild(new XmlTextNode(" tablets."));
+narrative.AppendChild(paragraph);
+var section = new Section { Narrative = narrative };
+```
+
+`ChildNodes` and `Attributes` expose live read-only views, and `Parent`, `HasAttributes`, `GetAttribute`, `TryGetAttribute`, `GetInnerText`, `Elements`, `InsertChild`, `RemoveChild`, `RemoveChildAt`, `ReplaceChild`, `Detach`, and `Clone` support tree navigation and editing. An element has one parent: call `Detach()` or `RemoveChild` before moving it. Detaching and cloning preserve effective namespace bindings, including prefixes used only in QName values. `XmlAttributeNode` is a separate type from `XmlNode`, so child-insertion methods reject attributes at compile time. Text, CDATA, comment, processing-instruction, and attribute values are immutable. Use `SetAttribute` to add or replace by expanded name and `RemoveAttribute` to remove. A qualified attribute needs an explicit prefix; shadowing an ancestor prefix on a child element is permitted while rebinding an already-bound prefix on the same element is rejected. The editor manages namespace declarations and emits `xmlns=""` only when resetting an inherited non-empty default namespace.
+
+Captured and constructed nodes share a single compact tree representation with direct iterative writing to `CoreXmlWriter`, `Utf8XmlWriter`, or `ToXmlString()`, without building a second intermediate copy on write. Use one owner: concurrent inspection, editing, and serialization of the same tree are not supported. Constructed names follow XML 1.0 Fifth Edition; output still follows the selected writer edition and depth policy.
+
+The [edit benchmark](../benchmarks/System.Text.Xml.Benchmarks/EditableNodeBench.cs) compares a generated mapped envelope with `System.Xml.XmlDocument`. Both read the same stream, replace the last item's attribute and return the complete UTF-8 output. Use `--node-edit-verify` on the benchmark executable for the two independent fixtures, then `--node-edit-bdn` on a Release build for full-operation timing and managed allocations.
 
 ## Contracts and mapping
 
@@ -216,7 +240,7 @@ identity on read, and a non-nullable member can reject that nil.
 - [`XmlSchemaProjection.Export`](../src/System.Text.Xml/Schema/XmlSchemaProjection.cs) projects
   a supplied flat write contract in the empty namespace. It is not a general schema exporter
   or validator, and it rejects open extension-data contracts with `NotSupportedException`.
-- No XML 1.1, object identity preservation, mutable XML document API or complex-item async
+- No XML 1.1, object identity preservation, wildcard binding, or complex-item async
   sequence input.
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
   general AOT support. Generated paths are the trim/AOT-friendly route within their bounded profiles.

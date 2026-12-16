@@ -63,6 +63,8 @@ public sealed class Utf8XmlWriter : IDisposable
     private bool _lexicalMode;
     private bool _fourthEdition;
     private readonly bool _spaceBeforeEmptyClose;
+    internal bool SpaceBeforeEmptyClose => _spaceBeforeEmptyClose;
+    internal int MaxDepth => _maxDepth;
     // Only the serializer's trusted flat numeric handler supplies a validated newline + indent.
     private readonly string? _flatChildLayout;
     private bool _operationStarted;
@@ -1636,6 +1638,22 @@ public sealed class Utf8XmlWriter : IDisposable
         ValidateCharacters(value);
         if (!allowCarriageReturn && value.Contains('\r', StringComparison.Ordinal))
             ThrowHelper.ThrowArgumentException("Literal lexical data cannot contain CR.", nameof(value));
+    }
+
+    internal void WriteValidatedRawContent(ReadOnlySpan<byte> utf8)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                ThrowHelper.ThrowInvalidOperationException("Content requires an element.");
+            CloseStart();
+            if (utf8.Length > _maxDocumentBytes - _bytesWritten)
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            if (!utf8.IsEmpty)
+                WriteUtf8Direct(utf8);
+        }
+        catch { _faulted = true; throw; }
     }
 
     public void EndElement() => EndElement(full: false);
