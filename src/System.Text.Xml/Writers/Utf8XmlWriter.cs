@@ -1154,10 +1154,18 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             int idx = XmlEscapeScan.IndexOfNonPlainAttributeAscii(value);
             if (idx < 0) return escapedBytes + value.Length;
-            // The ASCII prefix is already validated. Count all remaining escapes
-            // together if the rest is valid, preserving first-error order otherwise.
-            if (escapedBytes == 0 && value.Length - idx >= 64 && Utf8XmlPrimitives.IsValidXmlUtf8(value[idx..]))
-                return value.Length + XmlEscapeScan.AttributeExpansion(value[idx..]);
+            // Plain ASCII on either side costs one byte per character. Restrict
+            // validation and escape counting to the part that can change size.
+            // On failure, use the original span to report the first error.
+            if (escapedBytes == 0 && value.Length - idx >= 64)
+            {
+                ReadOnlySpan<byte> middle = value[idx..];
+                // The reverse search costs more than it saves on short inputs.
+                if (middle.Length >= 1024)
+                    middle = XmlEscapeScan.TrimPlainAttributeSuffix(middle);
+                if (Utf8XmlPrimitives.IsValidXmlUtf8(middle))
+                    return value.Length + XmlEscapeScan.AttributeExpansion(middle);
+            }
             escapedBytes += idx;
             value = value[idx..];
             byte b = value[0];

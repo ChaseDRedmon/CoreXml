@@ -360,6 +360,93 @@ public sealed class XmlEscapeScanTests
         }
     }
 
+    [Fact]
+    public void AttributeSuffix_StopsAfterTheLastNonPlainByte()
+    {
+        byte[] buffer = new byte[200];
+        Array.Fill(buffer, (byte)'x');
+        buffer[2] = buffer[^1] = (byte)'&';
+        Span<byte> text = buffer.AsSpan(3, 196);
+        for (int length = 0; length <= text.Length; length++)
+        {
+            Span<byte> slice = text[^length..];
+            Assert.True(XmlEscapeScan.TrimPlainAttributeSuffix(slice).IsEmpty);
+            if (length == 0) continue;
+            slice[0] = (byte)'"';
+            for (int i = 0; i < length; i++)
+            {
+                slice[i] = 0xEF;
+                Assert.True(slice[..(i + 1)].SequenceEqual(XmlEscapeScan.TrimPlainAttributeSuffix(slice)));
+                slice[i] = i == 0 ? (byte)'"' : (byte)'x';
+            }
+            slice[0] = (byte)'x';
+        }
+
+        for (int code = 0; code <= byte.MaxValue; code++)
+        {
+            int i = code % text.Length;
+            text[i] = (byte)code;
+            bool plain = code is >= 0x20 and <= 0x7F && !Escape(code, attribute: true);
+            Assert.Equal(plain ? 0 : i + 1, XmlEscapeScan.TrimPlainAttributeSuffix(text).Length);
+            text[i] = (byte)'x';
+        }
+    }
+
+    [Theory]
+    [InlineData("\t", "&#x9;")]
+    [InlineData("😀", "😀")]
+    [InlineData("é&漢", "é&amp;漢")]
+    [InlineData("\"\n\r<>", "&quot;&#xA;&#xD;&lt;&gt;")]
+    public void SparseUtf8Attribute_CountsThePlainSuffixInBothByteLimits(string fragment, string escaped)
+    {
+        int split = 1024 - Encoding.UTF8.GetByteCount(fragment);
+        foreach (int trailing in new[] { 0, 59, 60, 62, 63, 64, 65, 127, 128, 129, split - 1, split, split + 1, 10_000 })
+        {
+            string suffix = new('x', trailing);
+            byte[] input = Encoding.UTF8.GetBytes("x" + fragment + suffix);
+            byte[] expected = Encoding.UTF8.GetBytes($"<e a=\"x{escaped}{suffix}\"/>");
+            var output = new ArrayBufferWriter<byte>();
+            void Write(int document, int pending, bool utf8Name)
+            {
+                output.ResetWrittenCount();
+                using var writer = new Utf8XmlWriter(output, 8, 32, 4, document,
+                    namespaceMode: true, lexicalMode: false, maxPendingTagBytes: pending);
+                writer.StartElement("e");
+                if (utf8Name) writer.AttributeUtf8("a"u8, input);
+                else writer.AttributeUtf8("a", input);
+                writer.EndElement();
+                writer.Complete();
+            }
+            int limit = expected.Length;
+            foreach (bool utf8Name in new[] { false, true })
+            {
+                Write(limit, limit, utf8Name);
+                Assert.True(expected.AsSpan().SequenceEqual(output.WrittenSpan));
+                Assert.Throws<InvalidOperationException>(() => Write(limit - 1, limit, utf8Name));
+                Assert.Throws<InvalidOperationException>(() => Write(limit, limit - 1, utf8Name));
+            }
+        }
+    }
+
+    [Fact]
+    public void SparseUtf8Attribute_ReportsTheFirstInvalidByteBeforeAPlainSuffix()
+    {
+        byte[] suffix = Encoding.ASCII.GetBytes(new string('x', 1025));
+        void Reject(byte[] invalid, string message)
+        {
+            using var writer = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), 8, 32, 4, 4096, namespaceMode: true);
+            writer.StartElement("e");
+            byte[] value = [(byte)'x', (byte)'&', .. invalid, .. suffix];
+            var exception = Assert.Throws<ArgumentException>(() => writer.AttributeUtf8("a", value));
+            Assert.Equal("value", exception.ParamName);
+            Assert.StartsWith(message, exception.Message, StringComparison.Ordinal);
+        }
+        Reject([0xF0, 0x9F, 0x98], "Invalid or incomplete UTF-8");
+        Reject([0xEF, 0xBF, 0xBE], "An invalid XML character");
+        Reject([0xFF, 0x01], "Invalid or incomplete UTF-8");
+        Reject([0x01, 0xFF], "An invalid XML character");
+    }
+
     [Theory]
     [InlineData("<&>\t\r\n\"")]
     [InlineData("😀<Ω&\r")]

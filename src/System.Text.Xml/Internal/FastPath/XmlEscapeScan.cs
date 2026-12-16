@@ -58,6 +58,33 @@ internal static class XmlEscapeScan
         return value.IndexOfAnyExcept(Bytes.PlainAttributeAscii);
     }
 
+    // A byte in a multi-byte scalar always has its high bit set, so a plain
+    // ASCII suffix cannot contain part of a well-formed UTF-8 scalar.
+    internal static ReadOnlySpan<byte> TrimPlainAttributeSuffix(ReadOnlySpan<byte> value)
+    {
+        if (!Vector512.IsHardwareAccelerated || !Avx512BW.IsSupported || value.Length < Vector512<byte>.Count)
+            return value[..(value.LastIndexOfAnyExcept(Bytes.PlainAttributeAscii) + 1)];
+
+        var lookup = Lookup(attribute: true);
+        ref byte start = ref MemoryMarshal.GetReference(value);
+        int offset = value.Length - Vector512<byte>.Count;
+        while (true)
+        {
+            var hits = AttributeSpecials(Vector512.LoadUnsafe(ref start, (nuint)offset), lookup);
+            if (hits != Vector512<byte>.Zero)
+                return value[..(offset + BitOperations.Log2(hits.ExtractMostSignificantBits()) + 1)];
+            if (offset == 0) return value[..0];
+            offset = Math.Max(0, offset - Vector512<byte>.Count);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<byte> AttributeSpecials(Vector512<byte> block, Vector512<byte> lookup)
+    {
+        var exceptional = Vector512.GreaterThan(block - Vector512.Create((byte)' '), Vector512.Create((byte)0x5F));
+        return exceptional | Vector512.Equals(block, Avx512BW.Shuffle(lookup, block));
+    }
+
     // Non-ASCII and control bytes need validation even if they are not escapes.
     private static int FirstAttributeSpecial512(ReadOnlySpan<byte> value)
     {
@@ -67,9 +94,7 @@ internal static class XmlEscapeScan
         nuint offset = 0;
         while (true)
         {
-            var block = Vector512.LoadUnsafe(ref start, offset);
-            var exceptional = Vector512.GreaterThan(block - Vector512.Create((byte)' '), Vector512.Create((byte)0x5F));
-            var hits = exceptional | Vector512.Equals(block, Avx512BW.Shuffle(lookup, block));
+            var hits = AttributeSpecials(Vector512.LoadUnsafe(ref start, offset), lookup);
             if (hits != Vector512<byte>.Zero)
                 return (int)offset + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
             if (offset == last) return -1;
