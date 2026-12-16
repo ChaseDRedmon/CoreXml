@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Text.Xml;
 using System.Text.Xml.Compression;
 using System.Text.Xml.Serialization;
+using SystemTextXml.TestSupport;
 using Xunit;
 
 namespace SystemTextXml.Compression.Tests;
@@ -11,6 +12,15 @@ namespace SystemTextXml.Compression.Tests;
 public sealed class ZstandardPipeTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public void Compression_assembly_uses_ConfigureAwaitOptions_for_Task_awaits()
+    {
+        var summary = AsyncMetadataInspector.InspectFile(typeof(ZstandardPipeWriter).Assembly.Location);
+        Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in System.Text.Xml.Compression.");
+        Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
+        Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
+    }
 
     [Theory]
     [InlineData(1)]

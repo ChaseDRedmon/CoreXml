@@ -6,6 +6,9 @@ using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using SystemTextXml.TestSupport;
 using Xunit;
 using Serializer = System.Text.Xml.XmlSerializer;
 
@@ -77,6 +80,72 @@ public sealed partial class RuntimeAsyncVerificationTests
             compilerAsyncStateMachineCount,
             asyncIteratorStateMachineCount,
             runtimeAsyncMethodNames);
+    }
+
+    [Fact]
+    public void Task_awaits_use_ConfigureAwaitOptions_and_never_bool_ConfigureAwait()
+    {
+        var summary = AsyncMetadataInspector.InspectFile(typeof(Serializer).Assembly.Location);
+        Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in System.Text.Xml.");
+        Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
+        Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
+    }
+
+    [Fact]
+    public void AsyncMetadataInspector_detects_bool_Task_ConfigureAwait_and_allows_ConfigureAwaitOptions_and_ValueTask()
+    {
+        const string badSource = """
+            using System.Threading.Tasks;
+            public static class BadProbe
+            {
+                public static async Task RunAsync()
+                {
+                    await Task.CompletedTask.ConfigureAwait(false);
+                    _ = await Task.FromResult(42).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string goodSource = """
+            using System.Threading.Tasks;
+            public static class GoodProbe
+            {
+                public static async Task RunAsync()
+                {
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.None);
+                    _ = await Task.FromResult(42).ConfigureAwait(ConfigureAwaitOptions.None);
+                    await ValueTask.CompletedTask.ConfigureAwait(false);
+                    _ = await ValueTask.FromResult(42).ConfigureAwait(false);
+                }
+            }
+            """;
+
+        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Select(p => MetadataReference.CreateFromFile(p))
+            .ToArray();
+
+        static byte[] CompileProbe(string name, string source, MetadataReference[] refs)
+        {
+            var compilation = CSharpCompilation.Create(
+                name,
+                [CSharpSyntaxTree.ParseText(source)],
+                refs,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using var pe = new MemoryStream();
+            var emit = compilation.Emit(pe);
+            Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+            return pe.ToArray();
+        }
+
+        var bad = AsyncMetadataInspector.InspectBytes(CompileProbe("BadConfigureAwaitProbe", badSource, references));
+        Assert.Equal(2, bad.BoolTaskConfigureAwaitCount);
+        Assert.Equal(0, bad.OptionsTaskConfigureAwaitCount);
+        Assert.Contains(bad.BoolTaskConfigureAwaitEntries, e => e.StartsWith("System.Threading.Tasks.Task::ConfigureAwait(", StringComparison.Ordinal));
+        Assert.Contains(bad.BoolTaskConfigureAwaitEntries, e => e.StartsWith("System.Threading.Tasks.Task`1<", StringComparison.Ordinal));
+
+        var good = AsyncMetadataInspector.InspectBytes(CompileProbe("GoodConfigureAwaitProbe", goodSource, references));
+        Assert.Equal(0, good.BoolTaskConfigureAwaitCount);
+        Assert.Equal(2, good.OptionsTaskConfigureAwaitCount);
     }
 
     private static partial void AssertCompiledAssemblyAsyncLowering(
