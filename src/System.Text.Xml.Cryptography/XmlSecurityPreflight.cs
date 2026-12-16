@@ -463,6 +463,15 @@ public static class XmlSecurityPreflight
                             leafText.Clear();
                             break;
 
+                        case ElementRole.DsKeyInfo:
+                            if (parent is not null && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey)
+                            {
+                                parent.ChildKeyInfoCount++;
+                                if (parent.ChildKeyInfoCount > 1)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_KEY_INFO");
+                            }
+                            break;
+
                         case ElementRole.DsKeyName:
                             leafText.Clear();
                             break;
@@ -478,6 +487,11 @@ public static class XmlSecurityPreflight
 
                         case ElementRole.XencEncryptedKey:
                             ChargeWork(10, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
+                            for (int a = 0; a < elementStack.Count; a++)
+                            {
+                                if (elementStack[a].Role == ElementRole.XencEncryptedKey)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_RECURSIVE_ENCRYPTED_KEY");
+                            }
                             encryptedNodeCount++;
                             if (encryptedNodeCount > effectiveLimits.MaxEncryptedNodes)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ENCRYPTED_NODES");
@@ -839,8 +853,12 @@ public static class XmlSecurityPreflight
                 "KeyName" => parentRole == ElementRole.DsKeyInfo
                     ? ElementRole.DsKeyName
                     : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE"),
+                "RetrievalMethod" when hasEncProfile || parentRole == ElementRole.DsKeyInfo =>
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_KEY_REF"),
                 _ when hasSigProfile && parentRole is ElementRole.DsSignedInfo or ElementRole.DsReference or ElementRole.DsTransforms =>
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE"),
+                _ when hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.DsKeyInfo or ElementRole.DsX509Data =>
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE"),
                 _ => ElementRole.None,
             };
         }
@@ -850,6 +868,7 @@ public static class XmlSecurityPreflight
             return local switch
             {
                 "CipherReference" => throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_CIPHER_REF"),
+                "OAEPparams" => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_OAEP_PARAMS"),
                 "EncryptedData" => parentRole == ElementRole.None
                     ? ElementRole.XencEncryptedData
                     : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE"),
@@ -868,7 +887,7 @@ public static class XmlSecurityPreflight
                 "CipherValue" => parentRole == ElementRole.XencCipherData
                     ? ElementRole.XencCipherValue
                     : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE"),
-                _ when hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData =>
+                _ when hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.DsKeyInfo or ElementRole.DsX509Data =>
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE"),
                 _ => ElementRole.None,
             };
@@ -882,7 +901,12 @@ public static class XmlSecurityPreflight
                     ? ElementRole.XencMgf
                     : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             }
+            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
         }
+
+        if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
 
         return ElementRole.None;
     }
@@ -1281,6 +1305,7 @@ public static class XmlSecurityPreflight
         internal int ChildEncMethodCount;
         internal int ChildCipherDataCount;
         internal int ChildCipherValueCount;
+        internal int ChildKeyInfoCount;
         internal List<string>? TransformUris;
         internal string? PendingKeyMgmtAlg;
         internal string? PendingKeyMgmtDigest;

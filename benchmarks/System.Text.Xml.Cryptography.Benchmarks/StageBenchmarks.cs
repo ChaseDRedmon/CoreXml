@@ -178,6 +178,10 @@ internal static class StageBenchmarks
         MeasureStreamingLargeWorkloads(cert2048, results);
         CompactHeap();
 
+        // 5. XML Encryption 1.1 authenticated AES-256-GCM + RSA-OAEP-SHA256 workloads (#686).
+        MeasureXmlEncryptionWorkloads(cert2048, rsa2048, results);
+        CompactHeap();
+
         {
             MeasureSignedWorkload("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results);
         }
@@ -992,6 +996,87 @@ internal static class StageBenchmarks
         for (int i = 0; i < nodes.Count; i++)
             list.Add(nodes[i]!.InnerText.Trim());
         return list;
+    }
+
+    private static void MeasureXmlEncryptionWorkloads(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
+    {
+        var recipient = XmlEncryptionRecipient.FromCertificate(cert, keyName: "bench-v1");
+        var resolver = StaticRsaDecryptionKeyResolver.FromRsa(rsa, "bench-v1", cert);
+
+        // 1. 4 KiB root Element mode (#Element)
+        byte[] xml4k = Encoding.UTF8.GetBytes(BuildClinicalXml(4 * 1024));
+        byte[] enc4k = XmlEncryption.Encrypt(xml4k, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient);
+        string hash4k = Sha256Hex(enc4k);
+
+        results.Add(Measure("xmlenc-686", "xmlenc-element-4k", "stx-xmlenc11-encrypt", "utf-8", enc4k.Length, 35, 40, hash4k, () =>
+        {
+            _ = XmlEncryption.Encrypt(xml4k, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient);
+        }));
+        results.Add(Measure("xmlenc-686", "xmlenc-element-4k", "stx-xmlenc11-decrypt", "utf-8", enc4k.Length, 35, 40, hash4k, () =>
+        {
+            using DecryptedXmlResult dec = XmlEncryption.Decrypt(enc4k, XmlTargetSelector.WholeDocument, resolver);
+            if (dec.DecryptedUtf8Length != xml4k.Length) throw new InvalidOperationException("4k decrypt length mismatch.");
+        }));
+
+        // 2. 4 KiB targeted Content mode (#Content inside envelope)
+        string wrapped4k = $"<Envelope xmlns=\"urn:example:env\"><Header>pub</Header><Secret Id=\"s1\">{BuildClinicalXml(4 * 1024)}</Secret></Envelope>";
+        byte[] contentDoc4k = Encoding.UTF8.GetBytes(wrapped4k);
+        var secSel = XmlTargetSelector.ForIdentifiedElement(
+            new XmlExpandedName("Secret", "urn:example:env"),
+            XmlIdAttributeRule.Id,
+            [new XmlExpandedName("Envelope", "urn:example:env")]);
+        byte[] encContent4k = XmlEncryption.Encrypt(contentDoc4k, secSel, XmlEncryptionMode.Content, recipient);
+        string hashContent4k = Sha256Hex(encContent4k);
+
+        results.Add(Measure("xmlenc-686", "xmlenc-content-4k", "stx-xmlenc11-content-encrypt", "utf-8", encContent4k.Length, 35, 40, hashContent4k, () =>
+        {
+            _ = XmlEncryption.Encrypt(contentDoc4k, secSel, XmlEncryptionMode.Content, recipient);
+        }));
+        results.Add(Measure("xmlenc-686", "xmlenc-content-4k", "stx-xmlenc11-content-decrypt", "utf-8", encContent4k.Length, 35, 40, hashContent4k, () =>
+        {
+            using DecryptedXmlResult dec = XmlEncryption.Decrypt(encContent4k, secSel, resolver);
+            if (dec.Mode != XmlEncryptionMode.Content) throw new InvalidOperationException("Content mode mismatch.");
+        }));
+
+        // 3. 64 KiB root Element mode
+        byte[] xml64k = Encoding.UTF8.GetBytes(BuildClinicalXml(64 * 1024));
+        byte[] enc64k = XmlEncryption.Encrypt(xml64k, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient);
+        string hash64k = Sha256Hex(enc64k);
+
+        results.Add(Measure("xmlenc-686", "xmlenc-element-64k", "stx-xmlenc11-encrypt", "utf-8", enc64k.Length, 10, 25, hash64k, () =>
+        {
+            _ = XmlEncryption.Encrypt(xml64k, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient);
+        }));
+        results.Add(Measure("xmlenc-686", "xmlenc-element-64k", "stx-xmlenc11-decrypt", "utf-8", enc64k.Length, 10, 25, hash64k, () =>
+        {
+            using DecryptedXmlResult dec = XmlEncryption.Decrypt(enc64k, XmlTargetSelector.WholeDocument, resolver);
+            if (dec.DecryptedUtf8Length != xml64k.Length) throw new InvalidOperationException("64k decrypt length mismatch.");
+        }));
+
+        // 4. 1 MiB root Element mode (largest practical bounded one-shot AEAD unit; explicit 2 MiB limits for Base64 expansion)
+        byte[] xml1m = Encoding.UTF8.GetBytes(BuildClinicalXml(1 * 1024 * 1024));
+        var limits1m = new XmlSecurityLimits
+        {
+            MaxInputBytes = 2 * 1024 * 1024,
+            MaxDecodedCharacters = 2 * 1024 * 1024,
+            MaxDecodedBase64Bytes = 2 * 1024 * 1024,
+            MaxExpandedCanonicalBytes = 4 * 1024 * 1024,
+            MaxAggregateWorkUnits = xml1m.Length * 2L,
+        };
+        var encOpts1m = new XmlEncryptionOptions { Limits = limits1m };
+        var decOpts1m = new XmlDecryptionOptions { Limits = limits1m };
+        byte[] enc1m = XmlEncryption.Encrypt(xml1m, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient, encOpts1m);
+        string hash1m = Sha256Hex(enc1m);
+
+        results.Add(Measure("xmlenc-686", "xmlenc-element-1mb", "stx-xmlenc11-encrypt", "utf-8", enc1m.Length, 3, 10, hash1m, () =>
+        {
+            _ = XmlEncryption.Encrypt(xml1m, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient, encOpts1m);
+        }));
+        results.Add(Measure("xmlenc-686", "xmlenc-element-1mb", "stx-xmlenc11-decrypt", "utf-8", enc1m.Length, 3, 10, hash1m, () =>
+        {
+            using DecryptedXmlResult dec = XmlEncryption.Decrypt(enc1m, XmlTargetSelector.WholeDocument, resolver, decOpts1m);
+            if (dec.DecryptedUtf8Length != xml1m.Length) throw new InvalidOperationException("1mb decrypt length mismatch.");
+        }));
     }
 
     private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int chunkSize)
