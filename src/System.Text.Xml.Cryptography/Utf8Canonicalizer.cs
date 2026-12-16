@@ -393,19 +393,15 @@ public static class Utf8Canonicalizer
         return new Utf8XmlReader(utf8Xml, isFinalBlock: true, state);
     }
 
-    private static Utf8XmlReaderState CreateReaderState(XmlSecurityLimits limits)
-    {
-        int readerMaxDepth = limits.MaxDepth < int.MaxValue ? limits.MaxDepth + 1 : int.MaxValue;
-        int readerMaxAttrs = Math.Min(limits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
-        return new Utf8XmlReaderState(new Utf8XmlReaderOptions
+    private static Utf8XmlReaderState CreateReaderState(XmlSecurityLimits limits) =>
+        new(new Utf8XmlReaderOptions
         {
-            MaxDepth = readerMaxDepth,
-            MaxAttributes = readerMaxAttrs,
+            MaxDepth = limits.MaxDepth,
+            MaxAttributes = limits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         });
-    }
 
     private static void CanonicalizeCore(
         ref Utf8XmlReader reader,
@@ -512,8 +508,6 @@ public static class Utf8Canonicalizer
                     {
                         elementOrdinal++;
                         int depth = elementStack.Count + 1;
-                        if (depth > limits.MaxDepth)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
 
                         int arenaMark = arena.Mark();
                         int inScopeMark = inScopeNs.Count;
@@ -525,13 +519,9 @@ public static class Utf8Canonicalizer
                         ArenaSlice elemLocal = arena.AppendLocalName(ref reader);
 
                         currentAttrs.Clear();
-                        int attrCount = 0;
 
                         while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                         {
-                            attrCount++;
-                            if (attrCount > limits.MaxAttributesPerElement)
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES");
                             ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
 
                             ArenaSlice aPrefix = arena.AppendPrefix(ref reader);
@@ -809,6 +799,10 @@ public static class Utf8Canonicalizer
         catch (NotSupportedException ex)
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw XmlSecurityException.FromProcessingException(ex);
         }
         catch (InvalidOperationException ex)
         {

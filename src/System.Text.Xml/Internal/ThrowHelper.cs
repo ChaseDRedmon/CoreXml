@@ -128,13 +128,23 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowXmlNameLengthQuotaExceeded() =>
-        throw new InvalidOperationException("XML name length quota exceeded.");
+    internal static void ThrowAttributeQuotaExceeded() =>
+        throw new InvalidOperationException("Attribute quota exceeded.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowAttributeQuotaExceeded() =>
-        throw new InvalidOperationException("Attribute quota exceeded.");
+    internal static void ThrowReaderElementDepthQuotaExceeded() =>
+        throw new XmlProcessingException("Element depth quota exceeded.", XmlProcessingFailureKind.MaxDepthExceeded);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowReaderXmlNameLengthQuotaExceeded() =>
+        throw new XmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowReaderAttributeQuotaExceeded() =>
+        throw new XmlProcessingException("Attribute quota exceeded.", XmlProcessingFailureKind.MaxAttributesExceeded);
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

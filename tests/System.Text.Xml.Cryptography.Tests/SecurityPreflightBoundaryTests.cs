@@ -372,6 +372,18 @@ public sealed class SecurityPreflightBoundaryTests
         // 12. MaxAttributesPerElement = int.MaxValue must not crash Utf8XmlReaderOptions
         _ = XmlSecurityPreflight.Analyze(Utf8("<root a=\"1\"/>"), XmlTargetSelector.WholeDocument,
             limits: new XmlSecurityLimits { MaxAttributesPerElement = int.MaxValue });
+
+        // 13. MaxNameLengthExceeded (>4096-byte element name) maps cleanly to STX_SEC_LIMIT_READER
+        byte[] overlongName = Utf8("<" + new string('a', 4100) + "/>");
+        var preflightNameEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityPreflight.Analyze(overlongName, XmlTargetSelector.WholeDocument));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, preflightNameEx.FailureKind);
+        Assert.Equal("STX_SEC_LIMIT_READER", preflightNameEx.FailureCode);
+
+        var c14nNameEx = Assert.Throws<XmlSecurityException>(() =>
+            Utf8Canonicalizer.ComputeDigest(overlongName, XmlDigestAlgorithm.Sha256));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, c14nNameEx.FailureKind);
+        Assert.Equal("STX_SEC_LIMIT_READER", c14nNameEx.FailureCode);
     }
 
     [Fact]

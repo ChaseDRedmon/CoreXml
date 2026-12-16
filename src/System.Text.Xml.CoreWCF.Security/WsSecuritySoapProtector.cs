@@ -753,7 +753,7 @@ public static class WsSecuritySoapProtector
             var reader = new Utf8XmlReader(tsBytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
                 MaxDepth = Math.Min(limits.MaxDepth, 16),
-                MaxAttributes = Math.Min(limits.MaxAttributesPerElement, 32),
+                MaxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 32),
                 SkipComments = true,
                 SkipProcessingInstructions = true,
                 SkipWhitespace = true,
@@ -868,6 +868,10 @@ public static class WsSecuritySoapProtector
 
             return (createdUtc, expiresUtc);
         }
+        catch (XmlSecurityException) { throw; }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
+        catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         finally
         {
             CryptographicOperations.ZeroMemory(tsBytes);
@@ -905,7 +909,7 @@ public static class WsSecuritySoapProtector
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
                 MaxDepth = 4,
-                MaxAttributes = Math.Min(limits.MaxAttributesPerElement, 32),
+                MaxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 32),
                 SkipComments = true,
                 SkipProcessingInstructions = true,
                 SkipWhitespace = false,
@@ -940,6 +944,10 @@ public static class WsSecuritySoapProtector
                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, errorCode);
             return value;
         }
+        catch (XmlSecurityException) { throw; }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
+        catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         finally
         {
             CryptographicOperations.ZeroMemory(bytes);
@@ -954,12 +962,10 @@ public static class WsSecuritySoapProtector
         bool enforceSecurityHeaderRules,
         CancellationToken cancellationToken)
     {
-        int maxDepth = limits.MaxDepth < int.MaxValue ? limits.MaxDepth + 1 : int.MaxValue;
-        int maxAttrs = Math.Min(limits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = maxDepth,
-            MaxAttributes = maxAttrs,
+            MaxDepth = limits.MaxDepth,
+            MaxAttributes = limits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
@@ -1023,8 +1029,6 @@ public static class WsSecuritySoapProtector
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
-                    if (depth > limits.MaxDepth)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
 
                     int elemStart = checked((int)reader.TokenStartIndex);
                     int elemNameEnd = elemStart + 1 + reader.NameSpan.Length;
@@ -1032,12 +1036,9 @@ public static class WsSecuritySoapProtector
                     string prefix = reader.GetPrefix();
                     string local = reader.GetLocalName();
                     rawAttrs.Clear();
-                    int attrCount = 0;
 
                     while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                     {
-                        if (++attrCount > limits.MaxAttributesPerElement)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES");
                         if (++workUnits > maxWorkUnits)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
 
@@ -1329,11 +1330,11 @@ public static class WsSecuritySoapProtector
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
         }
-        catch (InvalidOperationException ex)
+        catch (XmlProcessingException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_READER", ex);
+            throw SecurityFailures.FromProcessingException(ex);
         }
-        catch (Exception ex) when (ex is FormatException or XmlProcessingException)
+        catch (FormatException ex)
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }

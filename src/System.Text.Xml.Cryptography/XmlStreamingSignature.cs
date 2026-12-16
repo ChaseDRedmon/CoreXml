@@ -2191,19 +2191,15 @@ public static class XmlStreamingSignature
         catch (FormatException ex) { throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, failureCode, ex); }
     }
 
-    private static Utf8XmlReader CreateReader(ReadOnlySpan<byte> utf8, XmlSecurityLimits limits)
-    {
-        int readerMaxDepth = limits.MaxDepth < int.MaxValue ? limits.MaxDepth + 1 : int.MaxValue;
-        int readerMaxAttrs = Math.Min(limits.MaxAttributesPerElement, int.MaxValue - 2) + 1;
-        return new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
+    private static Utf8XmlReader CreateReader(ReadOnlySpan<byte> utf8, XmlSecurityLimits limits) =>
+        new(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = readerMaxDepth,
-            MaxAttributes = readerMaxAttrs,
+            MaxDepth = limits.MaxDepth,
+            MaxAttributes = limits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         }));
-    }
 
     private static ArenaSlice ResolveNs(List<MultiNs> bindings, ref Utf8ByteArena arena, ArenaSlice prefix, bool isAttribute)
     {

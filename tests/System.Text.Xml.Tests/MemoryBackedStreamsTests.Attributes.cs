@@ -25,7 +25,8 @@ public sealed partial class MemoryBackedStreamsTests
                 Assert.Equal("Duplicate attribute name.",
                     Assert.Throws<FormatException>(() => CountAttributes(duplicate, state, segmented)).Message);
                 var limit = new Utf8XmlReaderState(new Utf8XmlReaderOptions { MaxAttributes = count });
-                Assert.Throws<InvalidOperationException>(() => CountAttributes(duplicate, limit, segmented));
+                Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+                    Assert.Throws<XmlProcessingException>(() => CountAttributes(duplicate, limit, segmented)).FailureKind);
             }
         }
     }

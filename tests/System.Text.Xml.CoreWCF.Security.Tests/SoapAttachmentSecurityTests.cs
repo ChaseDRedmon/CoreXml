@@ -656,6 +656,105 @@ public sealed class SoapAttachmentSecurityTests
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(nestedMs.ToArray()), nestedCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
             Assert.Equal("STX_ATT_INVALID_XOP_INCLUDE", nestedEx.FailureCode);
             Assert.Empty(Directory.GetFiles(stagingDir));
+
+            // 17. Outbound WriteProtectedMultipartAsync maps reader depth/attribute limits to XmlSecurityException (never raw XmlProcessingException)
+            XmlSecurityException depthOutEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+                await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                    BuildTwoDocSoap12Envelope("https://gw.invalid/docs", AttTestNames.ProvideAction, "urn:uuid:depth-out", includeXop: true),
+                    [
+                        new SoapAttachmentInput { ContentId = "doc-1@example.invalid", PayloadBytes = doc1 },
+                        new SoapAttachmentInput { ContentId = "doc-2@example.invalid", PayloadBytes = doc2 },
+                    ],
+                    new MemoryStream(),
+                    new SoapAttachmentProtectionOptions
+                    {
+                        Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                        SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                        Limits = new SoapAttachmentLimits { XmlLimits = new XmlSecurityLimits { MaxDepth = 2 } },
+                        TimeProvider = clock,
+                    }));
+            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, depthOutEx.FailureKind);
+            Assert.Equal("STX_SEC_LIMIT_DEPTH", depthOutEx.FailureCode);
+
+            XmlSecurityException attrOutEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+                await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                    BuildTwoDocSoap12Envelope("https://gw.invalid/docs", AttTestNames.ProvideAction, "urn:uuid:attr-out", includeXop: true),
+                    [
+                        new SoapAttachmentInput { ContentId = "doc-1@example.invalid", PayloadBytes = doc1 },
+                        new SoapAttachmentInput { ContentId = "doc-2@example.invalid", PayloadBytes = doc2 },
+                    ],
+                    new MemoryStream(),
+                    new SoapAttachmentProtectionOptions
+                    {
+                        Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                        SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                        Limits = new SoapAttachmentLimits { XmlLimits = new XmlSecurityLimits { MaxAttributesPerElement = 1 } },
+                        TimeProvider = clock,
+                    }));
+            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, attrOutEx.FailureKind);
+            Assert.Equal("STX_SEC_LIMIT_ATTRIBUTES", attrOutEx.FailureCode);
+
+            // 18. Signed MTOM <s:Body> right at MaxAttributesPerElement survives C14N ancestor xmlns hoisting in VerifyMtomXopBindings
+            byte[] boundaryBodySoap = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                $"<s:Header><a:Action s:mustUnderstand=\"1\">{AttTestNames.ProvideAction}</a:Action><a:To s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To><a:MessageID>urn:uuid:hoist-ok</a:MessageID></s:Header>" +
+                "<s:Body a1=\"1\" a2=\"2\"><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                "<xdsb:Document id=\"urn:uuid:doc-1\"><xop:Include href=\"cid:doc-1@example.invalid\"/></xdsb:Document>" +
+                "</xdsb:Req></s:Body></s:Envelope>");
+            using var hoistMs = new MemoryStream();
+            string hoistCt = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                boundaryBodySoap,
+                [new SoapAttachmentInput { ContentId = "doc-1@example.invalid", PayloadBytes = doc1 }],
+                hoistMs,
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    TimeProvider = clock,
+                });
+            var tightAttrValOpts = MakeValOpts(
+                SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                new SoapAttachmentLimits
+                {
+                    StagingDirectory = stagingDir,
+                    // Signed <s:Body> has wsu:Id + a1 + a2 = 3 wire attributes; C14N hoists xmlns:s and xmlns:wsu (total 5)
+                    XmlLimits = new XmlSecurityLimits { MaxAttributesPerElement = 3 },
+                });
+            using (ValidatedSoapAttachmentPackage hoistPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
+                new MemoryStream(hoistMs.ToArray()), hoistCt, tightAttrValOpts))
+            {
+                Assert.Single(hoistPkg.Attachments);
+                Assert.Equal(doc1, hoistPkg.Attachments[0].ToArray());
+            }
+            Assert.Empty(Directory.GetFiles(stagingDir));
+
+            // 19. Post-C14N leaf reader exceeding secondary MaxAttributes (32) maps to XmlSecurityException (never raw XmlProcessingException)
+            string extraAttrs = string.Concat(Enumerable.Range(0, 35).Select(i => $" p{i}=\"v\""));
+            byte[] manyAttrActionSoap = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                $"<s:Header><a:Action s:mustUnderstand=\"1\"{extraAttrs}>{AttTestNames.ProvideAction}</a:Action><a:To s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To><a:MessageID>urn:uuid:many-attr-action</a:MessageID></s:Header>" +
+                "<s:Body><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                "<xdsb:Document id=\"urn:uuid:doc-1\"><xop:Include href=\"cid:doc-1@example.invalid\"/></xdsb:Document>" +
+                "</xdsb:Req></s:Body></s:Envelope>");
+            using var manyAttrMs = new MemoryStream();
+            string manyAttrCt = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                manyAttrActionSoap,
+                [new SoapAttachmentInput { ContentId = "doc-1@example.invalid", PayloadBytes = doc1 }],
+                manyAttrMs,
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    TimeProvider = clock,
+                });
+            XmlSecurityException leafAttrEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+                await SoapAttachmentProcessor.ValidateMultipartAsync(
+                    new MemoryStream(manyAttrMs.ToArray()),
+                    manyAttrCt,
+                    MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
+            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, leafAttrEx.FailureKind);
+            Assert.Equal("STX_SEC_LIMIT_ATTRIBUTES", leafAttrEx.FailureCode);
+            Assert.Empty(Directory.GetFiles(stagingDir));
         }
         finally
         {

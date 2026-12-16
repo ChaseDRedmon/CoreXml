@@ -145,9 +145,12 @@ public sealed class Utf8XmlDocumentTests
     [Fact]
     public void Honors_reader_and_document_limits()
     {
-        Assert.Throws<InvalidOperationException>(() => XmlDocument.Parse("<r><x/></r>"u8, new Utf8XmlReaderOptions { MaxDepth = 1 }));
-        Assert.Throws<InvalidOperationException>(() => XmlDocument.Parse("<r x='1'/>"u8, new Utf8XmlReaderOptions { MaxAttributes = 0 }));
-        Assert.Throws<InvalidOperationException>(() => XmlDocument.Parse("<long/>"u8, new Utf8XmlReaderOptions { MaxNameLength = 2 }));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded,
+            Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r><x/></r>"u8, new Utf8XmlReaderOptions { MaxDepth = 1 })).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r x='1'/>"u8, new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded,
+            Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<long/>"u8, new Utf8XmlReaderOptions { MaxNameLength = 2 })).FailureKind);
         Assert.Throws<InvalidOperationException>(() => XmlDocument.Parse("<r/> "u8, maxDocumentBytes: 4));
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 0));
         using var exact = XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 4);

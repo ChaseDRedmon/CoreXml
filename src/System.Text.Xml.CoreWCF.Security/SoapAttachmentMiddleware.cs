@@ -158,8 +158,8 @@ public sealed class SoapAttachmentMiddleware
     {
         var reader = new Utf8XmlReader(soapUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = limits.MaxDepth < int.MaxValue ? limits.MaxDepth + 1 : int.MaxValue,
-            MaxAttributes = Math.Min(limits.MaxAttributesPerElement, int.MaxValue - 2) + 1,
+            MaxDepth = limits.MaxDepth,
+            MaxAttributes = limits.MaxAttributesPerElement,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
@@ -170,9 +170,11 @@ public sealed class SoapAttachmentMiddleware
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
         var replacements = new List<(int Start, int End, string Cid)>(pkg.Attachments.Count);
 
-        bool more = reader.Read();
-        while (more)
+        try
         {
+            bool more = reader.Read();
+            while (more)
+            {
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int depth = stack.Count + 1;
@@ -235,7 +237,12 @@ public sealed class SoapAttachmentMiddleware
             }
 
             more = reader.Read();
+            }
         }
+        catch (XmlSecurityException) { throw; }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
+        catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 
         if (replacements.Count == 0)
             return soapUtf8.ToArray();
