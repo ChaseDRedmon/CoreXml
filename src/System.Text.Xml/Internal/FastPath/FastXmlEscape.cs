@@ -133,6 +133,17 @@ public static class FastXmlEscape
                 WriteUnescaped(ref buffer, span);
                 return;
             }
+            // A final escape needs no further search. Otherwise finish a short
+            // tail here if the worst case fits without growing the buffer.
+            if (span.Length <= 16 && idx < span.Length - 1)
+            {
+                Span<byte> destination = buffer.GetSpan(0);
+                if (destination.Length >= span.Length * (attribute ? 6 : 5))
+                {
+                    buffer.Advance(WriteDenseBlock(span, destination, attribute));
+                    return;
+                }
+            }
             if (idx > 0) WriteUnescaped(ref buffer, span[..idx]);
             buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
             span = span[(idx + 1)..];
