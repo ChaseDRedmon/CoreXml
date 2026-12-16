@@ -86,9 +86,10 @@ public sealed class XmlDetachedResource
         bool hasSequence,
         Stream? stream,
         PipeReader? pipeReader,
-        ImmutableArray<string> inclusivePrefixes)
+        ImmutableArray<string> inclusivePrefixes,
+        bool allowContentIdScheme = false)
     {
-        ValidateDetachedReferenceUri(referenceUri);
+        ValidateDetachedReferenceUri(referenceUri, allowContentIdScheme);
         ReferenceUri = referenceUri;
         ContentKind = contentKind;
         _memory = memory;
@@ -97,6 +98,29 @@ public sealed class XmlDetachedResource
         _stream = stream;
         _pipeReader = pipeReader;
         _inclusiveNamespacePrefixes = inclusivePrefixes;
+    }
+
+    /// <summary>
+    /// Binds an in-memory binary MIME attachment payload to a message-local <c>cid:</c> URI (1-pass raw octet SHA-256, zero transforms).
+    /// Requires a signature profile with <see cref="XmlSignatureProfile.AllowContentIdReferences"/> enabled.
+    /// </summary>
+    public static XmlDetachedResource ForAttachmentContentId(string contentIdUri, ReadOnlyMemory<byte> octets)
+    {
+        ValidateContentIdUri(contentIdUri);
+        return new(contentIdUri, XmlDetachedContentKind.BinaryOctets, octets, default, false, null, null, [], allowContentIdScheme: true);
+    }
+
+    /// <summary>
+    /// Binds a readable binary MIME attachment <see cref="Stream"/> to a message-local <c>cid:</c> URI (1-pass streaming SHA-256, zero transforms).
+    /// Requires a signature profile with <see cref="XmlSignatureProfile.AllowContentIdReferences"/> enabled.
+    /// </summary>
+    public static XmlDetachedResource ForAttachmentContentId(string contentIdUri, Stream stream)
+    {
+        ValidateContentIdUri(contentIdUri);
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanRead)
+            throw new ArgumentException("Attachment resource stream must be readable.", nameof(stream));
+        return new(contentIdUri, XmlDetachedContentKind.BinaryOctets, default, default, false, stream, null, [], allowContentIdScheme: true);
     }
 
     /// <summary>Binds an in-memory binary octet payload to <paramref name="referenceUri"/> (zero transforms).</summary>
@@ -548,12 +572,12 @@ public sealed class XmlDetachedResource
         }
     }
 
-    internal static void ValidateDetachedReferenceUri(string referenceUri)
+    internal static void ValidateDetachedReferenceUri(string referenceUri, bool allowContentIdScheme = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(referenceUri);
         if (referenceUri[0] == '#')
             throw new ArgumentException("Detached reference URI cannot start with '#' (same-document fragment).", nameof(referenceUri));
-        if (referenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
+        if (!allowContentIdScheme && referenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("MIME Content-ID ('cid:') reference URIs are reserved for a dedicated attachment security profile.", nameof(referenceUri));
         if (referenceUri.Length > 2048)
             throw new ArgumentException("Detached reference URI exceeds maximum length (2048).", nameof(referenceUri));
@@ -563,6 +587,13 @@ public sealed class XmlDetachedResource
             if (c <= 0x20 || c == 0x7F)
                 throw new ArgumentException("Detached reference URI cannot contain whitespace or control characters.", nameof(referenceUri));
         }
+    }
+
+    private static void ValidateContentIdUri(string contentIdUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentIdUri);
+        if (!contentIdUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) || contentIdUri.Length < 5)
+            throw new ArgumentException("Attachment reference URI must start with 'cid:' followed by a non-empty Content-ID.", nameof(contentIdUri));
     }
 
     internal static ImmutableArray<string> ValidatePrefixes(IEnumerable<string>? prefixes)

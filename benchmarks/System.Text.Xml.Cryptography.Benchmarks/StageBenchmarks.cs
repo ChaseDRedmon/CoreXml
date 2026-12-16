@@ -187,6 +187,10 @@ internal static class StageBenchmarks
         MeasureWsSecuritySoapWorkloads(cert2048, rsa2048, results);
         CompactHeap();
 
+        // 7. Signed & encrypted SOAP attachment workloads: SwA & MTOM/XOP binary-optimized (#689).
+        MeasureSoapAttachmentWorkloads(cert2048, rsa2048, results);
+        CompactHeap();
+
         {
             MeasureSignedWorkload("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results);
         }
@@ -1192,6 +1196,93 @@ internal static class StageBenchmarks
             using ValidatedSoapEnvelope val = WsSecuritySoapProtector.ValidateAsync(encEnv, encValOpts).AsTask().GetAwaiter().GetResult();
             if (!val.Context.WasEncrypted) throw new InvalidOperationException("Expected encrypted body.");
         }));
+    }
+
+    private static void MeasureSoapAttachmentWorkloads(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
+    {
+        DateTimeOffset now = new(2026, 6, 15, 14, 0, 0, TimeSpan.Zero);
+        var clock = new BenchFixedTimeProvider(now);
+        byte[] plainXopSoap = Encoding.UTF8.GetBytes(
+            "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+            "<s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action>" +
+            "<a:To s:mustUnderstand=\"1\">https://gateway.example.invalid/documents</a:To>" +
+            "<a:MessageID>urn:uuid:bench-att-689</a:MessageID></s:Header>" +
+            "<s:Body><xdsb:ProvideAndRegisterDocumentSetRequest xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+            "<xdsb:Document id=\"urn:uuid:doc-1\"><xop:Include href=\"cid:doc-1@example.invalid\"/></xdsb:Document>" +
+            "<xdsb:Document id=\"urn:uuid:doc-2\"><xop:Include href=\"cid:doc-2@example.invalid\"/></xdsb:Document>" +
+            "</xdsb:ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>");
+
+        void BenchPair(string workload, byte[] d1, byte[] d2, SoapAttachmentSecurityProfile profile, int warmup, int iters, int inMemThreshold)
+        {
+            var limits = new SoapAttachmentLimits
+            {
+                MaxInMemoryPartBytes = inMemThreshold,
+                MaxRetainedMemoryBytes = Math.Max(inMemThreshold * 4L, 4L * 1024 * 1024),
+                MaxDecodedBytesPerPart = 16L * 1024 * 1024,
+                MaxAggregateDecodedBytes = 32L * 1024 * 1024,
+                MaxTotalStagingBytes = 32L * 1024 * 1024,
+            };
+            var protectOpts = new SoapAttachmentProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(cert),
+                EncryptionRecipient = profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt
+                    ? XmlEncryptionRecipient.FromCertificate(cert, "bench-att-key")
+                    : null,
+                Limits = limits,
+                TimeProvider = clock,
+                ReverseAttachmentOrder = true,
+            };
+            var valOpts = new SoapAttachmentValidationOptions
+            {
+                Profile = profile,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false),
+                DecryptionKeyResolver = profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt
+                    ? StaticRsaDecryptionKeyResolver.FromKeyRing([("bench-att-key", rsa, cert)], allowFallbackToFirstKey: true)
+                    : null,
+                ReplayCache = new BenchNoOpReplayCache(),
+                TimeProvider = clock,
+                Limits = limits,
+            };
+
+            SoapAttachmentInput[] inputs =
+            [
+                new SoapAttachmentInput { ContentId = "doc-1@example.invalid", DocumentId = "urn:uuid:doc-1", PayloadBytes = d1 },
+                new SoapAttachmentInput { ContentId = "doc-2@example.invalid", DocumentId = "urn:uuid:doc-2", PayloadBytes = d2 },
+            ];
+
+            using var wireMs = new MemoryStream();
+            string ct = SoapAttachmentProcessor.WriteProtectedMultipartAsync(plainXopSoap, inputs, wireMs, protectOpts).AsTask().GetAwaiter().GetResult();
+            byte[] wireBytes = wireMs.ToArray();
+            string hash = Sha256Hex(wireBytes);
+
+            results.Add(Measure("att-689", workload, "stx-att-protect", "multipart-bin", wireBytes.Length, warmup, iters, hash, () =>
+            {
+                using var dest = new MemoryStream(wireBytes.Length + 512);
+                _ = SoapAttachmentProcessor.WriteProtectedMultipartAsync(plainXopSoap, inputs, dest, protectOpts).AsTask().GetAwaiter().GetResult();
+            }));
+            results.Add(Measure("att-689", workload, "stx-att-validate", "multipart-bin", wireBytes.Length, warmup, iters, hash, () =>
+            {
+                using var src = new MemoryStream(wireBytes, writable: false);
+                using ValidatedSoapAttachmentPackage pkg = SoapAttachmentProcessor.ValidateMultipartAsync(src, ct, valOpts).AsTask().GetAwaiter().GetResult();
+                if (pkg.Attachments.Count != 2) throw new InvalidOperationException("Expected 2 attachments.");
+            }));
+        }
+
+        // Small 2-document MTOM/XOP (4 KiB + 8 KiB, in-memory)
+        byte[] small1 = TefcaSyntheticFixtures.CreateSyntheticClinicalXmlBytes(4096);
+        byte[] small2 = TefcaSyntheticFixtures.CreateSyntheticClinicalXmlBytes(8192);
+        BenchPair("mtom-2doc-12k-signed", small1, small2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 15, 35, 256 * 1024);
+        BenchPair("mtom-2doc-12k-sign-then-encrypt", small1, small2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 15, 35, 256 * 1024);
+
+        // Large 2-document MTOM/XOP (1 MiB + 1 MiB = 2 MiB binary payload, zero Base64 round-trip!)
+        byte[] large1 = new byte[1024 * 1024];
+        byte[] large2 = new byte[1024 * 1024];
+        RandomNumberGenerator.Fill(large1);
+        RandomNumberGenerator.Fill(large2);
+        BenchPair("mtom-2doc-2mb-signed-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 3, 10, 2 * 1024 * 1024);
+        BenchPair("mtom-2doc-2mb-sign-then-encrypt-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 3, 10, 2 * 1024 * 1024);
+        BenchPair("mtom-2doc-2mb-signed-diskspill", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 2, 8, 256 * 1024);
     }
 
     private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int chunkSize)

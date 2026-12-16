@@ -498,6 +498,8 @@ public static class XmlStreamingSignature
         for (int i = 0; i < resources.Count; i++)
         {
             XmlDetachedResource res = resources[i] ?? throw new ArgumentException("Detached resources cannot contain null entries.", nameof(resources));
+            if (res.ReferenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) && !effective.Profile.AllowContentIdReferences)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
             if (!seenUris.Add(res.ReferenceUri))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_REFERENCE_URI");
 
@@ -662,6 +664,8 @@ public static class XmlStreamingSignature
             for (int i = 0; i < detachedResources.Count; i++)
             {
                 XmlDetachedResource res = detachedResources[i] ?? throw new ArgumentException("Detached resources cannot contain null entries.", nameof(detachedResources));
+                if (res.ReferenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) && !effective.Profile.AllowContentIdReferences)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
                 if (!seenUris.Add(res.ReferenceUri))
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_REFERENCE_URI");
 
@@ -777,6 +781,8 @@ public static class XmlStreamingSignature
                 case XmlReferenceKind.DetachedBase64:
                 case XmlReferenceKind.DetachedXml:
                     expectedUri = exp.DetachedResource!.ReferenceUri;
+                    if (expectedUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) && !profile.AllowContentIdReferences)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(expectedReferences));

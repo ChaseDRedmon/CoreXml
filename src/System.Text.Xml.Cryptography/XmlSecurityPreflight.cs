@@ -943,7 +943,11 @@ public static class XmlSecurityPreflight
         }
 
         if (uri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
+        {
+            if (profile is null || !profile.AllowContentIdReferences || !profile.AllowDetachedReferences || uri.Length < 5 || uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
+            return;
+        }
 
         if (profile is null || !profile.AllowDetachedReferences || uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
