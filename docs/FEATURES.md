@@ -57,17 +57,26 @@ foreach (XmlElementView item in document.RootElement.EnumerateElements())
 }
 ```
 
-The document owns a pooled copy of the input and its index. Dispose it after using
-all views. The default limit is 16 MiB of input, not a cap on total managed memory.
-`Utf8XmlReaderOptions` controls the XML 1.0 edition and the reader's structural limits.
-DTD processing is not enabled. Attribute lookup uses local name and namespace URI;
-an unprefixed attribute has no namespace even under a default namespace.
+The document owns a pooled copy of the UTF-8 input and an unmanaged flat index. Dispose it after
+using all views. `XmlDocument.Parse` accepts `ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`,
+`ReadOnlySequence<byte>`, `string`, and `Stream`, and `XmlDocument.ParseAsync` accepts `Stream`
+and `PipeReader` without closing or completing the caller's transport. The default limit is 16 MiB
+of input, not a cap on total managed memory. `Utf8XmlReaderOptions` controls the XML 1.0 edition
+and the reader's structural limits; XML 1.1 declarations, non-UTF-8 encoding declarations, and DTD
+processing are rejected. Attribute lookup uses local name and namespace URI; an unprefixed
+attribute has no namespace even under a default namespace.
 
-Use `RawUtf8Length` and `TryCopyRawUtf8` for the original bytes, including skipped
-events. A raw child slice can depend on ancestor bindings. To move a subtree, use
-`WriteTo(Utf8XmlWriter)` with `NamespaceMode` and `LexicalMode` enabled when needed.
-Replay includes inherited bindings but not skipped events. It preserves content,
-not quote style, entity spelling, or the surrounding declaration and prolog.
+`XmlElementView` exposes zero-allocation struct enumerators for direct child elements
+(`EnumerateElements`, with optional expanded-name filter), non-declaration attributes
+(`EnumerateAttributes`), and mixed-content child nodes (`EnumerateNodes` yielding `XmlNodeView`
+across `Element`, `Text`, `CData`, `Comment`, `ProcessingInstruction`, and `Whitespace`), plus
+non-allocating `LocalNameEquals`/`NamespaceUriEquals` comparisons and `Parent`/`TryGetElement`/
+`TryGetAttribute` helpers. Use `RawUtf8Length` and `TryCopyRawUtf8` for the original bytes,
+including skipped events. A raw child slice can depend on ancestor bindings. To replay or convert a
+subtree with inherited namespace bindings, use `WriteTo(Utf8XmlWriter)` (with `NamespaceMode` and
+`LexicalMode` enabled when needed), `WriteTo(CoreXmlWriter)`, or `ToElementNode()`. Replay includes
+inherited bindings but not skipped events; it preserves content, not quote style, entity spelling,
+or the surrounding declaration and prolog.
 
 ## SOAP and healthcare examples
 
