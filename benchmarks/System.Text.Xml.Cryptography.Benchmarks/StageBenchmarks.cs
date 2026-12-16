@@ -183,6 +183,10 @@ internal static class StageBenchmarks
         MeasureXmlEncryptionWorkloads(cert2048, rsa2048, results);
         CompactHeap();
 
+        // 6. WS-Security 1.1.1 SOAP 1.2 + WS-Addressing 1.0 message protection workloads (#688).
+        MeasureWsSecuritySoapWorkloads(cert2048, rsa2048, results);
+        CompactHeap();
+
         {
             MeasureSignedWorkload("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results);
         }
@@ -1118,6 +1122,75 @@ internal static class StageBenchmarks
         {
             using DecryptedXmlResult dec = XmlEncryption.Decrypt(enc1m, XmlTargetSelector.WholeDocument, resolver, decOpts1m);
             if (dec.DecryptedUtf8Length != xml1m.Length) throw new InvalidOperationException("1mb decrypt length mismatch.");
+        }));
+    }
+
+    private static void MeasureWsSecuritySoapWorkloads(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
+    {
+        DateTimeOffset now = new(2026, 6, 15, 14, 0, 0, TimeSpan.Zero);
+        var clock = new BenchFixedTimeProvider(now);
+        string bodyXml = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
+        byte[] plainEnvelope = Encoding.UTF8.GetBytes(
+            "<env:Envelope xmlns:env=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+            "<env:Header>" +
+            "<a:Action env:mustUnderstand=\"1\">urn:example:wssec:service/Echo</a:Action>" +
+            "<a:To env:mustUnderstand=\"1\">https://service.example.invalid/wssec</a:To>" +
+            "<a:MessageID>urn:uuid:bench-wssec-688</a:MessageID>" +
+            "</env:Header>" +
+            "<env:Body>" + bodyXml + "</env:Body></env:Envelope>");
+
+        var signedProtectOpts = new WsSecuritySoapProtectionOptions
+        {
+            Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+            SigningCredentials = XmlSigningCredentials.FromCertificate(cert),
+            TimeProvider = clock,
+        };
+        var signedValOpts = new WsSecuritySoapValidationOptions
+        {
+            Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false),
+            ReplayCache = new BenchNoOpReplayCache(),
+            TimeProvider = clock,
+        };
+
+        var encProtectOpts = new WsSecuritySoapProtectionOptions
+        {
+            Profile = WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1,
+            SigningCredentials = XmlSigningCredentials.FromCertificate(cert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(cert, "bench-wssec-key"),
+            TimeProvider = clock,
+        };
+        var encValOpts = new WsSecuritySoapValidationOptions
+        {
+            Profile = WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false),
+            DecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromKeyRing([("bench-wssec-key", rsa, cert)], allowFallbackToFirstKey: true),
+            ReplayCache = new BenchNoOpReplayCache(),
+            TimeProvider = clock,
+        };
+
+        byte[] signedEnv = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, signedProtectOpts).AsTask().GetAwaiter().GetResult();
+        byte[] encEnv = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, encProtectOpts).AsTask().GetAwaiter().GetResult();
+        string signedHash = Sha256Hex(signedEnv);
+        string encHash = Sha256Hex(encEnv);
+
+        results.Add(Measure("wssec-688", "soap12-iti55-signed-only", "stx-wssec-protect", "utf-8", signedEnv.Length, 20, 40, signedHash, () =>
+        {
+            _ = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, signedProtectOpts).AsTask().GetAwaiter().GetResult();
+        }));
+        results.Add(Measure("wssec-688", "soap12-iti55-signed-only", "stx-wssec-validate", "utf-8", signedEnv.Length, 20, 50, signedHash, () =>
+        {
+            using ValidatedSoapEnvelope val = WsSecuritySoapProtector.ValidateAsync(signedEnv, signedValOpts).AsTask().GetAwaiter().GetResult();
+            if (!val.Context.SoapBodyIsProtected) throw new InvalidOperationException("Expected protected body.");
+        }));
+        results.Add(Measure("wssec-688", "soap12-iti55-sign-then-encrypt", "stx-wssec-protect", "utf-8", encEnv.Length, 20, 40, encHash, () =>
+        {
+            _ = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, encProtectOpts).AsTask().GetAwaiter().GetResult();
+        }));
+        results.Add(Measure("wssec-688", "soap12-iti55-sign-then-encrypt", "stx-wssec-validate", "utf-8", encEnv.Length, 20, 50, encHash, () =>
+        {
+            using ValidatedSoapEnvelope val = WsSecuritySoapProtector.ValidateAsync(encEnv, encValOpts).AsTask().GetAwaiter().GetResult();
+            if (!val.Context.WasEncrypted) throw new InvalidOperationException("Expected encrypted body.");
         }));
     }
 

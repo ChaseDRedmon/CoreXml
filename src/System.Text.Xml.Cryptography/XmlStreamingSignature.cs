@@ -600,7 +600,7 @@ public static class XmlStreamingSignature
         _ = XmlSecurityPreflight.Analyze(utf8XmlDocument.Span, signaturePlacementParent, signatureProfile: effective.Profile, encryptionProfile: null, effective.Limits, cancellationToken);
 
         // Locate signature placement splice point and reject already-signed documents.
-        SpliceTarget placement = LocateSpliceParent(utf8XmlDocument.Span, signaturePlacementParent, effective.Profile.IdAttributeRule, effective.Limits);
+        SpliceTarget placement = LocateSpliceParent(utf8XmlDocument.Span, signaturePlacementParent, effective.Limits);
 
         var builtRefs = new List<BuiltReference>(totalRefs);
         var seenUris = new HashSet<string>(StringComparer.Ordinal);
@@ -610,8 +610,8 @@ public static class XmlStreamingSignature
         for (int i = 0; i < xmlTargets.Count; i++)
         {
             XmlTargetSelector target = xmlTargets[i] ?? throw new ArgumentException("XML targets cannot contain null entries.", nameof(xmlTargets));
-            if (target.IsWholeDocument)
-                throw new ArgumentException("Multi-reference XML targets must select identified elements (#ID).", nameof(xmlTargets));
+            if (target.IsWholeDocument || target.IdAttributeRule is null)
+                throw new ArgumentException("Multi-reference XML targets must select identified elements (#ID) via XmlTargetSelector.ForIdentifiedElement.", nameof(xmlTargets));
             if (!effective.Profile.AllowSameDocumentIdReference)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
 
@@ -1380,8 +1380,11 @@ public static class XmlStreamingSignature
             {
                 expectedParentLocal = Encoding.UTF8.GetBytes(expectedSignatureParent.ElementName!.Name);
                 expectedParentNs = Encoding.UTF8.GetBytes(expectedSignatureParent.ElementName!.Namespace);
-                parentIdLocal = Encoding.UTF8.GetBytes(expectedSignatureParent.IdAttributeRule!.LocalName);
-                parentIdNs = Encoding.UTF8.GetBytes(expectedSignatureParent.IdAttributeRule!.NamespaceUri);
+                if (expectedSignatureParent.IdAttributeRule is { } pidRule)
+                {
+                    parentIdLocal = Encoding.UTF8.GetBytes(pidRule.LocalName);
+                    parentIdNs = Encoding.UTF8.GetBytes(pidRule.NamespaceUri);
+                }
                 int ac = expectedSignatureParent.ExpectedAncestorPath.Count;
                 parentAncLocals = new byte[ac][];
                 parentAncNs = new byte[ac][];
@@ -1474,13 +1477,20 @@ public static class XmlStreamingSignature
                             arena.Equals(elemNs, expectedParentNs!) &&
                             MultiAncestorPathMatches(stack, ref arena, parentAncLocals!, parentAncNs!))
                         {
-                            for (int i = 0; i < attrs.Count; i++)
+                            if (parentIdLocal is null)
                             {
-                                ArenaSlice aNs = ResolveNs(bindings, ref arena, attrs[i].Prefix, isAttribute: true);
-                                if (arena.Equals(attrs[i].Local, parentIdLocal!) && arena.Equals(aNs, parentIdNs!))
+                                isSigParent = true;
+                            }
+                            else
+                            {
+                                for (int i = 0; i < attrs.Count; i++)
                                 {
-                                    isSigParent = true;
-                                    break;
+                                    ArenaSlice aNs = ResolveNs(bindings, ref arena, attrs[i].Prefix, isAttribute: true);
+                                    if (arena.Equals(attrs[i].Local, parentIdLocal) && arena.Equals(aNs, parentIdNs!))
+                                    {
+                                        isSigParent = true;
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -1799,7 +1809,6 @@ public static class XmlStreamingSignature
     private static SpliceTarget LocateSpliceParent(
         ReadOnlySpan<byte> utf8,
         XmlTargetSelector selector,
-        XmlIdAttributeRule profileIdRule,
         XmlSecurityLimits limits)
     {
         var reader = CreateReader(utf8, limits);
@@ -1810,9 +1819,8 @@ public static class XmlStreamingSignature
 
         byte[]? expectedLocal = selector.ElementName is { } en ? Encoding.UTF8.GetBytes(en.Name) : null;
         byte[]? expectedNs = selector.ElementName is { } en2 ? Encoding.UTF8.GetBytes(en2.Namespace) : null;
-        XmlIdAttributeRule idRule = selector.IdAttributeRule ?? profileIdRule;
-        byte[] idLocal = Encoding.UTF8.GetBytes(idRule.LocalName);
-        byte[] idNs = Encoding.UTF8.GetBytes(idRule.NamespaceUri);
+        byte[]? idLocal = selector.IdAttributeRule is { } explicitRule ? Encoding.UTF8.GetBytes(explicitRule.LocalName) : null;
+        byte[]? idNs = selector.IdAttributeRule is { } explicitRule2 ? Encoding.UTF8.GetBytes(explicitRule2.NamespaceUri) : null;
 
         byte[][]? ancLocals = null;
         byte[][]? ancNs = null;
@@ -1880,17 +1888,28 @@ public static class XmlStreamingSignature
                     else if (arena.Equals(local, expectedLocal!) && arena.Equals(ns, expectedNs!) &&
                         MultiAncestorPathMatches(stack, ref arena, ancLocals!, ancNs!))
                     {
-                        for (int i = 0; i < attrs.Count; i++)
+                        if (idLocal is null)
                         {
-                            ArenaSlice aNs = ResolveNs(bindings, ref arena, attrs[i].Prefix, isAttribute: true);
-                            if (arena.Equals(attrs[i].Local, idLocal) && arena.Equals(aNs, idNs))
+                            matchCount++;
+                            if (matchCount > 1)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
+                            isMatch = true;
+                            foundQName = arena.GetSpan(qname).ToArray();
+                        }
+                        else
+                        {
+                            for (int i = 0; i < attrs.Count; i++)
                             {
-                                matchCount++;
-                                if (matchCount > 1)
-                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
-                                isMatch = true;
-                                foundQName = arena.GetSpan(qname).ToArray();
-                                break;
+                                ArenaSlice aNs = ResolveNs(bindings, ref arena, attrs[i].Prefix, isAttribute: true);
+                                if (arena.Equals(attrs[i].Local, idLocal) && arena.Equals(aNs, idNs!))
+                                {
+                                    matchCount++;
+                                    if (matchCount > 1)
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
+                                    isMatch = true;
+                                    foundQName = arena.GetSpan(qname).ToArray();
+                                    break;
+                                }
                             }
                         }
                     }

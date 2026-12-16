@@ -624,8 +624,8 @@ public sealed class XmlExpectedReference
     public static XmlExpectedReference ForIdentifiedElement(XmlTargetSelector selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        if (selector.IsWholeDocument)
-            throw new ArgumentException("Multi-reference targets must select an identified element (#ID), not WholeDocument.", nameof(selector));
+        if (selector.IsWholeDocument || selector.IdAttributeRule is null)
+            throw new ArgumentException("Multi-reference targets must select an identified element (#ID) via XmlTargetSelector.ForIdentifiedElement.", nameof(selector));
         return new(XmlReferenceKind.SameDocumentXml, selector, null, null);
     }
 

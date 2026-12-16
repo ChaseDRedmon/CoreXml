@@ -1,0 +1,462 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.IO.Pipelines;
+using System.Security.Cryptography;
+using System.Text.Xml.Cryptography;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Net.Http.Headers;
+
+namespace System.Text.Xml.CoreWCF.Security;
+
+/// <summary>
+/// ASP.NET Core middleware that validates (and decrypts when configured) SOAP 1.2 WS-Security 1.1.1
+/// message protection before CoreWCF reads or dispatches the message, and optionally protects outgoing
+/// CoreWCF SOAP 1.2 responses and faults. Must be registered BEFORE <c>app.UseServiceModel(...)</c>.
+/// </summary>
+public sealed class WsSecuritySoapMiddleware
+{
+    private readonly RequestDelegate _next;
+    private readonly WsSecuritySoapValidationOptions _options;
+
+    /// <summary>Initializes a new <see cref="WsSecuritySoapMiddleware"/>.</summary>
+    public WsSecuritySoapMiddleware(RequestDelegate next, WsSecuritySoapValidationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Profile);
+        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy);
+        ArgumentNullException.ThrowIfNull(options.ReplayCache);
+        ArgumentNullException.ThrowIfNull(options.TimeProvider);
+        ArgumentNullException.ThrowIfNull(options.Limits);
+        if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.DecryptionKeyResolver is null)
+            throw new ArgumentException("DecryptionKeyResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));
+        if (options.RequireXuaAssertion && options.XuaValidator is null)
+            throw new ArgumentException("XuaValidator is required when RequireXuaAssertion is true.", nameof(options));
+        if (options.ClockSkew < TimeSpan.Zero || options.ClockSkew > TimeSpan.FromMinutes(15))
+            throw new ArgumentOutOfRangeException(nameof(options), "ClockSkew must be between 0 and 15 minutes.");
+        if (string.IsNullOrWhiteSpace(options.AuthenticationType))
+            throw new ArgumentException("AuthenticationType cannot be null or whitespace.", nameof(options));
+
+        _next = next;
+        _options = options;
+    }
+
+    /// <summary>Validates WS-Security message protection on matching SOAP POST requests before dispatching downstream.</summary>
+    public async Task InvokeAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (!MatchesProtectedPath(context.Request.Path))
+        {
+            await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
+            return;
+        }
+
+        if (!HttpMethods.IsPost(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        long startTs = Stopwatch.GetTimestamp();
+        string endpointPath = context.Request.Path.Value ?? "/";
+        byte[]? buffered = null;
+        int bufferedLen = 0;
+
+        try
+        {
+            ValidatedSoapEnvelope validated;
+
+            try
+            {
+                string? httpAction = ExtractSoap12ContentTypeAction(
+                    context.Request.ContentType,
+                    _options.RequireHttpContentTypeActionMatch);
+
+                (buffered, bufferedLen) = await ReadBoundedBodyAsync(
+                    context.Request.Body,
+                    _options.Limits.MaxInputBytes,
+                    context.RequestAborted).ConfigureAwait(false);
+
+                (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
+                    buffered.AsMemory(0, bufferedLen),
+                    _options,
+                    httpAction,
+                    context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (WsSecurityStageException stageEx)
+            {
+                EmitAudit(
+                    false,
+                    stageEx.Stage,
+                    stageEx.InnerSecurityException.FailureKind,
+                    stageEx.InnerSecurityException.FailureCode,
+                    endpointPath,
+                    stageEx.ReplayKeyHash,
+                    null,
+                    startTs);
+                await Soap12FaultWriter.WriteSecurityFaultAsync(
+                    context.Response,
+                    stageEx.InnerSecurityException.FailureKind,
+                    context.RequestAborted).ConfigureAwait(false);
+                return;
+            }
+            catch (XmlSecurityException ex)
+            {
+                EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
+                await Soap12FaultWriter.WriteSecurityFaultAsync(
+                    context.Response,
+                    ex.FailureKind,
+                    context.RequestAborted).ConfigureAwait(false);
+                return;
+            }
+
+            using (validated)
+            {
+                AuthenticatedWsSecurityContext auth = validated.Context;
+                EmitAudit(
+                    true,
+                    "accepted",
+                    null,
+                    null,
+                    endpointPath,
+                    auth.ReplayKeyHashSha256,
+                    auth.Signer.ThumbprintSha256,
+                    startTs);
+
+                byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader);
+                Stream originalReqBody = context.Request.Body;
+                long? originalReqLength = context.Request.ContentLength;
+
+                IHttpResponseBodyFeature? originalBodyFeature = null;
+                BufferingResponseBodyFeature? bufferingFeature = null;
+
+                try
+                {
+                    using var replayStream = new MemoryStream(dispatchBytes, 0, dispatchBytes.Length, writable: false);
+                    context.Request.Body = replayStream;
+                    context.Request.ContentLength = dispatchBytes.Length;
+                    context.User = auth.Principal;
+                    context.Features.Set(auth);
+                    if (auth.XuaContext is not null)
+                        context.Features.Set(auth.XuaContext);
+
+                    if (_options.ResponseProtection is not null)
+                    {
+                        originalBodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
+                        bufferingFeature = new BufferingResponseBodyFeature(_options.ResponseProtection.Limits.MaxInputBytes);
+                        context.Features.Set<IHttpResponseBodyFeature>(bufferingFeature);
+                    }
+
+                    await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
+
+                    if (_options.ResponseProtection is { } respProtection && bufferingFeature is not null && originalBodyFeature is not null)
+                    {
+                        await bufferingFeature.CompleteAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+                        context.Features.Set(originalBodyFeature);
+                        originalBodyFeature = null;
+
+                        MemoryStream capturedResp = bufferingFeature.Buffer;
+                        if (capturedResp.Length > respProtection.Limits.MaxInputBytes)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+                        if (capturedResp.Length > 0 && IsSoap12ResponseContentType(context.Response.ContentType))
+                        {
+                            byte[] plainResp = capturedResp.ToArray();
+                            byte[]? protectedResp = null;
+                            try
+                            {
+                                protectedResp = await WsSecuritySoapProtector.ProtectAsync(
+                                    plainResp,
+                                    respProtection,
+                                    context.RequestAborted).ConfigureAwait(false);
+
+                                context.Response.ContentLength = protectedResp.Length;
+                                await context.Response.Body.WriteAsync(protectedResp, context.RequestAborted).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                CryptographicOperations.ZeroMemory(plainResp);
+                                if (protectedResp is not null)
+                                    CryptographicOperations.ZeroMemory(protectedResp);
+                            }
+                        }
+                        else if (capturedResp.Length > 0)
+                        {
+                            capturedResp.Position = 0;
+                            context.Response.ContentLength = capturedResp.Length;
+                            await capturedResp.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.None);
+                        }
+                    }
+                }
+                finally
+                {
+                    context.Request.Body = originalReqBody;
+                    context.Request.ContentLength = originalReqLength;
+                    if (originalBodyFeature is not null)
+                        context.Features.Set(originalBodyFeature);
+                    bufferingFeature?.Dispose();
+                    CryptographicOperations.ZeroMemory(dispatchBytes);
+                }
+            }
+        }
+        finally
+        {
+            if (buffered is not null)
+            {
+                CryptographicOperations.ZeroMemory(buffered.AsSpan(0, bufferedLen));
+                ArrayPool<byte>.Shared.Return(buffered);
+            }
+        }
+    }
+
+    private bool MatchesProtectedPath(PathString requestPath)
+    {
+        if (_options.ProtectedPathPrefixes.Count == 0)
+            return true;
+
+        for (int i = 0; i < _options.ProtectedPathPrefixes.Count; i++)
+        {
+            if (requestPath.StartsWithSegments(_options.ProtectedPathPrefixes[i], StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private void EmitAudit(
+        bool succeeded,
+        string stage,
+        XmlSecurityFailureKind? failureKind,
+        string? failureCode,
+        string endpointPath,
+        string? replayKeyHash,
+        string? signerThumbprint,
+        long startTimestamp)
+    {
+        Action<SoapSecurityAuditEvent>? callback = _options.AuditCallback;
+        if (callback is null)
+            return;
+
+        double elapsedUs = Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds;
+        callback(new SoapSecurityAuditEvent(
+            succeeded,
+            stage,
+            failureKind,
+            failureCode,
+            endpointPath,
+            replayKeyHash,
+            signerThumbprint,
+            elapsedUs,
+            _options.TimeProvider.GetUtcNow()));
+    }
+
+    private static string? ExtractSoap12ContentTypeAction(string? contentType, bool strict)
+    {
+        if (string.IsNullOrWhiteSpace(contentType))
+            return null;
+        if (!MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? parsed))
+        {
+            if (strict)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WSSEC_INVALID_CONTENT_TYPE");
+            return null;
+        }
+
+        string? foundAction = null;
+        for (int i = 0; i < parsed.Parameters.Count; i++)
+        {
+            NameValueHeaderValue param = parsed.Parameters[i];
+            if (!param.Name.Equals("action", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (foundAction is not null)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
+
+            string raw = param.Value.HasValue ? param.Value.Value! : string.Empty;
+            if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
+                raw = raw[1..^1];
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                if (strict)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
+                return null;
+            }
+
+            foundAction = raw;
+        }
+        return foundAction;
+    }
+
+    private static bool IsSoap12ResponseContentType(string? contentType) =>
+        !string.IsNullOrEmpty(contentType) &&
+        contentType.Contains("application/soap+xml", StringComparison.OrdinalIgnoreCase);
+
+    private static async ValueTask<(byte[] Buffer, int Length)> ReadBoundedBodyAsync(
+        Stream stream,
+        int maxBytes,
+        CancellationToken cancellationToken)
+    {
+        int capacity = Math.Min(maxBytes, 16 * 1024);
+        if (capacity < 256)
+            capacity = Math.Max(maxBytes, 1);
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(capacity);
+        int totalRead = 0;
+        try
+        {
+            while (true)
+            {
+                int space = Math.Min(buffer.Length, maxBytes) - totalRead;
+                if (space == 0)
+                {
+                    if (totalRead == maxBytes)
+                    {
+                        byte[] probe = ArrayPool<byte>.Shared.Rent(1);
+                        try
+                        {
+                            if (await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) > 0)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(probe.AsSpan(0, 1));
+                            ArrayPool<byte>.Shared.Return(probe);
+                        }
+                        break;
+                    }
+
+                    int newCap = (int)Math.Min((long)buffer.Length * 2, maxBytes);
+                    byte[] grown = ArrayPool<byte>.Shared.Rent(newCap);
+                    Buffer.BlockCopy(buffer, 0, grown, 0, totalRead);
+                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = grown;
+                    space = Math.Min(buffer.Length, maxBytes) - totalRead;
+                }
+
+                int read = await stream.ReadAsync(buffer.AsMemory(totalRead, space), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                    break;
+                totalRead += read;
+            }
+
+            return (buffer, totalRead);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
+            ArrayPool<byte>.Shared.Return(buffer);
+            throw;
+        }
+    }
+
+    private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
+    {
+        private readonly MemoryStream _buffer = new(4096);
+        private readonly BoundedWriteStream _stream;
+        private PipeWriter? _writer;
+        private bool _completed;
+
+        public BufferingResponseBodyFeature(int maxBytes)
+        {
+            _stream = new BoundedWriteStream(_buffer, maxBytes);
+        }
+
+        public MemoryStream Buffer => _buffer;
+
+        public Stream Stream => _stream;
+
+        public PipeWriter Writer => _writer ??= PipeWriter.Create(_stream, new StreamPipeWriterOptions(leaveOpen: true));
+
+        public void DisableBuffering() { }
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("SendFileAsync is not supported when WS-Security response protection is enabled.");
+
+        public async Task CompleteAsync()
+        {
+            if (_completed)
+                return;
+            _completed = true;
+            if (_writer is not null)
+                await _writer.CompleteAsync().ConfigureAwait(false);
+        }
+
+        public void Dispose()
+        {
+            if (_buffer.TryGetBuffer(out ArraySegment<byte> seg) && seg.Array is not null)
+                CryptographicOperations.ZeroMemory(seg.AsSpan());
+            _stream.Dispose();
+            _buffer.Dispose();
+        }
+    }
+
+    private sealed class BoundedWriteStream(MemoryStream inner, int maxBytes) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
+
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            CheckBound(count);
+            inner.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            CheckBound(buffer.Length);
+            inner.Write(buffer);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            CheckBound(buffer.Length);
+            inner.Write(buffer.Span);
+            return ValueTask.CompletedTask;
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            CheckBound(count);
+            inner.Write(buffer, offset, count);
+            return Task.CompletedTask;
+        }
+
+        private void CheckBound(int addBytes)
+        {
+            if (inner.Length + addBytes > maxBytes)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+}
+
+/// <summary>ASP.NET Core middleware registration extensions for WS-Security SOAP 1.2 message protection.</summary>
+public static class WsSecuritySoapMiddlewareExtensions
+{
+    /// <summary>
+    /// Registers pre-dispatch SOAP 1.2 WS-Security signature &amp; encryption validation (and optional response protection).
+    /// Must be called BEFORE <c>app.UseServiceModel(...)</c>.
+    /// </summary>
+    public static IApplicationBuilder UseSystemTextXmlWsSecurity(
+        this IApplicationBuilder app,
+        WsSecuritySoapValidationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(options);
+        return app.UseMiddleware<WsSecuritySoapMiddleware>(options);
+    }
+}

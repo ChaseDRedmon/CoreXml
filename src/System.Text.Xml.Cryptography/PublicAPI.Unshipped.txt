@@ -234,6 +234,7 @@ static System.Text.Xml.Cryptography.XmlSecurityPreflight.AnalyzeAsync(System.IO.
 static System.Text.Xml.Cryptography.XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.XmlSignatureProfile.Saml2EnvelopedRsaSha256V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.XmlSignerHint.Empty.get -> System.Text.Xml.Cryptography.XmlSignerHint!
+static System.Text.Xml.Cryptography.XmlTargetSelector.ForElement(System.Text.Xml.XmlExpandedName! elementName, System.Collections.Generic.IEnumerable<System.Text.Xml.XmlExpandedName!>? expectedAncestorPath = null) -> System.Text.Xml.Cryptography.XmlTargetSelector!
 static System.Text.Xml.Cryptography.XmlTargetSelector.ForIdentifiedElement(System.Text.Xml.XmlExpandedName! elementName, System.Text.Xml.Cryptography.XmlIdAttributeRule! idAttributeRule, System.Collections.Generic.IEnumerable<System.Text.Xml.XmlExpandedName!>? expectedAncestorPath = null) -> System.Text.Xml.Cryptography.XmlTargetSelector!
 static System.Text.Xml.Cryptography.XmlTargetSelector.ForWholeDocument(System.Text.Xml.XmlExpandedName! expectedRootName) -> System.Text.Xml.Cryptography.XmlTargetSelector!
 static System.Text.Xml.Cryptography.XmlTargetSelector.WholeDocument.get -> System.Text.Xml.Cryptography.XmlTargetSelector!

@@ -75,3 +75,112 @@ System.Text.Xml.CoreWCF.Security.XuaSoapSecurityMiddleware.XuaSoapSecurityMiddle
 System.Text.Xml.CoreWCF.Security.XuaVerificationMode
 System.Text.Xml.CoreWCF.Security.XuaVerificationMode.DualVerify = 2 -> System.Text.Xml.CoreWCF.Security.XuaVerificationMode
 System.Text.Xml.CoreWCF.Security.XuaVerificationMode.SingleVerify = 1 -> System.Text.Xml.CoreWCF.Security.XuaVerificationMode
+
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.Principal.get -> System.Security.Claims.ClaimsPrincipal!
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.ProfileName.get -> string!
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.ReplayKeyHashSha256.get -> string!
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.Signer.get -> System.Text.Xml.Cryptography.XmlVerifiedSigner!
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.SoapBodyIsProtected.get -> bool
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.TimestampCreatedUtc.get -> System.DateTimeOffset
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.TimestampExpiresUtc.get -> System.DateTimeOffset
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedAction.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedMessageId.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedRelatesTo.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedTo.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.WasEncrypted.get -> bool
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.XuaContext.get -> System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext?
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.Context.get -> System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext!
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true) -> byte[]!
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.Dispose() -> void
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.VerifiedBodyUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.VerifiedEnvelopeUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode
+System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode.SignedOnly = 0 -> System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode
+System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode.SignThenEncrypt = 1 -> System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddleware
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddleware.WsSecuritySoapMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next, System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions! options) -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddlewareExtensions
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddlewareExtensions.UseSystemTextXmlWsSecurity(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions! options) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.EncryptionProfile.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.ExpectedSecurityHeaderRole.get -> string?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.MaxTimestampLifetime.get -> System.TimeSpan
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Name.get -> string!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.ProtectionMode.get -> System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.RequireActionHeader.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.RequireMessageIdHeader.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.RequireMustUnderstand.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.RequireRelatesToHeader.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.RequireToHeader.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignatureProfile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignRelatesToWhenPresent.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySoapProfile(string! name, System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode protectionMode, bool requireActionHeader = true, bool requireToHeader = true, bool requireMessageIdHeader = true, bool requireRelatesToHeader = false, bool signRelatesToWhenPresent = true, bool requireMustUnderstand = true, string? expectedSecurityHeaderRole = null, System.TimeSpan? maxTimestampLifetime = null, System.Text.Xml.Cryptography.XmlSignatureProfile? signatureProfile = null, System.Text.Xml.Cryptography.XmlEncryptionProfile? encryptionProfile = null) -> void
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12ReplySignedAndEncryptedBodyV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12ReplySignedBodyAndTimestampV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignatureRsaSha256V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.AdmissionGate.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.EncryptionRecipient.get -> System.Text.Xml.Cryptography.XmlEncryptionRecipient?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.EncryptionRecipient.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.IncludeKeyInfoCertificate.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.IncludeKeyInfoCertificate.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.KeyName.get -> string?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.KeyName.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.Limits.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.Profile.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.Profile.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.SigningCredentials.get -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.SigningCredentials.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.TimeProvider.get -> System.TimeProvider!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.TimeProvider.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.TimestampLifetime.get -> System.TimeSpan
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.TimestampLifetime.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.WsSecuritySoapProtectionOptions() -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtector
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtector.ProtectAsync(System.ReadOnlyMemory<byte> soap12EnvelopeUtf8, System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtector.ValidateAsync(System.ReadOnlyMemory<byte> soap12EnvelopeUtf8, System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions! options, string? httpContentTypeAction = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope!>
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AdmissionGate.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AllowedActions.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AllowedActions.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AllowedRecipients.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AllowedRecipients.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AuditCallback.get -> System.Action<System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent!>?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AuditCallback.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AuthenticationType.get -> string!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.AuthenticationType.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ClockSkew.get -> System.TimeSpan
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ClockSkew.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.DecryptionKeyResolver.get -> System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.DecryptionKeyResolver.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.Limits.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.Profile.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.Profile.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ProtectedPathPrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ProtectedPathPrefixes.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ReplayCache.get -> System.Text.Xml.CoreWCF.Security.IXmlReplayCache!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ReplayCache.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.RequireHttpContentTypeActionMatch.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.RequireHttpContentTypeActionMatch.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.RequireXuaAssertion.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.RequireXuaAssertion.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ResponseProtection.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.ResponseProtection.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.SignerTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.SignerTrustPolicy.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.StripVerifiedSecurityHeader.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.StripVerifiedSecurityHeader.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.TimeProvider.get -> System.TimeProvider!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.TimeProvider.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.WsSecuritySoapValidationOptions() -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.XuaValidator.get -> System.Text.Xml.CoreWCF.Security.XuaSamlAssertionValidator?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.XuaValidator.init -> void
