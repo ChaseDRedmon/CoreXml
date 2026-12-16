@@ -7,9 +7,125 @@ using System.Runtime.Intrinsics.X86;
 
 namespace System.Text.Xml.Internal;
 
-/// <summary>Counts and removes only XML S characters before compact Base64 decoding.</summary>
+/// <summary>Scans UTF-8 Base64 values for markup and removes only XML whitespace.</summary>
 internal static class XmlBase64Whitespace
 {
+    // A Base64 symbol is always above '&'. A low byte can instead be
+    // whitespace, a reference or invalid input. Leave validation to the caller.
+    internal static int FindMarkup(ReadOnlySpan<byte> value, out int firstSpecial)
+    {
+        if (!Vector128.IsHardwareAccelerated && !Vector64.IsHardwareAccelerated)
+        {
+            int end = value.IndexOf((byte)'<');
+            firstSpecial = end <= 0 ? -1 : value[..end].IndexOfAnyInRange((byte)0, (byte)'&');
+            return end;
+        }
+
+        int index = IndexOfMarker(value);
+        firstSpecial = -1;
+        if (index < 0 || value[index] == (byte)'<') return index;
+
+        int tail = value[(index + 1)..].IndexOf((byte)'<');
+        if (tail < 0) return -1;
+        firstSpecial = index;
+        return index + 1 + tail;
+    }
+
+    private static int IndexOfMarker(ReadOnlySpan<byte> value)
+    {
+        ref byte first = ref MemoryMarshal.GetReference(value);
+        int i = 0;
+        // Compare one minimum per lane to rule out low bytes in both blocks.
+        // A hit must be located in input order, not from the combined mask.
+        if (Vector512.IsHardwareAccelerated)
+        {
+            var amp = Vector512.Create((byte)'&');
+            var lt = Vector512.Create((byte)'<');
+            while (i <= value.Length - 2 * Vector512<byte>.Count)
+            {
+                var a = Vector512.LoadUnsafe(ref first, (nuint)i);
+                var b = Vector512.LoadUnsafe(ref first, (nuint)(i + Vector512<byte>.Count));
+                var hits = Vector512.LessThanOrEqual(Vector512.Min(a, b), amp) |
+                    Vector512.Equals(a, lt) | Vector512.Equals(b, lt);
+                if (hits != Vector512<byte>.Zero) break;
+                i += 2 * Vector512<byte>.Count;
+            }
+            for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
+            {
+                var block = Vector512.LoadUnsafe(ref first, (nuint)i);
+                var hits = Vector512.LessThanOrEqual(block, amp) | Vector512.Equals(block, lt);
+                if (hits != Vector512<byte>.Zero)
+                    return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
+            }
+        }
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var amp = Vector256.Create((byte)'&');
+            var lt = Vector256.Create((byte)'<');
+            while (i <= value.Length - 2 * Vector256<byte>.Count)
+            {
+                var a = Vector256.LoadUnsafe(ref first, (nuint)i);
+                var b = Vector256.LoadUnsafe(ref first, (nuint)(i + Vector256<byte>.Count));
+                var hits = Vector256.LessThanOrEqual(Vector256.Min(a, b), amp) |
+                    Vector256.Equals(a, lt) | Vector256.Equals(b, lt);
+                if (hits != Vector256<byte>.Zero) break;
+                i += 2 * Vector256<byte>.Count;
+            }
+            for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
+            {
+                var block = Vector256.LoadUnsafe(ref first, (nuint)i);
+                var hits = Vector256.LessThanOrEqual(block, amp) | Vector256.Equals(block, lt);
+                if (hits != Vector256<byte>.Zero)
+                    return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
+            }
+        }
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var amp = Vector128.Create((byte)'&');
+            var lt = Vector128.Create((byte)'<');
+            while (i <= value.Length - 2 * Vector128<byte>.Count)
+            {
+                var a = Vector128.LoadUnsafe(ref first, (nuint)i);
+                var b = Vector128.LoadUnsafe(ref first, (nuint)(i + Vector128<byte>.Count));
+                var hits = Vector128.LessThanOrEqual(Vector128.Min(a, b), amp) |
+                    Vector128.Equals(a, lt) | Vector128.Equals(b, lt);
+                if (hits != Vector128<byte>.Zero) break;
+                i += 2 * Vector128<byte>.Count;
+            }
+            for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
+            {
+                var block = Vector128.LoadUnsafe(ref first, (nuint)i);
+                var hits = Vector128.LessThanOrEqual(block, amp) | Vector128.Equals(block, lt);
+                if (hits != Vector128<byte>.Zero)
+                    return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
+            }
+        }
+        if (Vector64.IsHardwareAccelerated)
+        {
+            var amp = Vector64.Create((byte)'&');
+            var lt = Vector64.Create((byte)'<');
+            while (i <= value.Length - 2 * Vector64<byte>.Count)
+            {
+                var a = Vector64.LoadUnsafe(ref first, (nuint)i);
+                var b = Vector64.LoadUnsafe(ref first, (nuint)(i + Vector64<byte>.Count));
+                var hits = Vector64.LessThanOrEqual(Vector64.Min(a, b), amp) |
+                    Vector64.Equals(a, lt) | Vector64.Equals(b, lt);
+                if (hits != Vector64<byte>.Zero) break;
+                i += 2 * Vector64<byte>.Count;
+            }
+            for (; i <= value.Length - Vector64<byte>.Count; i += Vector64<byte>.Count)
+            {
+                var block = Vector64.LoadUnsafe(ref first, (nuint)i);
+                var hits = Vector64.LessThanOrEqual(block, amp) | Vector64.Equals(block, lt);
+                if (hits != Vector64<byte>.Zero)
+                    return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
+            }
+        }
+        for (; i < value.Length; i++)
+            if (value[i] <= (byte)'&' || value[i] == (byte)'<') return i;
+        return -1;
+    }
+
     // Only TAB and LF are adjacent. Other controls, including VT and FF,
     // must reach the Base64 decoder so malformed inputs stay invalid.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

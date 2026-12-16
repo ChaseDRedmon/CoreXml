@@ -17,7 +17,11 @@ public ref partial struct FastXmlReader
     private SimpleReadStatus TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed, bool base64 = false)
     {
         int start = _i;
-        int lt = _bytes.Slice(start).IndexOf((byte)'<');
+        ReadOnlySpan<byte> remaining = _bytes[start..];
+        int special = -1;
+        int lt = base64
+            ? XmlBase64Whitespace.FindMarkup(remaining, out special)
+            : remaining.IndexOf((byte)'<');
         if (lt < 0 || start + lt + 1 >= _bytes.Length)
         {
             StructuralError = true;
@@ -38,10 +42,7 @@ public ref partial struct FastXmlReader
             return SimpleReadStatus.Error;
         }
         ReadOnlySpan<byte> raw = _bytes.Slice(start, lt);
-        // All Base64 symbols are above '&'. Search once for both references
-        // and whitespace on the common path of unwrapped Base64.
-        int special = base64 ? raw.IndexOfAnyInRange((byte)0, (byte)'&') : raw.IndexOf((byte)'&');
-        if (special >= 0 && (!base64 || raw[special..].Contains((byte)'&')))
+        if (base64 ? special >= 0 && raw[special..].Contains((byte)'&') : raw.Contains((byte)'&'))
         {
             // Character/entity references inside a scalar element: fall back to ReadText() without touching _i.
             trimmed = default;
