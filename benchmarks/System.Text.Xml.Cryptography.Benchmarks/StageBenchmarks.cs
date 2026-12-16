@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime;
@@ -355,6 +356,30 @@ internal static class StageBenchmarks
         }
         CompactHeap();
 
+        // 3b. STX #684 streaming UTF-8 Exc-C14N -> IncrementalHash (contiguous & 4 KiB segmented, zero complete-doc buffer).
+        {
+            var c14nOpts = new XmlCanonicalizationOptions
+            {
+                Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+                Limits = limits,
+                TargetSelector = isSoapBody ? selector : XmlTargetSelector.WholeDocument,
+                ExcludeEnvelopedSignature = !isSoapBody,
+            };
+            results.Add(Measure("workload", name, "stx-exc-c14n-sha256", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
+            {
+                Span<byte> digest = stackalloc byte[32];
+                _ = Utf8Canonicalizer.ComputeDigest(utf8, XmlDigestAlgorithm.Sha256, digest, c14nOpts);
+            }));
+
+            ReadOnlySequence<byte> segmentedSeq = BuildSegmentedSequence(utf8, 4096);
+            results.Add(Measure("workload", name, "stx-exc-c14n-sha256-segmented-4k", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
+            {
+                Span<byte> digest = stackalloc byte[32];
+                _ = Utf8Canonicalizer.ComputeDigest(segmentedSeq, XmlDigestAlgorithm.Sha256, digest, c14nOpts);
+            }));
+        }
+        CompactHeap();
+
         // 4. Full platform SignedXml verification (XmlDocument.Load + SignedXml.CheckSignature).
         results.Add(Measure("workload", name, "platform-xmldoc-plus-signedxml-verify", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
         {
@@ -367,7 +392,7 @@ internal static class StageBenchmarks
                 throw new InvalidOperationException($"SignedXml verify failed for {name}.");
         }));
 
-        // 4b. STX #683 Enveloped XMLDSig Verify & Sign (whole-document workloads using internal SignedXml adapter).
+        // 4b. STX #684 native streaming UTF-8 Enveloped XMLDSig Verify & Sign (zero SignedXml).
         if (!isSoapBody)
         {
             var stxTrust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
@@ -685,6 +710,35 @@ internal static class StageBenchmarks
                 }
             }
             return match ?? base.GetIdElement(document, idValue);
+        }
+    }
+
+    private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int chunkSize)
+    {
+        if (data.Length <= chunkSize)
+            return new ReadOnlySequence<byte>(data);
+
+        BenchSequenceSegment? first = null;
+        BenchSequenceSegment? current = null;
+        for (int offset = 0; offset < data.Length; offset += chunkSize)
+        {
+            int len = Math.Min(chunkSize, data.Length - offset);
+            var seg = new BenchSequenceSegment(data.AsMemory(offset, len));
+            if (first is null) first = seg;
+            else current!.SetNext(seg);
+            current = seg;
+        }
+        return new ReadOnlySequence<byte>(first!, 0, current!, current!.Memory.Length);
+    }
+
+    private sealed class BenchSequenceSegment : ReadOnlySequenceSegment<byte>
+    {
+        public BenchSequenceSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+        public void SetNext(BenchSequenceSegment next)
+        {
+            next.RunningIndex = RunningIndex + Memory.Length;
+            Next = next;
         }
     }
 
