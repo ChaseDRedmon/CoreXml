@@ -1,6 +1,6 @@
-using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Unicode;
 
 namespace System.Text.Xml.Internal;
@@ -15,12 +15,15 @@ public static class FastXmlEscape
     // kind: 0 = copy as-is; 1-4 always escape (&amp; &lt; &gt; &#xD;); 5-7 attribute position only (&quot; &#xA; &#x9;).
     private static readonly byte[] Kind = CreateKind();
     private static readonly string?[] Sequences = { null, "&amp;", "&lt;", "&gt;", "&#xD;", "&quot;", "&#xA;", "&#x9;" };
-    private static readonly SearchValues<char> s_textEscapables = SearchValues.Create("&<>\r");
-    private static readonly SearchValues<char> s_attrEscapables = SearchValues.Create("&<>\r\"\n\t");
 
     /// <summary>Appends value to sb escaping XML text content: '&amp;', '&lt;', '&gt;' and CR become entities.</summary>
     public static void AppendText(System.Text.StringBuilder sb, string value)
     {
+        if (value.Length >= 32 && sb.MaxCapacity == int.MaxValue)
+        {
+            AppendRuns(sb, value, attribute: false);
+            return;
+        }
         int start = 0;
         for (int i = 0; i < value.Length; i++)
         {
@@ -39,6 +42,11 @@ public static class FastXmlEscape
     /// <summary>Appends value to sb escaping an attribute value: the text set plus '"', LF and TAB.</summary>
     public static void AppendAttribute(System.Text.StringBuilder sb, string value)
     {
+        if (value.Length >= 32 && sb.MaxCapacity == int.MaxValue)
+        {
+            AppendRuns(sb, value, attribute: true);
+            return;
+        }
         int start = 0;
         for (int i = 0; i < value.Length; i++)
         {
@@ -54,128 +62,175 @@ public static class FastXmlEscape
         else if (start < value.Length) sb.Append(value.AsSpan(start));
     }
 
+    // Keep the original append boundaries for capacity-limited builders.
+    // Consecutive short gaps make repeated searches more expensive than
+    // appending characters directly. Resume searching after a plain run.
+    private static void AppendRuns(StringBuilder sb, string value, bool attribute)
+    {
+        int start = 0;
+        int closeHits = 0;
+        while (start < value.Length)
+        {
+            int index = XmlEscapeScan.IndexOf(value.AsSpan(start), attribute);
+            if (index < 0)
+            {
+                if (start == 0) sb.Append(value);
+                else sb.Append(value.AsSpan(start));
+                return;
+            }
+            if (index > 0) sb.Append(value.AsSpan(start, index));
+            start += index;
+            sb.Append(Sequences[KindFor(value[start++])]);
+            closeHits = index < 8 ? closeHits + 1 : 0;
+            if (closeHits == 3)
+            {
+                start = AppendDense(sb, value, start, attribute);
+                closeHits = 0;
+            }
+        }
+    }
+
+    private static int AppendDense(StringBuilder sb, string value, int start, bool attribute)
+    {
+        int plain = 0;
+        for (int i = start; i < value.Length; i++)
+        {
+            char c = value[i];
+            byte kind = KindFor(c);
+            if (kind == 0 || (!attribute && kind > 4))
+            {
+                sb.Append(c);
+                if (++plain == 16) return i + 1;
+            }
+            else
+            {
+                sb.Append(Sequences[kind]);
+                plain = 0;
+            }
+        }
+        return value.Length;
+    }
+
     /// <summary>Writes validated XML text content directly as UTF-8 bytes into <paramref name="buffer"/>.</summary>
     public static void WriteText(ref FastUtf8Buffer buffer, string value) =>
         WriteText(ref buffer, value.AsSpan());
 
-    internal static void WriteText(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
-    {
-        int idx = span.IndexOfAny(s_textEscapables);
-        if (idx < 0)
-        {
-            WriteUnescaped(ref buffer, span);
-            return;
-        }
-        if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
-        buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
-        span = span.Slice(idx + 1);
-        if (span.IsEmpty) return;
-
-        // Probe next escapable: if dense (within 16 chars), use a tight single-buffer chunked ASCII loop
-        // to avoid thousands of GetSpan/FromUtf16/Advance calls on heavily-escaped text.
-        idx = span.IndexOfAny(s_textEscapables);
-        if (idx < 0)
-        {
-            WriteUnescaped(ref buffer, span);
-            return;
-        }
-        if (idx < 16)
-        {
-            WriteTextDense(ref buffer, span);
-            return;
-        }
-        if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
-        buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
-        span = span.Slice(idx + 1);
-        while (!span.IsEmpty)
-        {
-            idx = span.IndexOfAny(s_textEscapables);
-            if (idx < 0)
-            {
-                WriteUnescaped(ref buffer, span);
-                return;
-            }
-            if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
-            buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
-            span = span.Slice(idx + 1);
-        }
-    }
-
-    private static void WriteTextDense(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
-    {
-        // Worst-case expansion per UTF-16 char in XML text is 5 bytes ('&amp;' or '&#xD;').
-        const int MaxChunkChars = 512;
-        int pos = 0;
-        while (pos < span.Length)
-        {
-            int remaining = span.Length - pos;
-            int chunkLen = remaining > MaxChunkChars ? MaxChunkChars : remaining;
-            // Don't split a surrogate pair across a chunk boundary.
-            if (chunkLen < remaining && char.IsHighSurrogate(span[pos + chunkLen - 1]))
-                chunkLen--;
-            Span<byte> dst = buffer.GetSpan(chunkLen * 5);
-            int w = 0;
-            int end = pos + chunkLen;
-            while (pos < end)
-            {
-                char c = span[pos];
-                if (c < 0x80)
-                {
-                    if (c == '&')
-                    {
-                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'a'; dst[w + 2] = (byte)'m'; dst[w + 3] = (byte)'p'; dst[w + 4] = (byte)';';
-                        w += 5;
-                    }
-                    else if (c == '<')
-                    {
-                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'l'; dst[w + 2] = (byte)'t'; dst[w + 3] = (byte)';';
-                        w += 4;
-                    }
-                    else if (c == '>')
-                    {
-                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'g'; dst[w + 2] = (byte)'t'; dst[w + 3] = (byte)';';
-                        w += 4;
-                    }
-                    else if (c == '\r')
-                    {
-                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'#'; dst[w + 2] = (byte)'x'; dst[w + 3] = (byte)'D'; dst[w + 4] = (byte)';';
-                        w += 5;
-                    }
-                    else
-                    {
-                        dst[w++] = (byte)c;
-                    }
-                    pos++;
-                }
-                else
-                {
-                    int runStart = pos;
-                    pos++;
-                    while (pos < end && span[pos] >= 0x80) pos++;
-                    Utf8.FromUtf16(span.Slice(runStart, pos - runStart), dst.Slice(w), out _, out int written, replaceInvalidSequences: false);
-                    w += written;
-                }
-            }
-            buffer.Advance(w);
-        }
-    }
+    internal static void WriteText(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span) =>
+        WriteEscaped(ref buffer, span, attribute: false);
 
     /// <summary>Writes a validated XML attribute value directly as UTF-8 bytes into <paramref name="buffer"/>.</summary>
-    public static void WriteAttribute(ref FastUtf8Buffer buffer, string value)
+    public static void WriteAttribute(ref FastUtf8Buffer buffer, string value) =>
+        WriteEscaped(ref buffer, value.AsSpan(), attribute: true);
+
+    private static void WriteEscaped(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, bool attribute)
     {
-        ReadOnlySpan<char> span = value.AsSpan();
+        int closeHits = 0;
         while (!span.IsEmpty)
         {
-            int idx = span.IndexOfAny(s_attrEscapables);
+            int idx = XmlEscapeScan.IndexOf(span, attribute);
             if (idx < 0)
             {
                 WriteUnescaped(ref buffer, span);
                 return;
             }
-            if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
+            if (idx > 0) WriteUnescaped(ref buffer, span[..idx]);
             buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
-            span = span.Slice(idx + 1);
+            span = span[(idx + 1)..];
+            closeHits = idx < (attribute ? 9 : 16) ? closeHits + 1 : 0;
+            if (closeHits == 3)
+            {
+                span = span[WriteDense(ref buffer, span, attribute)..];
+                closeHits = 0;
+            }
         }
+    }
+
+    // Keep the output span across nearby entities. Resume vector searches
+    // when the input becomes sparse or the remainder is short.
+    private static int WriteDense(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, bool attribute)
+    {
+        const int MaxChunkChars = 512;
+        int maxBytes = attribute ? 6 : 5;
+        int pos = 0;
+        while (span.Length - pos >= 32 && XmlEscapeScan.IndexOf(span.Slice(pos + 16, 16), attribute) >= 0)
+        {
+            int remaining = span.Length - pos;
+            // Ask only for bytes we know we will need. Size the chunk so that
+            // even a run of &quot; or &amp; entities fits the returned buffer.
+            Span<byte> dst = buffer.GetSpan(Math.Min(remaining, MaxChunkChars * maxBytes));
+            int chunkLen = Math.Min(Math.Min(remaining, MaxChunkChars), dst.Length / maxBytes);
+            if (chunkLen < remaining && char.IsHighSurrogate(span[pos + chunkLen - 1]))
+                chunkLen--;
+            int w = WriteDenseBlock(span.Slice(pos, chunkLen), dst, attribute);
+            buffer.Advance(w);
+            pos += chunkLen;
+        }
+        return pos;
+    }
+
+    // Keep the writer's 16-byte flush margin and finish at an escape so both
+    // ordinary runs and callbacks retain the same boundaries as the scalar path.
+    internal static int WriteNearbyEscapes<T>(ReadOnlySpan<T> value, Span<byte> destination, bool attribute, out int consumed)
+        where T : unmanaged
+    {
+        int window = Math.Min(value.Length, (destination.Length - 16) / 6);
+        if (window >= 32)
+        {
+            // Check the near and far ends so sparse pairs (such as CRLF)
+            // do not send the intervening plain text through a scalar loop.
+            int hit = IndexOfEscape(value.Slice(window - 16, 16), attribute);
+            if (hit >= 0 && IndexOfEscape(value.Slice(16, 16), attribute) >= 0)
+            {
+                consumed = window - 16 + hit + 1;
+                return WriteDenseBlock(value[..consumed], destination, attribute);
+            }
+        }
+        consumed = 0;
+        return 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int IndexOfEscape<T>(ReadOnlySpan<T> value, bool attribute) where T : unmanaged =>
+        typeof(T) == typeof(byte)
+            ? XmlEscapeScan.IndexOf(MemoryMarshal.AsBytes(value), attribute)
+            : XmlEscapeScan.IndexOf(MemoryMarshal.Cast<T, char>(value), attribute);
+
+    // The caller supplies worst-case capacity and complete Unicode scalars.
+    // A UTF-8 byte outside ASCII is already encoded and cannot be an entity.
+    private static int WriteDenseBlock<T>(ReadOnlySpan<T> span, Span<byte> destination, bool attribute)
+        where T : unmanaged
+    {
+        var bytes = MemoryMarshal.AsBytes(span);
+        var chars = MemoryMarshal.Cast<T, char>(span);
+        int pos = 0;
+        int w = 0;
+        while (pos < span.Length)
+        {
+            char c = typeof(T) == typeof(byte) ? (char)bytes[pos] : chars[pos];
+            if (typeof(T) == typeof(byte) || c < 0x80)
+            {
+                switch (c)
+                {
+                    case '&': "&amp;"u8.CopyTo(destination[w..]); w += 5; break;
+                    case '<': "&lt;"u8.CopyTo(destination[w..]); w += 4; break;
+                    case '>': "&gt;"u8.CopyTo(destination[w..]); w += 4; break;
+                    case '\r': "&#xD;"u8.CopyTo(destination[w..]); w += 5; break;
+                    case '"' when attribute: "&quot;"u8.CopyTo(destination[w..]); w += 6; break;
+                    case '\n' when attribute: "&#xA;"u8.CopyTo(destination[w..]); w += 5; break;
+                    case '\t' when attribute: "&#x9;"u8.CopyTo(destination[w..]); w += 5; break;
+                    default: destination[w++] = (byte)c; break;
+                }
+                pos++;
+            }
+            else
+            {
+                int runStart = pos++;
+                while (pos < span.Length && chars[pos] >= 0x80) pos++;
+                Utf8.FromUtf16(chars[runStart..pos], destination[w..], out _, out int written, replaceInvalidSequences: false);
+                w += written;
+            }
+        }
+        return w;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -191,7 +246,9 @@ public static class FastXmlEscape
         {
             int byteCount = Encoding.UTF8.GetByteCount(chars);
             Span<byte> dst = buffer.GetSpan(byteCount);
-            int written = Encoding.UTF8.GetBytes(chars, dst);
+            int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(chars, dst, out int written);
+            if (consumed != chars.Length)
+                written += Encoding.UTF8.GetBytes(chars[consumed..], dst[written..]);
             buffer.Advance(written);
         }
     }

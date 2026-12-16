@@ -80,25 +80,19 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
             // Empty element conversion occurs after leaving its scope, without wrapping.
             if (emptyElement)
                 ThrowHelper.ThrowFormatException("The empty string '' is not a valid name.");
-            return ParseQName(value, namespaceResolver, trim: true);
+            return ParseQName(value.AsSpan().Trim(" \t\r\n"), value, namespaceResolver);
         }
 
         // XML S only, not Unicode whitespace; individual tokens must not be trimmed.
-        return ParseQNames(value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries), namespaceResolver);
-    }
-
-    private XmlExpandedName[] ParseQNames(string[] values, ICoreXmlNamespaceResolver? namespaceResolver)
-    {
-        var names = new XmlExpandedName[values.Length];
-        for (int i = 0; i < values.Length; i++)
-            names[i] = ParseQName(values[i], namespaceResolver);
+        ReadOnlySpan<char> text = value;
+        var names = new XmlExpandedName[ReaderContentConversion.CountListItems(text)];
+        for (int i = 0; i < names.Length; i++)
+            names[i] = ParseQName(ReaderContentConversion.NextListItem(ref text), value, namespaceResolver);
         return names;
     }
 
-    private XmlExpandedName ParseQName(string value, ICoreXmlNamespaceResolver? namespaceResolver, bool trim = false)
+    private XmlExpandedName ParseQName(ReadOnlySpan<char> name, string value, ICoreXmlNamespaceResolver? namespaceResolver)
     {
-        ReadOnlySpan<char> name = value.AsSpan();
-        if (trim) name = name.Trim(" \t\r\n");
         int colon = name.IndexOf(':');
         ReadOnlySpan<char> prefixSpan = colon < 0 ? ReadOnlySpan<char>.Empty : name[..colon];
         ReadOnlySpan<char> localSpan = name[(colon + 1)..];
@@ -296,13 +290,13 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
         ArgumentNullException.ThrowIfNull(prefix);
         if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return "http://www.w3.org/XML/1998/namespace";
         if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) return "http://www.w3.org/2000/xmlns/";
-        string? uri = _namespaces.LookupNamespace(prefix);
+        string? uri = Namespaces.LookupNamespace(prefix);
         return _input.Xml11 && prefix.Length != 0 && uri == "" ? null : uri;
     }
 
     public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)
     {
-        var namespaces = _namespaces.GetNamespacesInScope(scope);
+        var namespaces = Namespaces.GetNamespacesInScope(scope);
         if (_input.Xml11)
             foreach (string prefix in namespaces.Where(binding => binding.Key.Length != 0 && binding.Value.Length == 0)
                 .Select(binding => binding.Key).ToArray())
@@ -314,8 +308,8 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
     {
         // Empty named context entries mask inherited bindings but do not bind a prefix.
         if (_input.Xml11 && namespaceName == "")
-            return _namespaces.LookupNamespace("") == "" ? "" : null;
-        return _namespaces.LookupPrefix(namespaceName);
+            return Namespaces.LookupNamespace("") == "" ? "" : null;
+        return Namespaces.LookupPrefix(namespaceName);
     }
 
     public override void ResolveEntity()

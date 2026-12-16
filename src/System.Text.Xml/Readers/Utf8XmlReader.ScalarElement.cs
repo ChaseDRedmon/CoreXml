@@ -48,7 +48,7 @@ public ref partial struct Utf8XmlReader
         int scan = 0;
         while (true)
         {
-            int next = text[scan..].IndexOfAnyExcept(s_validPlainTextAscii);
+            int next = Internal.XmlTokenScan.Text.IndexOfNonPlainAscii(text[scan..]);
             if (next < 0) return false;
             scan += next;
             if (text[scan] != (byte)'&') break;

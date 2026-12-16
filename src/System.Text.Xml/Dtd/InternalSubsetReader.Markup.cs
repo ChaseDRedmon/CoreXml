@@ -25,30 +25,37 @@ internal sealed partial class InternalSubsetReader
         await ExpectAsync('-', asynchronous, cancellationToken).ConfigureAwait(false);
         await ExpectAsync('-', asynchronous, cancellationToken).ConfigureAwait(false);
         var value = observer is null ? null : new StringBuilder();
-        while (true)
+        XmlTextBuffer blocks = default;
+        try
         {
-            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (ch < 0) Truncated("Unterminated comment.");
-            if (ch == '-')
+            while (true)
             {
-                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '-')
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (ch < 0) Truncated("Unterminated comment.");
+                if (ch == '-')
                 {
                     await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                    await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
-                    if (observer is not null)
-                        InvokeComment(observer, value!, origin);
-                    return;
+                    if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '-')
+                    {
+                        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                        await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
+                        if (observer is not null)
+                            InvokeComment(observer, blocks.Finish(value!), origin);
+                        return;
+                    }
+                    value?.Append('-');
+                    continue;
                 }
-                value?.Append('-');
-                continue;
+                if (_input.TryReadBufferedLiteral('-', out var run))
+                    blocks.AppendRun(value, run);
+                else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
             }
-            await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
+        finally { blocks.Dispose(); }
     }
 
-    private void InvokeComment(Action<string, SourceLocation> observer, StringBuilder value, SourceLocation origin) =>
-        _input.InvokeCallback(() => observer(value.ToString(), origin));
+    private void InvokeComment(Action<string, SourceLocation> observer, string value, SourceLocation origin) =>
+        _input.InvokeCallback(() => observer(value, origin));
 
     internal void ReadProcessingInstruction(SourceLocation origin,
         Action<string, string, SourceLocation>? observer, string? target = null) =>
@@ -71,38 +78,45 @@ internal sealed partial class InternalSubsetReader
         if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
             _input.Throw(ParserErrorCode.MalformedSubset, "Processing-instruction target cannot be 'xml'.");
 
-        StringBuilder? value = null;
-        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '?')
+        XmlTextBuffer blocks = default;
+        try
         {
-            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            if (observer is not null) value = new();
-            await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            while (true)
+            StringBuilder? value = null;
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '?')
             {
-                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (ch < 0) Truncated("Unterminated processing instruction.");
-                if (ch == '?')
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                if (observer is not null) value = new();
+                await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                while (true)
                 {
-                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                    if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>')
+                    int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (ch < 0) Truncated("Unterminated processing instruction.");
+                    if (ch == '?')
                     {
                         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                        break;
+                        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>')
+                        {
+                            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                            break;
+                        }
+                        value?.Append('?');
+                        continue;
                     }
-                    value?.Append('?');
-                    continue;
+                    if (_input.TryReadBufferedLiteral('?', out var run))
+                        blocks.AppendRun(value, run);
+                    else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
                 }
-                await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
             }
-        }
 
-        if (observer is not null)
-            InvokeProcessingInstruction(observer, target, value?.ToString() ?? string.Empty, origin);
+            if (observer is not null)
+                InvokeProcessingInstruction(observer, target, value is null ? string.Empty : blocks.Finish(value), origin);
+        }
+        finally { blocks.Dispose(); }
     }
 
     private void InvokeProcessingInstruction(Action<string, string, SourceLocation> observer,

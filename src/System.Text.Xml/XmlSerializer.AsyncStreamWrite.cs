@@ -884,7 +884,7 @@ public static partial class XmlSerializer
             return;
         }
         // Validate complete string before emitting partial chunks so invalid characters fail cleanly.
-        Utf8XmlWriter.ValidateCharacters(text);
+        Internal.FastWriteValidation.ValidateSpan(text);
         int offset = 0;
         while (offset < text.Length)
         {

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text.Unicode;
 using System.Text.Xml.Internal;
@@ -13,10 +12,6 @@ namespace System.Text.Xml;
 public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
 {
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create("&<>\r");
-    private static readonly SearchValues<char> s_attributeEscapeChars = SearchValues.Create("&<>\r\"\n\t");
-    private static readonly SearchValues<byte> s_textEscapeBytes = SearchValues.Create("&<>\r"u8);
-    private static readonly SearchValues<byte> s_attributeEscapeBytes = SearchValues.Create("&<>\r\"\n\t"u8);
 
     private const byte FlagValidFifthNcName = 1 << 0;
     private const byte FlagValidFourthNcName = 1 << 1;
@@ -207,14 +202,16 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
 
     private static XmlEncodedText EncodeContentCore(ReadOnlySpan<char> value, string? original, bool attribute)
     {
-        Utf8XmlWriter.ValidateCharacters(value);
+        FastWriteValidation.ValidateSpan(value);
         if (value.IsEmpty)
         {
             return new XmlEncodedText(Array.Empty<byte>(), string.Empty, -1, 0,
                 FlagEscapedText | FlagEscapedAttribute | FlagIsAscii);
         }
-        SearchValues<char> escapes = attribute ? s_attributeEscapeChars : s_textEscapeChars;
-        bool hasEscapes = value.IndexOfAny(escapes) >= 0;
+        // Attribute escapes are a superset of text escapes. One scan can prove
+        // both flags for unescaped content, including a long common prefix.
+        int first = XmlEscapeScan.IndexOf(value, attribute: true);
+        bool hasEscapes = first >= 0 && (attribute || XmlEscapeScan.IndexOf(value[first..], attribute: false) >= 0);
         byte[] bytes;
         if (!hasEscapes)
         {
@@ -234,7 +231,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         }
         string text = original ?? new string(value);
         byte flags = attribute ? FlagEscapedAttribute : FlagEscapedText;
-        if (!attribute && !hasEscapes && value.IndexOfAny(s_attributeEscapeChars) < 0)
+        if (!attribute && first < 0)
             flags |= FlagEscapedAttribute;
         if (Ascii.IsValid(bytes)) flags |= FlagIsAscii;
         return new XmlEncodedText(bytes, text, -1, text.Length, flags);
@@ -248,8 +245,8 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             return new XmlEncodedText(Array.Empty<byte>(), string.Empty, -1, 0,
                 FlagEscapedText | FlagEscapedAttribute | FlagIsAscii);
         }
-        SearchValues<byte> escapes = attribute ? s_attributeEscapeBytes : s_textEscapeBytes;
-        bool hasEscapes = utf8Value.IndexOfAny(escapes) >= 0;
+        int first = XmlEscapeScan.IndexOf(utf8Value, attribute: true);
+        bool hasEscapes = first >= 0 && (attribute || XmlEscapeScan.IndexOf(utf8Value[first..], attribute: false) >= 0);
         byte[] bytes;
         if (!hasEscapes)
         {
@@ -261,14 +258,14 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             var buffer = new FastUtf8Buffer(initial);
             try
             {
-                WriteEscapedUtf8Bytes(ref buffer, utf8Value, escapes);
+                WriteEscapedUtf8Bytes(ref buffer, utf8Value, attribute);
                 bytes = buffer.ToArray();
             }
             finally { buffer.Dispose(); }
         }
         string text = s_utf8.GetString(utf8Value);
         byte flags = attribute ? FlagEscapedAttribute : FlagEscapedText;
-        if (!attribute && utf8Value.IndexOfAny(s_attributeEscapeBytes) < 0)
+        if (!attribute && first < 0)
             flags |= FlagEscapedAttribute;
         if (Ascii.IsValid(bytes)) flags |= FlagIsAscii;
         return new XmlEncodedText(bytes, text, -1, text.Length, flags);
@@ -278,7 +275,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     {
         while (!span.IsEmpty)
         {
-            int idx = span.IndexOfAny(s_attributeEscapeChars);
+            int idx = XmlEscapeScan.IndexOf(span, attribute: true);
             if (idx < 0)
             {
                 AppendCharsAsUtf8(ref buffer, span);
@@ -290,11 +287,11 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         }
     }
 
-    private static void WriteEscapedUtf8Bytes(ref FastUtf8Buffer buffer, ReadOnlySpan<byte> span, SearchValues<byte> escapes)
+    private static void WriteEscapedUtf8Bytes(ref FastUtf8Buffer buffer, ReadOnlySpan<byte> span, bool attribute)
     {
         while (!span.IsEmpty)
         {
-            int idx = span.IndexOfAny(escapes);
+            int idx = XmlEscapeScan.IndexOf(span, attribute);
             if (idx < 0)
             {
                 buffer.Write(span);

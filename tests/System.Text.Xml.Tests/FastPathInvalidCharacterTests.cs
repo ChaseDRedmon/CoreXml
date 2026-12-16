@@ -169,9 +169,16 @@ public sealed class FastPathInvalidCharacterTests
         for (int u = 0; u <= 0xFFFF; u++) AssertValidationParity("x" + (char)u + "y");
         foreach (var s in new[] { "\U0001F600", "a\U0001F600b", "\uD83D\uDE00x", "\uFFFD", "\uFFFE", "\t\n\r", "" })
             AssertValidationParity(s);
-        // Pair structure and vector-chunk boundaries (issue #385: the band scan covers surrogate
-        // pairs via overlapping +-1 unit windows, so boundary placement must not change verdicts).
-        int width = System.Numerics.Vector<ushort>.Count;
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(16)]
+    [InlineData(32)]
+    public void PairBoundaries_PreserveFirstErrorAcrossVectorWidths(int width)
+    {
+        // Exercise every dispatch boundary even on hosts where a wider vector isn't accelerated.
         foreach (var s in new[]
                  {
                      "\uD800\uDC00", "\uDC00\uD800", "\uD800x\uDC00", "\uDBFF\uDC00\u0001",
@@ -190,6 +197,8 @@ public sealed class FastPathInvalidCharacterTests
             AssertValidationParity(pad + "\uFFFE");               // invalid control at lane i
             AssertValidationParity(pad + "\uD800b");              // high whose successor is not a low
             AssertValidationParity(pad + "\uD83D\uDE00\uFFFE");   // valid pair then an invalid unit
+            AssertValidationParity(pad + "\uD83D\uDE00\r\n\uDBFF\uDFFF" + new string('b', 96));
+            AssertValidationParity(pad + "\uD800\uD800\uDC00" + new string('b', 96) + "\u0001");
         }
     }
 

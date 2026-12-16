@@ -24,7 +24,7 @@ internal sealed partial class InternalSubsetReader
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             var key = (elementName, name);
-            bool firstBinding = !_attributes.ContainsKey(key);
+            bool firstBinding = !AttributeDeclarations.ContainsKey(key);
             List<string>? observedAllowed = _validationEvidence?.Reserve(1 + elementName.Length + name.Length) == true ? new() : null;
             var (type, allowed) = await ReadAttributeTypeAsync(firstBinding, observedAllowed, asynchronous, cancellationToken).ConfigureAwait(false);
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
@@ -57,7 +57,7 @@ internal sealed partial class InternalSubsetReader
                 (value, parts, _) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
             }
             if (firstBinding)
-                _attributes.Add(key, new DtdAttributeDefinition(
+                AttributeDeclarations.Add(key, new DtdAttributeDefinition(
                     elementName, name, type, kind, value, allowed, origin) { ValueParts = parts });
             if (observedAllowed is not null)
                 _validationEvidence!.Add(new DtdAttributeDeclarationEvidence(elementName, name, type, kind, value,
@@ -177,79 +177,96 @@ internal sealed partial class InternalSubsetReader
         }
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         long openingId = _input.Location.EntityId;
-        bool observing = observeDefault && _validationEvidence?.IsComplete == true;
-        var value = retain || observing ? new StringBuilder() : null;
-        while (true)
+        // Only ordinary CDATA attributes can use pages. Token normalization,
+        // unresolved offsets and observed defaults require a contiguous builder.
+        bool compact = retain && context == EntityReferenceContext.AttributeValue &&
+            !tokenized && !observeDefault && !AllowUnresolvedReferences && !_input.Xml11 && !_input.InEntity;
+        if (compact && (!asynchronous || !cancellationToken.IsCancellationRequested) &&
+            _input.TryReadCompleteBufferedAttribute((char)quote, out string? complete))
+            return (complete, null, null);
+        XmlTextBuffer blocks = default;
+        try
         {
-            // Evidence-only losing defaults stop retaining immediately on the shared ceiling.
-            if (observing && !_validationEvidence!.IsComplete)
+            bool observing = observeDefault && _validationEvidence?.IsComplete == true;
+            var value = retain || observing ? new StringBuilder() : null;
+            while (true)
             {
-                observing = false;
-                if (!retain) { value = null; references = null; }
-            }
-            int priorLength = value?.Length ?? 0;
-            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (ch < 0)
-            {
-                if (_input.Location.EntityId != openingId) { _input.PopEntity(); continue; }
-                Truncated("Unterminated attribute value.");
-            }
-            if (_input.Location.EntityId == openingId && ch == quote)
-            {
-                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (value is null) return (string.Empty, null, null);
-                string result = tokenized ? NormalizeTokenized(value, references) : value.ToString();
-                if (references is not null)
+                // Evidence-only losing defaults stop retaining immediately on the shared ceiling.
+                if (observing && !_validationEvidence!.IsComplete)
                 {
-                    var segments = new List<AttributeValuePart>();
-                    int start = 0;
-                    foreach (var reference in references)
-                    {
-                        if (reference.Offset > start) segments.Add(new(result[start..reference.Offset]));
-                        string spelling = "&" + reference.Reference.Name + ";";
-                        segments.Add(new(spelling, reference.Reference));
-                        start = reference.Offset + spelling.Length;
-                    }
-                    if (start < result.Length) segments.Add(new(result[start..]));
-                    parts = segments.AsReadOnly();
+                    observing = false;
+                    if (!retain) { value = null; references = null; }
                 }
-                // §3.3.3: tokenization only removes U+0020 characters from the already
-                // CDATA-normalized value. No second value buffer or inferred replacement is needed.
-                bool? changed = tokenized && references is null ? result.Length != value.Length : null;
-                return (result, parts, changed);
-            }
-            if (ch == '<') _input.Throw(ParserErrorCode.MalformedSubset, "'<' is not permitted in an attribute value.");
-            if (ch == '&')
-            {
-                if ((await ReadValueReferenceCoreAsync(value, context, asynchronous, cancellationToken).ConfigureAwait(false)) is { } reference && value is not null)
+                int priorLength = value?.Length ?? 0;
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (ch < 0)
                 {
-                    // Charge before copying a possibly long bypassed reference spelling.
-                    if (observing && !_validationEvidence!.Reserve(1 + reference.Name.Length + 2))
-                    {
-                        observing = false;
-                        if (!retain) { value = null; references = null; }
-                    }
-                    if (value is not null)
-                    {
-                        (references ??= []).Add((value.Length, reference));
-                        value.Append('&').Append(reference.Name).Append(';');
-                    }
-                    // The spelling was charged above, not as decoded characters below.
-                    priorLength = value?.Length ?? 0;
+                    if (_input.Location.EntityId != openingId) { _input.PopEntity(); continue; }
+                    Truncated("Unterminated attribute value.");
                 }
+                if (_input.Location.EntityId == openingId && ch == quote)
+                {
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (value is null) return (string.Empty, null, null);
+                    string result = tokenized ? NormalizeTokenized(value, references) : blocks.Finish(value);
+                    if (references is not null)
+                    {
+                        var segments = new List<AttributeValuePart>();
+                        int start = 0;
+                        foreach (var reference in references)
+                        {
+                            if (reference.Offset > start) segments.Add(new(result[start..reference.Offset]));
+                            string spelling = "&" + reference.Reference.Name + ";";
+                            segments.Add(new(spelling, reference.Reference));
+                            start = reference.Offset + spelling.Length;
+                        }
+                        if (start < result.Length) segments.Add(new(result[start..]));
+                        parts = segments.AsReadOnly();
+                    }
+                    // §3.3.3: tokenization only removes U+0020 characters from the already
+                    // CDATA-normalized value. No second value buffer or inferred replacement is needed.
+                    bool? changed = tokenized && references is null ? result.Length != value.Length : null;
+                    return (result, parts, changed);
+                }
+                if (ch == '<') _input.Throw(ParserErrorCode.MalformedSubset, "'<' is not permitted in an attribute value.");
+                if (ch == '&')
+                {
+                    if ((await ReadValueReferenceCoreAsync(value, context, asynchronous, cancellationToken).ConfigureAwait(false)) is { } reference && value is not null)
+                    {
+                        // Charge before copying a possibly long bypassed reference spelling.
+                        if (observing && !_validationEvidence!.Reserve(1 + reference.Name.Length + 2))
+                        {
+                            observing = false;
+                            if (!retain) { value = null; references = null; }
+                        }
+                        if (value is not null)
+                        {
+                            (references ??= []).Add((value.Length, reference));
+                            value.Append('&').Append(reference.Name).Append(';');
+                        }
+                        // The spelling was charged above, not as decoded characters below.
+                        priorLength = value?.Length ?? 0;
+                    }
+                    if (observing) _validationEvidence!.Reserve((value?.Length ?? 0) - priorLength);
+                    continue;
+                }
+                if (compact && _input.TryReadBufferedLiteral((char)quote, out var run))
+                {
+                    blocks.AppendRun(value, run);
+                    continue;
+                }
+                bool normalized = _input.EolNormalized;
+                if (ch is ' ' or '\t' or '\r' or '\n')
+                {
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (ch == '\r' && !normalized && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '\n') await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    value?.Append(' ');
+                }
+                else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
                 if (observing) _validationEvidence!.Reserve((value?.Length ?? 0) - priorLength);
-                continue;
             }
-            bool normalized = _input.EolNormalized;
-            if (ch is ' ' or '\t' or '\r' or '\n')
-            {
-                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (ch == '\r' && !normalized && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '\n') await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                value?.Append(' ');
-            }
-            else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
-            if (observing) _validationEvidence!.Reserve((value?.Length ?? 0) - priorLength);
         }
+        finally { blocks.Dispose(); }
     }
 
     private static string NormalizeTokenized(StringBuilder value, List<(int Offset, UnresolvedEntityReference Reference)>? references)

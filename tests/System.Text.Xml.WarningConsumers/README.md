@@ -1,5 +1,20 @@
 # Actual consumer compiler diagnostics (#14)
 
+## Staged text ranges
+
+Relative to `64c98c8164bcd4dd5fc103ddf0e0f1b85cf4e488`, the two flat async writer routes
+(44 and 45) now pass string ranges directly to the owned writer. Each route replaces
+`chain/3/anchors/0` with the new `WriteFlatRootAsync` body. The old `chain/5` callback
+gives way to three local functions at indices 5–7. `WriteRangeAsync` selects the full string
+or a segment, `BeginStage` checks cancellation and resets the stage, and `DrainStageAsync`
+checks cancellation and writes at most 4,096 bytes per call. The unchanged `Prepare` hop
+moves from index 6 to 8.
+
+`migration.flatWriterRanges` records the new source blob. The inventory grows from 218
+to 222 hops and from 440 to 444 anchors. The other 83 chains, all 85 serializer identities,
+six reflection acquisitions, warning expectations and historical pins stay unchanged.
+Two mutation checks reject a lost range offset and a skipped stage reset.
+
 ## Task await policy (#659)
 
 Relative to `455eb8ba0467fb7cbd071b701c91100fd97f3f2e`, only four of 440 anchors change.

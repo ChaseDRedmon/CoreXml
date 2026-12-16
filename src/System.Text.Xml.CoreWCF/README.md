@@ -108,15 +108,25 @@ See the [binding comparison and synthetic captures](https://github.com/ChaseDRed
 
 Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~TargetedHeaderTests --logger trx` for the raw-wire, stock, reflection, and generated comparisons. The test log contains synthetic request and response envelopes. Compare expanded fault codes and relationships instead of localized reason text. Three former startup checks have explicit replacements in #573. The MustUnderstand and Relay rejection tests now verify acceptance, while the live startup rejection uses a relative actor alongside MustUnderstand. The existing relative-actor and repeated-header rejection tests remain in place.
 
+## Enum values in SOAP parts
+
+Standalone enum parts and enum members inside complex parts match declared
+names exactly, including case. Numeric text and unknown names fail.
+For `[Flags]`, whitespace separates names. Padding and repeated names are
+accepted. An empty or whitespace-only value reads as zero. A comma is not
+a separator.
+
+On write, the first declared exact match takes precedence. A flags value without an exact
+name can use a space-separated combination if the names cover all set bits.
+An unnamed zero flags value writes as empty text. Undefined ordinary values
+and uncovered flag bits fail. The scalar contract uses CLR field names.
+If a declared constant exceeds `Int64.MaxValue`, the contract rejects
+the entire enum type, even for a smaller member.
+
 ## Known limitations
 
-- Body/header serialization is not thread-cached across operations; the serializer options
-  are cached per part type.
-- Enum wire strictness is partial until the library core aligns with stock (tracked at #365):
-  standalone enum parts read as exact member names only, but members nested inside complex
-  parts still inherit the core's lenient parsing, and writes of undefined underlying values
-  emit numeric text instead of failing. Stock `XmlSerializer` rejects both shapes;
-  `[Flags]` combination handling is unpinned in either direction.
+The adapter caches serializer options per part type. Body and header
+serialization has no per-thread cache across operations.
 
 ## Supported service operation layouts
 

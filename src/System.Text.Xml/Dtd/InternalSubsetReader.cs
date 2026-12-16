@@ -16,11 +16,13 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private System.Text.StringBuilder? _nameScratch;
     private readonly Action<string, SourceLocation>? _onComment = onComment;
     internal Action<string, string, SourceLocation>? ProcessingInstructionObserver { get; set; } = onProcessingInstruction;
-    private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
-    private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
-    private readonly Dictionary<string, DtdElementDefinition> _elements = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DtdNotationDefinition> _notations = new(StringComparer.Ordinal);
-    private readonly List<(string Name, SourceLocation Location, bool InParameterEntity)> _entityValueReferences = new();
+    // The physical reader also uses this lexer for ordinary XML. Create the
+    // declaration stores only on paths that need a subset or entity lookup.
+    private Dictionary<(string Name, bool IsParameter), EntityDefinition> EntityDeclarations => field ??= new();
+    private Dictionary<(string ElementName, string Name), DtdAttributeDefinition> AttributeDeclarations => field ??= new();
+    private Dictionary<string, DtdElementDefinition> ElementDeclarations => field ??= new(StringComparer.Ordinal);
+    private Dictionary<string, DtdNotationDefinition> NotationDeclarations => field ??= new(StringComparer.Ordinal);
+    private List<(string Name, SourceLocation Location, bool InParameterEntity)> EntityValueReferences => field ??= new();
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
     private readonly bool _xml11ElementDeclarations = xml11ElementDeclarations;
@@ -54,7 +56,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Identity, not record equality: copied/preloaded definitions have no validation proof.
     internal bool IsValidatedTextEntity(ParserInput input, EntityDefinition entity) =>
         ReferenceEquals(input, _input) && _xml11TextEntities && !entity.IsParameter &&
-        _entities.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
+        EntityDeclarations.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
 
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
@@ -109,9 +111,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
         // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
-        foreach (var reference in _entityValueReferences)
+        foreach (var reference in EntityValueReferences)
         {
-            bool declared = _entities.TryGetValue((reference.Name, false), out var target);
+            bool declared = EntityDeclarations.TryGetValue((reference.Name, false), out var target);
             if (declared && target!.IsUnparsed)
                 _input.Throw(ParserErrorCode.UnparsedEntityInEntityValue,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
@@ -121,8 +123,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             if (!declared && PredefinedCharacter(reference.Name) is null)
                 _validationEvidence?.Observe(DtdDeclarationRule.EntityDeclared, reference.Location);
         }
-        if (!retainEntityValueReferences) _entityValueReferences.Clear();
-        return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences, _validationEvidence);
+        if (!retainEntityValueReferences) EntityValueReferences.Clear();
+        return new DtdModel(EntityDeclarations, AttributeDeclarations, ElementDeclarations, NotationDeclarations, _hasParameterEntityReferences, _validationEvidence);
     }
 
     // Whole-document standalone=yes only, after closing grammar and the supported-profile gate.
@@ -130,10 +132,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         try
         {
-            foreach (var reference in _entityValueReferences)
+            foreach (var reference in EntityValueReferences)
             {
                 if (PredefinedCharacter(reference.Name) is not null) continue;
-                if (!_entities.TryGetValue((reference.Name, false), out var target))
+                if (!EntityDeclarations.TryGetValue((reference.Name, false), out var target))
                 {
                     // §4.1's standalone Entity Declared WFC is expressly outside-PE.
                     // Retain the eager refusal inside a PE as a profile limit, not syntax evidence.
@@ -147,7 +149,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     RejectStandaloneEntityOrigin(target, reference.Location, reference.InParameterEntity);
             }
         }
-        finally { _entityValueReferences.Clear(); }
+        finally { EntityValueReferences.Clear(); }
     }
 
     private void SkipWhitespace() => ParserInput.Complete(SkipWhitespaceAsync(false, default));
@@ -155,7 +157,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private async ValueTask SkipWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n')
-            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            if (!_input.TrySkipBufferedWhitespace())
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
     }
 
@@ -207,7 +210,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             return;
         }
         var key = (name, parameter);
-        bool firstBinding = !_entities.ContainsKey(key);
+        bool firstBinding = !EntityDeclarations.ContainsKey(key);
         // Losing values still parse fully; only lexical postchecks require their text.
         bool retainValue = firstBinding || _xml11TextEntities ||
             (!parameter && PredefinedCharacter(name) is not null);
@@ -242,7 +245,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (_xml11TextEntities && replacement.Contains("]]>", StringComparison.Ordinal)) RejectTextEntitiesProfile();
         if (!parameter) VerifyPredefinedDeclaration(name, replacement);
         if (firstBinding)
-            _entities.Add(key, new EntityDefinition(name, parameter, replacement,
+            EntityDeclarations.Add(key, new EntityDefinition(name, parameter, replacement,
                 origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
     }
 
@@ -261,6 +264,14 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private async ValueTask<UnresolvedEntityReference?> ReadValueReferenceCoreAsync(System.Text.StringBuilder? value,
         EntityReferenceContext context, bool asynchronous, CancellationToken cancellationToken)
     {
+        if (context is EntityReferenceContext.Content or EntityReferenceContext.AttributeValue &&
+            (!asynchronous || !cancellationToken.IsCancellationRequested) &&
+            _input.TryReadBufferedPredefinedReference(out char predefined))
+        {
+            value?.Append(predefined);
+            return null;
+        }
+
         var location = _input.Location;
         bool inParameterEntity = _input.InParameterEntity;
         await ExpectAsync('&', asynchronous, cancellationToken).ConfigureAwait(false);
@@ -271,7 +282,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
             if (context == EntityReferenceContext.EntityValue)
             {
-                _entityValueReferences.Add((name, location, inParameterEntity));
+                EntityValueReferences.Add((name, location, inParameterEntity));
                 value?.Append('&').Append(name).Append(';');
             }
             else if (PredefinedCharacter(name) is char character) value?.Append(character);
@@ -279,10 +290,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             {
                 // Reject before lookup/expansion, even for preloaded or losing declarations.
                 if (_xml11TextEntities && (context == EntityReferenceContext.AttributeDefault || _input.InEntity ||
-                    !_entities.ContainsKey((name, false)))) RejectTextEntitiesProfile();
+                    !EntityDeclarations.ContainsKey((name, false)))) RejectTextEntitiesProfile();
                 if (_xml11SimpleAttributes && !(_xml11TextEntities && context is EntityReferenceContext.Content or EntityReferenceContext.AttributeValue))
                     RejectSimpleAttributesProfile();
-                if (!_entities.TryGetValue((name, false), out var entity))
+                if (!EntityDeclarations.TryGetValue((name, false), out var entity))
                 {
                     var reference = new UnresolvedEntityReference(name, context, location,
                         _hasParameterEntityReferences, _input.InParameterEntity, _input.InParameterEntityExpansion);
@@ -350,10 +361,30 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             $"Standalone entity reference '{entity.Name}' requires a declaration outside a parameter entity.", location);
     }
 
-    private static char? PredefinedCharacter(string name) => name switch
+    internal static (string Name, char Character)? Predefined(ReadOnlySpan<char> name) => name switch
     {
-        "lt" => '<', "gt" => '>', "amp" => '&', "apos" => '\'', "quot" => '"', _ => null
+        "lt" => ("lt", '<'),
+        "gt" => ("gt", '>'),
+        "amp" => ("amp", '&'),
+        "apos" => ("apos", '\''),
+        "quot" => ("quot", '"'),
+        _ => null
     };
+
+    private static char? PredefinedCharacter(string name) => Predefined(name)?.Character;
+
+    // A split reference, or one being captured, still takes the complete lexer
+    // path. Reuse the predefined spelling after it has passed the name grammar.
+    private static string FinishNameToken(StringBuilder name, NameTokenContext context)
+    {
+        if (context == NameTokenContext.GeneralEntityReference && name.Length is >= 2 and <= 4)
+        {
+            Span<char> token = stackalloc char[4];
+            name.CopyTo(0, token, name.Length);
+            if (Predefined(token[..name.Length]) is { } entity) return entity.Name;
+        }
+        return name.ToString();
+    }
 
     private void VerifyPredefinedDeclaration(string name, string replacement)
     {
@@ -411,7 +442,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         var name = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated parameter entity reference.");
         await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
-        if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MissingPriorParameterEntityBinding, $"Undefined parameter entity '{name}'.");
+        if (!EntityDeclarations.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MissingPriorParameterEntityBinding, $"Undefined parameter entity '{name}'.");
         _input.PushEntity(entity);
         _hasParameterEntityReferences = true;
         HasNonemptyParameterEntityInclusion |= entity.Text.Length != 0;
@@ -455,7 +486,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 if (scalar < 0)
                 {
                     if (name.Length == 0) Truncated("Truncated XML name.");
-                    return name.ToString();
+                    return FinishNameToken(name, context);
                 }
                 if (scalar == ':')
                 {
@@ -500,7 +531,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 {
                     if (name.Length == 0 || scalar >= 0x80)
                         _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name character.");
-                    return name.ToString();
+                    return FinishNameToken(name, context);
                 }
                 if (high >= 0) name.Append((char)high).Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
                 else name.Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));

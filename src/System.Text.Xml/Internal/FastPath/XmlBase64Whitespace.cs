@@ -1,0 +1,210 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
+
+namespace System.Text.Xml.Internal;
+
+/// <summary>Counts and removes only XML S characters before compact Base64 decoding.</summary>
+internal static class XmlBase64Whitespace
+{
+    // Only TAB and LF are adjacent. Other controls, including VT and FF,
+    // must reach the Base64 decoder so malformed inputs stay invalid.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<byte> SpaceMask(Vector512<byte> value) =>
+        Vector512.LessThanOrEqual(value - Vector512.Create((byte)'\t'), Vector512<byte>.One) |
+        Vector512.Equals(value, Vector512.Create((byte)'\r')) | Vector512.Equals(value, Vector512.Create((byte)' '));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> SpaceMask(Vector256<byte> value) =>
+        Vector256.LessThanOrEqual(value - Vector256.Create((byte)'\t'), Vector256<byte>.One) |
+        Vector256.Equals(value, Vector256.Create((byte)'\r')) | Vector256.Equals(value, Vector256.Create((byte)' '));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> SpaceMask(Vector128<byte> value) =>
+        Vector128.LessThanOrEqual(value - Vector128.Create((byte)'\t'), Vector128<byte>.One) |
+        Vector128.Equals(value, Vector128.Create((byte)'\r')) | Vector128.Equals(value, Vector128.Create((byte)' '));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector64<byte> SpaceMask(Vector64<byte> value) =>
+        Vector64.LessThanOrEqual(value - Vector64.Create((byte)'\t'), Vector64<byte>.One) |
+        Vector64.Equals(value, Vector64.Create((byte)'\r')) | Vector64.Equals(value, Vector64.Create((byte)' '));
+
+    internal static int WhitespaceCount(ReadOnlySpan<byte> value)
+    {
+        ref byte first = ref MemoryMarshal.GetReference(value);
+        int i = 0;
+        int count = 0;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
+            {
+                var block = Vector512.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
+            }
+        }
+        if (Vector256.IsHardwareAccelerated)
+        {
+            for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
+            {
+                var block = Vector256.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
+            }
+        }
+        if (Vector128.IsHardwareAccelerated)
+        {
+            for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
+            {
+                var block = Vector128.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
+            }
+        }
+        if (Vector64.IsHardwareAccelerated)
+        {
+            for (; i <= value.Length - Vector64<byte>.Count; i += Vector64<byte>.Count)
+            {
+                var block = Vector64.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
+            }
+        }
+        for (; i < value.Length; i++)
+            if (Utf8XmlPrimitives.IsXmlSpace(value[i])) count++;
+        return count;
+    }
+
+    // Scratch covers all raw bytes. Each store writes at most one input block,
+    // starting at or before its original offset. Ignore any bytes past 'written'.
+    internal static int RemoveSpacing(ReadOnlySpan<byte> span, Span<byte> destination)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, span.Length, nameof(destination));
+        int written = 0;
+        ref byte target = ref MemoryMarshal.GetReference(destination);
+        if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
+        {
+            while (span.Length >= Vector512<byte>.Count)
+            {
+                var block = Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(span));
+                var spaces = SpaceMask(block);
+                ulong mask = spaces.ExtractMostSignificantBits();
+                ref byte dest = ref Unsafe.Add(ref target, written);
+                if (mask == 0)
+                {
+                    block.StoreUnsafe(ref dest);
+                    written += Vector512<byte>.Count;
+                }
+                else if (mask != ulong.MaxValue)
+                {
+                    if (Avx512Vbmi2.IsSupported)
+                    {
+                        var packed = Avx512Vbmi2.Compress(Vector512<byte>.Zero, ~spaces, block);
+                        packed.StoreUnsafe(ref dest);
+                        written += Vector512<byte>.Count - BitOperations.PopCount(mask);
+                    }
+                    else
+                    {
+                        var indices = Vector512.Create(Indices32((uint)mask), Indices32((uint)(mask >> 32)));
+                        var packed = Avx512BW.Shuffle(block, indices);
+                        written += Store32(packed.GetLower(), (uint)mask, ref dest);
+                        written += Store32(packed.GetUpper(), (uint)(mask >> 32), ref Unsafe.Add(ref target, written));
+                    }
+                }
+                span = span[Vector512<byte>.Count..];
+            }
+        }
+        if (Vector256.IsHardwareAccelerated && Avx2.IsSupported)
+        {
+            while (span.Length >= Vector256<byte>.Count)
+            {
+                var block = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(span));
+                uint mask = SpaceMask(block).ExtractMostSignificantBits();
+                ref byte dest = ref Unsafe.Add(ref target, written);
+                if (mask == 0)
+                {
+                    block.StoreUnsafe(ref dest);
+                    written += Vector256<byte>.Count;
+                }
+                else if (mask != uint.MaxValue)
+                {
+                    written += Store32(Avx2.Shuffle(block, Indices32(mask)), mask, ref dest);
+                }
+                span = span[Vector256<byte>.Count..];
+            }
+        }
+        if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported))
+        {
+            while (span.Length >= Vector128<byte>.Count)
+            {
+                var block = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(span));
+                uint mask = SpaceMask(block).ExtractMostSignificantBits();
+                ref byte dest = ref Unsafe.Add(ref target, written);
+                if (mask == 0)
+                {
+                    block.StoreUnsafe(ref dest);
+                    written += Vector128<byte>.Count;
+                }
+                else if (mask != ushort.MaxValue)
+                {
+                    var indices = Indices16(mask);
+                    var packed = Ssse3.IsSupported ? Ssse3.Shuffle(block, indices) :
+                        AdvSimd.Arm64.VectorTableLookup(block, indices);
+                    packed.GetLower().StoreUnsafe(ref dest);
+                    packed.GetUpper().StoreUnsafe(ref dest, (nuint)(8 - BitOperations.PopCount(mask & 255)));
+                    written += Vector128<byte>.Count - BitOperations.PopCount(mask);
+                }
+                span = span[Vector128<byte>.Count..];
+            }
+        }
+        for (int i = 0; i < span.Length; i++)
+            if (!Utf8XmlPrimitives.IsXmlSpace(span[i])) destination[written++] = span[i];
+        return written;
+    }
+
+    // PSHUFB acts independently on 16-byte lanes. The low and high eight
+    // bytes of each lane are compacted separately, then stored back to back.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Indices16(uint mask)
+    {
+        ulong[] codes = Shuffle.Indices;
+        return Vector128.Create(codes[(byte)mask], codes[(byte)(mask >> 8)] + 0x0808080808080808UL).AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Indices32(uint mask) =>
+        Vector256.Create(Indices16(mask), Indices16(mask >> 16));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Store32(Vector256<byte> packed, uint mask, ref byte dest)
+    {
+        var lanes = packed.AsUInt64();
+        Unsafe.WriteUnaligned(ref dest, lanes.GetElement(0));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dest, 8 - BitOperations.PopCount(mask & 0xFF)), lanes.GetElement(1));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dest, 16 - BitOperations.PopCount(mask & 0xFFFF)), lanes.GetElement(2));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dest, 24 - BitOperations.PopCount(mask & 0xFFFFFF)), lanes.GetElement(3));
+        return Vector256<byte>.Count - BitOperations.PopCount(mask);
+    }
+
+    private static class Shuffle
+    {
+        // One shared 2 KiB lookup for all shuffle widths. Each entry lists
+        // the original indices of the non-space bytes in increasing order.
+        internal static readonly ulong[] Indices = Create();
+
+        private static ulong[] Create()
+        {
+            var result = new ulong[256];
+            for (int mask = 0; mask < result.Length; mask++)
+            {
+                int shift = 0;
+                for (int i = 0; i < 8; i++)
+                {
+                    if ((mask & (1 << i)) != 0) continue;
+                    result[mask] |= (ulong)i << shift;
+                    shift += 8;
+                }
+            }
+            return result;
+        }
+    }
+}

@@ -136,6 +136,8 @@ public sealed class WarningConsumerBindingTests
                 "CoreUtf8XmlWriter.CreateAsyncStage(null!, options)"),
             (2, "new Utf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget + 4096)",
                 "new Utf8XmlStreamWriter.Stage(4096)"),
+            (2, "writer!.WriteStringSegment(text, index, count)", "writer!.WriteStringSegment(text, 0, count)"),
+            (2, "stage!.Reset();", "token.ThrowIfCancellationRequested();"),
             (2, "stage.WrittenMemory.Slice(offset, count)", "stage.WrittenMemory.Slice(offset)"),
             (2, "destination.WriteAsync(stage.WrittenMemory.Slice(offset, count), token)",
                 "destination.WriteAsync(stage.WrittenMemory.Slice(offset, count), CancellationToken.None)"),
@@ -502,7 +504,8 @@ string.Equals(calls[0].OriginalDefinition.GetDocumentationCommentId(), sourceSym
                 var owner = name switch {
                     "Prepare" or "ValidateRootType" or "RootName" or "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or
                     "DeserializeAsyncCore" or "DeserializeAsyncEnumerableCore" or "PrepareAsyncWrite" or
-                    "WriteFlatRootAsync" or "CanWriteFlatCandidate" or "VerifyAsyncMetadataBounds" or "StageAsync" or
+                    "WriteFlatRootAsync" or "CanWriteFlatCandidate" or "VerifyAsyncMetadataBounds" or
+                    "WriteRangeAsync" or "BeginStage" or "DrainStageAsync" or
                     "CreateOwnedWriter" or "WriteRoot" or
                     "ValidateRootContract" or "WriteElement" or "VerifySelectedEditionName" or
                     "ValidatePolymorphicConverter" or "FindDerivedContract" => "System.Text.Xml.XmlSerializer",
@@ -511,6 +514,8 @@ string.Equals(calls[0].OriginalDefinition.GetDocumentationCommentId(), sourceSym
                         "System.Text.Xml.XmlSerializerOptions",
                     "Content" or "MoveCore" or "Cleanup" => "System.Text.Xml.XmlSerializer.ScalarAsyncEnumerator<T>",
                     "ReadAsync" when string.Equals(method.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal) => "System.Text.Xml.DepthLimitedXmlReader",
+                    "WriteStringSegment" when method.Identifier.ValueText is "WriteFlatRootAsync" =>
+                        "System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter",
                     "CreateAsyncStage" => "System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter",
                     "WriteAsync" => "System.IO.Stream",
                     "CompleteAsync" or "FlushAsync" when call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax n } &&
@@ -612,10 +617,25 @@ string.Equals(boundCall.ReturnType.ToDisplayString(), "System.Threading.Tasks.Va
                         member.Expression is PostfixUnaryExpressionSyntax receiver &&
                         Binds(receiver.Operand, Variable("stage", method)), "chain", "wrong stage reset: " + call);
                 }
+                if (name is "WriteStringSegment" && owner is not null)
+                {
+                    var range = method.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
+                        .Single(f => f.Identifier.ValueText is "WriteRangeAsync");
+                    var parameters = ((IMethodSymbol)model.GetDeclaredSymbol(range)!).Parameters;
+                    Require(!boundCall.IsStatic && boundCall.Arity == 0 && boundCall.ReturnsVoid &&
+                        boundCall.DeclaredAccessibility == Accessibility.Internal &&
+                        boundCall.Parameters is [{ Type.SpecialType: SpecialType.System_String },
+                            { Type.SpecialType: SpecialType.System_Int32 }, { Type.SpecialType: SpecialType.System_Int32 }] &&
+                        call.Expression is MemberAccessExpressionSyntax { Expression: PostfixUnaryExpressionSyntax receiver } &&
+                        Binds(receiver.Operand, Variable("writer", method)) &&
+                        call.ArgumentList.Arguments is [var text, var index, var count] &&
+                        Binds(text.Expression, parameters[0]) && Binds(index.Expression, parameters[1]) &&
+                        Binds(count.Expression, parameters[2]), "chain", "wrong staged text range: " + call);
+                }
                 if (string.Equals(name, "Slice", StringComparison.Ordinal) && owner is not null)
                 {
                     var stageBody = method.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
-                        .Single(f => string.Equals(f.Identifier.ValueText, "StageAsync", StringComparison.Ordinal));
+                        .Single(f => string.Equals(f.Identifier.ValueText, "DrainStageAsync", StringComparison.Ordinal));
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 &&
                         boundCall.Parameters is [{ Type.SpecialType: SpecialType.System_Int32 },
                             { Type.SpecialType: SpecialType.System_Int32 }] &&
@@ -632,7 +652,8 @@ string.Equals(boundCall.Parameters[0].Type.ToDisplayString(), "System.Threading.
 string.Equals(boundCall.ReturnType.ToDisplayString(), "System.Threading.Tasks.ValueTask<bool>", StringComparison.Ordinal),
                         "chain", "wrong owned async read signature: " + call);
                 if (name is "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or "Cleanup" or
-                    "VerifyAsyncMetadataBounds" or "StageAsync")
+                    "VerifyAsyncMetadataBounds" or
+                    "WriteRangeAsync" or "BeginStage" or "DrainStageAsync")
                     Require(boundCall.DeclaringSyntaxReferences.Any(r => Compilation.SyntaxTrees.Contains(r.SyntaxTree)),
                         "chain", "helper is not local source: " + call);
             }
@@ -747,9 +768,13 @@ string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,Asyn
                 foreach (var name in new[] { "PrepareAsyncWrite", "CanWriteFlatCandidate", "WriteFlatRootAsync", "VerifyAsyncMetadataBounds" })
                     Add(Local(name), MethodKey(Local(name)));
                 var writer = Local("WriteFlatRootAsync");
-                var stage = writer.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
-                    .Single(f => string.Equals(f.Identifier.ValueText, "StageAsync", StringComparison.Ordinal));
-                result.Add(Definition(writer, "WriteFlatRootAsync.StageAsync(Action)", stage));
+                foreach (var (name, signature) in new[] { ("WriteRangeAsync", "(string,int,int)"),
+                    ("BeginStage", "()"), ("DrainStageAsync", "()") })
+                {
+                    var local = writer.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
+                        .Single(f => string.Equals(f.Identifier.ValueText, name, StringComparison.Ordinal));
+                    result.Add(Definition(writer, "WriteFlatRootAsync." + name + signature, local));
+                }
             }
             if (entry.Identifier.ValueText is "DeserializeAsync" or "DeserializeAsyncEnumerable")
             {

@@ -256,7 +256,8 @@ public static partial class XmlSerializer
         return string.Equals(local, target.Name, StringComparison.Ordinal) && (ns is null || target.Namespace.Length == 0 || string.Equals(ns, target.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal));
     }
 
-    private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
+    private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) =>
+        Internal.XmlCharacterScan.IndexOfNonSpace(value) < 0;
 
     // Drain this value even after non-S text is detected so late reader faults win.
     // Do not advance: nil and object binding have different next-node error ordering.

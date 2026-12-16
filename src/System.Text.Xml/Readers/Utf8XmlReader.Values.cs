@@ -69,32 +69,18 @@ public ref partial struct Utf8XmlReader
             }
             return true;
         }
-        // Unescape into stack buffer when small, pooled buffer otherwise.
-        long rawLen = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
-        if (rawLen <= 512)
-        {
-            ReadOnlySpan<byte> raw = _hasValueSequence
-                ? CopySequenceToSpan(_valueSequence, stackalloc byte[(int)rawLen])
-                : _valueSpan;
-            Span<byte> unescaped = stackalloc byte[(int)rawLen];
-            int written = UnescapeToUtf8(raw, _tokenType, unescaped);
-            return unescaped[..written].SequenceEqual(utf8Text);
-        }
-        int len = checked((int)rawLen);
-        byte[]? rentedRaw = _hasValueSequence ? ArrayPool<byte>.Shared.Rent(len) : null;
-        byte[] rentedOut = ArrayPool<byte>.Shared.Rent(len);
+        int length = checked((int)RawValueLength);
+        byte[]? rented = null;
+        Span<byte> scratch = length <= 512 ? stackalloc byte[length]
+            : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
-            ReadOnlySpan<byte> raw = rentedRaw is not null
-                ? CopySequenceToSpan(_valueSequence, rentedRaw.AsSpan(0, len))
-                : _valueSpan;
-            int written = UnescapeToUtf8(raw, _tokenType, rentedOut);
-            return rentedOut.AsSpan(0, written).SequenceEqual(utf8Text);
+            int written = CopyNormalizedToScratch(scratch);
+            return scratch[..written].SequenceEqual(utf8Text);
         }
         finally
         {
-            if (rentedRaw is not null) ArrayPool<byte>.Shared.Return(rentedRaw);
-            ArrayPool<byte>.Shared.Return(rentedOut);
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
         }
     }
 
@@ -129,35 +115,19 @@ public ref partial struct Utf8XmlReader
             if (!_hasValueSequence) return _valueSpan.IsEmpty ? string.Empty : s_utf8.GetString(_valueSpan);
             return _valueSequence.IsEmpty ? string.Empty : DecodeSequence(_valueSequence);
         }
-        long rawLen = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
-        if (rawLen == 0) return string.Empty;
-        if (rawLen <= 512)
-        {
-            ReadOnlySpan<byte> raw = _hasValueSequence
-                ? CopySequenceToSpan(_valueSequence, stackalloc byte[(int)rawLen])
-                : _valueSpan;
-            Span<byte> unescaped = stackalloc byte[(int)rawLen];
-            int written = UnescapeToUtf8(raw, _tokenType, unescaped);
-            return written == 0 ? string.Empty : s_utf8.GetString(unescaped[..written]);
-        }
-        int len = checked((int)rawLen);
-        byte[]? rentedRaw = _hasValueSequence ? ArrayPool<byte>.Shared.Rent(len) : null;
-        byte[] rentedOut = ArrayPool<byte>.Shared.Rent(len);
+        int length = checked((int)RawValueLength);
+        byte[]? rented = null;
+        Span<byte> scratch = length <= 512 ? stackalloc byte[length]
+            : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
-            ReadOnlySpan<byte> raw = rentedRaw is not null
-                ? CopySequenceToSpan(_valueSequence, rentedRaw.AsSpan(0, len))
-                : _valueSpan;
-            int written = UnescapeToUtf8(raw, _tokenType, rentedOut);
-            return written == 0 ? string.Empty : s_utf8.GetString(unescapedSpan(rentedOut, written));
+            int written = CopyNormalizedToScratch(scratch);
+            return s_utf8.GetString(scratch[..written]);
         }
         finally
         {
-            if (rentedRaw is not null) ArrayPool<byte>.Shared.Return(rentedRaw);
-            ArrayPool<byte>.Shared.Return(rentedOut);
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
         }
-
-        static ReadOnlySpan<byte> unescapedSpan(byte[] buffer, int count) => buffer.AsSpan(0, count);
     }
 
     /// <summary>Copies the normalized UTF-8 value of the current token into <paramref name="destination"/>.</summary>
@@ -165,7 +135,7 @@ public ref partial struct Utf8XmlReader
     {
         if (!_valueIsEscaped)
         {
-            long rawLen = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
+            long rawLen = RawValueLength;
             if (rawLen > destination.Length) { bytesWritten = 0; return false; }
             if (!_hasValueSequence)
             {
@@ -177,37 +147,29 @@ public ref partial struct Utf8XmlReader
             bytesWritten = (int)rawLen;
             return true;
         }
-        long len = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
-        if (len <= 512)
+
+        // Decoding each reference or CRLF never increases the byte count.
+        // Short destinations and aliases must remain untouched until success.
+        if (!_hasValueSequence && destination.Length >= _valueSpan.Length && !_valueSpan.Overlaps(destination))
         {
-            ReadOnlySpan<byte> raw = _hasValueSequence
-                ? CopySequenceToSpan(_valueSequence, stackalloc byte[(int)len])
-                : _valueSpan;
-            Span<byte> tmp = stackalloc byte[(int)len];
-            int written = UnescapeToUtf8(raw, _tokenType, tmp);
-            if (written > destination.Length) { bytesWritten = 0; return false; }
-            tmp[..written].CopyTo(destination);
-            bytesWritten = written;
+            bytesWritten = UnescapeToUtf8(_valueSpan, _tokenType, destination);
             return true;
         }
-        int ilen = checked((int)len);
-        byte[]? rentedRaw = _hasValueSequence ? ArrayPool<byte>.Shared.Rent(ilen) : null;
-        byte[] rentedOut = ArrayPool<byte>.Shared.Rent(ilen);
+
+        int length = checked((int)RawValueLength);
+        byte[]? rented = null;
+        Span<byte> scratch = length <= 512 ? stackalloc byte[length]
+            : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
-            ReadOnlySpan<byte> raw = rentedRaw is not null
-                ? CopySequenceToSpan(_valueSequence, rentedRaw.AsSpan(0, ilen))
-                : _valueSpan;
-            int written = UnescapeToUtf8(raw, _tokenType, rentedOut);
-            if (written > destination.Length) { bytesWritten = 0; return false; }
-            rentedOut.AsSpan(0, written).CopyTo(destination);
+            int written = CopyNormalizedToScratch(scratch);
+            if (!scratch[..written].TryCopyTo(destination)) { bytesWritten = 0; return false; }
             bytesWritten = written;
             return true;
         }
         finally
         {
-            if (rentedRaw is not null) ArrayPool<byte>.Shared.Return(rentedRaw);
-            ArrayPool<byte>.Shared.Return(rentedOut);
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
         }
     }
 
@@ -355,11 +317,11 @@ public ref partial struct Utf8XmlReader
             scoped ReadOnlySpan<byte> raw = _valueSpan;
             if (_valueIsEscaped || _hasValueSequence)
             {
-                long length = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
+                long length = RawValueLength;
                 if (length > int.MaxValue) return false;
                 Span<byte> scratch = length <= 128 ? stackalloc byte[128] :
                     (rented = ArrayPool<byte>.Shared.Rent((int)length)).AsSpan(0, (int)length);
-                if (!TryCopyValueTo(scratch, out int written)) return false;
+                int written = CopyNormalizedToScratch(scratch);
                 raw = scratch[..written];
             }
 
@@ -389,36 +351,50 @@ public ref partial struct Utf8XmlReader
         {
             raw = _valueSpan;
         }
-        else if (TryCopyValueTo(scratch, out int written))
+        else if (RawValueLength <= scratch.Length)
         {
+            int written = CopyNormalizedToScratch(scratch);
             raw = scratch[..written];
         }
         else
         {
-            // Value exceeded stack scratch (e.g. heavily whitespace-padded multi-segment or escaped scalar).
-            long totalLen = _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
+            // Trim oversized scalars before copying back to the caller's stack buffer.
+            long totalLen = RawValueLength;
             if (totalLen > int.MaxValue) { trimmed = default; return false; }
-            int ilen = (int)totalLen;
-            byte[] rented = ArrayPool<byte>.Shared.Rent(ilen);
+            int length = (int)totalLen;
+            byte[]? rented = null;
+            Span<byte> buffer = length <= 512 ? stackalloc byte[length]
+                : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
             try
             {
-                if (!TryCopyValueTo(rented.AsSpan(0, ilen), out int copied)) { trimmed = default; return false; }
-                ReadOnlySpan<byte> slice = Utf8XmlPrimitives.TrimXmlSpace(rented.AsSpan(0, copied));
-                if (slice.IsEmpty || slice.Length > scratch.Length) { trimmed = default; return false; }
-                slice.CopyTo(scratch);
+                int copied = CopyNormalizedToScratch(buffer);
+                ReadOnlySpan<byte> slice = Utf8XmlPrimitives.TrimXmlSpace(buffer[..copied]);
+                if (slice.IsEmpty || !slice.TryCopyTo(scratch)) { trimmed = default; return false; }
                 trimmed = scratch[..slice.Length];
                 return true;
             }
-            finally { ArrayPool<byte>.Shared.Return(rented); }
+            finally
+            {
+                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            }
         }
         trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
         return !trimmed.IsEmpty;
     }
 
-    private static ReadOnlySpan<byte> CopySequenceToSpan(ReadOnlySequence<byte> seq, Span<byte> destination)
+    private readonly long RawValueLength => _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;
+
+    // Called only for escaped or segmented values with private, raw-sized scratch.
+    // Entity expansion and line normalization consume the source before writing
+    // and never grow it. A copied sequence can therefore be normalized in place.
+    private readonly int CopyNormalizedToScratch(scoped Span<byte> scratch)
     {
-        seq.CopyTo(destination);
-        return destination[..(int)seq.Length];
+        if (!_hasValueSequence)
+            return UnescapeToUtf8(_valueSpan, _tokenType, scratch);
+
+        _valueSequence.CopyTo(scratch);
+        int length = (int)_valueSequence.Length;
+        return _valueIsEscaped ? UnescapeToUtf8(scratch[..length], _tokenType, scratch) : length;
     }
 
     private static string DecodeSequence(ReadOnlySequence<byte> seq)

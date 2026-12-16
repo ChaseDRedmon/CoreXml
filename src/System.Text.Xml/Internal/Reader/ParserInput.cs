@@ -1,6 +1,7 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 
 namespace System.Text.Xml.Internal.Reader;
@@ -21,9 +22,11 @@ internal sealed class ParserInput : IDisposable
     }
 
     private readonly TextReader _source;
-    private readonly char[] _readBuffer;
-    private readonly Stack<Frame> _parents = new();
-    private readonly HashSet<(string Name, bool IsParameter)> _activeEntities = new();
+    private readonly int _bufferSize;
+    private readonly bool _poolBuffer;
+    private char[] _readBuffer;
+    private Stack<Frame>? _parents;
+    private HashSet<(string Name, bool IsParameter)>? _activeEntities;
     private readonly int _entityDepthLimit;
     private Frame? _current;
     private SourceLocation _lastLocation;
@@ -45,7 +48,11 @@ internal sealed class ParserInput : IDisposable
         _source = source;
         Xml11 = xml11;
         FourthEdition = fourthEdition;
-        _readBuffer = new char[bufferSize];
+        // A caller-defined reader can inspect or retain the entire destination array.
+        // Only our sealed byte bridge and the exact BCL reader see shared storage.
+        _bufferSize = bufferSize;
+        _poolBuffer = bufferSize <= 4096 && (source is XmlStreamTextReader || source.GetType() == typeof(StringReader));
+        _readBuffer = _poolBuffer ? [] : new char[bufferSize];
         _entityDepthLimit = entityDepthLimit;
         Budget = new CharacterBudget(documentLimit, entityLimit);
         _current = new Frame { Location = new(baseUri, 1, 1, 0) };
@@ -62,8 +69,8 @@ internal sealed class ParserInput : IDisposable
     internal bool InValidatedXml11TextEntity => _current?.ValidatedXml11Text == true;
     internal bool InParameterEntity => _current?.Entity?.IsParameter == true;
     // ponytail: O(entity depth) on missing bindings; cache per-frame ancestry only if profiling warrants it.
-    internal bool InParameterEntityExpansion => _activeEntities.Any(static entity => entity.IsParameter);
-    internal int EntityDepth => _parents.Count;
+    internal bool InParameterEntityExpansion => _activeEntities?.Any(static entity => entity.IsParameter) == true;
+    internal int EntityDepth => _parents?.Count ?? 0;
     internal bool SourceExhausted => _current?.SourceExhausted ?? true;
     internal bool EolNormalized => _current?.EolNormalized ?? false;
     internal int BufferedCharacters => _current is null ? 0 : _current.Length - _current.Position;
@@ -116,26 +123,124 @@ internal sealed class ParserInput : IDisposable
         return false;
     }
 
-    // I/O-free XML 1.0 physical text consumption for the sync and async content loops.
-    // The buffer was charged on refill. Keep normalization, references, brackets and all
-    // other characters in the existing grammar/character path.
-    internal bool TryAppendBufferedPrintableText(StringBuilder value)
+    // A physical buffer is already charged. Never skip capture, an XML 1.1
+    // normalization decision or an entity boundary. Consume the returned span
+    // before any source refill. Column overflow stays with ConsumeCharacter.
+    private ReadOnlySpan<char> BufferedXml10()
     {
         if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
             _current is not { Entity: null } frame)
-            return false;
-        // Consume the same safe prefix as the per-character path if column capacity runs out.
+            return default;
         int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
-        if (limit <= 0) return false;
-        ReadOnlySpan<char> span = frame.Buffer.Span.Slice(frame.Position, limit);
-        int count = 0;
-        while (count < span.Length && span[count] is >= ' ' and <= '~' and not ('<' or '&' or ']' or '>')) count++;
-        if (count == 0) return false;
-        value.Append(span[..count]);
+        return limit > 0 ? frame.Buffer.Span.Slice(frame.Position, limit) : default;
+    }
+
+    // Only for positive, line-break-free prefixes of BufferedXml10().
+    private void AdvanceBuffered(int count)
+    {
+        var frame = _current!;
         frame.Position += count;
         frame.PreviousCr = false;
         frame.SkipXml11Lf = false;
         frame.Location = frame.Location with { Column = frame.Location.Column + count };
+    }
+
+    internal bool TrySkipBufferedWhitespace()
+    {
+        ReadOnlySpan<char> span = BufferedXml10();
+        int start = XmlBufferedScan.CountHorizontalWhitespace(span);
+        if (start == span.Length || span[start] is not ('\r' or '\n'))
+        {
+            if (start == 0) return false;
+            AdvanceBuffered(start);
+            return true;
+        }
+
+        // Keep line overflow with ConsumeCharacter. BufferedXml10 already
+        // bounds column growth and excludes entity, capture and XML 1.1 input.
+        var frame = _current!;
+        int limit = Math.Min(512, int.MaxValue - frame.Location.Line);
+        if (limit == 0) return false;
+        var multiline = span.Slice(start, Math.Min(span.Length - start, limit));
+        int end = multiline.IndexOfAnyExcept(Utf8XmlPrimitives.XmlWhitespaceChars);
+        if (end >= 0) multiline = multiline[..end];
+        int lines = XmlBufferedScan.CountLineBreaks(multiline, start == 0 && frame.PreviousCr, out int column);
+        frame.Position += start + multiline.Length;
+        frame.PreviousCr = multiline[^1] == '\r';
+        frame.SkipXml11Lf = false;
+        frame.Location = frame.Location with { Line = frame.Location.Line + lines, Column = column };
+        return true;
+    }
+
+    internal bool TryReadBufferedPrintableText(out ReadOnlySpan<char> text, out bool beforeMarkup)
+    {
+        var span = BufferedXml10();
+        int count = XmlBufferedScan.CountText(span);
+        if (count == 0 && !span.IsEmpty)
+        {
+            if (span[0] == '\t') count = XmlBufferedScan.CountHorizontalWhitespace(span);
+            else if (span[0] >= '\uD800') count = XmlBufferedScan.CountHighText(span);
+        }
+        text = span[..count];
+        beforeMarkup = count < span.Length && span[count] == '<';
+        if (count == 0) return false;
+        AdvanceBuffered(count);
+        return true;
+    }
+
+    internal bool TryReadBufferedLiteral(char delimiter, out ReadOnlySpan<char> text)
+    {
+        var span = BufferedXml10();
+        int count = XmlBufferedScan.CountLiteral(span, delimiter);
+        text = span[..count];
+        if (count == 0) return false;
+        AdvanceBuffered(count);
+        return true;
+    }
+
+    internal bool TryReadCompleteBufferedAttribute(char quote, [NotNullWhen(true)] out string? value)
+    {
+        value = null;
+        var span = BufferedXml10();
+        int count = XmlBufferedScan.CountLiteral(span, quote);
+        if (count >= span.Length || span[count] != quote) return false;
+        value = new string(span[..count]);
+        AdvanceBuffered(count + 1);
+        return true;
+    }
+
+    // Only for compact element content in XML 1.0. A trailing CR needs a
+    // refill to decide whether the following LF belongs to this line break.
+    internal bool TryReadBufferedTextCharacter(out char value)
+    {
+        var span = BufferedXml10();
+        if (span.IsEmpty || span[0] is not ('\r' or '\n'))
+            return TryReadPredefinedReference(span, out value);
+        if (span[0] == '\r' && (span.Length == 1 || EolNormalized))
+        {
+            value = default;
+            return false;
+        }
+
+        // Keep overflow and CRLF location accounting in the scalar reader.
+        ConsumeCharacter(span[0]);
+        if (span[0] == '\r' && span[1] == '\n') ConsumeCharacter('\n');
+        value = '\n';
+        return true;
+    }
+
+    internal bool TryReadBufferedPredefinedReference(out char value) =>
+        TryReadPredefinedReference(BufferedXml10(), out value);
+
+    private bool TryReadPredefinedReference(ReadOnlySpan<char> span, out char value)
+    {
+        value = default;
+        if (span.Length < 4 || span[0] != '&') return false;
+        // The five predefined names are two through four characters long.
+        int extra = span.Slice(3, Math.Min(span.Length - 3, 3)).IndexOf(';');
+        if (extra < 0 || InternalSubsetReader.Predefined(span.Slice(1, 2 + extra)) is not { } entity) return false;
+        value = entity.Character;
+        AdvanceBuffered(4 + extra);
         return true;
     }
 
@@ -145,23 +250,14 @@ internal sealed class ParserInput : IDisposable
     internal bool TryReadBufferedUnprefixedName([NotNullWhen(true)] out string? name)
     {
         name = null;
-        if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
-            _current is not { Entity: null } frame)
-            return false;
-        int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
-        if (limit < 2) return false;
-        ReadOnlySpan<char> span = frame.Buffer.Span.Slice(frame.Position, limit);
+        var span = BufferedXml10();
+        if (span.Length < 2) return false;
         if (span[0] > '\x7f' || span[0] == ':' || !XmlNameCharacters.IsStart(span[0], FourthEdition)) return false;
-        int count = 1;
-        while (count < span.Length && span[count] <= '\x7f' && span[count] != ':' &&
-            XmlNameCharacters.IsCharacter(span[count], FourthEdition)) count++;
+        int count = 1 + XmlBufferedScan.CountName(span[1..]);
         if (count == span.Length || span[count] is not (' ' or '\t' or '\r' or '\n' or '/' or '>' or '=')) return false;
 
         // Physical characters were charged on refill; leave the delimiter unread.
-        frame.Position += count;
-        frame.PreviousCr = false;
-        frame.SkipXml11Lf = false;
-        frame.Location = frame.Location with { Column = frame.Location.Column + count };
+        AdvanceBuffered(count);
         name = new string(span[..count]);
         return true;
     }
@@ -170,21 +266,12 @@ internal sealed class ParserInput : IDisposable
     // it has consumed a valid first scalar. The existing edition predicate remains authoritative.
     internal bool TryAppendBufferedNameContinuation(StringBuilder value)
     {
-        if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
-            _current is not { Entity: null } frame)
-            return false;
-        int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
-        if (limit <= 0) return false;
-        ReadOnlySpan<char> span = frame.Buffer.Span.Slice(frame.Position, limit);
-        int count = 0;
-        while (count < span.Length && span[count] <= '\x7f' && span[count] != ':' &&
-            XmlNameCharacters.IsCharacter(span[count], FourthEdition)) count++;
+        var span = BufferedXml10();
+        if (span.IsEmpty) return false;
+        int count = XmlBufferedScan.CountName(span);
         if (count == 0) return false;
         value.Append(span[..count]);
-        frame.Position += count;
-        frame.PreviousCr = false;
-        frame.SkipXml11Lf = false;
-        frame.Location = frame.Location with { Column = frame.Location.Column + count };
+        AdvanceBuffered(count);
         return true;
     }
 
@@ -257,8 +344,19 @@ internal sealed class ParserInput : IDisposable
 
     // I/O-free request/commit seam; the driver retains the callback fence and fault boundary.
     // Admit at most one excess character to distinguish exact-limit EOF from over-limit input.
-    private int GetPhysicalReadRequest() => Budget.RemainingDocument >= _readBuffer.Length
-        ? _readBuffer.Length : (int)Budget.RemainingDocument + 1;
+    private int GetPhysicalReadRequest()
+    {
+        // Rent only on the first physical read. A bucket can exceed both the
+        // configured size and the remaining quota, including the one-character probe.
+        if (_readBuffer.Length == 0)
+        {
+            _readBuffer = ArrayPool<char>.Shared.Rent(_bufferSize);
+            // A synchronous pool listener can reenter the reader during Rent.
+            if (State != ParserInputState.Active)
+                Throw(ParserErrorCode.ReentrantOperation, "Parser input changed during buffer acquisition.");
+        }
+        return Budget.RemainingDocument >= _bufferSize ? _bufferSize : (int)Budget.RemainingDocument + 1;
+    }
 
     private void CommitPhysicalRead(Frame frame, int request, int count)
     {
@@ -267,7 +365,7 @@ internal sealed class ParserInput : IDisposable
         if (count < 0 || count > request) ThrowHelper.ThrowIOException("TextReader returned an invalid character count.");
         if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
         frame.Position = 0;
-        frame.Buffer = _readBuffer.AsMemory(0, count);
+        frame.Buffer = count == 0 ? default : _readBuffer.AsMemory(0, count);
         frame.SourceExhausted = count == 0;
     }
 
@@ -337,9 +435,9 @@ internal sealed class ParserInput : IDisposable
         if (entity.Line <= 0 || entity.Column <= 0) ThrowHelper.ThrowArgumentOutOfRangeException(nameof(entity));
         if (entity.IsUnparsed) Throw(ParserErrorCode.MalformedSubset, "Unparsed entities cannot be referenced as parsed XML.");
         if (entity.IsExternal) RejectExternal();
-        if (_activeEntities.Contains((entity.Name, entity.IsParameter)))
+        if (_activeEntities?.Contains((entity.Name, entity.IsParameter)) == true)
             Throw(ParserErrorCode.RecursiveEntity, $"Recursive entity '{entity.Name}'.");
-        if (_parents.Count >= _entityDepthLimit)
+        if (EntityDepth >= _entityDepthLimit)
             Throw(ParserErrorCode.EntityNestingLimit, "XML entity nesting limit exceeded.");
         if (_nextEntityId == long.MaxValue)
             Throw(ParserErrorCode.EntityNestingLimit, "XML entity invocation identifier limit exceeded.");
@@ -354,8 +452,8 @@ internal sealed class ParserInput : IDisposable
             ValidatedXml11Text = Xml11 && provenance?.IsValidatedTextEntity(this, entity) == true,
             Location = new(entity.BaseUri, entity.Line, entity.Column, ++_nextEntityId)
         };
-        _parents.Push(_current!);
-        _activeEntities.Add((entity.Name, entity.IsParameter));
+        (_parents ??= new()).Push(_current!);
+        (_activeEntities ??= new()).Add((entity.Name, entity.IsParameter));
         _current = next;
     }
 
@@ -364,8 +462,8 @@ internal sealed class ParserInput : IDisposable
         RequireActive();
         if (!InEntity || _current!.Position != _current.Length)
             ThrowHelper.ThrowInvalidOperationException("Only a completely consumed entity may be popped.");
-        _activeEntities.Remove((_current.Entity!.Name, _current.Entity.IsParameter));
-        _current = _parents.Pop();
+        _activeEntities!.Remove((_current.Entity!.Name, _current.Entity.IsParameter));
+        _current = _parents!.Pop();
     }
 
     // Markup callbacks have the same single-owner/fail-closed boundary as source callbacks.
@@ -418,13 +516,22 @@ internal sealed class ParserInput : IDisposable
         if (State != ParserInputState.Active) ThrowHelper.ThrowInvalidOperationException("Parser input is not active.");
     }
 
-    // Captures consumed physical subset text only, never expanded entity frames or quota probes.
-    internal void BeginCapture()
+    // Capture physical declaration or subset text, excluding expanded entity frames and quota probes.
+    internal void BeginCapture(int capacity = 16)
     {
         RequireActive();
         if (_capture is not null) ThrowHelper.ThrowInvalidOperationException("Input capture is already active.");
         _captureEntityId = Location.EntityId;
-        _capture = new StringBuilder();
+        _capture = new StringBuilder(capacity);
+    }
+
+    // The closing quote is the last character consumed. A declaration field
+    // has no entity expansion or line normalization inside its quotes.
+    internal string CapturedDeclarationValue(int length)
+    {
+        RequireActive();
+        var capture = _capture ?? throw new InvalidOperationException("No input capture is active.");
+        return capture.ToString(capture.Length - length - 1, length);
     }
 
     internal string EndCapture()
@@ -437,14 +544,22 @@ internal sealed class ParserInput : IDisposable
 
     internal void Fault()
     {
-        // Releasing frames does not clear or dispose the fixed read buffer/source. An awaited
-        // refill retains both until settlement, then rejects commit because State is terminal.
+        // A rejected callback can fault the input during an awaited refill. The
+        // document reader releases the buffer only after its operation settles.
         _capture = null;
         _lastLocation = Location;
         _current = null;
-        _parents.Clear();
-        _activeEntities.Clear();
+        _parents?.Clear();
+        _activeEntities?.Clear();
         if (State != ParserInputState.Closed) State = ParserInputState.Error;
+    }
+
+    internal void ReleaseReadBuffer()
+    {
+        if (!_poolBuffer || _readBuffer.Length == 0) return;
+        char[] buffer = _readBuffer;
+        _readBuffer = [];
+        ArrayPool<char>.Shared.Return(buffer, clearArray: true);
     }
 
     public void Dispose()
@@ -453,9 +568,10 @@ internal sealed class ParserInput : IDisposable
         _capture = null;
         _lastLocation = Location;
         _current = null;
-        _parents.Clear();
-        _activeEntities.Clear();
+        _parents?.Clear();
+        _activeEntities?.Clear();
         State = ParserInputState.Closed;
+        ReleaseReadBuffer();
         // Caller owns the TextReader. No Dispose/Close or URI/resolver access here.
     }
 }

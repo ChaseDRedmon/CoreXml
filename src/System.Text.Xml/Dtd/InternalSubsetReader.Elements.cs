@@ -11,7 +11,7 @@ internal sealed partial class InternalSubsetReader
         string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = true;
-        bool firstBinding = !_elements.ContainsKey(name);
+        bool firstBinding = !ElementDeclarations.ContainsKey(name);
         StringBuilder? model = null;
         string? literal = null;
         if (!firstBinding) _validationEvidence?.Observe(DtdDeclarationRule.DuplicateElement, origin.Location);
@@ -36,7 +36,7 @@ internal sealed partial class InternalSubsetReader
         }
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = false;
-        if (firstBinding) _elements.Add(name, new DtdElementDefinition(name, kind, literal ?? model!.ToString(), origin));
+        if (firstBinding) ElementDeclarations.Add(name, new DtdElementDefinition(name, kind, literal ?? model!.ToString(), origin));
         if (particles is not null)
             _validationEvidence!.Add(new DtdElementContentEvidence(name, kind, particles.AsReadOnly(), origin));
     }

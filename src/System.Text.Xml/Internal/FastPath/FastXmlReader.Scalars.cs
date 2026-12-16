@@ -10,10 +10,11 @@ public ref partial struct FastXmlReader
     {
         Ok = 0,
         UseTextFallback = 1,
-        Error = 2
+        Error = 2,
+        SpacedBase64 = 3
     }
 
-    private SimpleReadStatus TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed, bool allowEmpty = false)
+    private SimpleReadStatus TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed, bool base64 = false)
     {
         int start = _i;
         int lt = _bytes.Slice(start).IndexOf((byte)'<');
@@ -37,7 +38,10 @@ public ref partial struct FastXmlReader
             return SimpleReadStatus.Error;
         }
         ReadOnlySpan<byte> raw = _bytes.Slice(start, lt);
-        if (raw.IndexOf((byte)'&') >= 0)
+        // All Base64 symbols are above '&'. Search once for both references
+        // and whitespace on the common path of unwrapped Base64.
+        int special = base64 ? raw.IndexOfAnyInRange((byte)0, (byte)'&') : raw.IndexOf((byte)'&');
+        if (special >= 0 && (!base64 || raw[special..].Contains((byte)'&')))
         {
             // Character/entity references inside a scalar element: fall back to ReadText() without touching _i.
             trimmed = default;
@@ -56,7 +60,10 @@ public ref partial struct FastXmlReader
         _i = gt + 1;
 
         trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
-        if (!allowEmpty && trimmed.IsEmpty)
+        if (base64 && special >= 0 && (trimmed.Length == raw.Length ||
+            trimmed.IndexOfAnyInRange((byte)0, (byte)' ') >= 0))
+            return SimpleReadStatus.SpacedBase64;
+        if (!base64 && trimmed.IsEmpty)
         {
             StructuralError = true;
             return SimpleReadStatus.Error;
@@ -198,10 +205,10 @@ public ref partial struct FastXmlReader
             value = [];
             return true;
         }
-        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed, allowEmpty: true);
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed, base64: true);
         if (status == SimpleReadStatus.UseTextFallback)
             return TryDecodeBase64String(ReadText(), out value);
-        if (status != SimpleReadStatus.Ok)
+        if (status == SimpleReadStatus.Error)
         {
             value = [];
             return false;
@@ -211,38 +218,60 @@ public ref partial struct FastXmlReader
             value = [];
             return true;
         }
-        if (TryDecodeCompactBase64Utf8(trimmed, out value))
-            return true;
+        bool valid = status == SimpleReadStatus.Ok
+            ? TryDecodeCompactBase64Utf8(trimmed, out value)
+            : TryDecodeSpacedBase64Utf8(trimmed, out value);
+        if (!valid) StructuralError = true;
+        return valid;
+    }
 
-        if (trimmed.IndexOfAny(Utf8XmlPrimitives.XmlWhitespaceBytes) >= 0)
+    private static bool TryDecodeSpacedBase64Utf8(ReadOnlySpan<byte> span, out byte[] value)
+    {
+        // Compact short values directly. For larger values, count first so
+        // only the final byte array grows with the size of the XML document.
+        const int BlockSize = 2048;
+        Span<byte> block = stackalloc byte[Math.Min(span.Length, BlockSize)];
+        if (span.Length <= BlockSize)
         {
-            byte[] rented = ArrayPool<byte>.Shared.Rent(trimmed.Length);
-            try
-            {
-                int count = 0;
-                for (int k = 0; k < trimmed.Length; k++)
-                {
-                    byte b = trimmed[k];
-                    if (!Utf8XmlPrimitives.IsXmlSpace(b))
-                        rented[count++] = b;
-                }
-                if (count == 0)
-                {
-                    value = [];
-                    return true;
-                }
-                if (TryDecodeCompactBase64Utf8(rented.AsSpan(0, count), out value))
-                    return true;
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(rented);
-            }
+            int count = XmlBase64Whitespace.RemoveSpacing(span, block);
+            // A nonempty trimmed value contains at least one non-space byte.
+            return TryDecodeCompactBase64Utf8(block[..count], out value);
         }
 
-        StructuralError = true;
         value = [];
-        return false;
+        int size = span.Length - XmlBase64Whitespace.WhitespaceCount(span);
+        if ((size & 3) != 0 || size < 4) return false;
+        int length = (size / 4) * 3;
+        if (span[^1] == '=')
+        {
+            int before = XmlByteScan.LastIndexOfNonSpace(span[..^1]);
+            length -= before >= 0 && span[before] == '=' ? 2 : 1;
+        }
+
+        byte[] result = new byte[length];
+        int carry = 0;
+        int output = 0;
+        while (!span.IsEmpty)
+        {
+            int raw = Math.Min(span.Length, block.Length - carry);
+            int used = carry + XmlBase64Whitespace.RemoveSpacing(span[..raw], block[carry..]);
+            span = span[raw..];
+            int aligned = used & ~3;
+            carry = used - aligned;
+            if (aligned == 0) continue;
+
+            // The caller already trimmed XML whitespace. A padded group
+            // cannot be followed by more symbols, even in a later block.
+            if (block[aligned - 1] == '=' && (!span.IsEmpty || carry != 0)) return false;
+            OperationStatus status = Base64.DecodeFromUtf8(block[..aligned], result.AsSpan(output),
+                out int read, out int written);
+            if (status != OperationStatus.Done || read != aligned) return false;
+            output += written;
+            block.Slice(aligned, carry).CopyTo(block);
+        }
+        if (carry != 0 || output != result.Length) return false;
+        value = result;
+        return true;
     }
 
     private static bool TryDecodeCompactBase64Utf8(ReadOnlySpan<byte> utf8, out byte[] value)

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
 
 namespace System.Text.Xml;
@@ -46,40 +47,41 @@ internal sealed class RawXmlFragmentValidator
             if (binding.Key.Length == 0) defaultNamespace = binding.Value;
             contextLength += binding.Key.Length == 0 ? " xmlns=\"\"".Length
                 : " xmlns:=\"\"".Length + (long)binding.Key.Length;
+            // Every escape is ASCII, so its expansion is the same in UTF-16
+            // code units and UTF-8 bytes. Never inspect an unbounded URI.
+            contextLength += binding.Value.Length;
             if (contextLength > MaxContextLength) ContextLimit();
-            foreach (char ch in binding.Value)
-            {
-                contextLength += Utf8XmlWriter.CharacterEscape(ch, attribute: true)?.Length ?? 1;
-                if (contextLength > MaxContextLength) ContextLimit();
-            }
+            contextLength += XmlEscapeScan.AttributeExpansion(binding.Value);
+            if (contextLength > MaxContextLength) ContextLimit();
         }
         // Charge the entire synthetic input before allocation, location inspection or parsing.
         int inputLength = checked((int)contextLength + content.Length);
         Charge(inputLength);
-        var input = new StringBuilder(inputLength);
-        input.Append("<r");
-        foreach (var binding in scope.RawBindings())
+        string input = string.Create(inputLength, (scope, bracketSuffix, content), static (target, state) =>
         {
-            input.Append(" xmlns");
-            if (binding.Key.Length != 0) input.Append(':').Append(binding.Key);
-            input.Append("=\"");
-            AppendAttribute(input, binding.Value);
-            input.Append('"');
-        }
-        input.Append('>').Append(']', bracketSuffix).Append(content);
-        // Match ParserInput's XML 1.0 physical UTF-16 coordinates, including CRLF.
-        int line = 1, column = 1;
-        bool previousCr = false;
-        for (int i = 0; i < input.Length; i++)
-        {
-            char ch = input[i];
-            if (ch == '\r' || (ch == '\n' && !previousCr)) { line++; column = 1; }
-            else if (ch != '\n') column++;
-            previousCr = ch == '\r';
-        }
-        var closingOrigin = new SourceLocation("", line, column, 0);
-        input.Append("</r>");
-        using var source = new StringReader(input.ToString());
+            Copy(ref target, "<r");
+            foreach (var binding in state.scope.RawBindings())
+            {
+                Copy(ref target, " xmlns");
+                if (binding.Key.Length != 0)
+                {
+                    Copy(ref target, ":");
+                    Copy(ref target, binding.Key);
+                }
+                Copy(ref target, "=\"");
+                CopyAttribute(ref target, binding.Value);
+                Copy(ref target, "\"");
+            }
+            Copy(ref target, ">");
+            target[..state.bracketSuffix].Fill(']');
+            target = target[state.bracketSuffix..];
+            Copy(ref target, state.content);
+            if (target.Length != "</r>".Length) InvalidFragment();
+            "</r>".CopyTo(target);
+        });
+
+        var closingOrigin = ClosingOrigin(input.AsSpan(0, inputLength - "</r>".Length));
+        using var source = new StringReader(input);
         using var reader = new StandardXmlReader(source, allowDtd: false,
             documentLimit: inputLength, entityLimit: inputLength, elementDepthLimit: depthLimit,
             xml11: false, fourthEdition: fourthEdition);
@@ -119,14 +121,36 @@ internal sealed class RawXmlFragmentValidator
         reader.NodeType == type && reader.Depth == 0 && string.Equals(reader.Name, "r", StringComparison.Ordinal) &&
 string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.Length == 0 && string.Equals(reader.NamespaceURI, uri, StringComparison.Ordinal);
 
-    private static void AppendAttribute(StringBuilder builder, string value)
+    private static void Copy(ref Span<char> target, scoped ReadOnlySpan<char> value)
     {
-        foreach (char ch in value)
+        value.CopyTo(target);
+        target = target[value.Length..];
+    }
+
+    private static void CopyAttribute(ref Span<char> target, scoped ReadOnlySpan<char> value)
+    {
+        while (!value.IsEmpty)
         {
-            string? escape = Utf8XmlWriter.CharacterEscape(ch, attribute: true);
-            if (escape is null) builder.Append(ch);
-            else builder.Append(escape);
+            if (Utf8XmlWriter.CharacterEscape(value[0], attribute: true) is { } escape)
+            {
+                Copy(ref target, escape);
+                value = value[1..];
+                continue;
+            }
+            int end = XmlEscapeScan.IndexOf(value[1..], attribute: true);
+            end = end < 0 ? value.Length : end + 1;
+            Copy(ref target, value[..end]);
+            value = value[end..];
         }
+    }
+
+    // Match ParserInput's one-based physical UTF-16 coordinates. CRLF counts once.
+    private static SourceLocation ClosingOrigin(ReadOnlySpan<char> input)
+    {
+        int first = input.IndexOfAny('\r', '\n');
+        if (first < 0) return new SourceLocation("", 1, input.Length + 1, 0);
+        int lines = XmlBufferedScan.CountLineBreaks(input[first..], previousCr: false, out int column);
+        return new SourceLocation("", lines + 1, column, 0);
     }
 
     [DoesNotReturn]

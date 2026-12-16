@@ -252,12 +252,24 @@ namespace System.Text.Xml.CoreWCF
             }
 
             long result = 0;
-            foreach (string token in text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+            // Consume a run of separators at once, including non-XML whitespace
+            // accepted by the original string.Split(null, RemoveEmptyEntries).
+            ReadOnlySpan<char> remaining = text.AsSpan().TrimStart();
+            while (!remaining.IsEmpty)
             {
+                // A printable ASCII run cannot contain a whitespace separator.
+                // Non-ASCII names and controls still follow char.IsWhiteSpace.
+                int end = remaining.IndexOfAnyExceptInRange('!', '~');
+                if (end < 0) end = remaining.Length;
+                else
+                {
+                    while (end < remaining.Length && !char.IsWhiteSpace(remaining[end])) end++;
+                }
+                ReadOnlySpan<char> token = remaining[..end];
                 int match = -1;
                 for (int i = 0; i < names.Length; i++)
                 {
-                    if (string.Equals(token, names[i], StringComparison.Ordinal))
+                    if (token.SequenceEqual(names[i]))
                     {
                         match = i;
                         break;
@@ -268,6 +280,7 @@ namespace System.Text.Xml.CoreWCF
                     CoreWcfThrowHelper.ThrowInvalidOperation($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
                 }
                 result |= values[match];
+                remaining = remaining[end..].TrimStart();
             }
             return Enum.ToObject(enumType, result);
         }
