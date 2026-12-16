@@ -256,6 +256,8 @@ public static partial class XmlSerializer
         info.OnSerializing?.Invoke(value);
         // Attributes must precede content regardless of CLR declaration order.
         var properties = info.PropertyArray;
+        if (info.HasAttributes && info.Wildcards is { HasAttributes: true })
+            PredeclareWildcardAttributeNamespaces(writer, value, info, options);
         if (info.HasAttributes)
         {
             for (int i = 0; i < properties.Length; i++)
@@ -274,6 +276,7 @@ public static partial class XmlSerializer
             }
         }
         info.ExtensionData?.WriteAttributes(writer, value, info);
+        if (info.Wildcards is not null) WriteWildcardAttributes(writer, value, info, options);
         for (int i = 0; i < properties.Length; i++)
         {
             var p = properties[i];
@@ -402,6 +405,22 @@ public static partial class XmlSerializer
         }
         if (info.ExtensionData is { } extensionData && extensionData.WriteElements(writer, value, info, options, depth + 1, layoutContent))
             wroteChild = true;
+        if (info.Wildcards is { HasElements: true } wildcards)
+        {
+            XmlWildcardElementBucket[] buckets = wildcards.ElementBuckets;
+            for (int b = 0; b < buckets.Length; b++)
+            {
+                XmlWildcardElementBucket bucket = buckets[b];
+                if (bucket.Get(value) is not { Count: > 0 } wildcardElements) continue;
+                for (int e = 0; e < wildcardElements.Count; e++)
+                {
+                    var wildcard = StartWildcardElement(writer, wildcardElements[e], bucket, info, options, depth + 1, layoutContent);
+                    wildcard.WriteContent(writer);
+                    writer.WriteEndElement();
+                    wroteChild = true;
+                }
+            }
+        }
         info.OnSerialized?.Invoke(value);
     }
 

@@ -184,6 +184,10 @@ public sealed class XmlProcessingInstructionNode : XmlNode
 /// <summary>An immutable named attribute. Use <see cref="XmlElementNode.SetAttribute"/> on the containing element to add or replace it.</summary>
 public sealed class XmlAttributeNode
 {
+    // Prefixed namespace bindings referenced as QName tokens in this attribute's value (if any).
+    // Ordinary constructed attributes have none.
+    internal Dictionary<string, string>? Bindings { get; init; }
+
     /// <summary>Creates an attribute. Supply a prefix for a nonempty namespace; declarations are managed separately.</summary>
     public XmlAttributeNode(string localName, string value, string namespaceUri = "", string prefix = "")
     {

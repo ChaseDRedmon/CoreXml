@@ -8,7 +8,7 @@ using System.Text.Xml.Internal;
 namespace System.Text.Xml.Serialization.Metadata;
 
 /// <summary>Reflection-backed public-property contracts. Prefer generated contexts for static models.</summary>
-public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptionsAwareXmlTypeInfoResolver
+public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptionsAwareXmlTypeInfoResolver
 {
     [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
     [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
@@ -95,7 +95,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                 null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");
             return converterOnlyInfo.WithConverter(typeConverter);
         }
-        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty);
+        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty, out var wildcards);
         FieldInfo? extensionDataField = null;
         for (var current = type; current is not null; current = current.BaseType)
         {
@@ -364,6 +364,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null,
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
         info = AttachTypeConverterAndExtensionData(info, type, typeConverter, extensionDataProperty, extensionDataField);
+        info = AttachWildcards(info, wildcards);
         if (hasPolymorphism)
         {
             if (parameterized is not null)
@@ -490,7 +491,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
-        return AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter, extensionDataProperty, extensionDataField);
+        return AttachWildcards(AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter,
+            extensionDataProperty, extensionDataField), wildcards);
     }
 
     private static XmlTypeInfo AttachTypeConverterAndExtensionData(
@@ -562,13 +564,16 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
         parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType()! : parameter.ParameterType;
 
     [RequiresUnreferencedCode("Inspects non-public properties decorated with XmlIncludeMemberAttribute via reflection.")]
-    private static PropertyInfo[] DiscoverProperties(Type type, out PropertyInfo? extensionDataProperty)
+    private static PropertyInfo[] DiscoverProperties(Type type, out PropertyInfo? extensionDataProperty,
+        out List<PropertyInfo>? wildcards)
     {
+        wildcards = null;
         extensionDataProperty = null;
         PropertyInfo[] rawPublicProps = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
         var publicProps = new List<PropertyInfo>(rawPublicProps.Length);
         foreach (PropertyInfo prop in rawPublicProps)
         {
+            if (CollectWildcard(prop, ref wildcards)) continue;
             if (prop.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
             {
                 if (prop.GetIndexParameters().Length != 0)
@@ -584,8 +589,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
         HashSet<MethodInfo>? seenGetters = null;
         for (Type? current = type; current is not null && current != typeof(object); current = current.BaseType)
         {
+            foreach (PropertyInfo prop in current.GetProperties(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                CollectWildcard(prop, ref wildcards);
             foreach (PropertyInfo prop in current.GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
+                if (CollectWildcard(prop, ref wildcards)) continue;
                 if (prop.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
                 {
                     if (prop.GetIndexParameters().Length != 0)

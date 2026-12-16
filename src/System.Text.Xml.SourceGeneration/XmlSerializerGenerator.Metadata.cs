@@ -705,6 +705,7 @@ public sealed partial class XmlSerializerGenerator
         var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
         if (extMembers.Length == 1)
             AppendWithExtensionData(b, modelIndex, extMembers[0]);
+        AppendWildcardMembers(b, coreAssembly, model);
         if (polyPlan is not null && compilation is not null && models is not null)
             AppendPolymorphicDerivedTypes(b, polyPlan, coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, models);
         if (constructor is not null) b.Append("; }");

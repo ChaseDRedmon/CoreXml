@@ -83,9 +83,10 @@ or the surrounding declaration and prolog.
 `XmlElementNode` represents an owned, mutable XML element subtree with ordered mixed content
 (`XmlElementNode`, `XmlTextNode`, `XmlCDataNode`, `XmlCommentNode`, `XmlProcessingInstructionNode`)
 and standalone immutable attributes (`XmlAttributeNode`). It works both as a mapped serializer
-member (buffered and streaming) and standalone via `XmlElementNode.Parse(...)`,
-`XmlElementView.ToElementNode()`, `WriteTo(CoreXmlWriter)`, `WriteTo(Utf8XmlWriter)`, and
-`ToXmlString()`.
+member (buffered and streaming), for open wildcard capture (`[XmlAnyElement]` with optional
+`(name, namespace)` filters and `[XmlAnyAttribute]`, streaming incrementally without full-document
+buffering), and standalone via `XmlElementNode.Parse(...)`, `XmlElementView.ToElementNode()`,
+`WriteTo(CoreXmlWriter)`, `WriteTo(Utf8XmlWriter)`, and `ToXmlString()`.
 
 ## SOAP and healthcare examples
 

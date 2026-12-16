@@ -110,6 +110,17 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         }
     }
 
+    internal bool HasCurrentElementPrefixBinding(string prefix, out string? uri)
+    {
+        if (_namespacesActive && _scopeFrames is { Count: > 0 })
+            return TryGetScopeBinding(_scopeFrames.Count - 1, prefix, out uri);
+        uri = null;
+        return false;
+    }
+
+    internal bool HasCurrentElementPrefixConflict(string prefix, string uri) =>
+        HasCurrentElementPrefixBinding(prefix, out string? used) && !SameUri(used!, uri);
+
     private bool TryGetScopeBinding(int frameIndex, string prefix, out string? uri)
     {
         var frame = _scopeFrames![frameIndex];
