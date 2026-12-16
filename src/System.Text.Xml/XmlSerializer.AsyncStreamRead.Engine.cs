@@ -73,6 +73,7 @@ public static partial class XmlSerializer
         private static readonly byte[] s_xmlnsUtf8 = Encoding.UTF8.GetBytes(Xmlns);
         private static readonly byte[] s_xsiUtf8 = Encoding.UTF8.GetBytes(Xsi);
         private static readonly byte[] s_discriminatorNsUtf8 = Encoding.UTF8.GetBytes(XmlTypeInfo.DiscriminatorNamespace);
+        private static readonly byte[] s_discriminatorLocalUtf8 = "type"u8.ToArray();
         private static readonly byte[] s_defaultItemUtf8 = "Item"u8.ToArray();
 
         internal enum FrameKind : byte
@@ -132,6 +133,7 @@ public static partial class XmlSerializer
         private readonly Type _rootType;
         private readonly XmlExpandedName _rootName;
         private readonly byte[] _discNsUtf8;
+        private readonly byte[] _discLocalUtf8;
         private readonly XmlTypeInfo? _rootInfo;
         private readonly XmlTypeInfo? _explicitRootInfo;
         private StreamingReadPlan? _explicitRootPlan;
@@ -220,7 +222,8 @@ public static partial class XmlSerializer
             _rootType = rootType;
             _rootName = rootName;
             _workspace = workspace;
-            _discNsUtf8 = options.UseXsiTypeDiscriminator ? s_xsiUtf8 : s_discriminatorNsUtf8;
+            _discNsUtf8 = options.UseXsiTypeDiscriminator ? s_xsiUtf8 : options.DiscriminatorNamespaceUtf8 ?? s_discriminatorNsUtf8;
+            _discLocalUtf8 = options.DiscriminatorLocalUtf8 ?? s_discriminatorLocalUtf8;
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;

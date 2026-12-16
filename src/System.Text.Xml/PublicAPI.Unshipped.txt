@@ -772,6 +772,8 @@ System.Text.Xml.XmlSerializerOptions.UnmappedMemberHandling.get -> System.Text.X
 System.Text.Xml.XmlSerializerOptions.UnmappedMemberHandling.set -> void
 System.Text.Xml.XmlSerializerOptions.UseCollectionPropertyNameAsItemName.get -> bool
 System.Text.Xml.XmlSerializerOptions.UseCollectionPropertyNameAsItemName.set -> void
+System.Text.Xml.XmlSerializerOptions.TypeDiscriminatorAttribute.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.XmlSerializerOptions.TypeDiscriminatorAttribute.set -> void
 System.Text.Xml.XmlSerializerOptions.UseXsiTypeDiscriminator.get -> bool
 System.Text.Xml.XmlSerializerOptions.UseXsiTypeDiscriminator.set -> void
 System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(System.IO.Stream! input) -> System.Text.Xml.XmlDtdValidationResult!

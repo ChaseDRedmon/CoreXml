@@ -46,7 +46,9 @@ public static partial class XmlSerializer
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
             return null;
         info ??= options.GetTypeInfoCore(type);
-        if (info.Type != type || info.PolymorphicBase is not null || info.IsUnion)
+        // The scalar property list omits extension data. Only the general
+        // streaming writer can replay that slot.
+        if (info.Type != type || info.PolymorphicBase is not null || info.IsUnion || info.ExtensionData is not null)
             return null;
         foreach (var property in info.Properties)
         {

@@ -427,7 +427,8 @@ public static partial class XmlSerializer
 
     private static object? ReadNilUnion(CoreXmlReader reader, Type declaredType, XmlTypeInfo unionInfo, XmlSerializerOptions options)
     {
-        if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
+        RejectAlternativeDiscriminator(reader, options);
+        if (options.UsesNestedDiscriminator && reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options)) is not null)
             ThrowError(reader, "A nil element cannot carry a discriminator.");
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         if (!ReadNilContentIsXmlWhitespace(reader))
