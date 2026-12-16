@@ -183,11 +183,30 @@ full-spec conformance. Historical System.Xml comparisons and W3C corpus observat
 
 ## Derived types and cycles
 
-Register concrete types with `[XmlDerivedType]`, `[XmlInclude]` or `WithDerivedTypes`
-(and `[XmlPolymorphic]` for closed-hierarchy inference). The default discriminator
-is `{urn:system-text-xml:polymorphism:v1}type` at the root. Set
-[`UseXsiTypeDiscriminator`](../src/System.Text.Xml/XmlSerializerOptions.cs) for `xsi:type` on
-supported roots, members and collection items. Only registered types participate.
+Register concrete derived types with `[XmlDerivedType]`, `[XmlInclude]` or `WithDerivedTypes`
+(and `[XmlPolymorphic]` for closed-hierarchy inference). With default options, only the root uses
+`{urn:system-text-xml:polymorphism:v1}type`. For nested members, collection items and dictionary
+values choose one of two mutually exclusive opt-ins on
+[`XmlSerializerOptions`](../src/System.Text.Xml/XmlSerializerOptions.cs):
+
+- `UseXsiTypeDiscriminator = true` uses the existing XML Schema instance `xsi:type` contract.
+- `TypeDiscriminatorAttribute = new XmlExpandedName("kind", "urn:shape")` uses the expanded
+  attribute name on both the root and nested values. Omit the namespace for an unqualified
+  attribute, or select `new XmlExpandedName("type", "urn:system-text-xml:polymorphism:v1")` to
+  use the default root vocabulary at all levels.
+
+For example, if `Shape` registers `[XmlDerivedType(typeof(Circle), "circle")]`, the custom
+setting above reads `<Featured xmlns:p="urn:shape" p:kind="circle"/>` as a `Circle` when
+`Featured` is declared as `Shape`. The attribute prefix is irrelevant; the token is an exact
+registered NCName, not a QName or CLR name. An abstract value requires a token unless nil; a
+concrete base value omits it. Unknown tokens, unregistered runtime subtypes, nil with a
+discriminator and conflicting discriminator attributes are rejected.
+
+Configure the options before constructing the generated context or using reflection. The same
+policy applies to buffered, stream and pipe serialization. Custom attributes use Fourth Edition
+NCNames and optional visible ASCII namespace URIs outside the XML, xmlns and XML Schema instance
+namespaces. They do not configure union representation, opaque converters, or object identity
+tracking.
 
 `IgnoreReferenceCycles` writes an active cycle as `xsi:nil`. It does not restore shared object
 identity on read, and a non-nullable member can reject that nil.

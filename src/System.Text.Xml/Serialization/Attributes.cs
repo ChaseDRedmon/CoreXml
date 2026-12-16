@@ -336,6 +336,16 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         return false;
     }
 
+    internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
+    {
+        if (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0)
+        {
+            value = null;
+            return false;
+        }
+        return TryDeserialize(type, xml, out value);
+    }
+
     internal bool TryDeserializeChars(Type type, ReadOnlySpan<char> xml, out object? value)
     {
         _ = Options;
@@ -349,7 +359,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         {
             Span<byte> stackBuf = stackalloc byte[2048];
             if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
-                TryDeserialize(type, stackBuf[..written], out value))
+                TryDeserializeFast(type, stackBuf[..written], out value))
                 return true;
             value = null;
             return false;
@@ -361,7 +371,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         try
         {
             if (System.Text.Unicode.Utf8.FromUtf16(xml, rented, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
-                TryDeserialize(type, rented.AsSpan(0, written), out value))
+                TryDeserializeFast(type, rented.AsSpan(0, written), out value))
                 return true;
             value = null;
             return false;
@@ -387,7 +397,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             long pos = ms.Position;
             long rem = ms.Length - pos;
             if (rem is > 0 and <= int.MaxValue &&
-                TryDeserialize(type, seg.AsSpan((int)pos, (int)rem), out value))
+                TryDeserializeFast(type, seg.AsSpan((int)pos, (int)rem), out value))
             {
                 ms.Position = ms.Length;
                 return true;
@@ -407,7 +417,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
                 {
                     Span<byte> stackBuf = stackalloc byte[len];
                     int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
-                    if (read == len && TryDeserialize(type, stackBuf, out value))
+                    if (read == len && TryDeserializeFast(type, stackBuf, out value))
                         return true;
                     xml.Position = startPos;
                     value = null;
@@ -417,7 +427,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
                 try
                 {
                     int read = xml.ReadAtLeast(rented.AsSpan(0, len), len, throwOnEndOfStream: false);
-                    if (read == len && TryDeserialize(type, rented.AsSpan(0, len), out value))
+                    if (read == len && TryDeserializeFast(type, rented.AsSpan(0, len), out value))
                         return true;
                     xml.Position = startPos;
                 }
