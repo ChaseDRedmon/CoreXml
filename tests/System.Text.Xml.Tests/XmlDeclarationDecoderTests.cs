@@ -114,4 +114,97 @@ public sealed class XmlDeclarationDecoderTests
             Assert.IsType<DecoderFallbackException>(error.InnerException);
         }
     }
+
+    [Theory]
+    [InlineData(1200, false)]
+    [InlineData(1200, true)]
+    [InlineData(1201, false)]
+    [InlineData(1201, true)]
+    public async Task Utf16Prefix_ReadsOnlyThroughThePublishedScalar(int codePage, bool asyncIO)
+    {
+        Encoding encoding = Encoding.GetEncoding(codePage);
+        foreach (bool bom in new[] { false, true })
+        {
+            string? label = bom ? null : (codePage == 1200 ? "utf-16le" : "utf-16be");
+            string prefix = bom ? "<?xml version='1.0'?>" : $"<?xml version='1.0' encoding='{label}'?>";
+            const string payload = "<𐐀>é😀</𐐀>";
+            byte[] marker = bom ? encoding.GetPreamble() : [];
+            using var source = new SplitInput([.. marker, .. encoding.GetBytes(prefix + payload)]);
+            using var decoder = new XmlStreamTextReader(source, byteBufferSize: 5);
+            using var parser = new ParserInput(decoder);
+            decoder.Attach(parser);
+            char[] chars = ['#', '#', '#'];
+            for (int i = 0; i < prefix.Length; i++)
+            {
+                int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1);
+                Assert.Equal(1, count);
+                Assert.Equal(prefix[i], chars[1]);
+                Assert.Equal(Math.Max(4, marker.Length + 2L * (i + 1)), source.Position);
+            }
+            decoder.CompleteEncoding(label);
+            foreach (char c in payload)
+            {
+                int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1);
+                Assert.Equal(1, count);
+                Assert.Equal(c, chars[1]);
+                Assert.Equal('#', chars[0]);
+                Assert.Equal('#', chars[2]);
+            }
+            Assert.Equal(0, asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1));
+        }
+    }
+
+    [Theory]
+    [InlineData(1200, false)]
+    [InlineData(1200, true)]
+    [InlineData(1201, false)]
+    [InlineData(1201, true)]
+    public async Task Utf16Prefix_PreservesSplitFallbackBytesAndIndex(int codePage, bool asyncIO)
+    {
+        var encoding = new UnicodeEncoding(codePage == 1201, byteOrderMark: true, throwOnInvalidBytes: true);
+        byte[] scalar = encoding.GetBytes("𐐀");
+        byte[][] invalid = [scalar[..1], scalar[..2], scalar[..3], scalar[2..], [.. scalar[..2], .. encoding.GetBytes("x")]];
+        foreach (byte[] tail in invalid)
+        {
+            char[] chars = new char[2];
+            var expected = Assert.Throws<DecoderFallbackException>(() =>
+            {
+                Decoder reference = encoding.GetDecoder();
+                for (int i = 0; i < tail.Length; i++)
+                    reference.Convert(tail.AsSpan(i, 1), chars, false, out _, out _, out _);
+                reference.Convert(ReadOnlySpan<byte>.Empty, chars, true, out _, out _, out _);
+            });
+
+            using var source = new SplitInput([.. encoding.GetPreamble(), .. encoding.GetBytes("<?x"), .. tail]);
+            using var decoder = new XmlStreamTextReader(source, byteBufferSize: 5);
+            using var parser = new ParserInput(decoder);
+            decoder.Attach(parser);
+            foreach (char c in "<?x")
+            {
+                int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory()) : decoder.Read(chars, 0, chars.Length);
+                Assert.Equal(1, count);
+                Assert.Equal(c, chars[0]);
+            }
+            var error = asyncIO
+                ? await Assert.ThrowsAsync<ParserFailure>(() => decoder.ReadAsync(chars.AsMemory()).AsTask())
+                : Assert.Throws<ParserFailure>(() => decoder.Read(chars, 0, chars.Length));
+            Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
+            var actual = Assert.IsType<DecoderFallbackException>(error.InnerException);
+            Assert.Equal(expected.Index, actual.Index);
+            Assert.Equal(expected.BytesUnknown, actual.BytesUnknown);
+        }
+    }
+
+    private sealed class SplitInput(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override int Read(byte[] buffer, int offset, int count) =>
+            base.Read(buffer, offset, Math.Min(1, count));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            return base.Read(buffer.Span[..Math.Min(1, buffer.Length)]);
+        }
+    }
 }

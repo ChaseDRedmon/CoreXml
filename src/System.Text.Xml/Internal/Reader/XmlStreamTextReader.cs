@@ -3,6 +3,7 @@
 
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -14,6 +15,13 @@ namespace System.Text.Xml.Internal.Reader;
 internal sealed class XmlStreamTextReader : TextReader
 {
     private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii, Windows1252 }
+
+    [InlineArray(2)]
+    private struct CharacterPair
+    {
+        private char _element;
+    }
+
     private readonly Stream _source;
     private readonly bool _strictUtf8Utf16;
     private readonly bool _allowLatin1AndWindows1252;
@@ -21,7 +29,8 @@ internal sealed class XmlStreamTextReader : TextReader
     private readonly int _byteBufferSize;
     private readonly bool _poolBytes;
     private byte[] _bytes;
-    private readonly char[] _characters = new char[2];
+    private CharacterPair _characters;
+    private byte? _firstUtf16Byte;
     private ParserInput? _input;
     private Encoding? _encoding;
     private Decoder? _decoder;
@@ -131,7 +140,8 @@ internal sealed class XmlStreamTextReader : TextReader
             if (_characterPosition < _characterLength)
             {
                 int copy = Math.Min(buffer.Length - written, _characterLength - _characterPosition);
-                _characters.AsSpan(_characterPosition, copy).CopyTo(buffer[written..]);
+                ReadOnlySpan<char> pending = _characters;
+                pending.Slice(_characterPosition, copy).CopyTo(buffer[written..]);
                 _characterPosition += copy;
                 written += copy;
                 if (!_configured) return true;
@@ -148,9 +158,29 @@ internal sealed class XmlStreamTextReader : TextReader
                 return written > 0;
             if (!_configured)
             {
-                // Do not decode payload bytes before the declaration's final '>'
-                // has committed the encoding. A split unit stays on the stateful path.
-                if (_decoder is null)
+                // Publish at most one character until '>' commits the encoding.
+                // The stream still supplies one byte at a time after the signature.
+                if (_firstUtf16Byte is byte first)
+                {
+                    _firstUtf16Byte = null;
+                    if (_bytePosition < _byteLength)
+                    {
+                        int second = _bytes[_bytePosition];
+                        int unit = _kind == Kind.Utf16Le ? first | (second << 8) : (first << 8) | second;
+                        if (unit < 0x80)
+                        {
+                            buffer[written++] = (char)unit;
+                            _bytePosition++;
+                            return true;
+                        }
+                    }
+
+                    // Non-ASCII or EOF. Replay the saved byte as its own non-final
+                    // chunk to preserve surrogate checks and fallback error offsets.
+                    _decoder = _encoding!.GetDecoder();
+                    _decoder.Convert([first], _characters, flush: false, out _, out _, out _);
+                }
+                else if (_decoder is null)
                 {
                     // No partial scalar is pending. Publish one ASCII character at
                     // most, even when the entire document arrived in this read.
@@ -160,17 +190,23 @@ internal sealed class XmlStreamTextReader : TextReader
                         buffer[written++] = (char)_bytes[_bytePosition++];
                         return true;
                     }
-                    if ((_kind is Kind.Utf16Le or Kind.Utf16Be) && _byteLength - _bytePosition >= 2)
+                    if (_kind is Kind.Utf16Le or Kind.Utf16Be)
                     {
-                        ReadOnlySpan<byte> pair = _bytes.AsSpan(_bytePosition, 2);
-                        ushort value = _kind == Kind.Utf16Le
-                            ? BinaryPrimitives.ReadUInt16LittleEndian(pair)
-                            : BinaryPrimitives.ReadUInt16BigEndian(pair);
-                        if (value < 0x80)
+                        int available = _byteLength - _bytePosition;
+                        if (available == 1 && !_eof)
                         {
-                            buffer[written++] = (char)value;
-                            _bytePosition += 2;
-                            return true;
+                            _firstUtf16Byte = _bytes[_bytePosition++];
+                            return false;
+                        }
+                        if (available >= 2)
+                        {
+                            char unit = ReadUtf16Unit(_bytes.AsSpan(_bytePosition, 2), _kind == Kind.Utf16Be);
+                            if (unit < 0x80)
+                            {
+                                buffer[written++] = unit;
+                                _bytePosition += 2;
+                                return true;
+                            }
                         }
                     }
                     _decoder = _encoding!.GetDecoder();
@@ -853,7 +889,8 @@ internal sealed class XmlStreamTextReader : TextReader
         _bytePosition = _byteLength = _characterPosition = _characterLength = 0;
         if (_poolBytes) ReleaseBytes();
         else Array.Clear(_bytes);
-        Array.Clear(_characters);
+        _characters = default;
+        _firstUtf16Byte = null;
         _decoder = null;
         _utf8ScalarBoundary = false;
         _decodingError = null;
