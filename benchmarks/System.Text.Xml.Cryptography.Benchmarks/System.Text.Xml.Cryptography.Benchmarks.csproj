@@ -16,6 +16,7 @@
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.CoreWCF.Security/System.Text.Xml.CoreWCF.Security.csproj" />
     <ProjectReference Include="../System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
   </ItemGroup>
 </Project>
