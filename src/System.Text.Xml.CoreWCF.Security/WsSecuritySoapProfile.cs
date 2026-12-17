@@ -125,6 +125,21 @@ public sealed class WsSecuritySoapProfile
     /// <summary>Gets whether an optional <c>a:RelatesTo</c> header must be signed whenever present.</summary>
     public bool SignRelatesToWhenPresent { get; }
 
+    /// <summary>Gets whether an optional <c>a:ReplyTo</c> header must be signed whenever present.</summary>
+    public bool SignReplyToWhenPresent { get; }
+
+    /// <summary>Gets whether an optional <c>a:FaultTo</c> header must be signed whenever present.</summary>
+    public bool SignFaultToWhenPresent { get; }
+
+    /// <summary>Gets whether an optional <c>a:From</c> header must be signed whenever present.</summary>
+    public bool SignFromWhenPresent { get; }
+
+    /// <summary>Gets whether SOAP headers marked with <c>wsa:IsReferenceParameter="true"</c> must be signed whenever present.</summary>
+    public bool SignReferenceParametersWhenPresent { get; }
+
+    /// <summary>Gets whether a direct <c>saml:Assertion</c> inside <c>wsse:Security</c> (without an enveloped signature, e.g. Sender-Vouches) must be signed by the SOAP message signature.</summary>
+    public bool SignSamlAssertionWhenPresent { get; }
+
     /// <summary>Gets whether <c>wsse:Security</c> must declare <c>s:mustUnderstand="1"</c> or <c>"true"</c>.</summary>
     public bool RequireMustUnderstand { get; }
 
@@ -176,6 +191,54 @@ public sealed class WsSecuritySoapProfile
         ExpectedSecurityHeaderRole = expectedSecurityHeaderRole;
         MaxTimestampLifetime = lifetime;
     }
+
+    private WsSecuritySoapProfile(
+        WsSecuritySoapProfile source,
+        bool signReplyToWhenPresent,
+        bool signFaultToWhenPresent,
+        bool signFromWhenPresent,
+        bool signReferenceParametersWhenPresent,
+        bool signSamlAssertionWhenPresent)
+    {
+        Name = source.Name;
+        ProtectionMode = source.ProtectionMode;
+        SignatureProfile = signSamlAssertionWhenPresent && !source.SignatureProfile.IsIdAttributeRuleAllowed(XmlIdAttributeRule.SamlId)
+            ? source.SignatureProfile.WithAdditionalIdAttributeRules([XmlIdAttributeRule.SamlId])
+            : source.SignatureProfile;
+        EncryptionProfile = source.EncryptionProfile;
+        RequireActionHeader = source.RequireActionHeader;
+        RequireToHeader = source.RequireToHeader;
+        RequireMessageIdHeader = source.RequireMessageIdHeader;
+        RequireRelatesToHeader = source.RequireRelatesToHeader;
+        SignRelatesToWhenPresent = source.SignRelatesToWhenPresent;
+        SignReplyToWhenPresent = signReplyToWhenPresent;
+        SignFaultToWhenPresent = signFaultToWhenPresent;
+        SignFromWhenPresent = signFromWhenPresent;
+        SignReferenceParametersWhenPresent = signReferenceParametersWhenPresent;
+        SignSamlAssertionWhenPresent = signSamlAssertionWhenPresent;
+        RequireMustUnderstand = source.RequireMustUnderstand;
+        ExpectedSecurityHeaderRole = source.ExpectedSecurityHeaderRole;
+        MaxTimestampLifetime = source.MaxTimestampLifetime;
+    }
+
+    /// <summary>
+    /// Returns a new <see cref="WsSecuritySoapProfile"/> enabling optional signing and tamper detection for
+    /// <c>a:ReplyTo</c>, <c>a:FaultTo</c>, <c>a:From</c>, <c>wsa:IsReferenceParameter="true"</c> headers,
+    /// and/or direct <c>saml:Assertion</c> tokens (for SAML 2.0 Sender-Vouches).
+    /// </summary>
+    public WsSecuritySoapProfile WithExtendedHeaderProtection(
+        bool signReplyToWhenPresent = false,
+        bool signFaultToWhenPresent = false,
+        bool signFromWhenPresent = false,
+        bool signReferenceParametersWhenPresent = false,
+        bool signSamlAssertionWhenPresent = false) =>
+        new(
+            this,
+            signReplyToWhenPresent,
+            signFaultToWhenPresent,
+            signFromWhenPresent,
+            signReferenceParametersWhenPresent,
+            signSamlAssertionWhenPresent);
 }
 
 /// <summary>Options for protecting outbound SOAP 1.2 envelopes with WS-Security signatures and optional encryption.</summary>
@@ -350,6 +413,15 @@ public sealed class AuthenticatedWsSecurityContext
     /// <summary>Gets the verified signed <c>a:RelatesTo</c> correlation URI, if present and covered by the profile.</summary>
     public string? VerifiedRelatesTo { get; }
 
+    /// <summary>Gets the verified signed <c>a:ReplyTo/a:Address</c> URI, if present and covered by the profile.</summary>
+    public string? VerifiedReplyToAddress { get; }
+
+    /// <summary>Gets the verified signed <c>a:FaultTo/a:Address</c> URI, if present and covered by the profile.</summary>
+    public string? VerifiedFaultToAddress { get; }
+
+    /// <summary>Gets the verified signed <c>a:From/a:Address</c> URI, if present and covered by the profile.</summary>
+    public string? VerifiedFromAddress { get; }
+
     /// <summary>Gets the verified <c>wsu:Timestamp/wsu:Created</c> UTC timestamp.</summary>
     public DateTimeOffset TimestampCreatedUtc { get; }
 
@@ -374,7 +446,10 @@ public sealed class AuthenticatedWsSecurityContext
         DateTimeOffset timestampCreatedUtc,
         DateTimeOffset timestampExpiresUtc,
         string replayKeyHashSha256,
-        AuthenticatedXuaContext? xuaContext)
+        AuthenticatedXuaContext? xuaContext,
+        string? verifiedReplyToAddress = null,
+        string? verifiedFaultToAddress = null,
+        string? verifiedFromAddress = null)
     {
         ProfileName = profileName;
         WasEncrypted = wasEncrypted;
@@ -384,6 +459,9 @@ public sealed class AuthenticatedWsSecurityContext
         VerifiedTo = verifiedTo;
         VerifiedMessageId = verifiedMessageId;
         VerifiedRelatesTo = verifiedRelatesTo;
+        VerifiedReplyToAddress = verifiedReplyToAddress;
+        VerifiedFaultToAddress = verifiedFaultToAddress;
+        VerifiedFromAddress = verifiedFromAddress;
         TimestampCreatedUtc = timestampCreatedUtc;
         TimestampExpiresUtc = timestampExpiresUtc;
         ReplayKeyHashSha256 = replayKeyHashSha256;
