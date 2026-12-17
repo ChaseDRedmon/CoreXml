@@ -88,6 +88,12 @@ public sealed class XmlDocument : IDisposable
         public readonly string Value = value;
     }
 
+    private sealed class XmlIdState(Dictionary<string, int> index, XmlIdValidationResult validation)
+    {
+        public readonly Dictionary<string, int> Index = index;
+        public readonly XmlIdValidationResult Validation = validation;
+    }
+
     private byte[]? _data;
     private Row[]? _rows;
     private string[] _namespaces = s_builtinNamespaces;
@@ -95,12 +101,68 @@ public sealed class XmlDocument : IDisposable
     private int _count;
     private int _rootElementIndex = -1;
     private NameCacheEntry?[]? _nameCache;
+    private string _baseUri = string.Empty;
+    private Xml10Edition _edition = Xml10Edition.Fifth;
+    private XmlIdState? _idState;
 
     private XmlDocument() { }
 
+    /// <summary>Parses one complete UTF-8 XML document using <paramref name="options"/>. The input span may be reused immediately on return.</summary>
+    public static XmlDocument Parse(ReadOnlySpan<byte> utf8Xml, XmlDocumentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseCore(utf8Xml, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode);
+    }
+
+    /// <summary>Parses one complete UTF-8 XML document from a memory buffer using <paramref name="options"/>.</summary>
+    public static XmlDocument Parse(ReadOnlyMemory<byte> utf8Xml, XmlDocumentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseCore(utf8Xml.Span, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode);
+    }
+
+    /// <summary>Parses one complete UTF-8 XML document from a segmented byte sequence using <paramref name="options"/>.</summary>
+    public static XmlDocument Parse(ReadOnlySequence<byte> utf8Xml, XmlDocumentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseCore(utf8Xml, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode);
+    }
+
+    /// <summary>Parses one complete XML document from a UTF-16 string using <paramref name="options"/>.</summary>
+    public static XmlDocument Parse(string xml, XmlDocumentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseCore(xml, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode);
+    }
+
+    /// <summary>Parses one complete UTF-8 XML document from a stream using <paramref name="options"/> without closing or disposing it.</summary>
+    public static XmlDocument Parse(Stream utf8Xml, XmlDocumentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseCore(utf8Xml, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode);
+    }
+
+    /// <summary>Asynchronously parses one complete UTF-8 XML document from a stream using <paramref name="options"/> without closing or disposing it.</summary>
+    public static ValueTask<XmlDocument> ParseAsync(Stream utf8Xml, XmlDocumentOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseAsyncCore(utf8Xml, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode, cancellationToken);
+    }
+
+    /// <summary>Asynchronously parses one complete UTF-8 XML document from a <see cref="PipeReader"/> using <paramref name="options"/> without completing it.</summary>
+    public static ValueTask<XmlDocument> ParseAsync(PipeReader utf8Xml, XmlDocumentOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return ParseAsyncCore(utf8Xml, options.ReaderOptions, options.MaxDocumentBytes, options.BaseUri, options.XmlIdMode, cancellationToken);
+    }
+
     /// <summary>Parses one complete UTF-8 XML document. The input span may be reused immediately on return.</summary>
     public static XmlDocument Parse(ReadOnlySpan<byte> utf8Xml, Utf8XmlReaderOptions options = default,
-        int maxDocumentBytes = DefaultMaxDocumentBytes)
+        int maxDocumentBytes = DefaultMaxDocumentBytes) =>
+        ParseCore(utf8Xml, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None);
+
+    private static XmlDocument ParseCore(ReadOnlySpan<byte> utf8Xml, Utf8XmlReaderOptions options,
+        int maxDocumentBytes, string baseUri, XmlIdProcessingMode xmlIdMode)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         if (utf8Xml.Length > maxDocumentBytes)
@@ -108,33 +170,41 @@ public sealed class XmlDocument : IDisposable
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         utf8Xml.CopyTo(rented);
-        return ParseOwnedBuffer(rented, utf8Xml.Length, options);
+        return ParseOwnedBuffer(rented, utf8Xml.Length, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Parses one complete UTF-8 XML document from a memory buffer.</summary>
     public static XmlDocument Parse(ReadOnlyMemory<byte> utf8Xml, Utf8XmlReaderOptions options = default,
         int maxDocumentBytes = DefaultMaxDocumentBytes) =>
-        Parse(utf8Xml.Span, options, maxDocumentBytes);
+        ParseCore(utf8Xml.Span, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None);
 
     /// <summary>Parses one complete UTF-8 XML document from a segmented byte sequence.</summary>
     public static XmlDocument Parse(ReadOnlySequence<byte> utf8Xml, Utf8XmlReaderOptions options = default,
-        int maxDocumentBytes = DefaultMaxDocumentBytes)
+        int maxDocumentBytes = DefaultMaxDocumentBytes) =>
+        ParseCore(utf8Xml, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None);
+
+    private static XmlDocument ParseCore(ReadOnlySequence<byte> utf8Xml, Utf8XmlReaderOptions options,
+        int maxDocumentBytes, string baseUri, XmlIdProcessingMode xmlIdMode)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         if (utf8Xml.Length > maxDocumentBytes)
             ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
         if (utf8Xml.IsSingleSegment)
-            return Parse(utf8Xml.FirstSpan, options, maxDocumentBytes);
+            return ParseCore(utf8Xml.FirstSpan, options, maxDocumentBytes, baseUri, xmlIdMode);
 
         int length = checked((int)utf8Xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(length);
         utf8Xml.CopyTo(rented);
-        return ParseOwnedBuffer(rented, length, options);
+        return ParseOwnedBuffer(rented, length, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Parses one complete XML document from a UTF-16 string.</summary>
     public static XmlDocument Parse(string xml, Utf8XmlReaderOptions options = default,
-        int maxDocumentBytes = DefaultMaxDocumentBytes)
+        int maxDocumentBytes = DefaultMaxDocumentBytes) =>
+        ParseCore(xml, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None);
+
+    private static XmlDocument ParseCore(string xml, Utf8XmlReaderOptions options,
+        int maxDocumentBytes, string baseUri, XmlIdProcessingMode xmlIdMode)
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
@@ -157,12 +227,16 @@ public sealed class XmlDocument : IDisposable
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             throw;
         }
-        return ParseOwnedBuffer(rented, written, options);
+        return ParseOwnedBuffer(rented, written, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Parses one complete UTF-8 XML document from a stream without closing or disposing it.</summary>
     public static XmlDocument Parse(Stream utf8Xml, Utf8XmlReaderOptions options = default,
-        int maxDocumentBytes = DefaultMaxDocumentBytes)
+        int maxDocumentBytes = DefaultMaxDocumentBytes) =>
+        ParseCore(utf8Xml, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None);
+
+    private static XmlDocument ParseCore(Stream utf8Xml, Utf8XmlReaderOptions options,
+        int maxDocumentBytes, string baseUri, XmlIdProcessingMode xmlIdMode)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
@@ -210,12 +284,16 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
 
-        return ParseOwnedBuffer(rented, total, options);
+        return ParseOwnedBuffer(rented, total, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Asynchronously parses one complete UTF-8 XML document from a stream without closing or disposing it.</summary>
-    public static async ValueTask<XmlDocument> ParseAsync(Stream utf8Xml, Utf8XmlReaderOptions options = default,
-        int maxDocumentBytes = DefaultMaxDocumentBytes, CancellationToken cancellationToken = default)
+    public static ValueTask<XmlDocument> ParseAsync(Stream utf8Xml, Utf8XmlReaderOptions options = default,
+        int maxDocumentBytes = DefaultMaxDocumentBytes, CancellationToken cancellationToken = default) =>
+        ParseAsyncCore(utf8Xml, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None, cancellationToken);
+
+    private static async ValueTask<XmlDocument> ParseAsyncCore(Stream utf8Xml, Utf8XmlReaderOptions options,
+        int maxDocumentBytes, string baseUri, XmlIdProcessingMode xmlIdMode, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
@@ -264,12 +342,16 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
 
-        return ParseOwnedBuffer(rented, total, options);
+        return ParseOwnedBuffer(rented, total, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Asynchronously parses one complete UTF-8 XML document from a <see cref="PipeReader"/> without completing it.</summary>
-    public static async ValueTask<XmlDocument> ParseAsync(PipeReader utf8Xml, Utf8XmlReaderOptions options = default,
-        int maxDocumentBytes = DefaultMaxDocumentBytes, CancellationToken cancellationToken = default)
+    public static ValueTask<XmlDocument> ParseAsync(PipeReader utf8Xml, Utf8XmlReaderOptions options = default,
+        int maxDocumentBytes = DefaultMaxDocumentBytes, CancellationToken cancellationToken = default) =>
+        ParseAsyncCore(utf8Xml, options, maxDocumentBytes, string.Empty, XmlIdProcessingMode.None, cancellationToken);
+
+    private static async ValueTask<XmlDocument> ParseAsyncCore(PipeReader utf8Xml, Utf8XmlReaderOptions options,
+        int maxDocumentBytes, string baseUri, XmlIdProcessingMode xmlIdMode, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
@@ -320,20 +402,25 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
 
-        return ParseOwnedBuffer(rented, total, options);
+        return ParseOwnedBuffer(rented, total, options, baseUri, xmlIdMode);
     }
 
-    private static XmlDocument ParseOwnedBuffer(byte[] rented, int length, Utf8XmlReaderOptions options)
+    private static XmlDocument ParseOwnedBuffer(byte[] rented, int length, Utf8XmlReaderOptions options,
+        string baseUri, XmlIdProcessingMode xmlIdMode)
     {
         var document = new XmlDocument
         {
-            _data = rented
+            _data = rented,
+            _baseUri = baseUri,
+            _edition = options.Edition,
         };
         try
         {
             int initialRows = Math.Max(16, length / 12);
             document._rows = ArrayPool<Row>.Shared.Rent(initialRows);
             document.Index(rented.AsSpan(0, length), options with { DeclarationMode = ByteDeclarationMode.Utf8Document });
+            if (xmlIdMode != XmlIdProcessingMode.None)
+                document._idState = document.BuildXmlIdState(strict: xmlIdMode == XmlIdProcessingMode.Strict);
             return document;
         }
         catch
@@ -342,6 +429,193 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
     }
+
+    /// <summary>Gets the document entity's base URI configured at parse time, or the empty string.</summary>
+    public string BaseUri
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+            return _baseUri;
+        }
+    }
+
+    /// <summary>
+    /// Attempts to resolve an element in O(1) time by its normalized W3C <c>xml:id</c> value.
+    /// Builds the ID index lazily on first use if <see cref="XmlIdProcessingMode.None"/> was used at parse time.
+    /// </summary>
+    public bool TryGetElementById(string id, out XmlElementView element)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return TryGetElementById(id.AsSpan(), out element);
+    }
+
+    /// <summary>
+    /// Attempts to resolve an element in O(1) time by its normalized W3C <c>xml:id</c> value without allocating a lookup string.
+    /// </summary>
+    public bool TryGetElementById(ReadOnlySpan<char> id, out XmlElementView element)
+    {
+        _ = GetLiveRows(out _);
+        if (id.IsEmpty)
+        {
+            element = default;
+            return false;
+        }
+
+        XmlIdState state = GetOrBuildXmlIdState();
+        var lookup = state.Index.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (lookup.TryGetValue(id, out int elemOrder))
+        {
+            element = new XmlElementView(this, elemOrder);
+            return true;
+        }
+        element = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Validates all W3C <c>xml:id</c> attributes in the document for NCName syntax and document-wide uniqueness.
+    /// </summary>
+    public XmlIdValidationResult ValidateXmlIds()
+    {
+        _ = GetLiveRows(out _);
+        return GetOrBuildXmlIdState().Validation;
+    }
+
+    private XmlIdState GetOrBuildXmlIdState()
+    {
+        XmlIdState? state = Volatile.Read(ref _idState);
+        if (state is not null)
+            return state;
+
+        XmlIdState built = BuildXmlIdState(strict: false);
+        return Interlocked.CompareExchange(ref _idState, built, null) ?? built;
+    }
+
+    private XmlIdState BuildXmlIdState(bool strict)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        List<XmlIdValidationError>? errors = null;
+        int count = _count;
+
+        for (int i = 0; i < count; i++)
+        {
+            ref readonly Row row = ref rows[i];
+            if (row.Kind != XmlTokenType.Attribute || row.IsNamespaceDecl || row.NamespaceId != XmlNamespaceId)
+                continue;
+
+            int pLen = row.PrefixByteLength;
+            int localStart = pLen == 0 ? row.Offset : row.Offset + pLen + 1;
+            int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+            if (localLen != 2 || !data.AsSpan(localStart, 2).SequenceEqual("id"u8))
+                continue;
+
+            string raw = DecodeUtf8Span(data.AsSpan(row.Aux, row.Length), XmlTokenType.Attribute, row.IsEscaped);
+            string normalized = XmlId.NormalizePostCdata(raw);
+            int ownerElement = row.Next;
+
+            if (!XmlId.IsValid(normalized.AsSpan(), _edition))
+            {
+                string message = $"Invalid xml:id value '{normalized}': must be a valid XML NCName.";
+                if (strict)
+                    ThrowHelper.ThrowFormatException(message);
+                (errors ??= []).Add(new XmlIdValidationError(XmlIdErrorKind.InvalidNCName, normalized, ownerElement, message));
+                continue;
+            }
+
+            if (!index.TryAdd(normalized, ownerElement))
+            {
+                string message = $"Duplicate xml:id value '{normalized}'.";
+                if (strict)
+                    ThrowHelper.ThrowFormatException(message);
+                (errors ??= []).Add(new XmlIdValidationError(XmlIdErrorKind.DuplicateId, normalized, ownerElement, message));
+            }
+        }
+
+        XmlIdValidationResult validation = errors is { Count: > 0 }
+            ? new XmlIdValidationResult(Array.AsReadOnly(errors.ToArray()))
+            : XmlIdValidationResult.Valid;
+        return new XmlIdState(index, validation);
+    }
+
+    internal string ResolveBaseUri(int elementIndex)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+
+        // Walk ancestor chain from elementIndex up to root, recording only ancestors carrying xml:base.
+        Span<int> stackBuf = stackalloc int[16];
+        int[]? rented = null;
+        int chainCount = 0;
+        try
+        {
+            int cur = elementIndex;
+            while (cur >= 0)
+            {
+                if (HasXmlBaseAttribute(rows, data, cur))
+                {
+                    if (chainCount == stackBuf.Length)
+                    {
+                        int nextCap = stackBuf.Length * 2;
+                        int[] grown = ArrayPool<int>.Shared.Rent(nextCap);
+                        stackBuf[..chainCount].CopyTo(grown);
+                        if (rented is not null) ArrayPool<int>.Shared.Return(rented, clearArray: false);
+                        rented = grown;
+                        stackBuf = grown;
+                    }
+                    stackBuf[chainCount++] = cur;
+                }
+                cur = rows[cur].Aux;
+            }
+
+            string effective = StripFragment(_baseUri);
+            for (int i = chainCount - 1; i >= 0; i--)
+            {
+                if (TryGetAttribute(stackBuf[i], "base", s_builtinNamespaces[XmlNamespaceId], out string? xmlBase))
+                    effective = StripFragment(XmlBaseUri.Resolve(effective, xmlBase));
+            }
+            return effective;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<int>.Shared.Return(rented, clearArray: false);
+        }
+    }
+
+    private static string StripFragment(string uri)
+    {
+        int hash = uri.IndexOf('#', StringComparison.Ordinal);
+        return hash >= 0 ? uri[..hash] : uri;
+    }
+
+    private static bool HasXmlBaseAttribute(Row[] rows, byte[] data, int elementIndex)
+    {
+        if (!rows[elementIndex].HasOrdinaryAttributes)
+            return false;
+
+        int end = rows[elementIndex].Next;
+        for (int i = elementIndex + 1; i < end; i++)
+        {
+            ref readonly Row attr = ref rows[i];
+            if (attr.Kind != XmlTokenType.Attribute) break;
+            if (attr.IsNamespaceDecl || attr.NamespaceId != XmlNamespaceId) continue;
+            int pLen = attr.PrefixByteLength;
+            int localStart = pLen == 0 ? attr.Offset : attr.Offset + pLen + 1;
+            int localLen = pLen == 0 ? attr.NameLength : attr.NameLength - pLen - 1;
+            if (localLen == 4 && data.AsSpan(localStart, 4).SequenceEqual("base"u8))
+                return true;
+        }
+        return false;
+    }
+
+    internal string ResolveUri(int elementIndex, string relativeUri) =>
+        XmlBaseUri.Resolve(ResolveBaseUri(elementIndex), relativeUri);
+
+    internal string? GetXmlId(int elementIndex) =>
+        TryGetAttribute(elementIndex, "id", s_builtinNamespaces[XmlNamespaceId], out string? raw)
+            ? XmlId.NormalizePostCdata(raw)
+            : null;
 
     /// <summary>Gets the document root element, excluding the prolog and epilog.</summary>
     public XmlElementView RootElement
@@ -419,6 +693,7 @@ public sealed class XmlDocument : IDisposable
         Row[]? rows = Interlocked.Exchange(ref _rows, null);
         byte[]? data = Interlocked.Exchange(ref _data, null);
         _nameCache = null;
+        Interlocked.Exchange(ref _idState, null);
         if (rows is not null)
             ArrayPool<Row>.Shared.Return(rows, clearArray: false);
         if (data is not null)
