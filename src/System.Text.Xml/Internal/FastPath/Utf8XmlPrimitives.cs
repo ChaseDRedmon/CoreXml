@@ -105,7 +105,7 @@ internal static class Utf8XmlPrimitives
 
     internal static bool HasOnlyValidXmlChars(ReadOnlySpan<char> value)
     {
-        int start = value.Length < Vector128<ushort>.Count && !Vector64.IsHardwareAccelerated
+        int start = value.Length < Vector64<ushort>.Count
             ? 0
             : XmlCharacterScan.ValidPrefixLength(value);
         for (int i = start; i < value.Length; i++)

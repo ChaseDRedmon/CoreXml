@@ -55,7 +55,18 @@ public sealed class XmlSingleByteDecoderTests
             Assert.Equal('#', output[0]);
             Assert.Equal('#', output[n + 1]);
         }
-        Assert.ThrowsAny<ArgumentException>(() => XmlSingleByteDecoder.Decode(raw, new char[raw.Length - 1], windows));
+        var shortEx = Assert.Throws<ArgumentOutOfRangeException>(() => XmlSingleByteDecoder.Decode(raw.AsSpan(0, 3), new char[2], windows));
+        Assert.Equal("destination", shortEx.ParamName);
+        var longEx = Assert.Throws<ArgumentOutOfRangeException>(() => XmlSingleByteDecoder.Decode(raw, new char[raw.Length - 1], windows));
+        Assert.Equal("destination", longEx.ParamName);
+
+        // Overlapping buffer must produce identical result to the reference decoder.
+        char[] overlapChars = new char[40];
+        Span<byte> overlapBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(overlapChars.AsSpan());
+        raw.AsSpan(0, 36).CopyTo(overlapBytes[..36]);
+        string expectedOverlap = reference.GetString(raw.AsSpan(0, 36));
+        Assert.Equal(36, XmlSingleByteDecoder.Decode(overlapBytes[..36], overlapChars.AsSpan(0, 36), windows));
+        Assert.Equal(expectedOverlap, new string(overlapChars, 0, 36));
     }
 
     [Theory]
@@ -78,7 +89,10 @@ public sealed class XmlSingleByteDecoderTests
             Assert.Equal('#', units[0]);
             Assert.Equal('#', units[length + 1]);
         }
-        Assert.ThrowsAny<ArgumentException>(() => XmlStreamTextReader.CopyUtf16(bytes.AsSpan(1), units.AsSpan(0, 65535), bigEndian));
+        var shortEx = Assert.Throws<ArgumentOutOfRangeException>(() => XmlStreamTextReader.CopyUtf16(bytes.AsSpan(1, 6), units.AsSpan(0, 2), bigEndian));
+        Assert.Equal("dest", shortEx.ParamName);
+        var longEx = Assert.Throws<ArgumentOutOfRangeException>(() => XmlStreamTextReader.CopyUtf16(bytes.AsSpan(1), units.AsSpan(0, 65535), bigEndian));
+        Assert.Equal("dest", longEx.ParamName);
     }
 
     [Theory]

@@ -177,5 +177,15 @@ public sealed class XmlSpacedBase64Tests
             }
         }
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlBase64Whitespace.RemoveSpacing(raw, new byte[132]));
+
+        // In-place compaction (overlapOffset == 0) must succeed across all widths.
+        byte[] inplace = Encoding.ASCII.GetBytes(" A B\tC\rD\nE F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 + / = ");
+        int kept = XmlBase64Whitespace.RemoveSpacing(inplace, inplace);
+        Assert.Equal("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=", Encoding.ASCII.GetString(inplace, 0, kept));
+
+        // Positive-offset overlap must be rejected cleanly.
+        byte[] overlapBuf = new byte[128];
+        var ex = Assert.Throws<ArgumentException>(() => XmlBase64Whitespace.RemoveSpacing(overlapBuf.AsSpan(0, 64), overlapBuf.AsSpan(1, 64)));
+        Assert.Equal("destination", ex.ParamName);
     }
 }
