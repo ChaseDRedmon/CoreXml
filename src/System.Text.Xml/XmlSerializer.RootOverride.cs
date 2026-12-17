@@ -35,6 +35,10 @@ public static partial class XmlSerializer
         _ = ValidateRootType(inputType);
         options = Prepare(options);
         ValidateRootOverride(rootOverride, options, allowOmitRootElement: true);
+        if (TrySerializeWithContextFastPath(writer, value, inputType, rootOverride, options))
+        {
+            return;
+        }
         if (rootOverride.IsDefault &&
             Internal.ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, inputType, options, rootInfo: null))
         {
@@ -85,6 +89,17 @@ public static partial class XmlSerializer
         ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
         if (rootOverride.IsDefault) return Serialize(value, options);
         var output = new ArrayBufferWriter<byte>();
+        if (options.TypeInfoResolver is XmlSerializerContext ctx &&
+            Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx))
+        {
+            using CoreXmlWriter writer = CreateOwnedWriter(output, options);
+            if (!TrySerializeWithContextFastPath(writer, value, typeof(T), rootOverride, options))
+            {
+                WriteRoot(writer, value, typeof(T), options, rootInfo: null, disposeWriter: false, rootOverride: rootOverride);
+            }
+            writer.Flush();
+            return Encoding.UTF8.GetString(output.WrittenSpan);
+        }
         WriteRoot(CreateOwnedWriter(output, options), value, typeof(T), options, rootInfo: null, disposeWriter: true, rootOverride: rootOverride);
         return Encoding.UTF8.GetString(output.WrittenSpan);
     }
@@ -127,6 +142,12 @@ public static partial class XmlSerializer
         _ = ValidateRootType(returnType);
         options = Prepare(options);
         ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
+        if (options.TypeInfoResolver is XmlSerializerContext ctx &&
+            Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
+            TryDeserializeWithContextFastPath(reader, returnType, rootOverride, options, ctx, out object? contextFastValue))
+        {
+            return contextFastValue;
+        }
         if (rootOverride.IsDefault &&
             Internal.ReflectionFastRead.TryDeserializeFromCoreReader(reader, returnType, options, rootInfo: null, out object? fastValue))
         {
@@ -177,7 +198,106 @@ public static partial class XmlSerializer
         if (rootOverride.IsDefault) return Deserialize<T>(xml, options);
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
+        if (options.TypeInfoResolver is XmlSerializerContext ctx &&
+            Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
+            TryDeserializeWithContextFastPath(reader, typeof(T), rootOverride, options, ctx, out object? contextFastValue))
+        {
+            return (T?)contextFastValue;
+        }
         return (T?)ReadRootCore(reader, typeof(T), options, rootInfo: null, rootOverride: rootOverride);
+    }
+
+    private static bool TrySerializeWithContextFastPath(
+        CoreXmlWriter writer,
+        object? value,
+        Type inputType,
+        XmlRootOverride rootOverride,
+        XmlSerializerOptions options)
+    {
+        if (options.TypeInfoResolver is not XmlSerializerContext ctx ||
+            !Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx))
+        {
+            return false;
+        }
+
+        if (rootOverride.IsDefault &&
+            options.UseXsiTypeDiscriminator &&
+            !Internal.RootOverrideFastPath.IsEligibleForContextFastPath(ctx, inputType))
+        {
+            return false;
+        }
+
+        return ctx.TrySerialize(inputType, value, writer, rootOverride);
+    }
+
+    private static bool TryDeserializeWithContextFastPath(
+        CoreXmlReader reader,
+        Type returnType,
+        XmlRootOverride rootOverride,
+        XmlSerializerOptions options,
+        XmlSerializerContext context,
+        out object? value)
+    {
+        value = null;
+        if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
+        {
+            return false;
+        }
+
+        bool checkTrailing = reader.NodeType == CoreXmlNodeType.None || reader.Depth == 0;
+        if (reader.MoveToContent() != CoreXmlNodeType.Element)
+        {
+            return false;
+        }
+
+        if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
+        {
+            return false;
+        }
+
+        bool handled;
+        if (options.UseXsiTypeDiscriminator)
+        {
+            Internal.RootOverrideFastPath.FastPlan? xsiPlan =
+                Internal.RootOverrideFastPath.TryGetXsiTypeReadPlan(context, returnType, rootOverride.DefaultElementNamespace);
+            if (xsiPlan is null)
+            {
+                return false;
+            }
+
+            Internal.RootOverrideFastPath.RootOverrideCoreXmlReader guard =
+                Internal.RootOverrideFastPath.RentXsiTypeGuard(reader, xsiPlan.NestedElementDiscriminators);
+            try
+            {
+                handled = context.TryDeserialize(returnType, guard, rootOverride, out value);
+            }
+            finally
+            {
+                Internal.RootOverrideFastPath.ReturnXsiTypeGuard(guard);
+            }
+        }
+        else
+        {
+            handled = context.TryDeserialize(returnType, reader, rootOverride, out value);
+        }
+
+        if (!handled)
+        {
+            return false;
+        }
+
+        ThrowIfReaderFailed(reader);
+        if (checkTrailing)
+        {
+            CoreXmlNodeType trailing = reader.MoveToContent();
+            ThrowIfReaderFailed(reader);
+            if (trailing != CoreXmlNodeType.None)
+            {
+                ThrowError(reader, "Content after the root element.");
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -199,11 +319,6 @@ public static partial class XmlSerializer
         if (rootOverride.OmitRootElement && !allowOmitRootElement)
         {
             ThrowHelper.ThrowArgumentException("OmitRootElement is only supported when serializing to a CoreXmlWriter.", nameof(rootOverride));
-        }
-
-        if (rootOverride.OmitRootElement && options.PreservesReferences)
-        {
-            ThrowHelper.ThrowNotSupportedException("OmitRootElement cannot be combined with XmlReferenceHandler.Preserve because the root start element is omitted.");
         }
 
         if (rootOverride.RootName is not null && !XmlName.IsValidNCName(rootOverride.RootName, options.XmlEdition))

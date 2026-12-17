@@ -159,6 +159,12 @@ public static class CoreXmlFastHelper
     /// <summary>Consumes a nil element (verifying no non-whitespace child content) and advances past it.</summary>
     public static void ConsumeNilElement(CoreXmlReader reader)
     {
+        if (reader is RootOverrideFastPath.RootOverrideCoreXmlReader { RejectsNilXsiType: true } &&
+            reader.HasAttributes &&
+            reader.GetAttribute("type", XsiNamespace) is not null)
+        {
+            ThrowError(reader, "A nil element cannot carry a discriminator.");
+        }
         ValidateScalarAttributes(reader, allowNil: true);
         if (reader.IsEmptyElement)
         {

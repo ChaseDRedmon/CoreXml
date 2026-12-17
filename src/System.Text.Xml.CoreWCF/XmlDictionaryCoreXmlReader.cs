@@ -23,8 +23,6 @@ namespace System.Text.Xml.CoreWCF
 
         private XmlDictionaryReader _inner;
         private int _baseDepth;
-        private string _rootNameOverride;
-        private string _stripContractNamespace;
         private bool _eof;
         private bool _readingRootElementBase64;
         private int _maxArrayLength;
@@ -51,7 +49,7 @@ namespace System.Text.Xml.CoreWCF
         private char[] _numberBuffer;
         private int _maxStringLength;
 
-        internal void Reset(XmlDictionaryReader inner, string rootNameOverride, string stripContractNamespace, XmlSerializerOptions options = null)
+        internal void Reset(XmlDictionaryReader inner, XmlSerializerOptions options = null)
         {
             _inner = inner;
             _baseDepth = inner.Depth;
@@ -60,8 +58,6 @@ namespace System.Text.Xml.CoreWCF
             _binaryBytes = 0;
             _maxDepth = options?.MaxDepth ?? int.MaxValue;
             _remainingText = options?.MaxCharactersInDocument ?? long.MaxValue;
-            _rootNameOverride = rootNameOverride;
-            _stripContractNamespace = stripContractNamespace;
             _eof = _failed = false;
             _readingRootElementBase64 = false;
             ClearAttributes();
@@ -75,8 +71,6 @@ namespace System.Text.Xml.CoreWCF
             _baseDepth = 0;
             _maxArrayLength = _maxStringLength = _binaryBytes = _maxDepth = 0;
             _remainingText = 0;
-            _rootNameOverride = null;
-            _stripContractNamespace = null;
             _eof = true;
             _failed = _valueCharged = false;
             _readingRootElementBase64 = false;
@@ -130,70 +124,10 @@ namespace System.Text.Xml.CoreWCF
 
         public override CoreXmlNodeType NodeType => _eof ? CoreXmlNodeType.None : (CoreXmlNodeType)(int)_inner.NodeType;
 
-        public override string Name
-        {
-            get
-            {
-                if (_eof) return string.Empty;
-                if (_rootNameOverride is not null && _inner.Depth == _baseDepth &&
-                    _inner.NodeType is XmlNodeType.Element or XmlNodeType.EndElement)
-                {
-                    return _rootNameOverride;
-                }
-                return _inner.Name;
-            }
-        }
-
-        public override string LocalName
-        {
-            get
-            {
-                if (_eof) return string.Empty;
-                if (_rootNameOverride is not null && _inner.Depth == _baseDepth &&
-                    _inner.NodeType is XmlNodeType.Element or XmlNodeType.EndElement)
-                {
-                    return _rootNameOverride;
-                }
-                return _inner.LocalName;
-            }
-        }
-
-        public override string Prefix
-        {
-            get
-            {
-                if (_eof) return string.Empty;
-                if (_rootNameOverride is not null && _inner.Depth == _baseDepth &&
-                    _inner.NodeType is XmlNodeType.Element or XmlNodeType.EndElement)
-                {
-                    return string.Empty;
-                }
-                return _inner.Prefix;
-            }
-        }
-
-        public override string NamespaceURI
-        {
-            get
-            {
-                if (_eof) return string.Empty;
-                string rawNs = _inner.NamespaceURI ?? string.Empty;
-                if (_stripContractNamespace is null || _inner.NodeType == XmlNodeType.Attribute)
-                {
-                    return rawNs;
-                }
-                if (ReferenceEquals(rawNs, _stripContractNamespace) ||
-                    string.Equals(rawNs, _stripContractNamespace, StringComparison.Ordinal))
-                {
-                    return string.Empty;
-                }
-                if (rawNs.Length == 0 && _stripContractNamespace.Length != 0)
-                {
-                    return StxXmlSerializer.UnqualifiedMismatchNamespace;
-                }
-                return rawNs;
-            }
-        }
+        public override string Name => _eof ? string.Empty : _inner.Name;
+        public override string LocalName => _eof ? string.Empty : _inner.LocalName;
+        public override string Prefix => _eof ? string.Empty : _inner.Prefix;
+        public override string NamespaceURI => _eof ? string.Empty : (_inner.NamespaceURI ?? string.Empty);
 
         public override string Value
         {

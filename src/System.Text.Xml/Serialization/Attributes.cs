@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -567,6 +568,20 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         return false;
     }
 
+    /// <summary>Attempts a fast one-pass serialization of value directly into a <see cref="CoreXmlWriter"/> using per-call root and inherited-namespace overrides without intermediate buffering.</summary>
+    /// <remarks>The default implementation adapts eligible contracts onto <see cref="TrySerialize(Type, object?, CoreXmlWriter)"/> using a lightweight pooled root-override writer shim.
+    /// Returning false leaves the writer untouched and delegates to the general writer path.</remarks>
+    public virtual bool TrySerialize(Type type, object? value, CoreXmlWriter writer, XmlRootOverride rootOverride)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(writer);
+        if (rootOverride.IsDefault)
+        {
+            return TrySerialize(type, value, writer);
+        }
+        return Internal.RootOverrideFastPath.TrySerialize(this, type, value, writer, rootOverride);
+    }
+
     /// <summary>Attempts a fast one-pass deserialization of type directly from a <see cref="CoreXmlReader"/> without intermediate buffering.</summary>
     /// <remarks>Generated contexts override this to dispatch to emitted direct-reader deserializers for supported shapes.
     /// The reader must be positioned on the root element. Returning false leaves the reader untouched and delegates to the general reader path.</remarks>
@@ -576,6 +591,25 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         value = null;
         return false;
     }
+
+    /// <summary>Attempts a fast one-pass deserialization of type directly from a <see cref="CoreXmlReader"/> using per-call root and inherited-namespace overrides without intermediate buffering.</summary>
+    /// <remarks>The default implementation adapts eligible contracts onto <see cref="TryDeserialize(Type, CoreXmlReader, out object?)"/> using a lightweight pooled root-override reader shim.
+    /// The reader must be positioned on the root element. Returning false leaves the reader untouched and delegates to the general reader path.</remarks>
+    public virtual bool TryDeserialize(Type type, CoreXmlReader reader, XmlRootOverride rootOverride, out object? value)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(reader);
+        if (rootOverride.IsDefault)
+        {
+            return TryDeserialize(type, reader, out value);
+        }
+        return Internal.RootOverrideFastPath.TryDeserialize(this, type, reader, rootOverride, out value);
+    }
+
+    private ConcurrentDictionary<(Type, bool), Internal.RootOverrideFastPath.FastPlan>? _rootOverrideFastPlans;
+
+    internal ConcurrentDictionary<(Type, bool), Internal.RootOverrideFastPath.FastPlan> GetRootOverrideFastPlanCache() =>
+        _rootOverrideFastPlans ?? Interlocked.CompareExchange(ref _rootOverrideFastPlans, new(), null) ?? _rootOverrideFastPlans!;
 
     /// <summary>
     /// Attempts an incremental chunked UTF-8 serialization of <paramref name="value"/> directly into

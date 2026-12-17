@@ -100,7 +100,7 @@ public sealed class SoapInputTests
             using var reader = binary ? XmlDictionaryReader.CreateBinaryReader(stream.ToArray(), quotas)
                 : XmlDictionaryReader.CreateTextReader(stream.ToArray(), quotas);
             reader.MoveToContent();
-            adapter.Reset(reader, null, null);
+            adapter.Reset(reader);
             if (!element) Assert.True(adapter.Read());
             byte[] result = new byte[16];
             int Read(int offset, int count) => element
@@ -138,7 +138,7 @@ public sealed class SoapInputTests
         using var reader = Text("<r><a><b>AQID</b><b>BAUG</b></a><other secret='untouched'/></r>", 3);
         Assert.True(reader.Read());
         var adapter = new XmlDictionaryCoreXmlReader();
-        adapter.Reset(reader, null, null);
+        adapter.Reset(reader);
         Assert.True(adapter.Read());
         byte[] buffer = new byte[8];
         foreach (byte first in new byte[] { 1, 4 })
@@ -163,7 +163,7 @@ public sealed class SoapInputTests
         using var stream = new MemoryStream();
         using var writer = XmlDictionaryWriter.CreateTextWriter(stream, Encoding.UTF8, false);
         var adapter = new XmlDictionaryCoreXmlWriter();
-        adapter.Reset(writer, null, null, null, false);
+        adapter.Reset(writer);
         Assert.Throws<NotSupportedException>(() => adapter.WriteStartDocument());
         Assert.Throws<NotSupportedException>(() => adapter.WriteStartDocument(false));
         Assert.Throws<NotSupportedException>(() => adapter.WriteEndDocument());
@@ -194,7 +194,7 @@ public sealed class SoapInputTests
         using var inner = Text("<x><a value='123'>45</a><sibling secret='later'/></x>");
         Assert.True(inner.Read());
         var adapter = new XmlDictionaryCoreXmlReader();
-        adapter.Reset(inner, null, null, new XmlSerializerOptions { MaxCharactersInDocument = 5 });
+        adapter.Reset(inner, new XmlSerializerOptions { MaxCharactersInDocument = 5 });
         Assert.Equal("123", adapter.GetAttribute(0));
         Assert.Equal("123", adapter.GetAttribute("value"));
         Assert.True(adapter.MoveToFirstAttribute());
@@ -214,7 +214,7 @@ public sealed class SoapInputTests
         Assert.Equal("sibling", inner.LocalName);
 
         using var data = Text("<a value='123'>45</a>");
-        adapter.Reset(data, null, null, new XmlSerializerOptions { MaxCharactersInDocument = 4 });
+        adapter.Reset(data, new XmlSerializerOptions { MaxCharactersInDocument = 4 });
         Assert.True(adapter.Read());
         Assert.Equal(1, adapter.ReadValueChunk(chars, 0, 1));
         Assert.Throws<XmlException>(() => adapter.ReadValueChunk(chars, 0, 1));
@@ -231,7 +231,7 @@ public sealed class SoapInputTests
         using var reader = wrapped ? XmlDictionaryReader.CreateDictionaryReader(raw) : Text(wire);
         reader.MoveToContent();
         var adapter = new XmlDictionaryCoreXmlReader();
-        adapter.Reset(reader, null, null, new XmlSerializerOptions { MaxCharactersInDocument = 4 });
+        adapter.Reset(reader, new XmlSerializerOptions { MaxCharactersInDocument = 4 });
         Assert.True(adapter.Read());
         Assert.Equal(1, adapter.ReadValueChunk(new char[1], 0, 1));
         Assert.Throws<XmlException>(() => adapter.Value);
@@ -245,7 +245,7 @@ public sealed class SoapInputTests
         var adapter = new XmlDictionaryCoreXmlReader();
         using var data = Text("<r><part>12345</part><next secret='abcde'/></r>");
         Assert.True(data.Read());
-        adapter.Reset(data, null, null, limits);
+        adapter.Reset(data, limits);
         Assert.Throws<XmlException>(() => adapter.ReadElementContentAsString());
         Assert.Equal("next", data.LocalName);
         Assert.True(adapter.EOF);
@@ -253,9 +253,9 @@ public sealed class SoapInputTests
         Assert.Null(adapter.GetAttribute("secret"));
         Assert.Throws<ArgumentOutOfRangeException>(() => adapter.GetAttribute(0));
         Assert.False(adapter.Read());
-        Assert.Throws<XmlException>(() => adapter.Reset(data, null, null, limits));
+        Assert.Throws<XmlException>(() => adapter.Reset(data, limits));
         Assert.Equal(CoreXmlReadState.Error, adapter.ReadState);
-        adapter.Reset(data, null, null);
+        adapter.Reset(data);
         Assert.Equal("abcde", adapter.GetAttribute(0));
     }
 
@@ -269,7 +269,7 @@ public sealed class SoapInputTests
         Assert.Throws<XmlException>(() => StxXmlSerializer.DeserializePart(number, typeof(InputPayload),
             "InputPayload", "", context));
         using var skipped = Text("<r><unknown><nested/></unknown></r>");
-        adapter.Reset(skipped, null, null, context.Options);
+        adapter.Reset(skipped, context.Options);
         Assert.True(adapter.Read());
         Assert.Throws<XmlException>(() => adapter.Skip());
         Assert.Equal(CoreXmlReadState.Error, adapter.ReadState);

@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using CoreWCF;
 using CoreWCF.Channels;
@@ -56,11 +57,12 @@ namespace System.Text.Xml.CoreWCF
         {
             ArgumentNullException.ThrowIfNull(detailType);
             _detailType = detailType;
-            (_rootName, _rootNamespace) = ResolveRootNameAndNamespace(detailType, rootName, rootNamespace, useDataContract);
-            _partInfo = new StxXmlSerializer.PartInfo(_rootName, detailType, 0, _rootNamespace, _rootNamespace);
             _serializerContext = serializerContext;
             _useDataContract = useDataContract;
             _serializerOptions = serializerOptions ?? CreateDefaultOptions(useDataContract, serializerContext);
+            (_rootName, _rootNamespace) = ResolveRootNameAndNamespace(
+                detailType, rootName, rootNamespace, useDataContract, serializerContext, _serializerOptions);
+            _partInfo = new StxXmlSerializer.PartInfo(_rootName, detailType, 0, _rootNamespace, _rootNamespace);
         }
 
         /// <inheritdoc/>
@@ -112,46 +114,14 @@ namespace System.Text.Xml.CoreWCF
                 return;
             }
 
-            // Write inner content by serializing into a buffered fragment and copying child nodes/attributes.
-            using var buffer = new System.IO.MemoryStream();
-            using (XmlDictionaryWriter inner = XmlDictionaryWriter.CreateTextWriter(buffer, System.Text.Encoding.UTF8, ownsStream: false))
-            {
-                StxXmlSerializer.WritePart(
-                    inner,
-                    graph,
-                    _partInfo,
-                    _serializerContext,
-                    contentsOnly: false,
-                    _useDataContract,
-                    _serializerOptions);
-                inner.Flush();
-            }
-
-            buffer.Position = 0;
-            using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(buffer, XmlDictionaryReaderQuotas.Max);
-            reader.MoveToContent();
-            if (reader.MoveToFirstAttribute())
-            {
-                do
-                {
-                    if (string.Equals(reader.Name, "xmlns", StringComparison.Ordinal) ||
-                        string.Equals(reader.Prefix, "xmlns", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-                    writer.WriteAttributeString(reader.Prefix, reader.LocalName, reader.NamespaceURI, reader.Value);
-                }
-                while (reader.MoveToNextAttribute());
-                reader.MoveToElement();
-            }
-            if (!reader.IsEmptyElement)
-            {
-                reader.ReadStartElement();
-                while (reader.NodeType != XmlNodeType.EndElement && !reader.EOF)
-                {
-                    writer.WriteNode(reader, defattr: false);
-                }
-            }
+            StxXmlSerializer.WritePart(
+                writer,
+                graph,
+                _partInfo,
+                _serializerContext,
+                contentsOnly: true,
+                _useDataContract,
+                _serializerOptions);
         }
 
         /// <inheritdoc/>
@@ -204,42 +174,90 @@ namespace System.Text.Xml.CoreWCF
             Type detailType,
             string explicitName,
             string explicitNamespace,
-            bool useDataContract)
+            bool useDataContract,
+            XmlSerializerContext serializerContext,
+            XmlSerializerOptions serializerOptions)
         {
             string name = explicitName;
             string ns = explicitNamespace;
 
-            if (useDataContract)
+            if (string.IsNullOrEmpty(name) || ns == null)
             {
-                DataContractAttribute dc = detailType.GetCustomAttribute<DataContractAttribute>();
-                if (string.IsNullOrEmpty(name))
+                // When reflecting without an XmlSerializerContext or DataContract resolver, check BCL
+                // [System.Xml.Serialization.XmlRoot] first because ReflectionXmlTypeInfoResolver only
+                // inspects System.Text.Xml.Serialization attributes.
+                if (!useDataContract && serializerContext == null)
                 {
-                    name = !string.IsNullOrEmpty(dc?.Name) ? dc.Name : detailType.Name;
+                    System.Xml.Serialization.XmlRootAttribute bclRoot = detailType.GetCustomAttribute<System.Xml.Serialization.XmlRootAttribute>();
+                    if (bclRoot != null)
+                    {
+                        if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(bclRoot.ElementName))
+                        {
+                            name = bclRoot.ElementName;
+                        }
+                        if (ns == null && bclRoot.Namespace != null)
+                        {
+                            ns = bclRoot.Namespace;
+                        }
+                    }
                 }
-                if (ns == null)
+
+                if (string.IsNullOrEmpty(name) || ns == null)
                 {
-                    ns = dc?.Namespace ?? (string.IsNullOrEmpty(detailType.Namespace)
-                        ? "http://schemas.datacontract.org/2004/07/"
-                        : "http://schemas.datacontract.org/2004/07/" + detailType.Namespace);
-                }
-            }
-            else
-            {
-                System.Xml.Serialization.XmlRootAttribute bclRoot = detailType.GetCustomAttribute<System.Xml.Serialization.XmlRootAttribute>();
-                System.Text.Xml.Serialization.XmlRootAttribute stxRoot = detailType.GetCustomAttribute<System.Text.Xml.Serialization.XmlRootAttribute>();
-                if (string.IsNullOrEmpty(name))
-                {
-                    name = !string.IsNullOrEmpty(bclRoot?.ElementName)
-                        ? bclRoot.ElementName
-                        : (!string.IsNullOrEmpty(stxRoot?.Name) ? stxRoot.Name : detailType.Name);
-                }
-                if (ns == null)
-                {
-                    ns = bclRoot?.Namespace ?? stxRoot?.Namespace ?? string.Empty;
+                    XmlTypeInfo typeInfo = TryResolveTypeInfo(detailType, serializerContext, serializerOptions);
+                    if (typeInfo != null)
+                    {
+                        if (string.IsNullOrEmpty(name))
+                        {
+                            name = typeInfo.RootName.Name;
+                        }
+                        if (ns == null)
+                        {
+                            ns = typeInfo.RootName.Namespace;
+                        }
+                    }
                 }
             }
 
+            if (string.IsNullOrEmpty(name))
+            {
+                name = detailType.Name;
+            }
+            if (ns == null)
+            {
+                ns = useDataContract
+                    ? (string.IsNullOrEmpty(detailType.Namespace)
+                        ? "http://schemas.datacontract.org/2004/07/"
+                        : "http://schemas.datacontract.org/2004/07/" + detailType.Namespace)
+                    : string.Empty;
+            }
+
             return (name, ns ?? string.Empty);
+        }
+
+        private static XmlTypeInfo TryResolveTypeInfo(
+            Type detailType,
+            XmlSerializerContext serializerContext,
+            XmlSerializerOptions serializerOptions)
+        {
+            try
+            {
+                if (serializerOptions != null)
+                {
+                    return serializerOptions.TryGetTypeInfo(detailType, out XmlTypeInfo info) ? info : null;
+                }
+                if (serializerContext != null)
+                {
+                    return serializerContext.GetTypeInfo(detailType);
+                }
+                return StxXmlSerializer.DefaultPartOptions.TryGetTypeInfo(detailType, out XmlTypeInfo defaultInfo)
+                    ? defaultInfo
+                    : null;
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
         }
     }
 
