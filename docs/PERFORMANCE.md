@@ -1025,3 +1025,52 @@ was 4.5, 4.6 and 15.5 requests/s respectively. Source generation remained lower 
 138,346 B/request and higher at 43.5 requests/s. These are six trials at concurrency
 one with an in-process client. The same study includes .NET 10.0.8, POST,
 direct writer controls, per-process ranges and allocation traces.
+
+## Milestone P25 — Isolated per-width SIMD kernel qualification (`#802`–`#812`)
+
+After retiring unmeasured custom `Vector512` overrides over .NET 10+ `SearchValues<T>` (`#805`, `#806`) and converting all retained explicit SIMD kernels to self-contained per-width dispatch (`#807`, `#808`), isolated per-width microbenchmarks (`benchmarks/System.Text.Xml.Benchmarks/SimdKernelMicrobenchmarks.cs`, `#811`) were executed with BenchmarkDotNet `v0.15.8` on `.NET 10.0.8` (AMD Ryzen 9 5900X, Linux CachyOS, `x86-64-v3` AVX2, `IterationCount=6`, `WarmupCount=3`, `LaunchCount=1`).
+
+Reproduce locally across `Scalar` (`DOTNET_EnableHWIntrinsic=0`), `Vector128` (`DOTNET_EnableAVX2=0`, `DOTNET_EnableAVX512F=0`), and `HostDefault` (AVX2 on x64 AVX2, AVX-512 on AVX-512 hosts, AdvSimd on ARM64):
+
+```bash
+dotnet build benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj -c Release
+STX_SIMD_BENCH_LENGTHS=64,4096 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --simd-bdn
+```
+
+Verify functional and OS guard-page boundary safety (`SimdGuardPageTests`, lengths `0..136`) across all local ISA fallback modes via:
+
+```bash
+bash tools/stx-workflow/run-simd-matrix.sh
+```
+
+### Measured x64 per-width results (`.NET 10.0.8`, AMD Ryzen 9 5900X)
+
+| Kernel | Length | Scalar (`HWIntrinsic=0`) | `Vector128` (`AVX2=0`) | `AVX2` (`HostDefault`) | AVX2 vs Scalar | AVX2 vs V128 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `XmlBase64Whitespace.WhitespaceCount` | 64 B | `28.55 ns` | `2.28 ns` | **`1.43 ns`** | **20.0×** | **1.59×** |
+| `MemoryExtensions.CountAny(XmlWhitespaceBytes)` *(BCL control)* | 64 B | `37.02 ns` | `18.35 ns` | `17.12 ns` | 2.2× | 1.07× |
+| `XmlBase64Whitespace.RemoveSpacing` | 64 B | `41.04 ns` | `11.32 ns` | **`9.96 ns`** | **4.1×** | **1.14×** |
+| `XmlCharacterScan.CountCrLf` | 64 ch | `26.32 ns` | `8.24 ns` | **`4.25 ns`** | **6.2×** | **1.94×** |
+| `XmlByteScan.HasNoForbiddenXmlBytes` | 64 B | `20.34 ns` | `2.11 ns` | **`1.56 ns`** | **13.0×** | **1.35×** |
+| `XmlAsciiWrite.ValidateAndNarrowPlainText` | 64 ch | `40.54 ns` | `8.57 ns` | **`4.49 ns`** | **9.0×** | **1.91×** |
+| `XmlEscapeScan.AttributeExpansion(byte)` | 64 B | `42.11 ns` | `4.99 ns` | **`1.23 ns`** | **34.2×** | **4.05×** |
+| `XmlUtf8Transcoder.EncodeUniformPrefix` *(3-byte)* | 64 ch | *declined¹* | `22.07 ns` | **`12.81 ns`** | — | **1.72×** |
+| `XmlSingleByteDecoder.Decode` *(Win-1252)* | 64 B | `60.00 ns` | `7.25 ns` | **`4.65 ns`** | **12.9×** | **1.56×** |
+| `XmlPreflightSimd.CountCharsAndCanonicalTextBytes` | 64 B | `14.21 ns` | `4.68 ns` | **`2.31 ns`** | **6.1×** | **2.03×** |
+| `XmlBase64Whitespace.WhitespaceCount` | 4,096 B | `2,193.09 ns` | `151.74 ns` | **`81.55 ns`** | **26.9×** | **1.86×** |
+| `MemoryExtensions.CountAny(XmlWhitespaceBytes)` *(BCL control)* | 4,096 B | `2,610.66 ns` | `1,254.53 ns` | `1,215.53 ns` | 2.1× | 1.03× |
+| `XmlBase64Whitespace.RemoveSpacing` | 4,096 B | `2,905.57 ns` | **`543.59 ns`** | `637.04 ns`² | **4.6×** *(V128: 5.3×)* | 0.85×² |
+| `XmlCharacterScan.CountCrLf` | 4,096 ch | `1,722.51 ns` | `540.43 ns` | **`295.04 ns`** | **5.8×** | **1.83×** |
+| `XmlByteScan.HasNoForbiddenXmlBytes` | 4,096 B | `1,463.26 ns` | `128.71 ns` | **`61.31 ns`** | **23.9×** | **2.10×** |
+| `XmlAsciiWrite.ValidateAndNarrowPlainText` | 4,096 ch | `2,715.62 ns` | `530.16 ns` | **`294.05 ns`** | **9.2×** | **1.80×** |
+| `XmlEscapeScan.AttributeExpansion(byte)` | 4,096 B | `3,054.70 ns` | `296.75 ns` | **`58.13 ns`** | **52.5×** | **5.10×** |
+| `XmlUtf8Transcoder.EncodeUniformPrefix` *(3-byte)* | 4,096 ch | *declined¹* | `1,286.19 ns` | **`635.39 ns`** | — | **2.02×** |
+| `XmlSingleByteDecoder.Decode` *(Win-1252)* | 4,096 B | `1,819.65 ns` | `336.46 ns` | **`269.42 ns`** | **6.8×** | **1.25×** |
+| `XmlPreflightSimd.CountCharsAndCanonicalTextBytes` | 4,096 B | `879.81 ns` | `269.55 ns` | **`141.96 ns`** | **6.2×** | **1.90×** |
+
+1. `XmlUtf8Transcoder.EncodeUniformPrefix` intentionally returns `0` immediately (`0.23 ns`) when `!Vector128.IsHardwareAccelerated` so the caller delegates directly to `Utf8.FromUtf16`.
+2. Under dense (~6.7%) whitespace on 4 KiB inputs without `AVX512VBMI2`, `XmlBase64Whitespace.RemoveSpacing`'s AVX2 `Store32` path issues four lane extractions/unaligned stores per 32 B block (`637.04 ns`) vs `Vector128`'s two 8-byte stores (`543.59 ns`), while AVX2 wins on 64 B (`9.96 ns` vs `11.32 ns`) and whitespace-free blocks via single 32-byte stores.
+
+### Pending hardware qualification
+
+- **Physical AVX-512 (`Vector512` / `Avx512BW` / `Avx512Vbmi` / `Avx512Vbmi2`)** and **ARM64 (`AdvSimd.Arm64` / `Vector64`)** throughput measurements remain **unmeasured / pending physical hardware access** (the development host is x64 AVX2 without AVX-512). Retained `Vector512` and `Vector64` block logic is functionally covered by direct vector-width tests (`XmlCharacterScanTests`, `XmlByteScanTests`) and software fallback verification, and `SimdWidthConfig` automatically adds a `Vector256` (`DOTNET_EnableAVX512F=0`) vs `HostDefault` (AVX-512) comparison when run on an AVX-512 machine.

@@ -132,6 +132,113 @@ public sealed class XmlCharacterScanTests
         await Assert.ThrowsAsync<XmlProcessingException>(() => Read(xml.Length - 1));
     }
 
+    [Fact]
+    public async Task PipeReader_Utf16QuotaBoundarySweep_MatchesExactLengthAcross0To136BytesAndSegments()
+    {
+        // Sweep UTF-8 payload byte lengths 0..136 across Vector64/128/256/512 width boundaries
+        // (Count - 1, Count, Count + 1) using mixed 1/2/3/4-byte UTF-8 scalars, both single-segment
+        // and multi-segment (splitting across UTF-8 multibyte boundaries).
+        const string pattern = "aΩ漢\U0001F600"; // 1 + 2 + 3 + 4 = 10 UTF-8 bytes, 5 UTF-16 chars
+        for (int targetPayloadBytes = 0; targetPayloadBytes <= 136; targetPayloadBytes++)
+        {
+            var sb = new StringBuilder();
+            int byteCount = 0;
+            while (byteCount + 10 <= targetPayloadBytes)
+            {
+                sb.Append(pattern);
+                byteCount += 10;
+            }
+            if (targetPayloadBytes - byteCount >= 4)
+            {
+                sb.Append("\U0001F600");
+                byteCount += 4;
+            }
+            if (targetPayloadBytes - byteCount >= 3)
+            {
+                sb.Append('漢');
+                byteCount += 3;
+            }
+            if (targetPayloadBytes - byteCount >= 2)
+            {
+                sb.Append('Ω');
+                byteCount += 2;
+            }
+            while (byteCount < targetPayloadBytes)
+            {
+                sb.Append('z');
+                byteCount++;
+            }
+
+            string payload = sb.ToString();
+            Assert.Equal(targetPayloadBytes, Encoding.UTF8.GetByteCount(payload));
+            string xml = "<String>" + payload + "</String>";
+            byte[] bytes = Encoding.UTF8.GetBytes(xml);
+
+            // Single-segment check at exact limit and limit - 1.
+            await VerifyQuotaAsync(new ReadOnlySequence<byte>(bytes), payload, xml.Length);
+
+            // Multi-segment check at representative width boundaries, splitting across chunk edges.
+            if (targetPayloadBytes is 0 or 7 or 8 or 9 or 15 or 16 or 17 or 31 or 32 or 33 or 63 or 64 or 65 or 127 or 128 or 129 or 136)
+            {
+                int split = Math.Max(1, bytes.Length / 2);
+                ReadOnlySequence<byte> segmented = CreateMultiSegmentSequence(bytes, split, Math.Max(1, split / 2));
+                await VerifyQuotaAsync(segmented, payload, xml.Length);
+            }
+        }
+
+        static async Task VerifyQuotaAsync(ReadOnlySequence<byte> seq, string expectedPayload, int exactLimit)
+        {
+            var okReader = PipeReader.Create(seq);
+            try
+            {
+                string? result = await XmlSerializer.DeserializeAsync<string>(
+                    okReader, new XmlSerializerOptions { MaxCharactersInDocument = exactLimit });
+                Assert.Equal(expectedPayload, result);
+            }
+            finally
+            {
+                await okReader.CompleteAsync();
+            }
+
+            var failReader = PipeReader.Create(seq);
+            try
+            {
+                await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                    XmlSerializer.DeserializeAsync<string>(
+                        failReader, new XmlSerializerOptions { MaxCharactersInDocument = exactLimit - 1 }).AsTask());
+            }
+            finally
+            {
+                await failReader.CompleteAsync();
+            }
+        }
+
+        static ReadOnlySequence<byte> CreateMultiSegmentSequence(byte[] data, int splitA, int splitB)
+        {
+            if (data.Length <= 2)
+                return new ReadOnlySequence<byte>(data);
+
+            int p1 = Math.Clamp(splitB, 1, data.Length - 2);
+            int p2 = Math.Clamp(splitA, p1 + 1, data.Length - 1);
+            var first = new ChunkSegment(data.AsMemory(0, p1));
+            var second = first.Append(data.AsMemory(p1, p2 - p1));
+            var third = second.Append(data.AsMemory(p2));
+            return new ReadOnlySequence<byte>(first, 0, third, third.Memory.Length);
+        }
+    }
+
+    private sealed class ChunkSegment : ReadOnlySequenceSegment<byte>
+    {
+        public ChunkSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+        public ChunkSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            var next = new ChunkSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+            Next = next;
+            return next;
+        }
+    }
+
     [Theory]
     [InlineData(4)]
     [InlineData(8)]
