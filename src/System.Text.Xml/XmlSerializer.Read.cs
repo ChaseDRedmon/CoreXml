@@ -173,7 +173,7 @@ public static partial class XmlSerializer
         XmlReferenceResolver? refResolver = CreateReferenceResolver(options);
         if (participating)
         {
-            if (refResolver is not null && reader.GetAttribute(ReferenceRefLocalName, XmlReferenceHandler.ReferenceNamespace) is { } rootRef)
+            if (refResolver is not null && reader.GetAttribute(GetReferenceRefLocalName(options), GetReferenceNamespace(options)) is { } rootRef)
                 ThrowError(reader, $"Unresolved XML reference id '{rootRef}'.");
             RejectAlternativeDiscriminator(reader, options);
             var token = reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options));
@@ -341,13 +341,19 @@ public static partial class XmlSerializer
         XmlReferenceResolver? refResolver = null, bool allowAsyncEnumerable = false, CollectionShape? asyncReadShape = null)
     {
         var nil = reader.GetAttribute("nil", Xsi);
-        if (nil is not null && Scalar.ParseBoolean(nil))
+        bool isNil = nil is not null && Scalar.ParseBoolean(nil);
+        bool isDataContractNilRef = isNil &&
+            options.PreservesReferences &&
+            options.ReferenceHandler is { AllowNilWithRefAttribute: true } &&
+            reader.GetAttribute(GetReferenceRefLocalName(options), GetReferenceNamespace(options)) is not null &&
+            reader.GetAttribute(GetReferenceIdLocalName(options), GetReferenceNamespace(options)) is null;
+        if (isNil && !isDataContractNilRef)
         {
             if (!allowNil)
                 ThrowError(reader, "The element does not allow xsi:nil because IsNullable is false.");
             if (options.PreservesReferences &&
-                (reader.GetAttribute(ReferenceIdLocalName, XmlReferenceHandler.ReferenceNamespace) is not null ||
-                 reader.GetAttribute(ReferenceRefLocalName, XmlReferenceHandler.ReferenceNamespace) is not null))
+                (reader.GetAttribute(GetReferenceIdLocalName(options), GetReferenceNamespace(options)) is not null ||
+                 reader.GetAttribute(GetReferenceRefLocalName(options), GetReferenceNamespace(options)) is not null))
                 ThrowError(reader, "A nil element cannot carry reference id or ref attributes.");
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             {
@@ -366,8 +372,19 @@ public static partial class XmlSerializer
         if (converter is not null)
         {
             ThrowIfReaderFailed(reader);
-            if (TryReadReferenceAttributes(reader, options, out _, out _))
+            string? convRefId = null;
+            if (converter is IDataContractReferenceAwareConverter && refResolver is not null)
+            {
+                if (TryReadReferenceAttributes(reader, options, out convRefId, out string? convRefTarget))
+                {
+                    if (convRefTarget is not null)
+                        return ResolveAndValidateReferenceElement(reader, convRefTarget, type, options, rootInfo, refResolver, isCollectionOrDictionary: true);
+                }
+            }
+            else if (TryReadReferenceAttributes(reader, options, out _, out _))
+            {
                 ThrowError(reader, "Custom converter elements do not support reference id or ref attributes.");
+            }
             // The built-in snapshot reader owns cursor advancement. A subtree
             // wrapper cannot see inherited prefixes used only in QName values.
             if (converter is Nodes.XmlElementNodeConverter)
@@ -375,13 +392,25 @@ public static partial class XmlSerializer
 
             // Limit consumption so a converter cannot read sibling elements accidentally.
             object? result;
-            using (var subtree = reader.ReadSubtree())
+            var prevReadCtx = s_converterReadContext;
+            s_converterReadContext = new ConverterReadContext(refResolver, namespaceBudget);
+            try
             {
-                subtree.Read();
-                result = converter.ReadCore(subtree, options);
-                ThrowIfReaderFailed(reader);
-                if (!subtree.EOF) ThrowError(subtree, "Converter must consume exactly one complete element.");
+                using (var subtree = reader.ReadSubtree())
+                {
+                    subtree.Read();
+                    result = converter.ReadCore(subtree, options);
+                    ThrowIfReaderFailed(reader);
+                    if (!subtree.EOF) ThrowError(subtree, "Converter must consume exactly one complete element.");
+                }
+                namespaceBudget = s_converterReadContext.NamespaceBudget;
             }
+            finally
+            {
+                s_converterReadContext = prevReadCtx;
+            }
+            if (convRefId is not null && result is not null && refResolver is not null)
+                AddReferenceChecked(reader, refResolver, convRefId, result);
             // Successful callbacks and subtree cleanup cannot hide a reader failure.
             ThrowIfReaderFailed(reader);
             reader.Read();
@@ -430,6 +459,13 @@ public static partial class XmlSerializer
                     ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root sequences or deserialize into a collection.");
                 if (shape.Create is null)
                     shape = ResolveReflectionAsyncEnumerableReadShape(shape.ItemType);
+            }
+            if (!shape.IsDictionary && collectionItemName is null && collectionItemRules is null &&
+                options.TypeInfoResolver is IDataContractMetadataProvider dcProvider &&
+                dcProvider.TryGetCollectionItemInfo(type, shape.ItemType!, out string dcItemName, out string dcItemNs))
+            {
+                collectionItemName = dcItemName;
+                collectionItemNamespace = dcItemNs;
             }
             return ReadCollection(reader, ref namespaceBudget, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace, defaultElementNamespace: defaultElementNamespace, collectionItemRules: collectionItemRules, collectionNestingLevel: collectionNestingLevel, refResolver: refResolver, refId: refId, allowAsyncEnumerable: allowAsyncEnumerable);
         }
@@ -570,8 +606,8 @@ public static partial class XmlSerializer
                     continue;
                 }
                 if (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal)) continue;
-                if (options.PreservesReferences && string.Equals(reader.NamespaceURI, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal) &&
-                    string.Equals(reader.LocalName, ReferenceIdLocalName, StringComparison.Ordinal)) continue;
+                if (options.PreservesReferences && string.Equals(reader.NamespaceURI, GetReferenceNamespace(options), StringComparison.Ordinal) &&
+                    string.Equals(reader.LocalName, GetReferenceIdLocalName(options), StringComparison.Ordinal)) continue;
                 if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, GetDiscriminatorLocalName(options), StringComparison.Ordinal)) continue;
                 if (ignoredAttributeName is not null && string.Equals(reader.LocalName, ignoredAttributeName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, ignoredAttributeNs ?? string.Empty, StringComparison.Ordinal)) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
@@ -1319,9 +1355,9 @@ public static partial class XmlSerializer
                 if (!allowNil) ThrowError(reader, "The xsi:nil attribute is not supported on this element.");
                 continue;
             }
-            if (options.PreservesReferences && string.Equals(reader.NamespaceURI, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+            if (options.PreservesReferences && string.Equals(reader.NamespaceURI, GetReferenceNamespace(options), StringComparison.Ordinal))
             {
-                if (allowRefId && string.Equals(reader.LocalName, ReferenceIdLocalName, StringComparison.Ordinal))
+                if (allowRefId && string.Equals(reader.LocalName, GetReferenceIdLocalName(options), StringComparison.Ordinal))
                     continue;
                 ThrowError(reader, "Reference id and ref attributes are not supported on this element.");
             }
@@ -1343,6 +1379,25 @@ public static partial class XmlSerializer
     {
         bool hasLineInfo = reader.HasLineInfo();
         return new XmlProcessingException(message, innerException, hasLineInfo ? reader.LineNumber : 0, hasLineInfo ? reader.LinePosition : 0);
+    }
+
+    [ThreadStatic]
+    private static ConverterReadContext s_converterReadContext;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private struct ConverterReadContext(XmlReferenceResolver? refResolver, long? namespaceBudget)
+    {
+        public readonly XmlReferenceResolver? RefResolver = refResolver;
+        public long? NamespaceBudget = namespaceBudget;
+    }
+
+    internal static object? ReadNestedElement(CoreXmlReader reader, Type type, XmlSerializerOptions options)
+    {
+        long? budget = s_converterReadContext.NamespaceBudget ?? options.MaxCharactersInDocument;
+        XmlReferenceResolver? refResolver = s_converterReadContext.RefResolver;
+        object? result = ReadElement(reader, ref budget, type, options, rootInfo: null, refResolver: refResolver);
+        s_converterReadContext.NamespaceBudget = budget;
+        return result;
     }
 
     [DoesNotReturn]

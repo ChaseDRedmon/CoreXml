@@ -2058,3 +2058,48 @@ static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml
 static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
 static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> System.Text.Xml.Nodes.XmlElementNode!
 static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
+
+const System.Text.Xml.Serialization.XmlReferenceHandler.DataContractReferenceNamespace = "http://schemas.microsoft.com/2003/10/Serialization/" -> string!
+static System.Text.Xml.Serialization.XmlReferenceHandler.PreserveDataContract.get -> System.Text.Xml.Serialization.XmlReferenceHandler!
+static System.Text.Xml.Serialization.XmlReferenceHandler.PreserveDataContractIsReference.get -> System.Text.Xml.Serialization.XmlReferenceHandler!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.IsReference.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithIsReference(bool isReference) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithIsReference(bool isReference) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.UseDataContractAttributes.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.UseDataContractAttributes.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PreserveObjectReferences.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PreserveObjectReferences.set -> void
+System.Text.Xml.Serialization.XmlDataContractOptions
+System.Text.Xml.Serialization.XmlDataContractOptions.XmlDataContractOptions() -> void
+System.Text.Xml.Serialization.XmlDataContractOptions.IgnoreExtensionDataObject.get -> bool
+System.Text.Xml.Serialization.XmlDataContractOptions.IgnoreExtensionDataObject.set -> void
+System.Text.Xml.Serialization.XmlDataContractOptions.KnownTypes.get -> System.Collections.Generic.IList<System.Type!>!
+System.Text.Xml.Serialization.XmlDataContractOptions.PreserveObjectReferences.get -> bool
+System.Text.Xml.Serialization.XmlDataContractOptions.PreserveObjectReferences.set -> void
+System.Text.Xml.Serialization.DataContractXmlTypeInfoResolver
+System.Text.Xml.Serialization.DataContractXmlTypeInfoResolver.DataContractXmlTypeInfoResolver(System.Text.Xml.Serialization.XmlDataContractOptions? options = null) -> void
+System.Text.Xml.Serialization.DataContractXmlTypeInfoResolver.GetTypeInfo(System.Type! type) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo?
+static System.Text.Xml.Serialization.DataContractXmlTypeInfoResolver.CreateOptions(System.Text.Xml.Serialization.XmlDataContractOptions? options = null) -> System.Text.Xml.XmlSerializerOptions!
+static System.Text.Xml.Serialization.DataContractXmlTypeInfoResolver.Instance.get -> System.Text.Xml.Serialization.DataContractXmlTypeInfoResolver!
+System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter
+System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter.DataContractDateTimeOffsetConverter() -> void
+override System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> System.DateTimeOffset
+override System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter.Write(System.Text.Xml.CoreXmlWriter! writer, System.DateTimeOffset value, System.Text.Xml.XmlSerializerOptions! options) -> void
+static System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter.Instance.get -> System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter!
+System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter
+System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter.DataContractNullableDateTimeOffsetConverter() -> void
+override System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> System.DateTimeOffset?
+override System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter.Write(System.Text.Xml.CoreXmlWriter! writer, System.DateTimeOffset? value, System.Text.Xml.XmlSerializerOptions! options) -> void
+static System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter.Instance.get -> System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter!
+System.Text.Xml.Serialization.DataContractEnumConverter<TEnum>
+System.Text.Xml.Serialization.DataContractEnumConverter<TEnum>.DataContractEnumConverter(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<TEnum, string!>>! members, bool isFlags) -> void
+override System.Text.Xml.Serialization.DataContractEnumConverter<TEnum>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> TEnum
+override System.Text.Xml.Serialization.DataContractEnumConverter<TEnum>.Write(System.Text.Xml.CoreXmlWriter! writer, TEnum value, System.Text.Xml.XmlSerializerOptions! options) -> void
+System.Text.Xml.Serialization.DataContractNullableEnumConverter<TEnum>
+System.Text.Xml.Serialization.DataContractNullableEnumConverter<TEnum>.DataContractNullableEnumConverter(System.Text.Xml.Serialization.DataContractEnumConverter<TEnum>! inner) -> void
+override System.Text.Xml.Serialization.DataContractNullableEnumConverter<TEnum>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> TEnum?
+override System.Text.Xml.Serialization.DataContractNullableEnumConverter<TEnum>.Write(System.Text.Xml.CoreXmlWriter! writer, TEnum? value, System.Text.Xml.XmlSerializerOptions! options) -> void
+System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>
+System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.DataContractDictionaryConverter(string! entryName, string! keyName, string! valueName, string! namespaceUri, System.Func<TDict!>! factory, System.Action<TDict!, TKey, TValue>! add) -> void
+override System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> TDict!
+override System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.Write(System.Text.Xml.CoreXmlWriter! writer, TDict! value, System.Text.Xml.XmlSerializerOptions! options) -> void

@@ -1,0 +1,1211 @@
+using System.Globalization;
+using System.Text;
+using System.Xml;
+using Microsoft.CodeAnalysis;
+
+namespace System.Text.Xml.SourceGeneration;
+
+public sealed partial class XmlSerializerGenerator
+{
+    private const string DcAttrName = "System.Runtime.Serialization.DataContractAttribute";
+    private const string DmAttrName = "System.Runtime.Serialization.DataMemberAttribute";
+    private const string IgnoreDmAttrName = "System.Runtime.Serialization.IgnoreDataMemberAttribute";
+    private const string KnownTypeAttrName = "System.Runtime.Serialization.KnownTypeAttribute";
+    private const string CollectionDcAttrName = "System.Runtime.Serialization.CollectionDataContractAttribute";
+    private const string EnumMemberAttrName = "System.Runtime.Serialization.EnumMemberAttribute";
+    private const string ContractNsAttrName = "System.Runtime.Serialization.ContractNamespaceAttribute";
+    private const string ExtensibleDataIfaceName = "System.Runtime.Serialization.IExtensibleDataObject";
+    private const string OnSerializingDcAttrName = "System.Runtime.Serialization.OnSerializingAttribute";
+    private const string OnSerializedDcAttrName = "System.Runtime.Serialization.OnSerializedAttribute";
+    private const string OnDeserializingDcAttrName = "System.Runtime.Serialization.OnDeserializingAttribute";
+    private const string OnDeserializedDcAttrName = "System.Runtime.Serialization.OnDeserializedAttribute";
+
+    private const string DcSerializationNs = "http://schemas.microsoft.com/2003/10/Serialization/";
+    private const string DcArraysNs = "http://schemas.microsoft.com/2003/10/Serialization/Arrays";
+    private const string DcSystemNs = "http://schemas.datacontract.org/2004/07/System";
+    private const string DcDefaultNsPrefix = "http://schemas.datacontract.org/2004/07/";
+
+    private static bool ContextUsesDataContractAttributes(AttributeData[] settings) =>
+        settings.Any(s => s.NamedArguments.Any(a =>
+            string.Equals(a.Key, "UseDataContractAttributes", StringComparison.Ordinal) && a.Value.Value is true));
+
+    private static bool ContextPreservesDataContractReferences(AttributeData[] settings) =>
+        settings.Any(s => s.NamedArguments.Any(a =>
+            string.Equals(a.Key, "PreserveObjectReferences", StringComparison.Ordinal) && a.Value.Value is true));
+
+    private sealed class DcMemberPlan
+    {
+        public required ISymbol Symbol { get; init; }
+        public required INamedTypeSymbol DeclaringType { get; init; }
+        public required ITypeSymbol MemberType { get; init; }
+        public required string WireName { get; init; }
+        public required string NamespaceUri { get; init; }
+        public required int DcOrder { get; init; }
+        public required bool EmitDefaultValue { get; init; }
+        public required bool IsRequired { get; init; }
+        public required bool IsField { get; init; }
+        public required bool HasSetter { get; init; }
+        public required bool GetterIsPublic { get; init; }
+        public required bool SetterIsPublic { get; init; }
+        public string? CollectionItemName { get; init; }
+        public string? CollectionItemNamespace { get; init; }
+    }
+
+    private sealed class DcCallbackPlan
+    {
+        public required IMethodSymbol Method { get; init; }
+        public required INamedTypeSymbol DeclaringType { get; init; }
+        public required bool IsPublic { get; init; }
+    }
+
+    private sealed class DcModelPlan
+    {
+        public required INamedTypeSymbol Type { get; init; }
+        public required string WireName { get; init; }
+        public required string NamespaceUri { get; init; }
+        public required bool IsReference { get; init; }
+        public required bool ImplementsExtensibleData { get; init; }
+        public required List<DcMemberPlan> Members { get; init; }
+        public required List<INamedTypeSymbol> DerivedTypes { get; init; }
+        public required List<DcCallbackPlan> OnSerializing { get; init; }
+        public required List<DcCallbackPlan> OnSerialized { get; init; }
+        public required List<DcCallbackPlan> OnDeserializing { get; init; }
+        public required List<DcCallbackPlan> OnDeserialized { get; init; }
+    }
+
+    private static ContextResult TransformDataContractContext(
+        Compilation compilation,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol contextType,
+        List<INamedTypeSymbol> roots,
+        AttributeData[] registrations,
+        AttributeData[] settings,
+        string defaults,
+        DiagnosticBag diagnostics)
+    {
+        bool preserveAllRefs = ContextPreservesDataContractReferences(settings);
+
+        var models = new List<INamedTypeSymbol>();
+        var modelSet = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var enums = new List<INamedTypeSymbol>();
+        var enumSet = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var dictionaries = new List<(INamedTypeSymbol DictType, ITypeSymbol KeyType, ITypeSymbol ValueType)>();
+        var dictSet = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var collections = new Dictionary<INamedTypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
+
+        void VisitType(ITypeSymbol type, SortedSet<string>? ownerCollections)
+        {
+            ITypeSymbol actual = UnwrapDcNullable(type);
+            if (actual is IArrayTypeSymbol arr)
+            {
+                if (arr.ElementType.SpecialType == SpecialType.System_Byte)
+                    return;
+                if (ownerCollections is not null && arr.Rank == 1)
+                {
+                    string elemFqn = arr.ElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    ownerCollections.Add($"global::System.Collections.Generic.List<{elemFqn}>");
+                }
+                VisitType(arr.ElementType, ownerCollections);
+                return;
+            }
+            if (actual is not INamedTypeSymbol named)
+                return;
+            if (named.TypeKind == TypeKind.Enum)
+            {
+                if (enumSet.Add(named))
+                    enums.Add(named);
+                return;
+            }
+            if (TryGetDcPrimitiveWireName(named, out _, out _))
+                return;
+            if (TryGetDcDictionaryTypes(named, out ITypeSymbol? kType, out ITypeSymbol? vType))
+            {
+                if (dictSet.Add(named))
+                    dictionaries.Add((named, kType!, vType!));
+                VisitType(kType!, ownerCollections);
+                VisitType(vType!, ownerCollections);
+                return;
+            }
+            if (TryGetDcCollectionItemType(named, out ITypeSymbol? itemType))
+            {
+                if (ownerCollections is not null)
+                {
+                    if (!named.IsAbstract && named.TypeKind == TypeKind.Class)
+                    {
+                        ownerCollections.Add(named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                    }
+                    else
+                    {
+                        string elemFqn = itemType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        ownerCollections.Add($"global::System.Collections.Generic.List<{elemFqn}>");
+                    }
+                }
+                VisitType(itemType!, ownerCollections);
+                return;
+            }
+            if (named.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface)
+                AddDcModel(named);
+        }
+
+        void AddDcModel(INamedTypeSymbol model)
+        {
+            if (!modelSet.Add(model))
+                return;
+            models.Add(model);
+            var colSet = new SortedSet<string>(StringComparer.Ordinal);
+            collections[model] = colSet;
+
+            foreach (INamedTypeSymbol derived in DiscoverDcKnownTypes(model))
+                AddDcModel(derived);
+
+            foreach (DcMemberPlan member in DiscoverDcMembers(model))
+                VisitType(member.MemberType, colSet);
+        }
+
+        foreach (INamedTypeSymbol root in roots)
+            VisitType(root, ownerCollections: null);
+
+        var plans = new List<DcModelPlan>(models.Count);
+        var planByType = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
+        for (int i = 0; i < models.Count; i++)
+        {
+            INamedTypeSymbol model = models[i];
+            if (ContainsGenericParameters(model))
+            {
+                diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                    "open generic DataContract types are not supported in source generation", model);
+                return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+            }
+            planByType[model] = i;
+            var plan = new DcModelPlan
+            {
+                Type = model,
+                WireName = GetDcWireName(model),
+                NamespaceUri = GetDcNamespace(model),
+                IsReference = ResolveDcIsReference(model),
+                ImplementsExtensibleData = ImplementsInterface(model, ExtensibleDataIfaceName),
+                Members = DiscoverDcMembers(model),
+                DerivedTypes = DiscoverDcKnownTypes(model),
+                OnSerializing = DiscoverDcCallbacks(model, OnSerializingDcAttrName),
+                OnSerialized = DiscoverDcCallbacks(model, OnSerializedDcAttrName),
+                OnDeserializing = DiscoverDcCallbacks(model, OnDeserializingDcAttrName),
+                OnDeserialized = DiscoverDcCallbacks(model, OnDeserializedDcAttrName)
+            };
+            if (HasUnsupportedClosedGenericUnsafeAccessor(plan))
+            {
+                diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                    "closed generic DataContract types with non-public members or callbacks are not supported in source generation", model);
+                return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+            }
+            plans.Add(plan);
+        }
+
+        string[] propNames = ComputeDcPropertyNames(contextType, models, registrations);
+        string source = EmitDataContractContext(contextType, plans, planByType, propNames, collections, enums, dictionaries, defaults, preserveAllRefs);
+        return new ContextResult(SafeHint(contextType), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+    }
+
+    private static string[] ComputeDcPropertyNames(INamedTypeSymbol contextType, List<INamedTypeSymbol> models, AttributeData[] registrations)
+    {
+        var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
+        foreach (AttributeData reg in registrations)
+        {
+            if (reg.ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol m)
+            {
+                string name = reg.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "TypeInfoPropertyName", StringComparison.Ordinal)).Value.Value as string ?? m.Name;
+                explicitNames[m] = name;
+            }
+        }
+        var used = new HashSet<string>(StringComparer.Ordinal) { contextType.Name, "Default", "Options" };
+        var result = new string[models.Count];
+        for (int i = 0; i < models.Count; i++)
+        {
+            string candidate = explicitNames.TryGetValue(models[i], out string? exp) ? exp : models[i].Name;
+            string unique = candidate;
+            int suffix = 2;
+            while (!used.Add(unique))
+                unique = string.Create(CultureInfo.InvariantCulture, $"{candidate}{suffix++}");
+            result[i] = unique;
+        }
+        return result;
+    }
+
+    private static string EmitDataContractContext(
+        INamedTypeSymbol contextType,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        string[] propNames,
+        Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
+        List<INamedTypeSymbol> enums,
+        List<(INamedTypeSymbol DictType, ITypeSymbol KeyType, ITypeSymbol ValueType)> dictionaries,
+        string defaults,
+        bool preserveAllRefs)
+    {
+        var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
+        string? ns = contextType.ContainingNamespace.IsGlobalNamespace ? null : contextType.ContainingNamespace.ToDisplayString();
+        if (ns is not null) b.Append("namespace ").Append(ns).AppendLine(" {");
+        b.Append("partial class ").Append(Escape(contextType.Name)).AppendLine(" {");
+
+        if (GeneratesOptionsConstructor(contextType))
+        {
+            if (contextType.InstanceConstructors.Single(c => c.Parameters.Length == 0).IsImplicitlyDeclared)
+                b.Append("public ").Append(Escape(contextType.Name)).AppendLine("() { }");
+            b.Append("public ").Append(Escape(contextType.Name)).AppendLine("(global::System.Text.Xml.XmlSerializerOptions? options) : base(options) { }");
+        }
+
+        // CreateGeneratedOptions()
+        b.AppendLine("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() {");
+        b.Append("var __opts = new global::System.Text.Xml.XmlSerializerOptions { ");
+        if (defaults.Length != 0)
+            b.Append(defaults).Append(", ");
+        b.Append("UseXsiTypeDiscriminator = true, ");
+        if (!defaults.Contains("DefaultIgnoreCondition", StringComparison.Ordinal))
+            b.Append("DefaultIgnoreCondition = global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never, ");
+        b.Append("ReferenceHandler = global::System.Text.Xml.Serialization.XmlReferenceHandler.")
+            .Append(preserveAllRefs ? "PreserveDataContract" : "PreserveDataContractIsReference")
+            .AppendLine(" };");
+        b.AppendLine("__opts.Converters.Add(global::System.Text.Xml.Serialization.DataContractDateTimeOffsetConverter.Instance);");
+        b.AppendLine("__opts.Converters.Add(global::System.Text.Xml.Serialization.DataContractNullableDateTimeOffsetConverter.Instance);");
+        for (int e = 0; e < enums.Count; e++)
+        {
+            INamedTypeSymbol enumSym = enums[e];
+            string enumFqn = enumSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            bool isDcEnum = HasAttribute(enumSym, DcAttrName);
+            bool isFlags = HasAttribute(enumSym, "System.FlagsAttribute");
+            b.Append("var __dcEnum").Append(e).Append(" = new global::System.Text.Xml.Serialization.DataContractEnumConverter<").Append(enumFqn).Append(">(new global::System.Collections.Generic.KeyValuePair<").Append(enumFqn).Append(", string>[] { ");
+            bool firstField = true;
+            foreach (IFieldSymbol f in enumSym.GetMembers().OfType<IFieldSymbol>())
+            {
+                if (!f.HasConstantValue) continue;
+                AttributeData? emAttr = FindAttribute(f, EnumMemberAttrName);
+                if (isDcEnum && emAttr is null) continue;
+                string wireName = GetNamedString(emAttr, "Value") ?? f.Name;
+                if (!firstField) b.Append(", ");
+                firstField = false;
+                b.Append("new(").Append(enumFqn).Append('.').Append(Escape(f.Name)).Append(", ").Append(Literal(wireName)).Append(')');
+            }
+            b.Append(" }, ").Append(isFlags ? "true" : "false").AppendLine(");");
+            b.Append("__opts.Converters.Add(__dcEnum").Append(e).AppendLine(");");
+            b.Append("__opts.Converters.Add(new global::System.Text.Xml.Serialization.DataContractNullableEnumConverter<").Append(enumFqn).Append(">(__dcEnum").Append(e).AppendLine("));");
+        }
+        for (int d = 0; d < dictionaries.Count; d++)
+        {
+            (INamedTypeSymbol dictSym, ITypeSymbol keySym, ITypeSymbol valSym) = dictionaries[d];
+            string dictFqn = dictSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string keyFqn = keySym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string valFqn = valSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string concreteFqn = dictSym.TypeKind == TypeKind.Interface || dictSym.IsAbstract
+                ? $"global::System.Collections.Generic.Dictionary<{keyFqn}, {valFqn}>"
+                : dictFqn;
+            (string entryName, string keyName, string valName, string dictNs) = GetDcDictionaryWireInfo(dictSym, keySym, valSym);
+            b.Append("__opts.Converters.Add(new global::System.Text.Xml.Serialization.DataContractDictionaryConverter<")
+                .Append(dictFqn).Append(", ").Append(keyFqn).Append(", ").Append(valFqn).Append(">(")
+                .Append(Literal(entryName)).Append(", ").Append(Literal(keyName)).Append(", ").Append(Literal(valName)).Append(", ").Append(Literal(dictNs))
+                .Append(", static () => new ").Append(concreteFqn).Append("(), static (__d, __k, __v) => ((global::System.Collections.Generic.IDictionary<")
+                .Append(keyFqn).Append(", ").Append(valFqn).AppendLine(">)__d)[__k] = __v));");
+        }
+        b.AppendLine("return __opts;");
+        b.AppendLine("}");
+
+        string fullContext = contextType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        b.Append("private static global::System.Lazy<").Append(fullContext).AppendLine(">? __xmlInfoDefault;");
+        b.Append("public static ").Append(fullContext).Append(" Default => global::System.Threading.LazyInitializer.EnsureInitialized(ref __xmlInfoDefault, static () => new global::System.Lazy<")
+            .Append(fullContext).Append(">(static () => new ").Append(fullContext).AppendLine("())).Value;");
+
+        for (int i = 0; i < plans.Count; i++)
+        {
+            DcModelPlan plan = plans[i];
+            string modelFqn = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string infoType = $"global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<{modelFqn}>";
+
+            // Emit UnsafeAccessors for non-public members / ctors / callbacks
+            EmitDcUnsafeAccessors(b, i, plan);
+
+            if (collections[plan.Type].Count > 0)
+            {
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
+                foreach (string colFqn in collections[plan.Type])
+                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(colFqn).AppendLine("))]");
+            }
+
+            b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append("Base = new(__xmlInfo").Append(i).AppendLine("CreateBase);");
+            b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append(" = new(__xmlInfo").Append(i).AppendLine("Create);");
+            b.Append("private static ").Append(infoType).Append(" __xmlInfo").Append(i).AppendLine("CreateBase() {");
+
+            string factoryExpr = BuildDcFactoryExpr(i, plan);
+            string onSerializingExpr = BuildDcCallbackExpr(i, "Ser", plan.OnSerializing);
+            string onSerializedExpr = BuildDcCallbackExpr(i, "Serd", plan.OnSerialized);
+            string onDeserializingExpr = BuildDcCallbackExpr(i, "Deser", plan.OnDeserializing);
+            string onDeserializedExpr = BuildDcCallbackExpr(i, "Deserd", plan.OnDeserialized);
+
+            b.Append("global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] __props = [");
+            for (int m = 0; m < plan.Members.Count; m++)
+            {
+                if (m > 0) b.Append(", ");
+                EmitDcPropertyInfoExpr(b, i, m, plan.Members[m]);
+            }
+            b.AppendLine("];");
+
+            b.Append("var __info = new ").Append(infoType).Append('(')
+                .Append(Literal(plan.WireName)).Append(", ")
+                .Append(factoryExpr).Append(", __props, ")
+                .Append(Literal(plan.NamespaceUri)).Append(", ")
+                .Append(onSerializingExpr).Append(", ")
+                .Append(onSerializedExpr).Append(", ")
+                .Append(onDeserializingExpr).Append(", ")
+                .Append(onDeserializedExpr).AppendLine(");");
+
+            if (plan.IsReference)
+                b.AppendLine("__info = __info.WithIsReference(true);");
+
+            if (plan.ImplementsExtensibleData)
+            {
+                b.AppendLine("__info = __info.WithExtensionData(typeof(global::System.Runtime.Serialization.ExtensionDataObject), static __o => ((global::System.Runtime.Serialization.IExtensibleDataObject)__o).ExtensionData, static (__o, __v) => ((global::System.Runtime.Serialization.IExtensibleDataObject)__o).ExtensionData = (global::System.Runtime.Serialization.ExtensionDataObject?)__v);");
+            }
+
+            b.AppendLine("return __info;");
+            b.AppendLine("}");
+
+            b.Append("private static ").Append(infoType).Append(" __xmlInfo").Append(i).AppendLine("Create() {");
+            b.Append("var __info = __xmlInfo").Append(i).AppendLine("Base.Value;");
+
+            var concreteDerived = new List<(string Disc, int Idx)>();
+            var seenDisc = new HashSet<string>(StringComparer.Ordinal);
+            foreach (INamedTypeSymbol derived in plan.DerivedTypes)
+            {
+                if (derived.IsAbstract || derived.TypeKind == TypeKind.Interface)
+                    continue;
+                if (!planByType.TryGetValue(derived, out int derivedIdx))
+                    continue;
+                string disc = plans[derivedIdx].WireName;
+                if (seenDisc.Add(disc))
+                    concreteDerived.Add((disc, derivedIdx));
+            }
+            if (concreteDerived.Count > 0)
+            {
+                b.Append("__info = __info.WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo>[] { ");
+                for (int d = 0; d < concreteDerived.Count; d++)
+                {
+                    if (d > 0) b.Append(", ");
+                    b.Append("new(").Append(Literal(concreteDerived[d].Disc)).Append(", __xmlInfo").Append(concreteDerived[d].Idx).Append("Base.Value)");
+                }
+                b.AppendLine(" });");
+            }
+
+            b.AppendLine("return __info;");
+            b.AppendLine("}");
+            b.Append("public ").Append(infoType).Append(' ').Append(Escape(propNames[i])).Append(" => __xmlInfo").Append(i).AppendLine(".Value;");
+
+            if (collections[plan.Type].Count > 0)
+            {
+                b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
+                foreach (string colFqn in collections[plan.Type])
+                    b.Append("new ").Append(colFqn).AppendLine("();");
+                b.AppendLine("}");
+            }
+        }
+
+        b.AppendLine("public override global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type) {");
+        b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(type);");
+        for (int i = 0; i < plans.Count; i++)
+        {
+            string modelFqn = plans[i].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            b.Append("if (type == typeof(").Append(modelFqn).Append(")) return __xmlInfo").Append(i).AppendLine(".Value;");
+        }
+        b.AppendLine("return null;");
+        b.AppendLine("}");
+
+        b.AppendLine("}");
+        if (ns is not null) b.AppendLine("}");
+        return b.ToString();
+    }
+
+    private static bool HasUnsupportedClosedGenericUnsafeAccessor(DcModelPlan plan)
+    {
+        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class && plan.Type.IsGenericType)
+        {
+            IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+            if (paramless is not null && paramless.DeclaredAccessibility != Accessibility.Public)
+                return true;
+        }
+        foreach (DcMemberPlan member in plan.Members)
+        {
+            if (member.DeclaringType.IsGenericType && (!member.GetterIsPublic || (member.HasSetter && !member.SetterIsPublic)))
+                return true;
+        }
+        foreach (DcCallbackPlan cb in plan.OnSerializing.Concat(plan.OnSerialized).Concat(plan.OnDeserializing).Concat(plan.OnDeserialized))
+        {
+            if (cb.DeclaringType.IsGenericType && !cb.IsPublic)
+                return true;
+        }
+        return false;
+    }
+
+    private static void EmitDcUnsafeAccessors(StringBuilder b, int modelIdx, DcModelPlan plan)
+    {
+        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class)
+        {
+            IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+            if (paramless is not null && paramless.DeclaredAccessibility != Accessibility.Public)
+            {
+                string modelFqn = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Constructor)] private static extern ")
+                    .Append(modelFqn).Append(" __xmlDcCtor_").Append(modelIdx).AppendLine("();");
+            }
+        }
+
+        for (int m = 0; m < plan.Members.Count; m++)
+        {
+            DcMemberPlan member = plan.Members[m];
+            bool isStruct = member.DeclaringType.TypeKind == TypeKind.Struct;
+            if (member.DeclaringType.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+                continue;
+            string declFqn = member.DeclaringType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string targetParam = isStruct ? $"ref {declFqn} target" : $"{declFqn} target";
+            string typeFqn = member.MemberType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (member.IsField)
+            {
+                if (!member.GetterIsPublic || (member.HasSetter && !member.SetterIsPublic))
+                {
+                    b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = ")
+                        .Append(Literal(member.Symbol.Name)).Append(")] private static extern ref ").Append(typeFqn)
+                        .Append(" __xmlDcField_").Append(modelIdx).Append('_').Append(m).Append('(').Append(targetParam).AppendLine(");");
+                }
+            }
+            else if (member.Symbol is IPropertySymbol prop)
+            {
+                if (!member.GetterIsPublic && prop.GetMethod is not null)
+                {
+                    b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = ")
+                        .Append(Literal(prop.GetMethod.Name)).Append(")] private static extern ").Append(typeFqn)
+                        .Append(" __xmlDcGet_").Append(modelIdx).Append('_').Append(m).Append('(').Append(targetParam).AppendLine(");");
+                }
+                if (member.HasSetter && !member.SetterIsPublic && prop.SetMethod is not null)
+                {
+                    b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = ")
+                        .Append(Literal(prop.SetMethod.Name)).Append(")] private static extern void __xmlDcSet_")
+                        .Append(modelIdx).Append('_').Append(m).Append('(').Append(targetParam).Append(", ").Append(typeFqn).AppendLine(" value);");
+                }
+            }
+        }
+
+        EmitDcCallbackAccessors(b, modelIdx, "Ser", plan.OnSerializing);
+        EmitDcCallbackAccessors(b, modelIdx, "Serd", plan.OnSerialized);
+        EmitDcCallbackAccessors(b, modelIdx, "Deser", plan.OnDeserializing);
+        EmitDcCallbackAccessors(b, modelIdx, "Deserd", plan.OnDeserialized);
+    }
+
+    private static void EmitDcCallbackAccessors(StringBuilder b, int modelIdx, string tag, List<DcCallbackPlan> callbacks)
+    {
+        for (int c = 0; c < callbacks.Count; c++)
+        {
+            if (callbacks[c].IsPublic || callbacks[c].DeclaringType.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+                continue;
+            string declFqn = callbacks[c].DeclaringType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string targetParam = callbacks[c].DeclaringType.TypeKind == TypeKind.Struct ? $"ref {declFqn} target" : $"{declFqn} target";
+            b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = ")
+                .Append(Literal(callbacks[c].Method.Name)).Append(")] private static extern void __xmlDcCb_").Append(tag).Append('_')
+                .Append(modelIdx).Append('_').Append(c).Append('(').Append(targetParam)
+                .AppendLine(", global::System.Runtime.Serialization.StreamingContext context);");
+        }
+    }
+
+    private static string BuildDcFactoryExpr(int modelIdx, DcModelPlan plan)
+    {
+        if (plan.Type.IsAbstract || plan.Type.TypeKind == TypeKind.Interface)
+            return "null";
+        string modelFqn = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        if (plan.Type.TypeKind == TypeKind.Struct)
+            return $"static () => default({modelFqn})";
+        IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+        if (paramless is { DeclaredAccessibility: Accessibility.Public })
+            return $"static () => new {modelFqn}()";
+        if (paramless is not null)
+            return string.Create(CultureInfo.InvariantCulture, $"static () => __xmlDcCtor_{modelIdx}()");
+        return $"static () => ({modelFqn})global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof({modelFqn}))";
+    }
+
+    private static string BuildDcCallbackExpr(int modelIdx, string tag, List<DcCallbackPlan> callbacks)
+    {
+        if (callbacks.Count == 0)
+            return "null";
+        var sb = new StringBuilder("static __o => { var __ctx = default(global::System.Runtime.Serialization.StreamingContext); ");
+        for (int c = 0; c < callbacks.Count; c++)
+        {
+            string declFqn = callbacks[c].DeclaringType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            bool isStruct = callbacks[c].DeclaringType.TypeKind == TypeKind.Struct;
+            if (callbacks[c].IsPublic)
+            {
+                if (isStruct)
+                    sb.Append("global::System.Runtime.CompilerServices.Unsafe.Unbox<").Append(declFqn).Append(">(__o).").Append(Escape(callbacks[c].Method.Name)).Append("(__ctx); ");
+                else
+                    sb.Append("((").Append(declFqn).Append(")__o).").Append(Escape(callbacks[c].Method.Name)).Append("(__ctx); ");
+            }
+            else
+            {
+                if (isStruct)
+                    sb.Append("__xmlDcCb_").Append(tag).Append('_').Append(modelIdx).Append('_').Append(c).Append("(ref global::System.Runtime.CompilerServices.Unsafe.Unbox<").Append(declFqn).Append(">(__o), __ctx); ");
+                else
+                    sb.Append("__xmlDcCb_").Append(tag).Append('_').Append(modelIdx).Append('_').Append(c).Append("((").Append(declFqn).Append(")__o, __ctx); ");
+            }
+        }
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    private static void EmitDcPropertyInfoExpr(StringBuilder b, int modelIdx, int memberIdx, DcMemberPlan member)
+    {
+        string declFqn = member.DeclaringType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        string typeFqn = member.MemberType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool isStruct = member.DeclaringType.TypeKind == TypeKind.Struct;
+        bool isNullableVal = member.MemberType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+        bool canBeNull = !member.MemberType.IsValueType || isNullableVal;
+        string targetArg = isStruct
+            ? $"ref global::System.Runtime.CompilerServices.Unsafe.Unbox<{declFqn}>(__o)"
+            : $"({declFqn})__o";
+        string targetAccess = isStruct
+            ? $"global::System.Runtime.CompilerServices.Unsafe.Unbox<{declFqn}>(__o)"
+            : $"(({declFqn})__o)";
+
+        string getExpr;
+        string setExpr;
+        if (member.IsField)
+        {
+            if (member.GetterIsPublic)
+                getExpr = $"static __o => {targetAccess}.{Escape(member.Symbol.Name)}";
+            else
+                getExpr = string.Create(CultureInfo.InvariantCulture, $"static __o => __xmlDcField_{modelIdx}_{memberIdx}({targetArg})");
+
+            if (!member.HasSetter)
+                setExpr = "null";
+            else if (member.SetterIsPublic)
+                setExpr = $"static (__o, __v) => {targetAccess}.{Escape(member.Symbol.Name)} = ({typeFqn})__v!";
+            else
+                setExpr = string.Create(CultureInfo.InvariantCulture, $"static (__o, __v) => __xmlDcField_{modelIdx}_{memberIdx}({targetArg}) = ({typeFqn})__v!");
+        }
+        else
+        {
+            if (member.GetterIsPublic)
+                getExpr = $"static __o => {targetAccess}.{Escape(member.Symbol.Name)}";
+            else
+                getExpr = string.Create(CultureInfo.InvariantCulture, $"static __o => __xmlDcGet_{modelIdx}_{memberIdx}({targetArg})");
+
+            if (!member.HasSetter)
+                setExpr = "null";
+            else if (member.SetterIsPublic)
+                setExpr = $"static (__o, __v) => {targetAccess}.{Escape(member.Symbol.Name)} = ({typeFqn})__v!";
+            else
+                setExpr = string.Create(CultureInfo.InvariantCulture, $"static (__o, __v) => __xmlDcSet_{modelIdx}_{memberIdx}({targetArg}, ({typeFqn})__v!)");
+        }
+
+        bool isNonScalarStruct = member.MemberType.IsValueType && !isNullableVal &&
+                                 !TryGetDcPrimitiveWireName(member.MemberType, out _, out _) &&
+                                 member.MemberType.TypeKind != TypeKind.Enum;
+
+        string shouldSerializeExpr = "null";
+        string ignoreCondExpr;
+        if (!member.EmitDefaultValue && isNonScalarStruct)
+        {
+            shouldSerializeExpr = $"static (_, __v) => __v is not null && !global::System.Collections.Generic.EqualityComparer<{typeFqn}>.Default.Equals(({typeFqn})__v, default)";
+            ignoreCondExpr = "global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never";
+        }
+        else
+        {
+            ignoreCondExpr = member.EmitDefaultValue
+                ? "global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never"
+                : "global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault";
+        }
+
+        b.Append("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(")
+            .Append(Literal(member.WireName)).Append(", typeof(").Append(typeFqn).Append("), ")
+            .Append(getExpr).Append(", ").Append(setExpr).Append(", ")
+            .Append("global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, ")
+            .Append(Literal(member.NamespaceUri)).Append(", ")
+            .Append(member.IsRequired ? "true" : "false").Append(", ")
+            .Append(memberIdx.ToString(CultureInfo.InvariantCulture)).Append(", ")
+            .Append(shouldSerializeExpr).Append(", ")
+            .Append(canBeNull ? "true" : "false").Append(", ")
+            .Append(canBeNull ? "true" : "false").Append(", ")
+            .Append(ignoreCondExpr).Append(')');
+
+        if (member.CollectionItemName is not null)
+        {
+            b.Append(".WithCollectionItem(").Append(Literal(member.CollectionItemName)).Append(", ")
+                .Append(Literal(member.CollectionItemNamespace ?? string.Empty)).Append(')');
+        }
+    }
+
+    private static List<DcMemberPlan> DiscoverDcMembers(INamedTypeSymbol type)
+    {
+        var hierarchy = new List<INamedTypeSymbol>();
+        for (INamedTypeSymbol? cur = type; cur is not null && cur.SpecialType != SpecialType.System_Object && cur.SpecialType != SpecialType.System_ValueType; cur = cur.BaseType)
+            hierarchy.Add(cur);
+        hierarchy.Reverse();
+
+        var all = new List<DcMemberPlan>();
+        foreach (INamedTypeSymbol declaring in hierarchy)
+        {
+            bool hasDc = HasAttribute(declaring, DcAttrName);
+            string declaringNs = GetDcNamespace(declaring);
+            var level = new List<DcMemberPlan>();
+
+            foreach (ISymbol member in declaring.GetMembers())
+            {
+                if (member.IsStatic || member.IsImplicitlyDeclared)
+                    continue;
+
+                if (member is IPropertySymbol prop)
+                {
+                    if (prop.IsIndexer || prop.GetMethod is null || prop.IsOverride)
+                        continue;
+
+                    AttributeData? dm = FindAttribute(prop, DmAttrName);
+                    if (hasDc)
+                    {
+                        if (dm is null) continue;
+                    }
+                    else
+                    {
+                        if (HasAttribute(prop, IgnoreDmAttrName)) continue;
+                        if (prop.DeclaredAccessibility != Accessibility.Public ||
+                            prop.GetMethod.DeclaredAccessibility != Accessibility.Public ||
+                            prop.SetMethod is not { DeclaredAccessibility: Accessibility.Public })
+                            continue;
+                        if (string.Equals(prop.Name, "ExtensionData", StringComparison.Ordinal) &&
+                            string.Equals(prop.Type.ToDisplayString(), "System.Runtime.Serialization.ExtensionDataObject", StringComparison.Ordinal))
+                            continue;
+                    }
+
+                    string wireName = XmlConvert.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : prop.Name);
+                    int dcOrder = GetNamedInt(dm, "Order", -1);
+                    bool emitDefault = GetNamedBool(dm, "EmitDefaultValue", true);
+                    bool isRequired = GetNamedBool(dm, "IsRequired", false);
+                    string? itemName = null;
+                    string? itemNs = null;
+                    if (TryGetDcCollectionItemType(prop.Type, out ITypeSymbol? colItem))
+                        (itemName, itemNs) = GetDcCollectionItemInfo(prop.Type, colItem!);
+
+                    level.Add(new DcMemberPlan
+                    {
+                        Symbol = prop,
+                        DeclaringType = declaring,
+                        MemberType = prop.Type,
+                        WireName = wireName,
+                        NamespaceUri = declaringNs,
+                        DcOrder = dcOrder,
+                        EmitDefaultValue = emitDefault,
+                        IsRequired = isRequired,
+                        IsField = false,
+                        HasSetter = prop.SetMethod is not null,
+                        GetterIsPublic = prop.DeclaredAccessibility == Accessibility.Public && prop.GetMethod.DeclaredAccessibility == Accessibility.Public,
+                        SetterIsPublic = prop.SetMethod is { DeclaredAccessibility: Accessibility.Public } && prop.DeclaredAccessibility == Accessibility.Public,
+                        CollectionItemName = itemName,
+                        CollectionItemNamespace = itemNs
+                    });
+                }
+                else if (member is IFieldSymbol field)
+                {
+                    if (field.IsConst || field.AssociatedSymbol is not null)
+                        continue;
+
+                    AttributeData? dm = FindAttribute(field, DmAttrName);
+                    if (hasDc)
+                    {
+                        if (dm is null) continue;
+                    }
+                    else
+                    {
+                        if (HasAttribute(field, IgnoreDmAttrName) || HasAttribute(field, "System.NonSerializedAttribute"))
+                            continue;
+                        if (field.DeclaredAccessibility != Accessibility.Public || field.IsReadOnly)
+                            continue;
+                    }
+
+                    string wireName = XmlConvert.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : field.Name);
+                    int dcOrder = GetNamedInt(dm, "Order", -1);
+                    bool emitDefault = GetNamedBool(dm, "EmitDefaultValue", true);
+                    bool isRequired = GetNamedBool(dm, "IsRequired", false);
+                    string? itemName = null;
+                    string? itemNs = null;
+                    if (TryGetDcCollectionItemType(field.Type, out ITypeSymbol? colItem))
+                        (itemName, itemNs) = GetDcCollectionItemInfo(field.Type, colItem!);
+
+                    level.Add(new DcMemberPlan
+                    {
+                        Symbol = field,
+                        DeclaringType = declaring,
+                        MemberType = field.Type,
+                        WireName = wireName,
+                        NamespaceUri = declaringNs,
+                        DcOrder = dcOrder,
+                        EmitDefaultValue = emitDefault,
+                        IsRequired = isRequired,
+                        IsField = true,
+                        HasSetter = !field.IsReadOnly,
+                        GetterIsPublic = field.DeclaredAccessibility == Accessibility.Public,
+                        SetterIsPublic = field.DeclaredAccessibility == Accessibility.Public && !field.IsReadOnly,
+                        CollectionItemName = itemName,
+                        CollectionItemNamespace = itemNs
+                    });
+                }
+            }
+
+            level.Sort(static (a, b) =>
+            {
+                int cmp = a.DcOrder.CompareTo(b.DcOrder);
+                return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.WireName, b.WireName);
+            });
+            all.AddRange(level);
+        }
+        return all;
+    }
+
+    private static List<INamedTypeSymbol> DiscoverDcKnownTypes(INamedTypeSymbol baseType)
+    {
+        var result = new List<INamedTypeSymbol>();
+        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) { baseType };
+        var queue = new Queue<INamedTypeSymbol>();
+
+        void Scan(INamedTypeSymbol t)
+        {
+            foreach (AttributeData attr in t.GetAttributes())
+            {
+                if (!string.Equals(attr.AttributeClass?.ToDisplayString(), KnownTypeAttrName, StringComparison.Ordinal))
+                    continue;
+                if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is INamedTypeSymbol candidate)
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(candidate, baseType) &&
+                        IsAssignableToSymbol(candidate, baseType) &&
+                        visited.Add(candidate))
+                    {
+                        result.Add(candidate);
+                        queue.Enqueue(candidate);
+                    }
+                }
+            }
+        }
+
+        Scan(baseType);
+        while (queue.Count > 0)
+            Scan(queue.Dequeue());
+        return result;
+    }
+
+    private static List<DcCallbackPlan> DiscoverDcCallbacks(INamedTypeSymbol type, string attrFullName)
+    {
+        var hierarchy = new List<INamedTypeSymbol>();
+        for (INamedTypeSymbol? cur = type; cur is not null && cur.SpecialType != SpecialType.System_Object && cur.SpecialType != SpecialType.System_ValueType; cur = cur.BaseType)
+            hierarchy.Add(cur);
+        hierarchy.Reverse();
+
+        var result = new List<DcCallbackPlan>();
+        foreach (INamedTypeSymbol cur in hierarchy)
+        {
+            foreach (IMethodSymbol method in cur.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (method.IsStatic || method.MethodKind != MethodKind.Ordinary)
+                    continue;
+                if (!HasAttribute(method, attrFullName))
+                    continue;
+                if (method.ReturnsVoid && method.Parameters.Length == 1 &&
+                    string.Equals(method.Parameters[0].Type.ToDisplayString(), "System.Runtime.Serialization.StreamingContext", StringComparison.Ordinal))
+                {
+                    result.Add(new DcCallbackPlan
+                    {
+                        Method = method,
+                        DeclaringType = cur,
+                        IsPublic = method.DeclaredAccessibility == Accessibility.Public
+                    });
+                }
+            }
+        }
+        return result;
+    }
+
+    private static bool ResolveDcIsReference(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? cur = type; cur is not null && cur.SpecialType != SpecialType.System_Object; cur = cur.BaseType)
+        {
+            AttributeData? dc = FindAttribute(cur, DcAttrName);
+            if (dc is not null)
+            {
+                foreach (KeyValuePair<string, TypedConstant> arg in dc.NamedArguments)
+                {
+                    if (string.Equals(arg.Key, "IsReference", StringComparison.Ordinal) && arg.Value.Value is bool b)
+                        return b;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static string GetDcNamespace(ITypeSymbol type)
+    {
+        ITypeSymbol actual = UnwrapDcNullable(type);
+        if (TryGetDcPrimitiveWireName(actual, out _, out string primNs))
+            return primNs;
+
+        if (actual is INamedTypeSymbol named)
+        {
+            AttributeData? cdc = FindAttribute(named, CollectionDcAttrName);
+            if (cdc is not null)
+            {
+                if (TryGetNamedString(cdc, "Namespace", out string? cdcNs))
+                    return cdcNs ?? string.Empty;
+                return GetDcDefaultClrNamespace(named);
+            }
+
+            AttributeData? dc = FindAttribute(named, DcAttrName);
+            if (dc is not null)
+            {
+                if (TryGetNamedString(dc, "Namespace", out string? dcNs))
+                    return dcNs ?? string.Empty;
+                return GetDcDefaultClrNamespace(named);
+            }
+
+            if (TryGetDcDictionaryTypes(named, out _, out _))
+                return DcArraysNs;
+        }
+
+        if (TryGetDcCollectionItemType(actual, out ITypeSymbol? itemType))
+        {
+            ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
+            if (TryGetDcPrimitiveWireName(itemActual, out _, out _))
+                return DcArraysNs;
+            return GetDcNamespace(itemActual);
+        }
+
+        return actual is INamedTypeSymbol n ? GetDcDefaultClrNamespace(n) : DcDefaultNsPrefix;
+    }
+
+    private static string GetDcDefaultClrNamespace(INamedTypeSymbol type)
+    {
+        string clrNs = type.ContainingNamespace.IsGlobalNamespace ? string.Empty : type.ContainingNamespace.ToDisplayString();
+        foreach (AttributeData attr in type.ContainingAssembly.GetAttributes())
+        {
+            if (!string.Equals(attr.AttributeClass?.ToDisplayString(), ContractNsAttrName, StringComparison.Ordinal))
+                continue;
+            string? contractNs = attr.ConstructorArguments.Length > 0 ? attr.ConstructorArguments[0].Value as string : null;
+            string? attrClrNs = GetNamedString(attr, "ClrNamespace");
+            if (contractNs is not null && string.Equals(attrClrNs, clrNs, StringComparison.Ordinal))
+                return contractNs;
+        }
+        return string.Concat(DcDefaultNsPrefix, clrNs);
+    }
+
+    private static string GetDcWireName(ITypeSymbol type)
+    {
+        ITypeSymbol actual = UnwrapDcNullable(type);
+        if (TryGetDcPrimitiveWireName(actual, out string primName, out _))
+            return primName;
+
+        if (actual is INamedTypeSymbol named)
+        {
+            AttributeData? cdc = FindAttribute(named, CollectionDcAttrName);
+            if (cdc is not null && GetNamedString(cdc, "Name") is { Length: > 0 } cdcName)
+                return ExpandDcGenericTemplate(cdcName, named);
+
+            AttributeData? dc = FindAttribute(named, DcAttrName);
+            if (dc is not null && GetNamedString(dc, "Name") is { Length: > 0 } dcName)
+                return ExpandDcGenericTemplate(dcName, named);
+
+            if (TryGetDcDictionaryTypes(named, out ITypeSymbol? keyType, out ITypeSymbol? valType))
+                return string.Concat("ArrayOfKeyValueOf", GetDcGenericToken(keyType!), GetDcGenericToken(valType!));
+        }
+
+        if (TryGetDcCollectionItemType(actual, out ITypeSymbol? itemType))
+            return string.Concat("ArrayOf", GetDcGenericToken(itemType!));
+
+        return actual is INamedTypeSymbol n ? GetDcDefaultTypeName(n) : XmlConvert.EncodeLocalName(actual.Name);
+    }
+
+    private static string GetDcDefaultTypeName(INamedTypeSymbol type)
+    {
+        string baseName = type.Name;
+        if (type.ContainingType is not null)
+            baseName = string.Concat(GetDcDefaultTypeName(type.ContainingType), ".", baseName);
+        if (!type.IsGenericType)
+            return XmlConvert.EncodeLocalName(baseName);
+
+        var sb = new StringBuilder(baseName.Length + type.TypeArguments.Length * 12);
+        sb.Append(baseName).Append("Of");
+        for (int i = 0; i < type.TypeArguments.Length; i++)
+            sb.Append(GetDcGenericToken(type.TypeArguments[i]));
+        return XmlConvert.EncodeLocalName(sb.ToString());
+    }
+
+    private static string GetDcGenericToken(ITypeSymbol arg)
+    {
+        ITypeSymbol actual = UnwrapDcNullable(arg);
+        if (TryGetDcPrimitiveWireName(actual, out string prim, out _))
+            return prim;
+        return GetDcWireName(actual);
+    }
+
+    private static string ExpandDcGenericTemplate(string template, INamedTypeSymbol type)
+    {
+        if (!type.IsGenericType || !template.Contains('{', StringComparison.Ordinal))
+            return XmlConvert.EncodeLocalName(template);
+        string result = template;
+        for (int i = 0; i < type.TypeArguments.Length; i++)
+        {
+            string placeholder = string.Create(CultureInfo.InvariantCulture, $"{{{i}}}");
+            result = result.Replace(placeholder, GetDcGenericToken(type.TypeArguments[i]), StringComparison.Ordinal);
+        }
+        return XmlConvert.EncodeLocalName(result);
+    }
+
+    private static bool TryGetDcPrimitiveWireName(ITypeSymbol type, out string wireName, out string wireNs)
+    {
+        if (type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte })
+        {
+            wireName = "base64Binary";
+            wireNs = DcSerializationNs;
+            return true;
+        }
+        switch (type.SpecialType)
+        {
+            case SpecialType.System_String: wireName = "string"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Int32: wireName = "int"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Int64: wireName = "long"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Boolean: wireName = "boolean"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Double: wireName = "double"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Single: wireName = "float"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Decimal: wireName = "decimal"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_DateTime: wireName = "dateTime"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Int16: wireName = "short"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_UInt16: wireName = "unsignedShort"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_UInt32: wireName = "unsignedInt"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_UInt64: wireName = "unsignedLong"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_SByte: wireName = "byte"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Byte: wireName = "unsignedByte"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Char: wireName = "char"; wireNs = DcSerializationNs; return true;
+            case SpecialType.System_Object: wireName = "anyType"; wireNs = DcSerializationNs; return true;
+        }
+        string display = type.ToDisplayString();
+        if (string.Equals(display, "System.Guid", StringComparison.Ordinal)) { wireName = "guid"; wireNs = DcSerializationNs; return true; }
+        if (string.Equals(display, "System.TimeSpan", StringComparison.Ordinal)) { wireName = "duration"; wireNs = DcSerializationNs; return true; }
+        if (string.Equals(display, "System.Uri", StringComparison.Ordinal)) { wireName = "anyURI"; wireNs = DcSerializationNs; return true; }
+        if (string.Equals(display, "System.Xml.XmlQualifiedName", StringComparison.Ordinal)) { wireName = "QName"; wireNs = DcSerializationNs; return true; }
+        if (string.Equals(display, "System.DateTimeOffset", StringComparison.Ordinal)) { wireName = "DateTimeOffset"; wireNs = DcSystemNs; return true; }
+        wireName = string.Empty;
+        wireNs = string.Empty;
+        return false;
+    }
+
+    private static bool TryGetDcDictionaryTypes(ITypeSymbol type, out ITypeSymbol? keyType, out ITypeSymbol? valueType)
+    {
+        if (type is INamedTypeSymbol named)
+        {
+            if (named.IsGenericType)
+            {
+                string orig = named.OriginalDefinition.ToDisplayString();
+                if (orig is "System.Collections.Generic.Dictionary<TKey, TValue>"
+                    or "System.Collections.Generic.IDictionary<TKey, TValue>"
+                    or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>")
+                {
+                    keyType = named.TypeArguments[0];
+                    valueType = named.TypeArguments[1];
+                    return true;
+                }
+            }
+            foreach (INamedTypeSymbol iface in named.AllInterfaces)
+            {
+                if (iface.IsGenericType && string.Equals(iface.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.IDictionary<TKey, TValue>", StringComparison.Ordinal))
+                {
+                    keyType = iface.TypeArguments[0];
+                    valueType = iface.TypeArguments[1];
+                    return true;
+                }
+            }
+        }
+        keyType = null;
+        valueType = null;
+        return false;
+    }
+
+    private static bool TryGetDcCollectionItemType(ITypeSymbol type, out ITypeSymbol? itemType)
+    {
+        if (type.SpecialType == SpecialType.System_String)
+        {
+            itemType = null;
+            return false;
+        }
+        if (type is IArrayTypeSymbol arr)
+        {
+            if (arr.ElementType.SpecialType == SpecialType.System_Byte || arr.Rank != 1)
+            {
+                itemType = null;
+                return false;
+            }
+            itemType = arr.ElementType;
+            return true;
+        }
+        if (TryGetDcDictionaryTypes(type, out _, out _))
+        {
+            itemType = null;
+            return false;
+        }
+        if (type is INamedTypeSymbol named)
+        {
+            if (named.IsGenericType)
+            {
+                string orig = named.OriginalDefinition.ToDisplayString();
+                if (orig is "System.Collections.Generic.List<T>"
+                    or "System.Collections.Generic.IList<T>"
+                    or "System.Collections.Generic.ICollection<T>"
+                    or "System.Collections.Generic.IEnumerable<T>"
+                    or "System.Collections.Generic.IReadOnlyList<T>"
+                    or "System.Collections.Generic.IReadOnlyCollection<T>"
+                    or "System.Collections.Generic.HashSet<T>")
+                {
+                    itemType = named.TypeArguments[0];
+                    return true;
+                }
+            }
+            if (HasAttribute(named, CollectionDcAttrName))
+            {
+                foreach (INamedTypeSymbol iface in named.AllInterfaces)
+                {
+                    if (iface.IsGenericType && string.Equals(iface.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.IEnumerable<T>", StringComparison.Ordinal))
+                    {
+                        itemType = iface.TypeArguments[0];
+                        return true;
+                    }
+                }
+            }
+        }
+        itemType = null;
+        return false;
+    }
+
+    private static (string ItemName, string ItemNs) GetDcCollectionItemInfo(ITypeSymbol collectionType, ITypeSymbol itemType)
+    {
+        if (collectionType is INamedTypeSymbol named && FindAttribute(named, CollectionDcAttrName) is { } cdc)
+        {
+            string colNs = TryGetNamedString(cdc, "Namespace", out string? explicitNs)
+                ? (explicitNs ?? string.Empty)
+                : GetDcDefaultClrNamespace(named);
+            string itemName = GetNamedString(cdc, "ItemName") is { Length: > 0 } explicitItem
+                ? XmlConvert.EncodeLocalName(explicitItem)
+                : GetDcWireName(itemType);
+            return (itemName, colNs);
+        }
+        ITypeSymbol actualItem = UnwrapDcNullable(itemType);
+        if (TryGetDcPrimitiveWireName(actualItem, out string primName, out _))
+            return (primName, DcArraysNs);
+        return (GetDcWireName(actualItem), GetDcNamespace(actualItem));
+    }
+
+    private static (string EntryName, string KeyName, string ValueName, string Namespace) GetDcDictionaryWireInfo(
+        INamedTypeSymbol dictType, ITypeSymbol keyType, ITypeSymbol valType)
+    {
+        string defaultEntry = string.Concat("KeyValueOf", GetDcGenericToken(keyType), GetDcGenericToken(valType));
+        if (FindAttribute(dictType, CollectionDcAttrName) is { } cdc)
+        {
+            string colNs = TryGetNamedString(cdc, "Namespace", out string? explicitNs)
+                ? (explicitNs ?? string.Empty)
+                : GetDcDefaultClrNamespace(dictType);
+            string entry = GetNamedString(cdc, "ItemName") is { Length: > 0 } e ? XmlConvert.EncodeLocalName(e) : defaultEntry;
+            string key = GetNamedString(cdc, "KeyName") is { Length: > 0 } k ? XmlConvert.EncodeLocalName(k) : "Key";
+            string val = GetNamedString(cdc, "ValueName") is { Length: > 0 } v ? XmlConvert.EncodeLocalName(v) : "Value";
+            return (entry, key, val, colNs);
+        }
+        return (defaultEntry, "Key", "Value", DcArraysNs);
+    }
+
+    private static ITypeSymbol UnwrapDcNullable(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n ? n.TypeArguments[0] : type;
+
+    private static bool ContainsGenericParameters(INamedTypeSymbol type)
+    {
+        if (type.IsUnboundGenericType) return true;
+        foreach (ITypeSymbol arg in type.TypeArguments)
+        {
+            if (arg.TypeKind == TypeKind.TypeParameter) return true;
+            if (arg is INamedTypeSymbol nested && ContainsGenericParameters(nested)) return true;
+        }
+        return false;
+    }
+
+    private static bool HasAttribute(ISymbol symbol, string fullName) => FindAttribute(symbol, fullName) is not null;
+
+    private static AttributeData? FindAttribute(ISymbol symbol, string fullName)
+    {
+        foreach (AttributeData attr in symbol.GetAttributes())
+        {
+            if (string.Equals(attr.AttributeClass?.ToDisplayString(), fullName, StringComparison.Ordinal))
+                return attr;
+        }
+        return null;
+    }
+
+    private static bool TryGetNamedString(AttributeData? attr, string key, out string? value)
+    {
+        if (attr is not null)
+        {
+            foreach (KeyValuePair<string, TypedConstant> arg in attr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, key, StringComparison.Ordinal))
+                {
+                    value = arg.Value.Value as string;
+                    return true;
+                }
+            }
+        }
+        value = null;
+        return false;
+    }
+
+    private static string? GetNamedString(AttributeData? attr, string key) =>
+        TryGetNamedString(attr, key, out string? val) ? val : null;
+
+    private static int GetNamedInt(AttributeData? attr, string key, int defaultValue)
+    {
+        if (attr is not null)
+        {
+            foreach (KeyValuePair<string, TypedConstant> arg in attr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, key, StringComparison.Ordinal) && arg.Value.Value is int i)
+                    return i;
+            }
+        }
+        return defaultValue;
+    }
+
+    private static bool GetNamedBool(AttributeData? attr, string key, bool defaultValue)
+    {
+        if (attr is not null)
+        {
+            foreach (KeyValuePair<string, TypedConstant> arg in attr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, key, StringComparison.Ordinal) && arg.Value.Value is bool b)
+                    return b;
+            }
+        }
+        return defaultValue;
+    }
+
+    private static bool ImplementsInterface(INamedTypeSymbol type, string interfaceFullName)
+    {
+        foreach (INamedTypeSymbol iface in type.AllInterfaces)
+        {
+            if (string.Equals(iface.ToDisplayString(), interfaceFullName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsAssignableToSymbol(INamedTypeSymbol candidate, INamedTypeSymbol target)
+    {
+        if (target.TypeKind == TypeKind.Interface)
+            return candidate.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, target));
+        for (INamedTypeSymbol? cur = candidate.BaseType; cur is not null; cur = cur.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(cur, target))
+                return true;
+        }
+        return false;
+    }
+}

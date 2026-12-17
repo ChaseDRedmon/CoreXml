@@ -19,8 +19,42 @@ public static partial class XmlSerializer
         return resolver;
     }
 
-    internal static bool ShouldTrackReference(Type actualType) =>
-        !actualType.IsValueType && !Scalar.IsSupported(actualType);
+    internal static bool ShouldTrackReference(Type actualType, XmlTypeInfo? typeInfo, XmlSerializerOptions options)
+    {
+        if (actualType.IsValueType || Scalar.IsSupported(actualType))
+            return false;
+        if (options.ReferenceHandler is { TrackOnlyIsReferenceTypes: true })
+        {
+            if (typeInfo is not null && typeInfo.Type == actualType)
+                return typeInfo.IsReference;
+            if (options.GetCollection(actualType).ItemType is not null)
+                return false;
+            if (options.TryGetTypeInfoCore(actualType, out XmlTypeInfo? resolved))
+                return resolved.IsReference;
+            return false;
+        }
+        return true;
+    }
+
+    internal static string GetReferenceNamespace(XmlSerializerOptions options) =>
+        options.ReferenceHandler?.ReferenceAttributeNamespace ?? XmlReferenceHandler.ReferenceNamespace;
+
+    internal static string GetReferenceIdLocalName(XmlSerializerOptions options) =>
+        options.ReferenceHandler?.IdAttributeLocalName ?? ReferenceIdLocalName;
+
+    internal static string GetReferenceRefLocalName(XmlSerializerOptions options) =>
+        options.ReferenceHandler?.RefAttributeLocalName ?? ReferenceRefLocalName;
+
+    internal static bool IsReferenceAttribute(string localName, string namespaceUri, XmlSerializerOptions options)
+    {
+        if (!options.PreservesReferences)
+            return false;
+        string refNs = GetReferenceNamespace(options);
+        if (!string.Equals(namespaceUri, refNs, StringComparison.Ordinal))
+            return false;
+        return string.Equals(localName, GetReferenceIdLocalName(options), StringComparison.Ordinal) ||
+               string.Equals(localName, GetReferenceRefLocalName(options), StringComparison.Ordinal);
+    }
 
     internal static string GetValidatedReferenceId(XmlReferenceResolver resolver, object value, out bool alreadyExists)
     {
@@ -32,47 +66,51 @@ public static partial class XmlSerializer
 
     internal static void WriteReferenceAttribute(
         CoreXmlWriter writer,
-        string localName,
+        XmlSerializerOptions options,
+        bool isRef,
         string value,
         XmlSerializerNamespaces? optionsNs = null,
         XmlSerializerNamespaces? overrideNs = null,
         List<KeyValuePair<string, string>>? instanceNs = null)
     {
-        string? existingPrefix = writer.LookupPrefix(XmlReferenceHandler.ReferenceNamespace);
+        string refNs = GetReferenceNamespace(options);
+        string localName = isRef ? GetReferenceRefLocalName(options) : GetReferenceIdLocalName(options);
+        string? existingPrefix = writer.LookupPrefix(refNs);
         if (!string.IsNullOrEmpty(existingPrefix))
         {
-            writer.WriteAttributeString(existingPrefix, localName, XmlReferenceHandler.ReferenceNamespace, value);
+            writer.WriteAttributeString(existingPrefix, localName, refNs, value);
             return;
         }
 
-        string? prefix = IsDefaultReferencePrefixTaken(writer, optionsNs, overrideNs, instanceNs)
+        string? prefix = IsDefaultReferencePrefixTaken(writer, refNs, optionsNs, overrideNs, instanceNs)
             ? null
             : DefaultReferencePrefix;
-        writer.WriteAttributeString(prefix, localName, XmlReferenceHandler.ReferenceNamespace, value);
+        writer.WriteAttributeString(prefix, localName, refNs, value);
     }
 
     private static bool IsDefaultReferencePrefixTaken(
         CoreXmlWriter writer,
+        string refNs,
         XmlSerializerNamespaces? optionsNs,
         XmlSerializerNamespaces? overrideNs,
         List<KeyValuePair<string, string>>? instanceNs)
     {
         if (writer is Internal.Writer.CoreUtf8XmlWriter utf8Writer &&
             utf8Writer.TryLookupActiveNamespace(DefaultReferencePrefix, out string? activeNs) &&
-            !string.Equals(activeNs, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+            !string.Equals(activeNs, refNs, StringComparison.Ordinal))
             return true;
         if (overrideNs is not null && overrideNs.TryGetNamespace(DefaultReferencePrefix, out string? ovNs) &&
-            !string.Equals(ovNs, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+            !string.Equals(ovNs, refNs, StringComparison.Ordinal))
             return true;
         if (optionsNs is not null && optionsNs.TryGetNamespace(DefaultReferencePrefix, out string? optNs) &&
-            !string.Equals(optNs, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+            !string.Equals(optNs, refNs, StringComparison.Ordinal))
             return true;
         if (instanceNs is not null)
         {
             for (int i = 0; i < instanceNs.Count; i++)
             {
                 if (string.Equals(instanceNs[i].Key, DefaultReferencePrefix, StringComparison.Ordinal) &&
-                    !string.Equals(instanceNs[i].Value, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+                    !string.Equals(instanceNs[i].Value, refNs, StringComparison.Ordinal))
                     return true;
             }
         }
@@ -90,8 +128,9 @@ public static partial class XmlSerializer
         if (!options.PreservesReferences)
             return false;
 
-        refId = reader.GetAttribute(ReferenceIdLocalName, XmlReferenceHandler.ReferenceNamespace);
-        refTarget = reader.GetAttribute(ReferenceRefLocalName, XmlReferenceHandler.ReferenceNamespace);
+        string refNs = GetReferenceNamespace(options);
+        refId = reader.GetAttribute(GetReferenceIdLocalName(options), refNs);
+        refTarget = reader.GetAttribute(GetReferenceRefLocalName(options), refNs);
 
         if (refId is not null && refTarget is not null)
             ThrowError(reader, "An XML element cannot specify both reference id and ref attributes.");
@@ -118,8 +157,13 @@ public static partial class XmlSerializer
             do
             {
                 if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal)) continue;
-                if (string.Equals(reader.LocalName, ReferenceRefLocalName, StringComparison.Ordinal) &&
-                    string.Equals(reader.NamespaceURI, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+                if (string.Equals(reader.LocalName, GetReferenceRefLocalName(options), StringComparison.Ordinal) &&
+                    string.Equals(reader.NamespaceURI, GetReferenceNamespace(options), StringComparison.Ordinal))
+                    continue;
+                if (options.ReferenceHandler is { AllowNilWithRefAttribute: true } &&
+                    string.Equals(reader.LocalName, "nil", StringComparison.Ordinal) &&
+                    string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) &&
+                    Scalar.ParseBoolean(reader.Value))
                     continue;
                 ThrowError(reader, $"XML reference element cannot carry additional attribute '{reader.Name}'.");
             }

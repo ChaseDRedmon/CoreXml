@@ -830,8 +830,8 @@ public static partial class XmlSerializer
                     if (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) &&
                         string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
                         continue;
-                    if (options.PreservesReferences && string.Equals(reader.NamespaceURI, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal) &&
-                        string.Equals(reader.LocalName, ReferenceIdLocalName, StringComparison.Ordinal))
+                    if (options.PreservesReferences && string.Equals(reader.NamespaceURI, GetReferenceNamespace(options), StringComparison.Ordinal) &&
+                        string.Equals(reader.LocalName, GetReferenceIdLocalName(options), StringComparison.Ordinal))
                         continue;
                     if (ignoredDiscriminatorName is not null &&
                         string.Equals(reader.LocalName, ignoredDiscriminatorName, StringComparison.Ordinal) &&
@@ -964,8 +964,8 @@ public static partial class XmlSerializer
                     string.Equals(reader.LocalName, ignoredDiscriminatorName, StringComparison.Ordinal) &&
                     string.Equals(reader.NamespaceURI, ignoredDiscriminatorNs ?? string.Empty, StringComparison.Ordinal))
                     continue;
-                if (options.PreservesReferences && string.Equals(reader.NamespaceURI, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal) &&
-                    string.Equals(reader.LocalName, ReferenceIdLocalName, StringComparison.Ordinal))
+                if (options.PreservesReferences && string.Equals(reader.NamespaceURI, GetReferenceNamespace(options), StringComparison.Ordinal) &&
+                    string.Equals(reader.LocalName, GetReferenceIdLocalName(options), StringComparison.Ordinal))
                     continue;
 
                 int matchedIdx = -1;
