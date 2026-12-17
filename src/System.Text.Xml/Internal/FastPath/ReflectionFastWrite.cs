@@ -938,9 +938,43 @@ internal static partial class ReflectionFastWrite
         return getter;
     }
 
-    private static string EscapeAttr(string s) =>
-        s.Replace("&", "&amp;", StringComparison.Ordinal)
-         .Replace("\"", "&quot;", StringComparison.Ordinal)
-         .Replace("<", "&lt;", StringComparison.Ordinal)
-         .Replace(">", "&gt;", StringComparison.Ordinal);
+    private static readonly SearchValues<char> s_attrEscapeChars = SearchValues.Create("&\"<>");
+
+    private static string EscapeAttr(string s)
+    {
+        int first = s.AsSpan().IndexOfAny(s_attrEscapeChars);
+        if (first < 0)
+            return s;
+
+        ReadOnlySpan<char> src = s.AsSpan();
+        int extra = 0;
+        for (int i = first; i < src.Length; i++)
+        {
+            extra += src[i] switch
+            {
+                '&' => 4,
+                '"' => 5,
+                '<' or '>' => 3,
+                _ => 0,
+            };
+        }
+
+        return string.Create(src.Length + extra, (s, first), static (dst, state) =>
+        {
+            ReadOnlySpan<char> input = state.s.AsSpan();
+            input[..state.first].CopyTo(dst);
+            int w = state.first;
+            for (int i = state.first; i < input.Length; i++)
+            {
+                switch (input[i])
+                {
+                    case '&': "&amp;".CopyTo(dst[w..]); w += 5; break;
+                    case '"': "&quot;".CopyTo(dst[w..]); w += 6; break;
+                    case '<': "&lt;".CopyTo(dst[w..]); w += 4; break;
+                    case '>': "&gt;".CopyTo(dst[w..]); w += 4; break;
+                    default: dst[w++] = input[i]; break;
+                }
+            }
+        });
+    }
 }

@@ -294,7 +294,12 @@ internal sealed class ExternalResourceLoader
 
     private Encoding ResolveAsciiCompatibleEncoding(string declaredEncoding, bool hasUtf8Bom, ParserInput input)
     {
-        string lower = declaredEncoding.ToLowerInvariant();
+        Span<char> lowerBuf = stackalloc char[64];
+        ReadOnlySpan<char> lower = declaredEncoding.Length <= lowerBuf.Length &&
+            Ascii.ToLower(declaredEncoding, lowerBuf, out int written) == OperationStatus.Done
+            ? lowerBuf[..written]
+            : ReadOnlySpan<char>.Empty;
+
         bool isUtf8 = lower is "utf-8";
         bool isUtf8Alias = lower is "unicode-1-1-utf-8" or "unicode-2-0-utf-8" or "x-unicode-1-1-utf-8" or "x-unicode-2-0-utf-8";
 
@@ -338,7 +343,12 @@ internal sealed class ExternalResourceLoader
 
     private void ValidateUtf16DeclaredName(string declared, XmlDetectedEncoding detected, ParserInput input)
     {
-        string lower = declared.ToLowerInvariant();
+        Span<char> lowerBuf = stackalloc char[64];
+        ReadOnlySpan<char> lower = declared.Length <= lowerBuf.Length &&
+            Ascii.ToLower(declared, lowerBuf, out int written) == OperationStatus.Done
+            ? lowerBuf[..written]
+            : ReadOnlySpan<char>.Empty;
+
         bool isBe = detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom;
         bool valid = lower switch
         {
@@ -355,7 +365,12 @@ internal sealed class ExternalResourceLoader
 
     private static void ValidateUtf32DeclaredName(string declared, XmlDetectedEncoding detected, ParserInput input)
     {
-        string lower = declared.ToLowerInvariant();
+        Span<char> lowerBuf = stackalloc char[64];
+        ReadOnlySpan<char> lower = declared.Length <= lowerBuf.Length &&
+            Ascii.ToLower(declared, lowerBuf, out int written) == OperationStatus.Done
+            ? lowerBuf[..written]
+            : ReadOnlySpan<char>.Empty;
+
         bool isBe = detected is XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom;
         bool valid = lower switch
         {
