@@ -475,72 +475,6 @@ public ref partial struct Utf8XmlReader
     private const byte FlagAnyContentSeen = 1 << 4;
 
     private static readonly UTF8Encoding s_utf8 = Utf8XmlPrimitives.StrictUtf8;
-    private static readonly SearchValues<byte> s_xmlWhitespace = Utf8XmlPrimitives.XmlWhitespaceBytes;
-    private static readonly SearchValues<byte> s_nameTerminators = SearchValues.Create(" \t\r\n/>=?"u8);
-    private static readonly SearchValues<byte> s_validPlainTextAscii = CreateValidPlainTextAscii();
-    private static readonly SearchValues<byte> s_validPlainAttrDoubleQuote = CreateValidPlainAttrAscii((byte)'"');
-    private static readonly SearchValues<byte> s_validPlainAttrSingleQuote = CreateValidPlainAttrAscii((byte)'\'');
-    private static readonly SearchValues<byte> s_validCDataAscii = CreateValidCDataAscii();
-    private static readonly SearchValues<byte> s_validCommentAscii = CreateValidCommentAscii();
-    private static readonly SearchValues<byte> s_validPiAscii = CreateValidPiAscii();
-
-    private static SearchValues<byte> CreateValidPlainTextAscii()
-    {
-        Span<byte> valid = stackalloc byte[2 + 0x80 - 0x20 - 3]; // \t, \n, 0x20..0x7F excluding <, &, ]
-        valid[0] = (byte)'\t';
-        valid[1] = (byte)'\n';
-        int n = 2;
-        for (int b = 0x20; b <= 0x7F; b++)
-            if (b is not ('<' or '&' or ']'))
-                valid[n++] = (byte)b;
-        return SearchValues.Create(valid);
-    }
-
-    private static SearchValues<byte> CreateValidPlainAttrAscii(byte quote)
-    {
-        Span<byte> valid = stackalloc byte[0x80 - 0x20 - 3]; // 0x20..0x7F excluding quote, <, & (and no \t \n \r because attr normalizes whitespace)
-        int n = 0;
-        for (int b = 0x20; b <= 0x7F; b++)
-            if (b != quote && b is not ('<' or '&'))
-                valid[n++] = (byte)b;
-        return SearchValues.Create(valid);
-    }
-
-    private static SearchValues<byte> CreateValidCDataAscii()
-    {
-        Span<byte> valid = stackalloc byte[2 + 0x80 - 0x20 - 1]; // \t, \n, 0x20..0x7F excluding ] (and \r needs normalization)
-        valid[0] = (byte)'\t';
-        valid[1] = (byte)'\n';
-        int n = 2;
-        for (int b = 0x20; b <= 0x7F; b++)
-            if (b != ']')
-                valid[n++] = (byte)b;
-        return SearchValues.Create(valid);
-    }
-
-    private static SearchValues<byte> CreateValidCommentAscii()
-    {
-        Span<byte> valid = stackalloc byte[2 + 0x80 - 0x20 - 1]; // \t, \n, 0x20..0x7F excluding - (and \r)
-        valid[0] = (byte)'\t';
-        valid[1] = (byte)'\n';
-        int n = 2;
-        for (int b = 0x20; b <= 0x7F; b++)
-            if (b != '-')
-                valid[n++] = (byte)b;
-        return SearchValues.Create(valid);
-    }
-
-    private static SearchValues<byte> CreateValidPiAscii()
-    {
-        Span<byte> valid = stackalloc byte[2 + 0x80 - 0x20 - 1]; // \t, \n, 0x20..0x7F excluding ? (and \r)
-        valid[0] = (byte)'\t';
-        valid[1] = (byte)'\n';
-        int n = 2;
-        for (int b = 0x20; b <= 0x7F; b++)
-            if (b != '?')
-                valid[n++] = (byte)b;
-        return SearchValues.Create(valid);
-    }
 
     private readonly Utf8XmlReaderOptions _options;
     private readonly bool _fourthEdition;
@@ -900,7 +834,7 @@ public ref partial struct Utf8XmlReader
         if (_isSingleSegment || _buffer.Length - _consumed > 0)
         {
             ReadOnlySpan<byte> rem = _buffer[_consumed..];
-            int idx = rem.IndexOfAnyExcept(s_xmlWhitespace);
+            int idx = XmlByteScan.IndexOfNonSpace(rem);
             if (idx >= 0)
             {
                 if (rem[idx] != (byte)'<')
@@ -1005,7 +939,7 @@ public ref partial struct Utf8XmlReader
         if (_isSingleSegment || _consumed + 1 < _buffer.Length)
         {
             ReadOnlySpan<byte> rem = _buffer[(_consumed + 1)..];
-            int termIdx = rem.IndexOfAny(s_nameTerminators);
+            int termIdx = XmlByteScan.IndexOfTokenNameEnd(rem);
             if (termIdx < 0)
             {
                 if (!_isSingleSegment)
@@ -1153,7 +1087,7 @@ public ref partial struct Utf8XmlReader
         {
             bool spanIsFinal = _isSingleSegment && _isFinalBlock;
             ReadOnlySpan<byte> rem = _buffer[_consumed..];
-            int wsCount = rem.IndexOfAnyExcept(s_xmlWhitespace);
+            int wsCount = XmlByteScan.IndexOfNonSpace(rem);
             if (wsCount < 0)
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
@@ -1190,7 +1124,7 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowReaderAttributeQuotaExceeded();
             int pos = wsCount;
             ReadOnlySpan<byte> afterWs = rem[pos..];
-            int nameLen = afterWs.IndexOfAny(s_nameTerminators);
+            int nameLen = XmlByteScan.IndexOfTokenNameEnd(afterWs);
             if (nameLen < 0)
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
@@ -1225,12 +1159,12 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowFormatException("Attribute value must be quoted.");
             int valStart = qIdx + 1;
             ReadOnlySpan<byte> afterQuote = rem[valStart..];
-            SearchValues<byte> plainAttr = quote == (byte)'"' ? s_validPlainAttrDoubleQuote : s_validPlainAttrSingleQuote;
+            XmlTokenScan plainAttr = quote == (byte)'"' ? XmlTokenScan.DoubleQuoted : XmlTokenScan.SingleQuoted;
             int scan = 0;
             bool escaped = false;
             while (true)
             {
-                int nextSpecial = afterQuote[scan..].IndexOfAnyExcept(plainAttr);
+                int nextSpecial = plainAttr.IndexOfSpecial(afterQuote[scan..], ref escaped);
                 if (nextSpecial < 0)
                 {
                     if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
@@ -1382,7 +1316,8 @@ public ref partial struct Utf8XmlReader
         bool escaped = false;
         long valLen = 0;
         bool closed = false;
-        while (seqReader.TryRead(out byte ch))
+        XmlTokenScan plainAttr = quote == (byte)'"' ? XmlTokenScan.DoubleQuoted : XmlTokenScan.SingleQuoted;
+        while (plainAttr.TryReadNext(ref seqReader, ref valLen, ref escaped, out byte ch))
         {
             if (ch == quote)
             {
@@ -1550,7 +1485,7 @@ public ref partial struct Utf8XmlReader
             bool hitLt = false;
             while (scan < rem.Length)
             {
-                int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validPlainTextAscii);
+                int nextSpecial = XmlTokenScan.Text.IndexOfSpecial(rem[scan..], ref escaped);
                 if (nextSpecial < 0)
                 {
                     scan = rem.Length;
@@ -1648,25 +1583,8 @@ public ref partial struct Utf8XmlReader
         var seqReader = new SequenceReader<byte>(_sequence.Slice(startPos));
         long safeLen = 0;
         bool escaped = false;
-        while (!seqReader.End)
+        while (XmlTokenScan.Text.TryReadNext(ref seqReader, ref safeLen, ref escaped, out byte ch))
         {
-            ReadOnlySpan<byte> unread = seqReader.UnreadSpan;
-            if (!unread.IsEmpty)
-            {
-                int nextSpecial = unread.IndexOfAnyExcept(s_validPlainTextAscii);
-                if (nextSpecial < 0)
-                {
-                    seqReader.Advance(unread.Length);
-                    safeLen += unread.Length;
-                    continue;
-                }
-                if (nextSpecial > 0)
-                {
-                    seqReader.Advance(nextSpecial);
-                    safeLen += nextSpecial;
-                }
-            }
-            if (!seqReader.TryRead(out byte ch)) break;
             if (ch == (byte)'<') break;
             if (ch == (byte)'&')
             {
@@ -1766,7 +1684,7 @@ public ref partial struct Utf8XmlReader
             bool hasCr = false;
             while (true)
             {
-                int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validCommentAscii);
+                int nextSpecial = XmlTokenScan.Comment.IndexOfSpecial(rem[scan..], ref hasCr);
                 if (nextSpecial < 0)
                 {
                     if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
@@ -1819,7 +1737,7 @@ public ref partial struct Utf8XmlReader
         var seqReader = new SequenceReader<byte>(_sequence.Slice(contentPos));
         long contentLen = 0;
         bool hasCr = false;
-        while (seqReader.TryRead(out byte ch))
+        while (XmlTokenScan.Comment.TryReadNext(ref seqReader, ref contentLen, ref hasCr, out byte ch))
         {
             if (ch == (byte)'-')
             {
@@ -1888,7 +1806,7 @@ public ref partial struct Utf8XmlReader
             bool hasCr = false;
             while (true)
             {
-                int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validCDataAscii);
+                int nextSpecial = XmlTokenScan.CData.IndexOfSpecial(rem[scan..], ref hasCr);
                 if (nextSpecial < 0)
                 {
                     if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
@@ -1933,7 +1851,7 @@ public ref partial struct Utf8XmlReader
         var seqReader = new SequenceReader<byte>(_sequence.Slice(contentPos));
         long contentLen = 0;
         bool hasCr = false;
-        while (seqReader.TryRead(out byte ch))
+        while (XmlTokenScan.CData.TryReadNext(ref seqReader, ref contentLen, ref hasCr, out byte ch))
         {
             if (ch == (byte)']')
             {
@@ -1984,7 +1902,7 @@ public ref partial struct Utf8XmlReader
         if (_isSingleSegment)
         {
             ReadOnlySpan<byte> rem = _buffer[(_consumed + 2)..];
-            int targetEnd = rem.IndexOfAny(s_nameTerminators);
+            int targetEnd = XmlByteScan.IndexOfTokenNameEnd(rem);
             if (targetEnd < 0)
             {
                 if (rem.Length > _options.MaxNameLength)
@@ -2038,7 +1956,7 @@ public ref partial struct Utf8XmlReader
             int scan = dataStart;
             while (true)
             {
-                int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validPiAscii);
+                int nextSpecial = XmlTokenScan.ProcessingInstruction.IndexOfSpecial(rem[scan..], ref hasCr);
                 if (nextSpecial < 0)
                 {
                     if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
@@ -2172,7 +2090,7 @@ public ref partial struct Utf8XmlReader
         SequencePosition dataStartPos = seqReader.Position;
         long dataLen = 0;
         bool hasCr = false;
-        while (seqReader.TryRead(out byte ch))
+        while (XmlTokenScan.ProcessingInstruction.TryReadNext(ref seqReader, ref dataLen, ref hasCr, out byte ch))
         {
             if (ch == (byte)'?')
             {
@@ -2444,24 +2362,47 @@ public ref partial struct Utf8XmlReader
     private static bool ValidateReferenceInSpan(ReadOnlySpan<byte> data, ref int index, bool isFinalBlock, out bool needMore)
     {
         needMore = false;
-        int semi = data[(index + 1)..].IndexOf((byte)';');
-        if (semi < 0)
+        ReadOnlySpan<byte> suffix = data[(index + 1)..];
+        int length;
+        if (suffix.StartsWith("#"u8))
         {
-            // Bound reference length so hostile unbounded '&aaa...' fails fast even in streaming mode.
-            if (data.Length - index > 65) return false;
-            if (!isFinalBlock) { needMore = true; return false; }
+            // The 64-byte body includes '#'. Search at most 63 more bytes and the terminator.
+            ReadOnlySpan<byte> digits = suffix[1..];
+            int semi = digits[..Math.Min(digits.Length, 64)].IndexOf((byte)';');
+            if (semi < 0)
+            {
+                needMore = !isFinalBlock && suffix.Length <= 64;
+                return false;
+            }
+            if (!Utf8XmlPrimitives.TryDecodeCharacterReference(digits[..semi], out _)) return false;
+            length = semi + 2;
+        }
+        else if (suffix.StartsWith("amp;"u8)) length = 4;
+        else if (suffix.StartsWith("lt;"u8) || suffix.StartsWith("gt;"u8)) length = 3;
+        else if (suffix.StartsWith("quot;"u8) || suffix.StartsWith("apos;"u8)) length = 5;
+        else
+        {
+            // Defer incomplete spellings under the same quota as the sequence reader.
+            needMore = !isFinalBlock && suffix.Length <= 64 && !suffix.Contains((byte)';');
             return false;
         }
-        if (semi > 64) return false;
-        ReadOnlySpan<byte> body = data.Slice(index + 1, semi);
-        if (!Utf8XmlPrimitives.IsValidEntityBody(body)) return false;
-        index += semi + 2;
+        index += length + 1;
         return true;
     }
 
     private static long ValidateReferenceInSequence(ref SequenceReader<byte> reader, bool isFinalBlock, out bool needMore)
     {
         needMore = false;
+        // Keep a reference contained in one segment on the span path.
+        ReadOnlySpan<byte> available = reader.UnreadSpan;
+        int semi = available[..Math.Min(65, available.Length)].IndexOf((byte)';');
+        if (semi >= 0)
+        {
+            if (!Utf8XmlPrimitives.IsValidEntityBody(available[..semi])) return -1;
+            reader.Advance(semi + 1);
+            return semi + 1;
+        }
+
         Span<byte> body = stackalloc byte[64];
         int len = 0;
         while (reader.TryRead(out byte b))

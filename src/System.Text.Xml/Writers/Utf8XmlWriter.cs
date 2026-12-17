@@ -22,11 +22,6 @@ public sealed class Utf8XmlWriter : IDisposable
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly SearchValues<byte> s_validXmlAscii = CreateValidXmlAscii();
-    private static readonly SearchValues<byte> s_plainAttributeAscii = CreatePlainAttributeAscii();
-    private static readonly SearchValues<byte> s_textEscapeBytes = SearchValues.Create("&<>\r"u8);
-    private static readonly SearchValues<byte> s_attributeEscapeBytes = SearchValues.Create("&<>\r\"\n\t"u8);
-    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create("&<>\r");
-    private static readonly SearchValues<char> s_attributeEscapeChars = SearchValues.Create("&<>\r\"\n\t");
     // 0 = invalid XML char, 1 = plain XML ASCII, 2 = text+attr escape (&<>CR), 3 = attr-only escape (" LF TAB)
     private static readonly byte[] s_asciiCharKind = CreateAsciiCharKind();
 
@@ -50,15 +45,6 @@ public sealed class Utf8XmlWriter : IDisposable
         return SearchValues.Create(valid);
     }
 
-    private static SearchValues<byte> CreatePlainAttributeAscii()
-    {
-        Span<byte> plain = stackalloc byte[0x80 - 0x20 - 4];
-        int n = 0;
-        for (int b = 0x20; b <= 0x7F; b++)
-            if (b is not ('"' or '&' or '<' or '>'))
-                plain[n++] = (byte)b;
-        return SearchValues.Create(plain);
-    }
     private IBufferWriter<byte> _sink;
     private bool _lexicalMode;
     private bool _fourthEdition;
@@ -114,8 +100,6 @@ public sealed class Utf8XmlWriter : IDisposable
     private bool _pendingElementValidQName;
     private int _pendingElementColon;
     private int _pendingElementNameBytes;
-    // Bounded reusable scratch (kept well below LOH threshold).
-    private byte[] _writeScratch = Array.Empty<byte>();
     private long _pendingTagBytes;
     private long _bytesWritten;
     private bool _startOpen;
@@ -303,7 +287,6 @@ public sealed class Utf8XmlWriter : IDisposable
         _disposed = true;
         ResetStateCore();
         _namespaceScope = null;
-        _writeScratch = Array.Empty<byte>();
         _sink = null!;
     }
 
@@ -596,7 +579,7 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             else
             {
-                ValidateCharacters(value);
+                FastWriteValidation.ValidateSpan(value);
                 CheckAndTrackNonNamespaceAttribute(nameStr);
                 WriteAttributeDirectUtf8Name(nameUtf8, value.AsSpan());
             }
@@ -715,7 +698,7 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             else
             {
-                ValidateCharacters(value);
+                FastWriteValidation.ValidateSpan(value);
                 CheckAndTrackNonNamespaceAttribute(name);
                 WriteAttributeDirect(name.AsSpan(), isAsciiName, value.AsSpan());
             }
@@ -815,7 +798,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 WriteUtf8Direct(buf[..written]);
                 return;
             }
-            ValidateCharacters(text);
+            FastWriteValidation.ValidateSpan(text);
             CloseStart();
             WriteEscaped(text, attribute: false);
         }
@@ -829,7 +812,7 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             if (_elements.Count == 0)
                 ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
-            ValidateCharacters(text);
+            FastWriteValidation.ValidateSpan(text);
             CloseStart();
             WriteEscaped(text, attribute: false);
         }
@@ -964,7 +947,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (!_startOpen || _namespaceScope is null || _pendingAttributes is { Count: > 0 } ||
                 _maxAttributes == 0 || name.Utf16Length > _maxNameLength || !name.IsValidNcName(_fourthEdition) ||
                 key.SequenceEqual("xmlns"u8) || key.Length > 64 || value.Length > 448 ||
-                value.IndexOfAny(s_attributeEscapeBytes) >= 0)
+                XmlEscapeScan.IndexOf(value, attribute: true) >= 0)
             {
                 AttributeUtf8(name.Value, value);
                 CloseStart();
@@ -1050,7 +1033,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 if (escaped != value.Length)
                 {
                     int index;
-                    while ((index = value.IndexOfAny(s_attributeEscapeBytes)) >= 0)
+                    while ((index = XmlEscapeScan.IndexOf(value, attribute: true)) >= 0)
                     {
                         value[..index].CopyTo(destination);
                         ReadOnlySpan<byte> entity = EscapeEntity(value[index]);
@@ -1093,14 +1076,14 @@ public sealed class Utf8XmlWriter : IDisposable
                 return;
             }
             if (_elements.Count == _maxDepth) ThrowHelper.ThrowElementDepthQuotaExceeded();
-            int special = value.IndexOfAnyExcept(s_plainAttributeAscii);
+            int special = XmlEscapeScan.IndexOfNonPlainAttributeAscii(value);
             if (special >= 0) ValidateUtf8XmlCharacters(value[special..]);
             CloseStart();
             long length = (long)start.Length + value.Length + end.Length;
             if (length > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
-            int escape = special < 0 ? -1 : value.IndexOfAny(s_textEscapeBytes);
-            if (length > 1024 || (escape >= 0 && value[(escape + 1)..].ContainsAny(s_textEscapeBytes)))
+            int escape = special < 0 ? -1 : XmlEscapeScan.IndexOf(value, attribute: false);
+            if (length > 1024 || (escape >= 0 && XmlEscapeScan.IndexOf(value[(escape + 1)..], attribute: false) >= 0))
             {
                 WriteUtf8Direct(start);
                 WriteEscapedUtf8(value, attribute: false);
@@ -1169,6 +1152,9 @@ public sealed class Utf8XmlWriter : IDisposable
 
     internal static void ValidateUtf8XmlCharacters(ReadOnlySpan<byte> value)
     {
+        // Prove valid runs in bulk. Keep the scalar decoder for the first error
+        // so XML character and malformed UTF-8 diagnostics stay in source order.
+        if (value.Length >= 64 && Utf8XmlPrimitives.IsValidXmlUtf8(value)) return;
         while (!value.IsEmpty)
         {
             int idx = value.IndexOfAnyExcept(s_validXmlAscii);
@@ -1192,8 +1178,20 @@ public sealed class Utf8XmlWriter : IDisposable
         long escapedBytes = 0;
         while (!value.IsEmpty)
         {
-            int idx = value.IndexOfAnyExcept(s_plainAttributeAscii);
+            int idx = XmlEscapeScan.IndexOfNonPlainAttributeAscii(value);
             if (idx < 0) return escapedBytes + value.Length;
+            // Plain ASCII on either side costs one byte per character. Restrict
+            // validation and escape counting to the part that can change size.
+            // On failure, use the original span to report the first error.
+            if (escapedBytes == 0 && value.Length - idx >= 64)
+            {
+                ReadOnlySpan<byte> middle = value[idx..];
+                // The reverse search costs more than it saves on short inputs.
+                if (middle.Length >= 1024)
+                    middle = XmlEscapeScan.TrimPlainAttributeSuffix(middle);
+                if (Utf8XmlPrimitives.IsValidXmlUtf8(middle))
+                    return value.Length + XmlEscapeScan.AttributeExpansion(middle);
+            }
             escapedBytes += idx;
             value = value[idx..];
             byte b = value[0];
@@ -1239,12 +1237,25 @@ public sealed class Utf8XmlWriter : IDisposable
     private void WriteEscapedUtf8(ReadOnlySpan<byte> value, bool attribute)
     {
         if (value.IsEmpty) return;
-        SearchValues<byte> escapes = attribute ? s_attributeEscapeBytes : s_textEscapeBytes;
         Span<byte> scratch = stackalloc byte[1024];
         int buffered = 0;
+        int previous = -1;
         while (!value.IsEmpty)
         {
-            int plain = value.IndexOfAny(escapes);
+            int plain = XmlEscapeScan.IndexOf(value, attribute);
+            // Both gaps must be between zero and three bytes. A missing escape
+            // (-1) also fails this unsigned check.
+            int gaps = previous | plain;
+            previous = plain;
+            if ((uint)gaps < 4)
+            {
+                buffered += FastXmlEscape.WriteNearbyEscapes(value, scratch[buffered..], attribute, out int consumed);
+                if (consumed != 0)
+                {
+                    value = value[consumed..];
+                    continue;
+                }
+            }
             int plainLen = plain < 0 ? value.Length : plain;
             while (plainLen > 0)
             {
@@ -1422,11 +1433,8 @@ public sealed class Utf8XmlWriter : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             if (value.Length == 0)
                 ThrowHelper.ThrowArgumentException("Nonempty XML whitespace is required.", nameof(value));
-            foreach (char character in value)
-            {
-                if (character is not (' ' or '\t' or '\r' or '\n'))
-                    ThrowHelper.ThrowArgumentException("Only XML S whitespace is allowed.", nameof(value));
-            }
+            if (XmlCharacterScan.IndexOfNonSpace(value) >= 0)
+                ThrowHelper.ThrowArgumentException("Only XML S whitespace is allowed.", nameof(value));
             Write(value);
         }
         catch { _faulted = true; throw; }
@@ -1446,11 +1454,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("Literal element whitespace requires an element.");
             if (value.IsEmpty)
                 ThrowHelper.ThrowArgumentException("Nonempty XML whitespace is required.", nameof(value));
-            foreach (char character in value)
-            {
-                if (character is not (' ' or '\t' or '\r' or '\n'))
-                    ThrowHelper.ThrowArgumentException("Only XML S whitespace is allowed.", nameof(value));
-            }
+            if (XmlCharacterScan.IndexOfNonSpace(value) >= 0)
+                ThrowHelper.ThrowArgumentException("Only XML S whitespace is allowed.", nameof(value));
             CloseStart();
             Write(value);
         }
@@ -1730,7 +1735,7 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         EnsureLexicalMode();
         ArgumentNullException.ThrowIfNull(value);
-        ValidateCharacters(value);
+        FastWriteValidation.ValidateSpan(value);
         if (!allowCarriageReturn && value.Contains('\r', StringComparison.Ordinal))
             ThrowHelper.ThrowArgumentException("Literal lexical data cannot contain CR.", nameof(value));
     }
@@ -2189,6 +2194,14 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private static long ValidateAndMeasureAttributeChars(ReadOnlySpan<char> value)
     {
+        // Without a vector shuffle, validate, count and charge for escapes in one pass.
+        // GetByteCount returns int, while the quota and the general calculation use long.
+        if (XmlEscapeScan.CanVectorizeAttributeExpansion && value.Length >= 32 && value.Length <= int.MaxValue / 3)
+        {
+            FastWriteValidation.ValidateSpan(value);
+            return Utf8.GetByteCount(value) + XmlEscapeScan.AttributeExpansion(value);
+        }
+
         long total = 0;
         byte[] kinds = s_asciiCharKind;
         for (int i = 0; i < value.Length; i++)
@@ -2402,8 +2415,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (written > 0) WriteUtf8Direct(smallBuf[..written]);
             return;
         }
-        SearchValues<char> escapes = attribute ? s_attributeEscapeChars : s_textEscapeChars;
-        int firstEscape = value.IndexOfAny(escapes);
+        int firstEscape = XmlEscapeScan.IndexOf(value, attribute);
         if (firstEscape < 0)
         {
             Write(value);
@@ -2411,10 +2423,22 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         Span<byte> buf = stackalloc byte[1024];
         int buffered = 0;
+        int closeHits = 0;
         while (!value.IsEmpty)
         {
-            int idx = firstEscape >= 0 ? firstEscape : value.IndexOfAny(escapes);
+            int idx = firstEscape >= 0 ? firstEscape : XmlEscapeScan.IndexOf(value, attribute);
             firstEscape = -1;
+            // A lone CRLF pair in an attribute is a common sparse case.
+            closeHits = (uint)idx < 9 ? closeHits + 1 : 0;
+            if (closeHits >= 3)
+            {
+                buffered += FastXmlEscape.WriteNearbyEscapes(value, buf[buffered..], attribute, out int consumed);
+                if (consumed != 0)
+                {
+                    value = value[consumed..];
+                    continue;
+                }
+            }
             int plainLen = idx < 0 ? value.Length : idx;
             while (plainLen > 0)
             {
@@ -2477,10 +2501,9 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         if (value.Length >= 32)
         {
-            SearchValues<char> escapes = attribute ? s_attributeEscapeChars : s_textEscapeChars;
             while (!value.IsEmpty)
             {
-                int idx = value.IndexOfAny(escapes);
+                int idx = XmlEscapeScan.IndexOf(value, attribute);
                 if (idx < 0)
                 {
                     System.Text.Unicode.Utf8.FromUtf16(value, dst[pos..], out _, out int w, replaceInvalidSequences: false);
@@ -2616,54 +2639,52 @@ public sealed class Utf8XmlWriter : IDisposable
     // Encode bounded string runs into the borrowed sink; retain no sink memory.
     // ASCII runs skip the transcode scratch and GetByteCount pass; non-ASCII runs transcode
     // once into bounded scratch so quota and GetSpan use the actual written byte length.
+    private const int WriteChunkChars = 1024;
+
     private void Write(ReadOnlySpan<char> value)
     {
-        Span<byte> stackScratch = stackalloc byte[1024];
         while (!value.IsEmpty)
         {
-            int length = Math.Min(value.Length, 1024);
-            if (char.IsHighSurrogate(value[length - 1])) length--;
+            int length = Math.Min(value.Length, WriteChunkChars);
             ReadOnlySpan<char> run = value[..length];
-            if (Ascii.IsValid(run))
+            if (!Ascii.IsValid(run))
             {
-                if (length > _maxDocumentBytes - _bytesWritten)
-                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
-                _inSinkCallback = true;
-                try
-                {
-                    Span<byte> destination = _sink.GetSpan(length);
-                    if (destination.Length < length)
-                        ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
-                    Ascii.FromUtf16(run, destination, out _);
-                    _sink.Advance(length);
-                    _bytesWritten += length;
-                    _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
-                        ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
-                }
-                finally { _inSinkCallback = false; }
+                WriteMixed(value);
+                return;
             }
-            else
+            if (length > _maxDocumentBytes - _bytesWritten)
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            _inSinkCallback = true;
+            try
             {
-                Span<byte> scratch = length <= 256
-                    ? stackScratch.Slice(0, length * 4)
-                    : (_writeScratch.Length >= length * 4 ? _writeScratch : (_writeScratch = new byte[length * 4])).AsSpan(0, length * 4);
-                int written = Utf8.GetBytes(run, scratch);
-                if (written > _maxDocumentBytes - _bytesWritten)
-                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
-                _inSinkCallback = true;
-                try
-                {
-                    Span<byte> destination = _sink.GetSpan(written);
-                    if (destination.Length < written)
-                        ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
-                    scratch[..written].CopyTo(destination);
-                    _sink.Advance(written);
-                    _bytesWritten += written;
-                    _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
-                        ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
-                }
-                finally { _inSinkCallback = false; }
+                Span<byte> destination = _sink.GetSpan(length);
+                if (destination.Length < length)
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                Ascii.FromUtf16(run, destination, out _);
+                _sink.Advance(length);
+                _bytesWritten += length;
+                _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
+                    ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
             }
+            finally { _inSinkCallback = false; }
+            value = value[length..];
+        }
+    }
+
+    private void WriteMixed(ReadOnlySpan<char> value)
+    {
+        // Reuse one stack buffer starting at the first non-ASCII chunk.
+        // A UTF-16 unit needs at most three bytes and a pair needs four in total.
+        Span<byte> scratch = stackalloc byte[Math.Min(value.Length, WriteChunkChars) * 3];
+        while (!value.IsEmpty)
+        {
+            int length = Math.Min(value.Length, WriteChunkChars);
+            if (length < value.Length && char.IsHighSurrogate(value[length - 1])) length--;
+            ReadOnlySpan<char> run = value[..length];
+            int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(run, scratch, out int written);
+            if (consumed != run.Length)
+                written += Utf8.GetBytes(run[consumed..], scratch[written..]);
+            WriteUtf8Direct(scratch[..written]);
             value = value[length..];
         }
     }

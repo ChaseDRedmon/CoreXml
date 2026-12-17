@@ -1,5 +1,63 @@
 # Performance probes
 
+## How the XML fast paths select a vector width
+
+The fast paths check the widths enabled by .NET and the length of the
+current span. A 512-bit block holds 64 bytes or 32 UTF-16 code units. Some
+operations combine two UTF-16 loads, so they need at least 64 code units.
+A short field, a split buffer or a scalar boundary can change which path
+runs on the same CPU. Where appropriate the code delegates to the runtime's
+span searches, text encoders and Base64 conversion.
+
+| Work | Where to look | What controls the path |
+| --- | --- | --- |
+| Character validity and UTF-8 quotas | `XmlCharacterScan`, `XmlByteScan` | 512-, 256-, 128- and 64-bit blocks where enabled. Partial UTF-8 and surrogate pairs require boundary checks. |
+| XML markup, literals and line numbers | `XmlByteScan`, `XmlBufferedScan` | XML edition, delimiter, remaining data and parser state. Physical CRLF counts once, including across buffers. |
+| Escapes, encoded lengths and transcoding | `XmlEscapeScan`, `XmlUtf8Transcoder` | The 512-bit byte shuffles require AVX-512BW. Narrower vector and runtime helpers cover other inputs. |
+| Base64 with XML whitespace | `XmlBase64Whitespace` | AVX-512VBMI2 permits byte compression. AVX-512BW without VBMI2 can use a shuffle. |
+| Single-byte decoding and byte order | `XmlStreamTextReader`, `XmlSingleByteDecoder` | The selected decoder determines whether widening, Windows-1252 table lookup or UTF-16 byte swaps apply. Encoding opt-ins remain unchanged. |
+
+For a new machine, record the runtime version, `Vector64`, `Vector128`,
+`Vector256` and `Vector512` acceleration flags and the operation-specific
+instruction sets. The [fixed-width and generic settings](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/inc/clrconfigvalues.h#L604-L606)
+are separate. A 256-bit `Vector<byte>` can coexist with accelerated
+`Vector512` operations. On some Intel models,
+[CoreCLR's default policy](https://github.com/dotnet/runtime/blob/v11.0.1/src/coreclr/vm/codeman.cpp#L1629-L1666)
+selects 256 bits even when the processor exposes AVX-512.
+
+The library leaves the process preference to the host. On an AVX-512 machine
+compare the default with a separate process launched with
+`DOTNET_PreferredVectorBitWidth=512`. This setting cannot add missing CPU
+capabilities. Check emitted code and exercise the target operation with
+representative lengths and chunk boundaries. Measure warmed throughput, CPU
+time and allocation on physical hardware. Emulated instruction coverage
+does not establish a speedup.
+
+### Reader storage and allocation
+
+The byte reader publishes the declaration one character at a time so the
+parser can select the encoding before it reads the payload. Complete ASCII
+units can bypass decoder construction. A split unit or non-ASCII prefix
+uses a stateful decoder local to the reader. Quoted declaration fields use
+the existing capture buffer, which starts at 64 characters. DTD subset
+capture retains its 16-character starting capacity.
+
+The physical reader can rent scratch space on first use. Character buffers
+up to 4,096 code units qualify for an exact `StringReader` or the internal
+byte decoder. Byte buffers qualify for an exact `MemoryStream` or the
+library's owned byte input. Custom readers and streams receive private
+destinations. The reader keeps the requested read size even if a pool
+returns a larger bucket. Dispose the XML reader promptly to release its
+storage. The caller retains ownership of supplied inputs.
+
+Long text nodes can use multiple rented blocks, with requests up to
+32,768 characters per block, until the final string is created. The reader
+requests clearing when returning its rented arrays. Measure **peak live
+rented capacity** alongside managed bytes per operation. A warm pool can
+reduce allocations while many simultaneous reads still hold significant
+memory. Keep encoding, payload, source chunk sizes, quotas and concurrency
+fixed when comparing results.
+
 ## Changes on the original requests
 
 [The README](../README.md#measured-performance) compares native XML, reflection

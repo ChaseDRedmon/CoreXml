@@ -15,7 +15,7 @@ internal sealed partial class InternalSubsetReader
         await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
 
-        bool retain = !_notations.ContainsKey(name);
+        bool retain = !NotationDeclarations.ContainsKey(name);
         if (!retain) _validationEvidence?.Observe(DtdDeclarationRule.DuplicateNotation, origin.Location);
         string? publicId = null;
         string? systemId = null;
@@ -45,7 +45,7 @@ internal sealed partial class InternalSubsetReader
 
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
-        if (retain) _notations.Add(name, new DtdNotationDefinition(name, publicId, systemId, origin));
+        if (retain) NotationDeclarations.Add(name, new DtdNotationDefinition(name, publicId, systemId, origin));
     }
 
     private async ValueTask<string> ReadExternalIdLiteralAsync(bool publicId, bool retain,

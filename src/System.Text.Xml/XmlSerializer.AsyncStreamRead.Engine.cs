@@ -3,8 +3,9 @@ using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
-using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -380,14 +381,36 @@ public static partial class XmlSerializer
             long chars = span.Length;
             if (Ascii.IsValid(span)) return chars;
 
-            if (Vector.IsHardwareAccelerated)
+            if (Vector512.IsHardwareAccelerated)
             {
-                while (span.Length >= Vector<byte>.Count)
+                while (span.Length >= Vector512<byte>.Count)
                 {
-                    var bytes = new Vector<byte>(span);
-                    chars -= Vector.Count(bytes & Vector.Create((byte)0xC0), (byte)0x80);
-                    chars += Vector.Count(bytes & Vector.Create((byte)0xF0), (byte)0xF0);
-                    span = span[Vector<byte>.Count..];
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    span = span[Vector512<byte>.Count..];
+                }
+            }
+            if (Vector256.IsHardwareAccelerated)
+            {
+                while (span.Length >= Vector256<byte>.Count)
+                {
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    span = span[Vector256<byte>.Count..];
+                }
+            }
+            if (Vector128.IsHardwareAccelerated)
+            {
+                while (span.Length >= Vector128<byte>.Count)
+                {
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    span = span[Vector128<byte>.Count..];
+                }
+            }
+            if (Vector64.IsHardwareAccelerated)
+            {
+                while (span.Length >= Vector64<byte>.Count)
+                {
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector64.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    span = span[Vector64<byte>.Count..];
                 }
             }
 
