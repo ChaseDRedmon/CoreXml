@@ -358,6 +358,9 @@ public sealed partial class XmlSerializerGenerator
         var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
         if (nsMembers.Length == 1)
             CollectNamespaceDeclarationsUnsafeMemberNames(nsMembers[0], modelIndex, reserved);
+        var mixedMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers;
+        if (mixedMembers.Length == 1)
+            CollectMixedContentUnsafeMemberNames(mixedMembers[0], modelIndex, reserved);
         CollectChoiceIdentifierUnsafeMemberNames(coreAssembly, module, model, modelIndex, reserved);
     }
 
@@ -413,6 +416,9 @@ public sealed partial class XmlSerializerGenerator
         var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
         if (nsMembers.Length == 1)
             EmitNamespaceDeclarationsUnsafeAccessors(b, modelIndex, nsMembers[0]);
+        var mixedMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers;
+        if (mixedMembers.Length == 1)
+            EmitMixedContentUnsafeAccessors(b, modelIndex, mixedMembers[0]);
     }
 
     private static void EmitUnsafeConstructorDecl(StringBuilder b, int modelIndex, INamedTypeSymbol model, IMethodSymbol ctor)

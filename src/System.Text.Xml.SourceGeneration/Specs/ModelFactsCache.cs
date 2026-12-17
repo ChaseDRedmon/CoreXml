@@ -132,6 +132,7 @@ internal sealed class ModelCoreFacts
     public IPropertySymbol[] ReadableProperties { get; }
     public ISymbol[] ExtensionDataMembers { get; }
     public ISymbol[] NamespaceDeclarationsMembers { get; }
+    public ISymbol[] MixedContentMembers { get; }
     public IPropertySymbol[] WildcardMembers { get; }
     public bool HasIncludedMembers { get; }
     public IPropertySymbol? TextMember { get; }
@@ -150,6 +151,7 @@ internal sealed class ModelCoreFacts
         IPropertySymbol[] readableProperties,
         ISymbol[] extensionDataMembers,
         ISymbol[] namespaceDeclarationsMembers,
+        ISymbol[] mixedContentMembers,
         IPropertySymbol[] wildcardMembers,
         bool hasIncludedMembers,
         IPropertySymbol? textMember,
@@ -167,6 +169,7 @@ internal sealed class ModelCoreFacts
         ReadableProperties = readableProperties;
         ExtensionDataMembers = extensionDataMembers;
         NamespaceDeclarationsMembers = namespaceDeclarationsMembers;
+        MixedContentMembers = mixedContentMembers;
         WildcardMembers = wildcardMembers;
         HasIncludedMembers = hasIncludedMembers;
         TextMember = textMember;
@@ -248,7 +251,11 @@ internal sealed class ModelCoreFacts
         var includedFieldsList = new List<IFieldSymbol>();
         var extensionDataList = new List<ISymbol>();
         var nsDeclList = new List<ISymbol>();
-        if (elementContract is not null || includeMemberContract is not null || extensionDataContract is not null || nsDeclContract is not null)
+        var mixedContentList = new List<ISymbol>();
+        var textContract = core.GetType("System.Text.Xml.Serialization.XmlTextAttribute");
+        var anyElementContract = core.GetType("System.Text.Xml.Serialization.XmlAnyElementAttribute");
+        var ignoreContract = core.GetType("System.Text.Xml.Serialization.XmlIgnoreAttribute");
+        if (elementContract is not null || includeMemberContract is not null || extensionDataContract is not null || nsDeclContract is not null || textContract is not null)
         {
             for (var t = model; t is not null; t = t.BaseType)
             {
@@ -278,7 +285,12 @@ internal sealed class ModelCoreFacts
                             extensionDataList.Add(f);
                         if (hasNsDecl)
                             nsDeclList.Add(f);
-                        if (!hasExtData && !hasNsDecl)
+                        bool isMixedField = !f.IsStatic && !f.IsConst && (f.DeclaredAccessibility == Accessibility.Public || hasIncludeMember) &&
+                            !IsAlwaysIgnored(f, ignoreContract) &&
+                            IsMixedContentMemberSymbol(f, f.Type, textContract, elementContract, anyElementContract);
+                        if (isMixedField)
+                            mixedContentList.Add(f);
+                        if (!hasExtData && !hasNsDecl && !isMixedField)
                         {
                             if (hasIncludeMember)
                                 includedFieldsList.Add(f);
@@ -339,6 +351,14 @@ internal sealed class ModelCoreFacts
         List<IPropertySymbol>? wildcardMembers = null;
         foreach (var property in allProps)
         {
+            if (!property.IsStatic && !property.IsIndexer && !IsAlwaysIgnored(property, ignoreContract) &&
+                (property.DeclaredAccessibility == Accessibility.Public || (includeMemberContract is not null && HasDirectAttr(property, includeMemberContract))) &&
+                IsMixedContentMemberSymbol(property, property.Type, textContract, elementContract, anyElement))
+            {
+                mixedContentList.Add(property);
+                extensionDataPropSet.Add(property);
+                continue;
+            }
             if ((anyElement is not null && HasDirectAttr(property, anyElement)) ||
                 (anyAttribute is not null && HasDirectAttr(property, anyAttribute)))
             {
@@ -441,6 +461,7 @@ internal sealed class ModelCoreFacts
             readableProps,
             extensionDataList.Count == 0 ? [] : extensionDataList.ToArray(),
             nsDeclList.Count == 0 ? [] : nsDeclList.ToArray(),
+            mixedContentList.Count == 0 ? [] : mixedContentList.ToArray(),
             wildcardMembers?.ToArray() ?? [],
             hasIncludedMembers,
             textMember,
@@ -522,6 +543,85 @@ internal sealed class ModelCoreFacts
                     ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
                 }
             };
+
+        static bool IsAlwaysIgnored(ISymbol member, INamedTypeSymbol? ignoreType)
+        {
+            foreach (var a in member.GetAttributes())
+            {
+                var ac = a.AttributeClass;
+                if (ac is null) continue;
+                if (IsBclXmlAttrCore(ac, "XmlIgnoreAttribute"))
+                    return true;
+                if (ignoreType is not null && SymbolEqualityComparer.Default.Equals(ac, ignoreType))
+                {
+                    int cond = 1; // Always
+                    foreach (var na in a.NamedArguments)
+                    {
+                        if (string.Equals(na.Key, "Condition", StringComparison.Ordinal) && na.Value.Value is int v)
+                            cond = v;
+                    }
+                    if (cond == 1) return true;
+                }
+            }
+            return false;
+        }
+
+        static bool IsMixedContentMemberSymbol(ISymbol member, ITypeSymbol memberType, INamedTypeSymbol? textType, INamedTypeSymbol? elemType, INamedTypeSymbol? anyElemType)
+        {
+            bool hasText = false;
+            bool hasElement = false;
+            bool hasAnyElement = false;
+            foreach (var a in member.GetAttributes())
+            {
+                var ac = a.AttributeClass;
+                if (ac is null) continue;
+                if ((textType is not null && SymbolEqualityComparer.Default.Equals(ac, textType)) || IsBclXmlAttrCore(ac, "XmlTextAttribute"))
+                    hasText = true;
+                else if ((elemType is not null && SymbolEqualityComparer.Default.Equals(ac, elemType)) || IsBclXmlAttrCore(ac, "XmlElementAttribute"))
+                    hasElement = true;
+                else if ((anyElemType is not null && SymbolEqualityComparer.Default.Equals(ac, anyElemType)) || IsBclXmlAttrCore(ac, "XmlAnyElementAttribute"))
+                    hasAnyElement = true;
+            }
+            if (!hasText) return false;
+            if (IsMixedNodeListTypeSymbol(memberType)) return true;
+            if (IsMixedObjectListTypeSymbol(memberType) && (hasElement || hasAnyElement)) return true;
+            return false;
+        }
+
+        static bool IsMixedObjectListTypeSymbol(ITypeSymbol type)
+        {
+            if (type is IArrayTypeSymbol arr && arr.Rank == 1 && arr.ElementType.SpecialType == SpecialType.System_Object)
+                return true;
+            if (type is INamedTypeSymbol named && named.IsGenericType && named.TypeArguments.Length == 1 &&
+                named.TypeArguments[0].SpecialType == SpecialType.System_Object)
+            {
+                string ns = named.ContainingNamespace?.ToDisplayString() ?? "";
+                if (string.Equals(ns, "System.Collections.Generic", StringComparison.Ordinal) &&
+                    named.MetadataName is "List`1" or "IList`1" or "ICollection`1" or "IReadOnlyList`1" or "IReadOnlyCollection`1" or "IEnumerable`1")
+                    return true;
+            }
+            return false;
+        }
+
+        static bool IsMixedNodeListTypeSymbol(ITypeSymbol type)
+        {
+            if (type is IArrayTypeSymbol arr && arr.Rank == 1 && IsXmlNodeSymbol(arr.ElementType))
+                return true;
+            if (type is INamedTypeSymbol named && named.IsGenericType && named.TypeArguments.Length == 1 &&
+                IsXmlNodeSymbol(named.TypeArguments[0]))
+            {
+                string ns = named.ContainingNamespace?.ToDisplayString() ?? "";
+                if (string.Equals(ns, "System.Collections.Generic", StringComparison.Ordinal) &&
+                    named.MetadataName is "List`1" or "IList`1" or "ICollection`1" or "IReadOnlyList`1" or "IReadOnlyCollection`1" or "IEnumerable`1")
+                    return true;
+            }
+            return false;
+
+            static bool IsXmlNodeSymbol(ITypeSymbol t) =>
+                t is INamedTypeSymbol nt &&
+                string.Equals(nt.MetadataName, "XmlNode", StringComparison.Ordinal) &&
+                string.Equals(nt.ContainingNamespace?.ToDisplayString(), "System.Text.Xml.Nodes", StringComparison.Ordinal);
+        }
 
         static bool HasDirectAttr(ISymbol symbol, INamedTypeSymbol contract)
         {

@@ -74,7 +74,7 @@ namespace System.Text.Xml.CoreWCF
             PartFastMode mode,
             HashSet<Type> visiting)
         {
-            if (info is null || info.DerivedTypes is { Count: > 0 } || info.Converter is not null)
+            if (info is null || info.DerivedTypes is { Count: > 0 } || info.Converter is not null || info.MixedContent is not null)
             {
                 return false;
             }

@@ -652,13 +652,13 @@ public static partial class XmlSerializer
                     }
                     else
                     {
-                    if (info.HasNonScalarElement)
+                    if (info.HasNonScalarElement || info.HasMixedContent)
                     {
                         active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                         addedToActive = active.Add(value);
                     }
                     if (participatingRoot) rootInfo = null;
-                    layoutContent = options.WriteIndented && info.TextIndex < 0;
+                    layoutContent = options.WriteIndented && info.TextIndex < 0 && !info.HasMixedContent;
                     info.OnSerializing?.Invoke(value);
                     var properties = info.PropertyArray;
                     int syntheticQNamePrefixIndex = 0;
@@ -921,6 +921,11 @@ public static partial class XmlSerializer
                             }
                         }
                     }
+                    if (info.MixedContent is { } mixedContent)
+                    {
+                        await WriteMixedContentStreamingAsync(writer, sink, value, mixedContent, info, options, active, depth, rootInfo, refResolver, cancellationToken).ConfigureAwait(false);
+                        if (sink.IsCompleted) return;
+                    }
                     if (info.ExtensionData is { } extensionData && extensionData.WriteElements(writer, value, info, options, depth + 1, layoutContent))
                         wroteChild = true;
                     if (info.Wildcards is { HasElements: true } wildcards)
@@ -955,6 +960,100 @@ public static partial class XmlSerializer
         if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
         writer.WriteEndElement();
         if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async ValueTask WriteMixedContentStreamingAsync(
+        CoreUtf8XmlWriter writer,
+        StreamingBufferSink sink,
+        object owner,
+        XmlMixedContentInfo mixedContent,
+        XmlTypeInfo ownerInfo,
+        XmlSerializerOptions options,
+        HashSet<object>? active,
+        int depth,
+        XmlTypeInfo? rootInfo,
+        XmlReferenceResolver? refResolver,
+        CancellationToken cancellationToken)
+    {
+        object? raw = mixedContent.Get(owner);
+        if (raw is null) return;
+
+        if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+        {
+            if (raw is not IEnumerable<Nodes.XmlNode> nodes)
+            {
+                ThrowHelper.ThrowValueNotAssignable(mixedContent.MemberType);
+                return;
+            }
+            foreach (Nodes.XmlNode? node in nodes)
+            {
+                if (sink.IsCompleted) return;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (node is null)
+                    ThrowHelper.ThrowInvalidOperationException($"Mixed-content node list on '{ownerInfo.Type}' cannot contain null XmlNode entries.");
+                if (node is Nodes.XmlElementNode elemNode)
+                {
+                    Nodes.XmlElementNode started = elemNode.WriteStart(writer, elemNode.LocalName, elemNode.NamespaceUri, depth + 1, options);
+                    await WriteCapturedContentAsync(writer, sink, started, cancellationToken).ConfigureAwait(false);
+                    if (sink.IsCompleted) return;
+                    writer.WriteEndElement();
+                }
+                else
+                {
+                    node.WriteTo(writer);
+                }
+                if (sink.ShouldFlush)
+                {
+                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                    if (sink.IsCompleted) return;
+                }
+            }
+            return;
+        }
+
+        if (raw is not IEnumerable items)
+        {
+            ThrowHelper.ThrowValueNotAssignable(mixedContent.MemberType);
+            return;
+        }
+
+        foreach (object? item in items)
+        {
+            if (sink.IsCompleted) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (item is null)
+                ThrowHelper.ThrowInvalidOperationException($"Mixed-content sequence on '{ownerInfo.Type}' cannot contain null entries.");
+            if (item is string textValue)
+            {
+                await WriteStringStreamingAsync(writer, sink, textValue, cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+                continue;
+            }
+            if (mixedContent.AllowsAnyElement && item is Nodes.XmlElementNode anyNode)
+            {
+                Nodes.XmlElementNode started = anyNode.WriteStart(writer, anyNode.LocalName, anyNode.NamespaceUri, depth + 1, options);
+                await WriteCapturedContentAsync(writer, sink, started, cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+                writer.WriteEndElement();
+                if (sink.ShouldFlush)
+                {
+                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                    if (sink.IsCompleted) return;
+                }
+                continue;
+            }
+            if (!mixedContent.TryMatchWrite(item.GetType(), out XmlChoiceBranch? branch))
+                ThrowHelper.ThrowNotSupportedException($"Mixed-content value of runtime type '{item.GetType()}' is not declared on '{ownerInfo.Type}'.");
+            await WriteElementStreamingAsync(writer, sink, branch!.Name, branch.NamespaceUri, item, branch.Type,
+                options, active, depth + 1, rootInfo, layoutBefore: false, discriminator: null, participatingRoot: false,
+                collectionItemName: null, collectionItemNamespace: null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
+            if (sink.IsCompleted) return;
+            if (sink.ShouldFlush)
+            {
+                await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+            }
+        }
     }
 
     private static void WriteIntDictionaryEntrySync(CoreUtf8XmlWriter writer, string rawKey, int entryValue,

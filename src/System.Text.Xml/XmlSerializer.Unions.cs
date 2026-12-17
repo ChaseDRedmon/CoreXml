@@ -184,7 +184,7 @@ public static partial class XmlSerializer
             }
 
             info = info.PolymorphicBase ?? info;
-            if (info.IsUnion || info.ExtensionData is not null || info.HasChoiceProperties)
+            if (info.IsUnion || info.ExtensionData is not null || info.HasChoiceProperties || info.HasMixedContent)
                 return true;
 
             foreach (XmlPropertyInfo prop in info.PropertyArray)
