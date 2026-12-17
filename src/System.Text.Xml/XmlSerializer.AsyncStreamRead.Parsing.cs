@@ -9,6 +9,8 @@ public static partial class XmlSerializer
 {
     private partial struct StreamingDeserializer
     {
+        // XSD xs:base64Binary incremental decoder for async streaming XmlSerializer deserialization
+        // (materializes byte[] / Memory<byte> / ReadOnlyMemory<byte> and tracks nullable empty-element state).
         private struct StreamingBase64Decoder
         {
             private byte[]? _outBuf;
