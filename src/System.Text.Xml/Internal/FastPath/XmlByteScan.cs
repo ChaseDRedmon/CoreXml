@@ -13,37 +13,61 @@ internal static class XmlByteScan
     // the checks. The last load is anchored to the end of the span.
     internal static bool HasNoForbiddenXmlBytes(ReadOnlySpan<byte> bytes)
     {
-        ref byte start = ref MemoryMarshal.GetReference(bytes);
-        if (Vector512.IsHardwareAccelerated && bytes.Length >= Vector512<byte>.Count)
+        if (Vector512.IsHardwareAccelerated)
         {
-            nuint last = (nuint)(bytes.Length - Vector512<byte>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)(Vector512<byte>.Count - 2))
-                if (!IsValidBlock(Vector512.LoadUnsafe(ref start, offset))) return false;
-            return IsValidBlock(Vector512.LoadUnsafe(ref start, last));
+            if (bytes.Length >= Vector512<byte>.Count)
+            {
+                ref byte start = ref MemoryMarshal.GetReference(bytes);
+                nuint last = (nuint)(bytes.Length - Vector512<byte>.Count);
+                for (nuint offset = 0; offset < last; offset += (nuint)(Vector512<byte>.Count - 2))
+                    if (!IsValidBlock(Vector512.LoadUnsafe(ref start, offset))) return false;
+                return IsValidBlock(Vector512.LoadUnsafe(ref start, last));
+            }
+            return HasNoForbiddenXmlBytesScalar(bytes);
         }
-        if (Vector256.IsHardwareAccelerated && bytes.Length >= Vector256<byte>.Count)
+        if (Vector256.IsHardwareAccelerated)
         {
-            nuint last = (nuint)(bytes.Length - Vector256<byte>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)(Vector256<byte>.Count - 2))
-                if (!IsValidBlock(Vector256.LoadUnsafe(ref start, offset))) return false;
-            return IsValidBlock(Vector256.LoadUnsafe(ref start, last));
+            if (bytes.Length >= Vector256<byte>.Count)
+            {
+                ref byte start = ref MemoryMarshal.GetReference(bytes);
+                nuint last = (nuint)(bytes.Length - Vector256<byte>.Count);
+                for (nuint offset = 0; offset < last; offset += (nuint)(Vector256<byte>.Count - 2))
+                    if (!IsValidBlock(Vector256.LoadUnsafe(ref start, offset))) return false;
+                return IsValidBlock(Vector256.LoadUnsafe(ref start, last));
+            }
+            return HasNoForbiddenXmlBytesScalar(bytes);
         }
-        if (Vector128.IsHardwareAccelerated && bytes.Length >= Vector128<byte>.Count)
+        if (Vector128.IsHardwareAccelerated)
         {
-            nuint last = (nuint)(bytes.Length - Vector128<byte>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)(Vector128<byte>.Count - 2))
-                if (!IsValidBlock(Vector128.LoadUnsafe(ref start, offset))) return false;
-            return IsValidBlock(Vector128.LoadUnsafe(ref start, last));
+            if (bytes.Length >= Vector128<byte>.Count)
+            {
+                ref byte start = ref MemoryMarshal.GetReference(bytes);
+                nuint last = (nuint)(bytes.Length - Vector128<byte>.Count);
+                for (nuint offset = 0; offset < last; offset += (nuint)(Vector128<byte>.Count - 2))
+                    if (!IsValidBlock(Vector128.LoadUnsafe(ref start, offset))) return false;
+                return IsValidBlock(Vector128.LoadUnsafe(ref start, last));
+            }
+            return HasNoForbiddenXmlBytesScalar(bytes);
         }
-        if (Vector64.IsHardwareAccelerated && bytes.Length >= Vector64<byte>.Count)
+        if (Vector64.IsHardwareAccelerated)
         {
-            nuint last = (nuint)(bytes.Length - Vector64<byte>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)(Vector64<byte>.Count - 2))
-                if (!IsValidBlock(Vector64.LoadUnsafe(ref start, offset))) return false;
-            return IsValidBlock(Vector64.LoadUnsafe(ref start, last));
+            if (bytes.Length >= Vector64<byte>.Count)
+            {
+                ref byte start = ref MemoryMarshal.GetReference(bytes);
+                nuint last = (nuint)(bytes.Length - Vector64<byte>.Count);
+                for (nuint offset = 0; offset < last; offset += (nuint)(Vector64<byte>.Count - 2))
+                    if (!IsValidBlock(Vector64.LoadUnsafe(ref start, offset))) return false;
+                return IsValidBlock(Vector64.LoadUnsafe(ref start, last));
+            }
+            return HasNoForbiddenXmlBytesScalar(bytes);
         }
 
-        // Short spans and platforms without vector acceleration.
+        return HasNoForbiddenXmlBytesScalar(bytes);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasNoForbiddenXmlBytesScalar(ReadOnlySpan<byte> bytes)
+    {
         for (int i = 0; i < bytes.Length; i++)
         {
             if (!Utf8XmlPrimitives.IsLegalXmlByte(bytes[i])) return false;

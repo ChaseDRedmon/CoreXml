@@ -89,52 +89,64 @@ internal static class XmlEscapeScan
         ref ushort chars = ref Unsafe.As<T, ushort>(ref start);
         int i = 0;
         long total = 0;
-        if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported && value.Length >= Vector512<byte>.Count)
+        if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
         {
-            var lookupPair = Vector256.Create(AttributeLookupLane, AttributeLookupLane);
-            var table = Vector512.Create(lookupPair, lookupPair);
-            var pair = Vector256.Create(ExtraBytesLane, ExtraBytesLane);
-            var costs = Vector512.Create(pair, pair);
-            var sum = Vector512<ulong>.Zero;
-            for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
+            if (value.Length >= Vector512<byte>.Count)
             {
-                var block = utf16 ? Pack(ref chars, (nuint)i) : Vector512.LoadUnsafe(ref bytes, (nuint)i);
-                var matches = Vector512.Equals(block, Avx512BW.Shuffle(table, block));
-                var extra = matches & Avx512BW.Shuffle(costs, block);
-                // PSADBW produces a sum per eight bytes in separate 64-bit lanes.
-                sum += Avx512BW.SumAbsoluteDifferences(extra, Vector512<byte>.Zero).AsUInt64();
+                var lookupPair = Vector256.Create(AttributeLookupLane, AttributeLookupLane);
+                var table = Vector512.Create(lookupPair, lookupPair);
+                var pair = Vector256.Create(ExtraBytesLane, ExtraBytesLane);
+                var costs = Vector512.Create(pair, pair);
+                var sum = Vector512<ulong>.Zero;
+                for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
+                {
+                    var block = utf16 ? Pack(ref chars, (nuint)i) : Vector512.LoadUnsafe(ref bytes, (nuint)i);
+                    var matches = Vector512.Equals(block, Avx512BW.Shuffle(table, block));
+                    var extra = matches & Avx512BW.Shuffle(costs, block);
+                    // PSADBW produces a sum per eight bytes in separate 64-bit lanes.
+                    sum += Avx512BW.SumAbsoluteDifferences(extra, Vector512<byte>.Zero).AsUInt64();
+                }
+                total = (long)Vector512.Sum(sum);
             }
-            total = (long)Vector512.Sum(sum);
         }
-        if (Vector256.IsHardwareAccelerated && Avx2.IsSupported && i <= value.Length - Vector256<byte>.Count)
+        else if (Vector256.IsHardwareAccelerated && Avx2.IsSupported)
         {
-            var table = Vector256.Create(AttributeLookupLane, AttributeLookupLane);
-            var costs = Vector256.Create(ExtraBytesLane, ExtraBytesLane);
-            var sum = Vector256<ulong>.Zero;
-            for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
+            if (value.Length >= Vector256<byte>.Count)
             {
-                var block = utf16
-                    ? Avx2.PackUnsignedSaturate(Vector256.LoadUnsafe(ref chars, (nuint)i).AsInt16(),
-                        Vector256.LoadUnsafe(ref chars, (nuint)(i + Vector256<ushort>.Count)).AsInt16())
-                    : Vector256.LoadUnsafe(ref bytes, (nuint)i);
-                var matches = Vector256.Equals(block, Avx2.Shuffle(table, block));
-                var extra = matches & Avx2.Shuffle(costs, block);
-                sum += Avx2.SumAbsoluteDifferences(extra, Vector256<byte>.Zero).AsUInt64();
+                var table = Vector256.Create(AttributeLookupLane, AttributeLookupLane);
+                var costs = Vector256.Create(ExtraBytesLane, ExtraBytesLane);
+                var sum = Vector256<ulong>.Zero;
+                for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
+                {
+                    var block = utf16
+                        ? Avx2.PackUnsignedSaturate(Vector256.LoadUnsafe(ref chars, (nuint)i).AsInt16(),
+                            Vector256.LoadUnsafe(ref chars, (nuint)(i + Vector256<ushort>.Count)).AsInt16())
+                        : Vector256.LoadUnsafe(ref bytes, (nuint)i);
+                    var matches = Vector256.Equals(block, Avx2.Shuffle(table, block));
+                    var extra = matches & Avx2.Shuffle(costs, block);
+                    sum += Avx2.SumAbsoluteDifferences(extra, Vector256<byte>.Zero).AsUInt64();
+                }
+                total = (long)Vector256.Sum(sum);
             }
-            total += (long)Vector256.Sum(sum);
         }
-        if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported))
+        else if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported))
         {
-            for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
+            if (value.Length >= Vector128<byte>.Count)
             {
-                var block = utf16
-                    ? Vector128.NarrowWithSaturation(Vector128.LoadUnsafe(ref chars, (nuint)i),
-                        Vector128.LoadUnsafe(ref chars, (nuint)(i + Vector128<ushort>.Count)))
-                    : Vector128.LoadUnsafe(ref bytes, (nuint)i);
-                var indices = block & Vector128.Create((byte)15);
-                var matches = Vector128.Equals(block, Vector128.Shuffle(AttributeLookupLane, indices));
-                // At most 16 * 5 extra bytes, so a byte sum is sufficient.
-                total += Vector128.Sum(matches & Vector128.Shuffle(ExtraBytesLane, indices));
+                var lookup = AttributeLookupLane;
+                var costs = ExtraBytesLane;
+                var nibbleMask = Vector128.Create((byte)15);
+                for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
+                {
+                    var block = utf16
+                        ? Vector128.NarrowWithSaturation(Vector128.LoadUnsafe(ref chars, (nuint)i),
+                            Vector128.LoadUnsafe(ref chars, (nuint)(i + Vector128<ushort>.Count)))
+                        : Vector128.LoadUnsafe(ref bytes, (nuint)i);
+                    var indices = block & nibbleMask;
+                    var matches = Vector128.Equals(block, Vector128.Shuffle(lookup, indices));
+                    // At most 16 * 5 extra bytes, so a byte sum is sufficient.
+                    total += Vector128.Sum(matches & Vector128.Shuffle(costs, indices));
+                }
             }
         }
         for (; i < value.Length; i++)
