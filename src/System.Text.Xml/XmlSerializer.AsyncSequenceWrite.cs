@@ -155,6 +155,7 @@ public static partial class XmlSerializer
             }
             bool wroteAny = false;
             bool layoutContent = options.WriteIndented;
+            XmlReferenceResolver? refResolver = CreateReferenceResolver(options);
 
             IAsyncEnumerator<T> enumerator = value.GetAsyncEnumerator(cancellationToken);
             try
@@ -167,7 +168,7 @@ public static partial class XmlSerializer
                     await WriteElementStreamingAsync(writer, sink, "Item", "", item, typeof(T),
                         options, active: null, depth: 1, rootInfo: itemTypeInfo, layoutBefore: layoutContent,
                         discriminator: null, participatingRoot: false, collectionItemName: null, collectionItemNamespace: null,
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                     if (sink.IsCompleted) return;
                     wroteAny = true;
                     await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);

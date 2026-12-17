@@ -1,5 +1,6 @@
 using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Nodes;
+using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml;
@@ -79,6 +80,9 @@ public static partial class XmlSerializer
     internal static bool IsReservedWildcardAttribute(string local, string ns, XmlSerializerOptions options)
     {
         if (string.Equals(ns, Xsi, StringComparison.Ordinal) && local is "type" or "nil")
+            return true;
+        if (string.Equals(ns, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal) &&
+            local is ReferenceIdLocalName or ReferenceRefLocalName)
             return true;
         if (string.Equals(ns, XmlTypeInfo.DiscriminatorNamespace, StringComparison.Ordinal) &&
             string.Equals(local, "type", StringComparison.Ordinal))

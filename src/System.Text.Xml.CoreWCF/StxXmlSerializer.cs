@@ -480,6 +480,7 @@ namespace System.Text.Xml.CoreWCF
                     RespectNullableAnnotations = source.RespectNullableAnnotations,
                     RespectRequiredConstructorParameters = source.RespectRequiredConstructorParameters,
                     IgnoreReferenceCycles = source.IgnoreReferenceCycles,
+                    ReferenceHandler = source.ReferenceHandler,
                     UseCollectionPropertyNameAsItemName = source.UseCollectionPropertyNameAsItemName,
                     DictionaryKeyPolicy = source.DictionaryKeyPolicy,
                     PropertyNamingPolicy = source.PropertyNamingPolicy,

@@ -201,6 +201,11 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowArgumentException("OmitRootElement is only supported when serializing to a CoreXmlWriter.", nameof(rootOverride));
         }
 
+        if (rootOverride.OmitRootElement && options.PreservesReferences)
+        {
+            ThrowHelper.ThrowNotSupportedException("OmitRootElement cannot be combined with XmlReferenceHandler.Preserve because the root start element is omitted.");
+        }
+
         if (rootOverride.RootName is not null && !XmlName.IsValidNCName(rootOverride.RootName, options.XmlEdition))
         {
             ThrowHelper.ThrowArgumentException($"'{rootOverride.RootName}' is not a valid XML NCName.", nameof(rootOverride));

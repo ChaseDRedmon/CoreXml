@@ -37,6 +37,9 @@ public sealed class XmlPropertyInfo
             throw new ArgumentException("Namespace declarations are not object members.", nameof(name));
         if (kind == XmlMemberKind.Attribute && string.Equals(name, "nil", StringComparison.Ordinal) && string.Equals(namespaceUri, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))
             throw new ArgumentException("The xsi:nil attribute is reserved for null values.", nameof(name));
+        if (kind == XmlMemberKind.Attribute && (string.Equals(name, "id", StringComparison.Ordinal) || string.Equals(name, "ref", StringComparison.Ordinal)) &&
+            string.Equals(namespaceUri, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+            throw new ArgumentException("Reference id and ref attributes are reserved for reference preservation.", nameof(name));
         Name = name;
         PropertyType = propertyType;
         Get = get;
