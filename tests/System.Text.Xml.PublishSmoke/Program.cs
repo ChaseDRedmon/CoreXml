@@ -22,8 +22,8 @@ internal static class Program
         try
         {
             Require(args.Length == 2 && args[0] is "jit" or "aot", "Expected: jit|aot CASE");
-            Require(Environment.Version.ToString() == "10.0.8", "Expected runtime 10.0.8");
-            Require(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+            Require(string.Equals(Environment.Version.ToString(), "10.0.8", StringComparison.Ordinal), "Expected runtime 10.0.8");
+            Require(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
             switch (args[1])
             {
@@ -78,7 +78,7 @@ internal static class Program
                     Reflection(args[1]);
                     break;
                 default:
-                    throw new ArgumentException("Unknown smoke case.");
+                    throw new ArgumentException("Unknown smoke case.", nameof(args));
             }
             Console.WriteLine($"PASS {args[1]}");
             return 0;
@@ -101,9 +101,9 @@ internal static class Program
         var info = mode is "reflection-new" or "reflection-instance"
             ? resolver.GetTypeInfo(typeof(SmokeEnvelope)) // Direct concrete dispatch.
             : dispatch.GetTypeInfo(typeof(SmokeEnvelope));
-        Require(info is not null && info.Type == typeof(SmokeEnvelope) && info.RootName.Name == "wire", "Reflection root metadata mismatch");
+        Require(info is not null && info.Type == typeof(SmokeEnvelope) && string.Equals(info.RootName.Name, "wire", StringComparison.Ordinal), "Reflection root metadata mismatch");
         var actual = info!.Properties.Select(p => p.Name).ToArray();
-        Require(actual.SequenceEqual(new[] { "Items", "Map", "Array", "Value" }),
+        Require(actual.SequenceEqual(new[] { "Items", "Map", "Array", "Value" }, StringComparer.Ordinal),
             "Reflection property metadata mismatch; expected [Items, Map, Array, Value]; actual [" + string.Join(", ", actual) + "]");
         RoundTrip(dispatch, null, null);
     }
@@ -115,7 +115,7 @@ internal static class Program
         var value = new SmokeEnvelope
         {
             Items = [new() { Value = 11 }, new() { Value = 12 }],
-            Map = new Dictionary<string, SmokeLeaf> { ["key"] = new() { Value = 13 } },
+            Map = new Dictionary<string, SmokeLeaf>(StringComparer.Ordinal) { ["key"] = new() { Value = 13 } },
             Array = [new() { Value = 14 }],
             Value = 15
         };
@@ -128,13 +128,13 @@ internal static class Program
             $"<Map><Entry key=\"key\"><Value><Value>{13 + offset}</Value></Value></Entry></Map>" +
             $"<Array><Item><Value>{14 + offset}</Value></Item></Array><Value>{15 + offset}</Value></{name}>";
         string wire = Write(value);
-        Require(wire == expected, "Serialized wire mismatch: " + wire);
+        Require(string.Equals(wire, expected, StringComparison.Ordinal), "Serialized wire mismatch: " + wire);
         var copy = root is null ? Serializer.Deserialize<SmokeEnvelope>(wire, options) : Serializer.Deserialize(wire, options, root);
         Require(copy is not null, "Null deserialized root");
         Require(copy!.Items.Count == 2 && copy.Items[0].Value == 11 && copy.Items[1].Value == 12, "List mismatch");
         Require(copy.Map.Count == 1 && copy.Map["key"].Value == 13, "Dictionary mismatch");
         Require(copy.Array.Length == 1 && copy.Array[0].Value == 14 && copy.Value == 15, "Array/scalar mismatch");
-        Require(Write(copy) == expected, "Rewritten wire mismatch");
+        Require(string.Equals(Write(copy), expected, StringComparison.Ordinal), "Rewritten wire mismatch");
         if (converter is not null) Require(converter.Reads == 5 && converter.Writes == 10, "Converter dispatch count mismatch");
     }
 
@@ -150,7 +150,7 @@ internal static class Program
         Require(copy!.Groups.GetType() == typeof(List<IList<SmokeLeaf>>) && copy.Groups[0].GetType() == typeof(List<SmokeLeaf>) &&
             copy.Map.GetType() == typeof(Dictionary<string, IReadOnlyCollection<SmokeLeaf>>) &&
             copy.Map["key"].GetType() == typeof(List<SmokeLeaf>), "Interface collection fallback mismatch");
-        Require(Serializer.Serialize(copy, options) == wire, "Interface collection rewrite mismatch");
+        Require(string.Equals(Serializer.Serialize(copy, options), wire, StringComparison.Ordinal), "Interface collection rewrite mismatch");
     }
 
     private static void GeneratedNamespacesAndQName()
@@ -170,7 +170,7 @@ internal static class Program
         Require(xml.Contains("<rim:Code>rim:RimCode</rim:Code>", StringComparison.Ordinal), "Expected hoisted QName element: " + xml);
         var back = Serializer.Deserialize<NamespaceSmokeDocument>(xml, ctx);
         Require(back is not null && back.TypeCode == doc.TypeCode && back.Code == doc.Code, "QName round-trip mismatch");
-        Require(back!.Namespaces is not null && back.Namespaces.TryGetNamespace("hl7", out string? u) && u == hl7, "NamespaceDeclarations round-trip mismatch");
+        Require(back!.Namespaces is not null && back.Namespaces.TryGetNamespace("hl7", out string? u) && string.Equals(u, hl7, StringComparison.Ordinal), "NamespaceDeclarations round-trip mismatch");
     }
 
     private static void GeneratedEnumDefaultArray()
@@ -213,7 +213,7 @@ internal static class Program
         var back = Serializer.Deserialize<P18Part3SmokeDoc>(xml, ctx);
         Require(back is not null && back.ScalarValue is P18SmokeChoiceLeaf { Code: "Q1" }, "Scalar choice round-trip mismatch");
         Require(back!.Heterogeneous is ["note", 42, P18SmokeChoiceLeaf { Code: "Q2" }], "Heterogeneous choice round-trip mismatch");
-        Require(back.Endpoint == "user@example.com" && back.EndpointKind == P18SmokeEndpointKind.Email, "ChoiceIdentifier scalar round-trip mismatch");
+        Require(string.Equals(back.Endpoint, "user@example.com", StringComparison.Ordinal) && back.EndpointKind == P18SmokeEndpointKind.Email, "ChoiceIdentifier scalar round-trip mismatch");
         Require(back.Tags is ["first", "second"] && back.TagKinds is [P18SmokeTagKind.Primary, P18SmokeTagKind.Secondary], "ChoiceIdentifier array round-trip mismatch");
     }
 
@@ -242,7 +242,7 @@ internal static class Program
         var options = new XmlSerializerOptions { TypeInfoResolver = new SmokeContext() };
         Require(!options.TryGetTypeInfo(typeof(Unregistered), out var info) && info is null, "Unexpected implicit reflection fallback");
         try { _ = options.GetTypeInfo(typeof(Unregistered)); }
-        catch (NotSupportedException error) when (error.Message == $"No XML contract was supplied for '{typeof(Unregistered)}'.") { return; }
+        catch (NotSupportedException error) when (string.Equals(error.Message, $"No XML contract was supplied for '{typeof(Unregistered)}'.", StringComparison.Ordinal)) { return; }
         throw new InvalidOperationException("Expected missing-contract rejection.");
     }
 
@@ -274,7 +274,7 @@ internal static class Program
                 Require(rec is not null, "P18.5 AOT wrapped item null");
                 read.Add(rec!);
             }
-            Require(read.Count == 2 && read[0].Id == 1 && read[1].Code == "beta", "P18.5 AOT wrapped Stream mismatch");
+            Require(read.Count == 2 && read[0].Id == 1 && string.Equals(read[1].Code, "beta", StringComparison.Ordinal), "P18.5 AOT wrapped Stream mismatch");
         }
 
         // 2. FramedDocuments over PipeReader
@@ -288,20 +288,20 @@ internal static class Program
             framed.Add(rec!);
         }
         await pipe.Reader.CompleteAsync();
-        Require(framed.Count == 2 && framed[0].Code == "alpha" && framed[1].Id == 2, "P18.5 AOT framed PipeReader mismatch");
+        Require(framed.Count == 2 && string.Equals(framed[0].Code, "alpha", StringComparison.Ordinal) && framed[1].Id == 2, "P18.5 AOT framed PipeReader mismatch");
 
         // 3. Nested IAsyncEnumerable<T> pull read (reference + value-type items)
         const string nestedXml = "<P18SmokeSeqBatch><Title>batch-1</Title><Records><Rec id=\"10\"><Code>x</Code></Rec><Rec id=\"20\"><Code>y</Code></Rec></Records><Tag>a</Tag><Tag>b</Tag><Numbers><Item>7</Item><Item>9</Item></Numbers></P18SmokeSeqBatch>";
         using var nestedStream = new MemoryStream(Encoding.UTF8.GetBytes(nestedXml));
         P18SmokeSeqBatch? batch = await Serializer.DeserializeAsync<P18SmokeSeqBatch>(nestedStream, context);
-        Require(batch is not null && batch.Title == "batch-1", "P18.5 AOT nested batch mismatch");
+        Require(batch is not null && string.Equals(batch.Title, "batch-1", StringComparison.Ordinal), "P18.5 AOT nested batch mismatch");
         var batchRecords = new List<P18SmokeSeqRecord>();
         await foreach (P18SmokeSeqRecord rec in batch!.Records!) batchRecords.Add(rec);
         var batchTags = new List<string>();
         await foreach (string tag in batch.Tags!) batchTags.Add(tag);
         var batchNums = new List<int>();
         await foreach (int n in batch.Numbers!) batchNums.Add(n);
-        Require(batchRecords.Count == 2 && batchRecords[1].Id == 20 && batchTags.SequenceEqual(["a", "b"]) && batchNums.SequenceEqual([7, 9]), "P18.5 AOT nested async properties mismatch");
+        Require(batchRecords.Count == 2 && batchRecords[1].Id == 20 && batchTags.SequenceEqual(["a", "b"], StringComparer.Ordinal) && batchNums.SequenceEqual([7, 9]), "P18.5 AOT nested async properties mismatch");
 
         static async IAsyncEnumerable<T> ToAsync<T>(IEnumerable<T> source)
         {
@@ -318,17 +318,17 @@ internal static class Program
         // 1. Ordered mixed-content TypedChoice + NodeList
         const string mixedXml = "<P18SmokeMixed xml:space=\"preserve\">  Hi <bold>AOT</bold>  </P18SmokeMixed>";
         P18SmokeMixedDoc? mixed = Serializer.Deserialize<P18SmokeMixedDoc>(mixedXml, P18Part6SmokeContext.Default);
-        Require(mixed is not null && mixed.XmlSpace == "preserve" && mixed.Parts is { Count: 3 } &&
+        Require(mixed is not null && string.Equals(mixed.XmlSpace, "preserve", StringComparison.Ordinal) && mixed.Parts is { Count: 3 } &&
                 Equals(mixed.Parts[0], "  Hi ") && mixed.Parts[1] is P18SmokeBold { Text: "AOT" } && Equals(mixed.Parts[2], "  "),
             "P18.6 AOT TypedChoice mixed content mismatch");
         string mixedOut = Serializer.Serialize(mixed!, P18Part6SmokeContext.Default);
-        Require(mixedOut == mixedXml, "P18.6 AOT TypedChoice round-trip XML mismatch: " + mixedOut);
+        Require(string.Equals(mixedOut, mixedXml, StringComparison.Ordinal), "P18.6 AOT TypedChoice round-trip XML mismatch: " + mixedOut);
 
         const string nodeXml = "<P18SmokeNodes>a<!--c--><b>x</b></P18SmokeNodes>";
         P18SmokeNodeDoc? nodes = Serializer.Deserialize<P18SmokeNodeDoc>(nodeXml, P18Part6SmokeContext.Default);
         Require(nodes is not null && nodes.Nodes is { Count: 3 } && nodes.Nodes[1] is XmlCommentNode { Value: "c" },
             "P18.6 AOT NodeList mixed content mismatch");
-        Require(Serializer.Serialize(nodes!, P18Part6SmokeContext.Default) == nodeXml, "P18.6 AOT NodeList round-trip mismatch");
+        Require(string.Equals(Serializer.Serialize(nodes!, P18Part6SmokeContext.Default), nodeXml, StringComparison.Ordinal), "P18.6 AOT NodeList round-trip mismatch");
 
         // 2. Opt-in AOT-safe IXmlSerializable converter factory
         var opts = new XmlSerializerOptions();
@@ -337,7 +337,7 @@ internal static class Program
         var host = new P18SmokeLegacyHost { Legacy = new P18SmokeLegacyXml { Value = "bridge-ok" }, Tail = "tail-ok" };
         string hostXml = Serializer.Serialize(host, ctx);
         P18SmokeLegacyHost? hostBack = Serializer.Deserialize<P18SmokeLegacyHost>(hostXml, ctx);
-        Require(hostBack is not null && hostBack.Legacy?.Value == "bridge-ok" && hostBack.Tail == "tail-ok",
+        Require(hostBack is not null && string.Equals(hostBack.Legacy?.Value, "bridge-ok", StringComparison.Ordinal) && string.Equals(hostBack.Tail, "tail-ok", StringComparison.Ordinal),
             "P18.6 AOT IXmlSerializable bridge mismatch");
     }
 
@@ -357,7 +357,7 @@ internal static class Program
 
         Require(doc.Root is not null && (int)doc.Root.Attribute("id")! == 77, "P19.5 AOT attribute cast mismatch");
         Require((int?)doc.Root!.Element(ns + "Count") == 42, "P19.5 AOT element cast mismatch");
-        Require(doc.Root.Descendants(ns + "Item").Select(e => (string?)e).SequenceEqual(["alpha", "beta"]), "P19.5 AOT descendant query mismatch");
+        Require(doc.Root.Descendants(ns + "Item").Select(e => (string?)e).SequenceEqual(["alpha", "beta"], StringComparer.Ordinal), "P19.5 AOT descendant query mismatch");
 
         string xml = doc.ToXmlString();
         using var parsed = System.Text.Xml.Dom.XmlDocument.Parse(xml);
@@ -393,11 +393,11 @@ internal static class Program
 
         P20SmokeOrder? roundTrip = Serializer.Deserialize<P20SmokeOrder>(xml, ctx);
         Require(roundTrip is not null &&
-                roundTrip.Id == "AOT-DC-1" &&
+                string.Equals(roundTrip.Id, "AOT-DC-1", StringComparison.Ordinal) &&
                 roundTrip.Level == P20SmokeLevel.High &&
                 roundTrip.CreatedAt == order.CreatedAt &&
                 roundTrip.Counts is { Count: 1 } && roundTrip.Counts["x"] == 7 &&
-                roundTrip.Secret == "priv-ok" &&
+                string.Equals(roundTrip.Secret, "priv-ok", StringComparison.Ordinal) &&
                 ReferenceEquals(roundTrip, roundTrip.Parent),
             "P20.1 AOT DataContract round-trip mismatch");
     }
@@ -418,9 +418,9 @@ internal static class Program
         wire.Position = 0;
         await using XmlMtomDeserializationResult<P20SmokeMtomEnvelope> back =
             await XmlMtomSerializer.DeserializeAsync<P20SmokeMtomEnvelope>(wire, ct, P20SmokeMtomContext.Default);
-        Require(back.Value is not null && back.Value.Title == "AOT-MTOM" &&
+        Require(back.Value is not null && string.Equals(back.Value.Title, "AOT-MTOM", StringComparison.Ordinal) &&
                 back.Value.Blob is not null && back.Value.Blob.SequenceEqual(bin) &&
-                back.Value.StreamDoc?.Id == "aot-1" &&
+                string.Equals(back.Value.StreamDoc?.Id, "aot-1", StringComparison.Ordinal) &&
                 back.Package.AttachmentContentIds.Count == 2,
             "P20.2 AOT MTOM envelope mismatch");
         using var ms = new MemoryStream();
@@ -461,7 +461,7 @@ internal static class Program
 public sealed class SmokeEnvelope
 {
     public List<SmokeLeaf> Items { get; set; } = [];
-    public Dictionary<string, SmokeLeaf> Map { get; set; } = [];
+    public Dictionary<string, SmokeLeaf> Map { get; set; } = new(StringComparer.Ordinal);
     public SmokeLeaf[] Array { get; set; } = [];
     public int Value { get; set; }
 }

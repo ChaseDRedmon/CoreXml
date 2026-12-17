@@ -10,25 +10,16 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!-- Shared pre-release package metadata; pack-time -p:Version=... still overrides. -->
     <Version Condition="'$(Version)' == ''">0.1.0-preview.1</Version>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Json' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Json.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Json.Benchmarks'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Json.AspNetCore' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Json.AspNetCore.Tests'">true</_EnableSolutionAnalyzers>
     <Authors>Chase Redmon</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/ChaseDRedmon/System.Text.Xml</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>xml;serializer;utf8;performance;source-generator;aot;aspnetcore;corewcf</PackageTags>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml' Or '$(MSBuildProjectName)' == 'System.Text.Xml.AspNetCore' Or '$(MSBuildProjectName)' == 'System.Net.Http.Xml' Or '$(MSBuildProjectName)' == 'System.Text.Xml.SourceGeneration' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Conformance.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Integration.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.AspNetCore.Tests' Or '$(MSBuildProjectName)' == 'System.Net.Http.Xml.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Benchmarks' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Benchmarks.WriteCostGenerator' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Healthcare.Contracts' Or '$(MSBuildProjectName)' == 'XmlConformance' Or '$(MSBuildProjectName)' == 'XmlParserAudit' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF.Sample'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Compression' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Compression.Tests'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Cryptography' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Cryptography.Tests'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.XPath' Or '$(MSBuildProjectName)' == 'System.Text.Xml.XPath.Tests'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Schema' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Schema.Tests'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Schematron' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Schematron.Tests'">true</_EnableSolutionAnalyzers>
-    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF.Security' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF.Security.Tests'">true</_EnableSolutionAnalyzers>
-    <AnalysisLevel Condition="'$(_EnableSolutionAnalyzers)' == 'true'">latest-recommended</AnalysisLevel>
-    <EnforceCodeStyleInBuild Condition="'$(_EnableSolutionAnalyzers)' == 'true'">true</EnforceCodeStyleInBuild>
+    <AnalysisLevel Condition="'$(MSBuildProjectExtension)' == '.csproj'">latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild Condition="'$(MSBuildProjectExtension)' == '.csproj'">true</EnforceCodeStyleInBuild>
   </PropertyGroup>
-  <ItemGroup Condition="'$(_EnableSolutionAnalyzers)' == 'true'">
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
     <PackageReference Include="Meziantou.Analyzer" Version="3.0.346" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
 </Project>

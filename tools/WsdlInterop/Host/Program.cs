@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using CoreWCF;
 using CoreWCF.Configuration;
@@ -25,7 +26,7 @@ app.Use(async (context, next) =>
         return;
     }
 
-    string path = Path.Combine(folder, Interlocked.Increment(ref requests).ToString("00"));
+    string path = Path.Combine(folder, Interlocked.Increment(ref requests).ToString("00", CultureInfo.InvariantCulture));
     context.Request.EnableBuffering();
     await using (var file = File.Create(path + ".in.xml"))
         await context.Request.Body.CopyToAsync(file);
@@ -52,9 +53,9 @@ app.Use(async (context, next) =>
 {
     b.AddService<DispatchService>();
     var binding = new BasicHttpBinding();
-    if (mode == "stock") b.AddServiceEndpoint<DispatchService, IStock>(binding, "/delivery");
-    if (mode == "reflection") b.AddServiceEndpoint<DispatchService, IReflection>(binding, "/delivery");
-    if (mode == "generated") b.AddServiceEndpoint<DispatchService, IGenerated>(binding, "/delivery");
+    if (string.Equals(mode, "stock", StringComparison.Ordinal)) b.AddServiceEndpoint<DispatchService, IStock>(binding, "/delivery");
+    if (string.Equals(mode, "reflection", StringComparison.Ordinal)) b.AddServiceEndpoint<DispatchService, IReflection>(binding, "/delivery");
+    if (string.Equals(mode, "generated", StringComparison.Ordinal)) b.AddServiceEndpoint<DispatchService, IGenerated>(binding, "/delivery");
 });
 await app.StartAsync();
 Console.WriteLine(app.Urls.Single() + "/delivery");

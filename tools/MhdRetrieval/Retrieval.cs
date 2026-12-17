@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using static MhdRetrieval.Profile;
@@ -18,25 +19,29 @@ internal static class Retrieval
         request.Headers.Accept.ParseAdd(Media);
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         Require(response.StatusCode == HttpStatusCode.OK &&
-            response.Content.Headers.ContentType?.MediaType == Media &&
-            response.Content.Headers.ContentType.CharSet == "utf-8", "Metadata HTTP failure.");
+            string.Equals(response.Content.Headers.ContentType?.MediaType, Media, StringComparison.Ordinal) &&
+            string.Equals(response.Content.Headers.ContentType?.CharSet, "utf-8", StringComparison.Ordinal), "Metadata HTTP failure.");
         SearchResult result = await Metadata.BindAsync(response.Content, generated, token);
-        Require(result.Kind?.Value == "searchset" && result.Total?.Value == expected.ToString() &&
-            result.Entries.Count == expected && result.Link?.Relation?.Value == "self" &&
-            result.Link.Url?.Value == new Uri(client.BaseAddress!, Query).AbsoluteUri, "Unexpected searchset.");
-        var reference = result.Entries.Where(e => e.Search?.Mode?.Value == "match")
+        Require(string.Equals(result.Kind?.Value, "searchset", StringComparison.Ordinal) &&
+            string.Equals(result.Total?.Value, expected.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
+            result.Entries.Count == expected &&
+            string.Equals(result.Link?.Relation?.Value, "self", StringComparison.Ordinal) &&
+            string.Equals(result.Link?.Url?.Value, new Uri(client.BaseAddress!, Query).AbsoluteUri, StringComparison.Ordinal), "Unexpected searchset.");
+        var reference = result.Entries.Where(e => string.Equals(e.Search?.Mode?.Value, "match", StringComparison.Ordinal))
             .Select(e => e.Resource!.Document!)
-            .SingleOrDefault(d => d.MasterIdentifier?.System?.Value == "urn:ietf:rfc:3986" &&
-                d.MasterIdentifier.Value?.Value == target.Identifier && d.Status?.Value == "current" &&
-                d.Subject?.Reference?.Value == Patient);
+            .SingleOrDefault(d => string.Equals(d.MasterIdentifier?.System?.Value, "urn:ietf:rfc:3986", StringComparison.Ordinal) &&
+                string.Equals(d.MasterIdentifier?.Value?.Value, target.Identifier, StringComparison.Ordinal) &&
+                string.Equals(d.Status?.Value, "current", StringComparison.Ordinal) &&
+                string.Equals(d.Subject?.Reference?.Value, Patient, StringComparison.Ordinal));
         if (expected == 0) return null;
-        Require(reference?.Meta?.Profile?.Value == Minimal && reference.Id?.Value == target.Id &&
-            reference.MasterIdentifier?.Type?.Coding?.System?.Value == Profile.Type &&
-            reference.MasterIdentifier.Type.Coding.Code?.Value == "uniqueId", "Wrong search match.");
+        Require(string.Equals(reference?.Meta?.Profile?.Value, Minimal, StringComparison.Ordinal) &&
+            string.Equals(reference?.Id?.Value, target.Id, StringComparison.Ordinal) &&
+            string.Equals(reference?.MasterIdentifier?.Type?.Coding?.System?.Value, Profile.Type, StringComparison.Ordinal) &&
+            string.Equals(reference?.MasterIdentifier?.Type?.Coding?.Code?.Value, "uniqueId", StringComparison.Ordinal), "Wrong search match.");
         Attachment attachment = reference!.Content.Select(c => c.Attachment!)
-            .Single(a => a.MediaType?.Value == target.MediaType);
+            .Single(a => string.Equals(a.MediaType?.Value, target.MediaType, StringComparison.Ordinal));
         // Restrict the synthetic test client to its exact loopback origin and route.
-        Require(attachment.Url?.Value == new Uri(client.BaseAddress!, target.Path).AbsoluteUri, "Wrong attachment URL.");
+        Require(string.Equals(attachment.Url?.Value, new Uri(client.BaseAddress!, target.Path).AbsoluteUri, StringComparison.Ordinal), "Wrong attachment URL.");
         return attachment;
     }
 
@@ -44,24 +49,25 @@ internal static class Retrieval
         Document doc, string scenario, CancellationToken token)
     {
         var address = new Uri(found.Url!.Value!, UriKind.Absolute);
-        if (scenario == "unknown") address = new Uri(client.BaseAddress!, "/unknown");
-        string accept = scenario == "unacceptable" ? "image/jpeg" : found.MediaType!.Value!;
+        if (string.Equals(scenario, "unknown", StringComparison.Ordinal)) address = new Uri(client.BaseAddress!, "/unknown");
+        string accept = string.Equals(scenario, "unacceptable", StringComparison.Ordinal) ? "image/jpeg" : found.MediaType!.Value!;
         using var request = new HttpRequestMessage(HttpMethod.Get, address);
         request.Headers.Accept.ParseAdd(accept);
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         int status = (int)response.StatusCode;
         int expected = scenario switch { "unknown" => 404, "gone" => 410, "unacceptable" => 406, _ => 200 };
         Require(status == expected && server.Retrievals == 1 &&
-            server.Requested == address.PathAndQuery && server.Accepted == accept, "Document request mismatch.");
+            string.Equals(server.Requested, address.PathAndQuery, StringComparison.Ordinal) &&
+            string.Equals(server.Accepted, accept, StringComparison.Ordinal), "Document request mismatch.");
         string? type = response.Content.Headers.ContentType?.MediaType;
         long? declared = response.Content.Headers.ContentLength;
         bool chunked = response.Headers.TransferEncodingChunked == true;
         if (status != 200) return new { address, accept, status, type, declared, chunked, received = 0 };
 
-        Require(type == doc.MediaType, "Wrong representation.");
+        Require(string.Equals(type, doc.MediaType, StringComparison.Ordinal), "Wrong representation.");
         Require(scenario is "length" or "measure" ? declared == doc.Size && !chunked : declared == null && chunked,
             "Wrong document framing.");
-        if (scenario != "measure") server.HeadersRead.SetResult();
+        if (!string.Equals(scenario, "measure", StringComparison.Ordinal)) server.HeadersRead.SetResult();
         await using Stream stream = await response.Content.ReadAsStreamAsync(token);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] block = new byte[127];
@@ -74,7 +80,7 @@ internal static class Retrieval
             received += count;
             Require(received <= doc.Size, "Overlong document.");
             hash.AppendData(block, 0, count);
-            if (scenario == "cancel" && received == 41)
+            if (string.Equals(scenario, "cancel", StringComparison.Ordinal) && received == 41)
             {
                 using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
                 ValueTask<int> pending = stream.ReadAsync(block.AsMemory(), cancel.Token);
@@ -94,7 +100,7 @@ internal static class Retrieval
             }
         }
         string digest = Convert.ToHexStringLower(hash.GetHashAndReset());
-        Require(scenario != "cancel" && received == doc.Size && digest == doc.Sha256, "Document byte mismatch.");
+        Require(!string.Equals(scenario, "cancel", StringComparison.Ordinal) && received == doc.Size && string.Equals(digest, doc.Sha256, StringComparison.Ordinal), "Document byte mismatch.");
         return new { address, accept, status, type, declared, chunked, received, reads, digest };
     }
 }

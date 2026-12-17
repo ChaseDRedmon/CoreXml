@@ -22,7 +22,7 @@ internal static class Client
             TransferMode = TransferMode.Streamed,
             MaxBufferSize = Case.Buffer,
             MaxReceivedMessageSize = spec.ReceiveLimit(server: false),
-            MessageEncoding = spec.Shape == "mtom" ? WSMessageEncoding.Mtom : WSMessageEncoding.Text,
+            MessageEncoding = string.Equals(spec.Shape, "mtom", StringComparison.Ordinal) ? WSMessageEncoding.Mtom : WSMessageEncoding.Text,
             UseDefaultWebProxy = false,
             SendTimeout = TimeSpan.FromSeconds(20),
             OpenTimeout = TimeSpan.FromSeconds(10),

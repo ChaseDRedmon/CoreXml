@@ -206,7 +206,7 @@ internal static class SoapE2EBenchmarks
 
                 results.Add(await MeasureRouteAsync(client, endpoint, route, "accepted-intact", intactEnvelope, HttpStatusCode.OK, concurrency: 1, warmup: 20, requests: 120, recorder));
                 results.Add(await MeasureRouteAsync(client, endpoint, route, "accepted-intact", intactEnvelope, HttpStatusCode.OK, concurrency: 4, warmup: 20, requests: 200, recorder));
-                if (route == "generated")
+                if (string.Equals(route, "generated", StringComparison.Ordinal))
                 {
                     results.Add(await MeasureRouteAsync(client, endpoint, route, "rejected-tampered", changedEnvelope, HttpStatusCode.Unauthorized, concurrency: 1, warmup: 10, requests: 120, recorder));
                     results.Add(await MeasureRouteAsync(client, endpoint, route, "rejected-tampered", changedEnvelope, HttpStatusCode.Unauthorized, concurrency: 4, warmup: 10, requests: 200, recorder));

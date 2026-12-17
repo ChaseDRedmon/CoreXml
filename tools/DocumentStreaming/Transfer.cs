@@ -53,7 +53,7 @@ internal sealed class Control : IDisposable
         if (!Wait(slot)) throw new TimeoutException($"Missing {slot}.");
     }
 
-    internal Dictionary<string, int> Snapshot() => Enum.GetValues<Slot>().ToDictionary(s => s.ToString(), s => this[s]);
+    internal Dictionary<string, int> Snapshot() => Enum.GetValues<Slot>().ToDictionary(s => s.ToString(), s => this[s], StringComparer.Ordinal);
 
     public void Dispose()
     {
@@ -64,9 +64,9 @@ internal sealed class Control : IDisposable
 
 internal sealed record Case(string Directory, string Shape, string Mode, string Direction, string Experiment, int Size)
 {
-    internal bool Upload => Direction == "upload";
-    internal bool Cancel => Experiment == "cancel";
-    internal bool Quota => Experiment == "quota";
+    internal bool Upload => string.Equals(Direction, "upload", StringComparison.Ordinal);
+    internal bool Cancel => string.Equals(Experiment, "cancel", StringComparison.Ordinal);
+    internal bool Quota => string.Equals(Experiment, "quota", StringComparison.Ordinal);
     internal const int Block = 16 * 1024;
     internal const int Buffer = 64 * 1024;
     internal const int Prefix = 256 * 1024;
@@ -162,7 +162,7 @@ internal sealed class Trial(Case spec, Control control, bool server)
         ServiceCalls = 0;
         StatusCode = 0;
         Measuring = true;
-        if (IsProducer && Spec.Experiment == "pause")
+        if (IsProducer && string.Equals(Spec.Experiment, "pause", StringComparison.Ordinal))
         {
             // Observe the producer even when a transport write is suspended.
             _pausedSample = Task.Factory.StartNew(() =>
@@ -192,7 +192,7 @@ internal sealed class Trial(Case spec, Control control, bool server)
 
     internal void BeforeRead(int position)
     {
-        if (Measuring && Spec.Experiment == "prefix" && position == Case.Prefix && Signals[Slot.Prefix] == 0)
+        if (Measuring && string.Equals(Spec.Experiment, "prefix", StringComparison.Ordinal) && position == Case.Prefix && Signals[Slot.Prefix] == 0)
         {
             Signals[Slot.Prefix] = 1;
             Signals[Slot.Acknowledged] = Signals.Wait(Slot.First, 3000) ? 1 : -1;

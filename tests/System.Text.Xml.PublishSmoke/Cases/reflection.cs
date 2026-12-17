@@ -5,9 +5,9 @@ using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Serializer = System.Text.Xml.XmlSerializer;
 
-Check(args.Length == 2 && args[1] == "reflection" && args[0] is ("jit" or "aot"), "Expected: jit|aot reflection");
+Check(args.Length == 2 && string.Equals(args[1], "reflection", StringComparison.Ordinal) && args[0] is ("jit" or "aot"), "Expected: jit|aot reflection");
 Check(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
-Check(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+Check(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
 Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
 
 PreserveDeclaredGraph();
@@ -25,33 +25,33 @@ Contract(resolver.GetTypeInfo(typeof(Empty)), typeof(Empty), "empty", "");
 const string expected = "<record id=\"7\" base=\"B\" xmlns=\"urn:smoke\"><name>Ada</name><child><text>Tea</text></child></record>";
 var value = new Record { Id = 7, Name = "Ada", BaseCode = "B", Child = new Child { Text = "Tea" }, Ignored = "must-not-appear" };
 var xml = Serializer.Serialize(value, options);
-Check(xml == expected, "reflection wire: " + xml);
+Check(string.Equals(xml, expected, StringComparison.Ordinal), "reflection wire: " + xml);
 var copy = Serializer.Deserialize<Record>(expected, options);
-Check(copy is not null && copy.Id == 7 && copy.Name == "Ada" && copy.BaseCode == "B" &&
-    copy.Child is not null && copy.Child.Text == "Tea" && copy.Ignored == "ignored-default", "reflection readback");
-Check(Serializer.Serialize(copy, options) == expected, "reflection rewrite");
+Check(copy is not null && copy.Id == 7 && string.Equals(copy.Name, "Ada", StringComparison.Ordinal) && string.Equals(copy.BaseCode, "B", StringComparison.Ordinal) &&
+    copy.Child is not null && string.Equals(copy.Child.Text, "Tea", StringComparison.Ordinal) && string.Equals(copy.Ignored, "ignored-default", StringComparison.Ordinal), "reflection readback");
+Check(string.Equals(Serializer.Serialize(copy, options), expected, StringComparison.Ordinal), "reflection rewrite");
 
 const string childWire = "<leaf xmlns=\"urn:smoke\"><text>Tea</text></leaf>";
-Check(Serializer.Serialize(new Child { Text = "Tea" }, options) == childWire, "reflection child wire");
+Check(string.Equals(Serializer.Serialize(new Child { Text = "Tea" }, options), childWire, StringComparison.Ordinal), "reflection child wire");
 var child = Serializer.Deserialize<Child>(childWire, options);
-Check(child is not null && child.Text == "Tea", "reflection child readback");
-Check(Serializer.Serialize(child, options) == childWire, "reflection child rewrite");
-MissingRequired(expected.Replace("<name>Ada</name>", ""), "name", options);
-MissingRequired(expected.Replace("<child><text>Tea</text></child>", ""), "child", options);
-MissingRequired(expected.Replace("<text>Tea</text>", ""), "text", options);
+Check(child is not null && string.Equals(child.Text, "Tea", StringComparison.Ordinal), "reflection child readback");
+Check(string.Equals(Serializer.Serialize(child, options), childWire, StringComparison.Ordinal), "reflection child rewrite");
+MissingRequired(expected.Replace("<name>Ada</name>", "", StringComparison.Ordinal), "name", options);
+MissingRequired(expected.Replace("<child><text>Tea</text></child>", "", StringComparison.Ordinal), "child", options);
+MissingRequired(expected.Replace("<text>Tea</text>", "", StringComparison.Ordinal), "text", options);
 
 const string emptyWire = "<empty />";
-Check(Serializer.Serialize(new Empty(), options) == emptyWire, "reflection empty wire");
+Check(string.Equals(Serializer.Serialize(new Empty(), options), emptyWire, StringComparison.Ordinal), "reflection empty wire");
 var empty = Serializer.Deserialize<Empty>(emptyWire, options);
 Check(empty is not null, "reflection empty readback");
-Check(Serializer.Serialize(empty, options) == emptyWire, "reflection empty rewrite");
+Check(string.Equals(Serializer.Serialize(empty, options), emptyWire, StringComparison.Ordinal), "reflection empty rewrite");
 Console.WriteLine("PASS reflection");
 
 static void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
 static void Contract(XmlTypeInfo? info, Type type, string root, string ns,
     params (string Name, Type Type, XmlMemberKind Kind, string Namespace, bool Required)[] members)
 {
-    Check(info is not null && info.Type == type && info.RootName.Name == root && info.RootName.Namespace == ns &&
+    Check(info is not null && info.Type == type && string.Equals(info.RootName.Name, root, StringComparison.Ordinal) && string.Equals(info.RootName.Namespace, ns, StringComparison.Ordinal) &&
         info.CreateObject is not null && info.Properties.Select(p => (p.Name, p.PropertyType, p.Kind, p.NamespaceUri, p.IsRequired))
             .SequenceEqual(members), "reflection discovered contract: " + type);
 }

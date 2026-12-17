@@ -12,9 +12,10 @@ internal static class GetterOnly
     {
         try
         {
-            if (args.Length != 2 || args[0] is not ("jit" or "aot") || args[1] != "typed-getter")
-                throw new ArgumentException("Expected: jit|aot typed-getter");
-            if (Environment.Version.ToString() != "10.0.8" || RuntimeFeature.IsDynamicCodeSupported != (args[0] == "jit"))
+            if (args.Length != 2 || args[0] is not ("jit" or "aot") || !string.Equals(args[1], "typed-getter", StringComparison.Ordinal))
+                throw new ArgumentException("Expected: jit|aot typed-getter", nameof(args));
+            if (!string.Equals(Environment.Version.ToString(), "10.0.8", StringComparison.Ordinal) ||
+                RuntimeFeature.IsDynamicCodeSupported != string.Equals(args[0], "jit", StringComparison.Ordinal))
                 throw new InvalidOperationException("Unexpected runtime/version mode");
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
             var context = new NoLookup();
@@ -25,7 +26,7 @@ internal static class GetterOnly
             var copy = Serializer.Deserialize(wire, options, info);
             if (copy is null || !copy.Numbers.SequenceEqual(new[] { GetterNumber.Seven, GetterNumber.Eight }) || copy.Map.Count != 1 || copy.Map["key"] != GetterNumber.Nine ||
                 copy.Numbers.GetType() != typeof(List<GetterNumber>) || copy.Map.GetType() != typeof(Dictionary<string, GetterNumber>) ||
-                Serializer.Serialize(copy, options, info) != wire)
+                !string.Equals(Serializer.Serialize(copy, options, info), wire, StringComparison.Ordinal))
                 throw new InvalidOperationException("Typed-getter collection roundtrip mismatch");
             Console.WriteLine("PASS typed-getter");
             return 0;

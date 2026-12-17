@@ -33,12 +33,13 @@ internal sealed class Responder(Document[] documents, string fixtures, string sc
         HttpRequest request = context.Request;
         HttpResponse response = context.Response;
         CancellationToken token = context.RequestAborted;
-        if (request.Method != "GET")
+        if (!string.Equals(request.Method, "GET", StringComparison.Ordinal))
         {
             response.StatusCode = 405;
             return;
         }
-        if (request.Path + request.QueryString == Query && request.Headers.Accept.ToString() == Media)
+        if (string.Equals(request.Path + request.QueryString, Query, StringComparison.Ordinal) &&
+            string.Equals(request.Headers.Accept.ToString(), Media, StringComparison.Ordinal))
         {
             Interlocked.Increment(ref Searches);
             response.ContentType = Media + "; charset=utf-8";
@@ -49,17 +50,17 @@ internal sealed class Responder(Document[] documents, string fixtures, string sc
         Requested = request.Path + request.QueryString;
         Accepted = request.Headers.Accept.ToString();
         Interlocked.Increment(ref Retrievals);
-        Document? doc = documents.SingleOrDefault(d => d.Path == Requested);
-        if (doc is null || scenario == "gone" || Accepted != doc.MediaType)
+        Document? doc = documents.SingleOrDefault(d => string.Equals(d.Path, Requested, StringComparison.Ordinal));
+        if (doc is null || string.Equals(scenario, "gone", StringComparison.Ordinal) || !string.Equals(Accepted, doc.MediaType, StringComparison.Ordinal))
         {
-            response.StatusCode = doc is null ? 404 : scenario == "gone" ? 410 : 406;
+            response.StatusCode = doc is null ? 404 : string.Equals(scenario, "gone", StringComparison.Ordinal) ? 410 : 406;
             await response.WriteAsync("Synthetic error body", token);
             return;
         }
         byte[] data = _payloads[doc.Id];
         response.ContentType = doc.MediaType;
         if (scenario is "length" or "measure") response.ContentLength = data.Length;
-        if (scenario == "measure")
+        if (string.Equals(scenario, "measure", StringComparison.Ordinal))
         {
             await response.Body.WriteAsync(data, token);
             return;
@@ -67,7 +68,7 @@ internal sealed class Responder(Document[] documents, string fixtures, string sc
         await response.StartAsync(token);
         await response.Body.FlushAsync(token);
         await HeadersRead.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
-        if (scenario == "cancel")
+        if (string.Equals(scenario, "cancel", StringComparison.Ordinal))
         {
             try
             {

@@ -158,7 +158,8 @@ internal static class FhirDirectoryBenchmarks
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms).ConfigureAwait(false);
             ms.Position = 0;
-            return (FhirBundle?)s_bclBundle.Deserialize(ms);
+            using var xr = System.Xml.XmlReader.Create(ms, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+            return (FhirBundle?)s_bclBundle.Deserialize(xr);
         }
         if (string.Equals(mode, "stx-reflection", StringComparison.Ordinal))
         {

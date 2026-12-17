@@ -49,7 +49,7 @@ internal static class AotGateProgram
 #else
             Require(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
 #endif
-            Require(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+            Require(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
 
             await VerifySourceGeneratedCoreRoundTripsAsync();
@@ -87,7 +87,7 @@ internal static class AotGateProgram
             Status = GateOrderStatus.Approved,
             Flags = GateOrderFlags.Express | GateOrderFlags.Insured,
             Codes = [10, 20, 30],
-            Tags = ["urgent", "xml"],
+            Tags = new HashSet<string>(StringComparer.Ordinal) { "urgent", "xml" },
             Lines =
             [
                 new GateLine { Sku = "SKU-1", Quantity = 2, Price = 19.95m },
@@ -98,7 +98,7 @@ internal static class AotGateProgram
                 new GateLine { Sku = "UW-1", Quantity = 1, Price = 99.00m },
                 new GateLine { Sku = "UW-2", Quantity = 3, Price = 12.25m },
             ],
-            Lookup = new Dictionary<string, GateLine>
+            Lookup = new Dictionary<string, GateLine>(StringComparer.Ordinal)
             {
                 ["primary"] = new GateLine { Sku = "MAP-1", Quantity = 4, Price = 7.75m },
             },
@@ -109,15 +109,15 @@ internal static class AotGateProgram
     private static void AssertOrderEqual(GateOrder expected, GateOrder? actual, string stage)
     {
         Require(actual is not null, $"{stage}: null deserialized order");
-        Require(actual!.Id == expected.Id, $"{stage}: Id mismatch");
+        Require(string.Equals(actual!.Id, expected.Id, StringComparison.Ordinal), $"{stage}: Id mismatch");
         Require(actual.Revision == expected.Revision, $"{stage}: Revision mismatch");
         Require(actual.Status == expected.Status, $"{stage}: Status mismatch");
         Require(actual.Flags == expected.Flags, $"{stage}: Flags mismatch");
         Require(actual.Codes.SequenceEqual(expected.Codes), $"{stage}: int[] Codes mismatch");
         Require(actual.Tags.SetEquals(expected.Tags), $"{stage}: HashSet Tags mismatch");
-        Require(actual.Lines.Count == expected.Lines.Count && actual.Lines[1].Sku == "SKU-2" && actual.Lines[1].Price == 4.50m, $"{stage}: Lines mismatch");
-        Require(actual.UnwrappedEntries.Count == 2 && actual.UnwrappedEntries[0].Sku == "UW-1" && actual.UnwrappedEntries[1].Quantity == 3, $"{stage}: UnwrappedEntries mismatch");
-        Require(actual.Lookup.Count == 1 && actual.Lookup["primary"].Sku == "MAP-1", $"{stage}: Dictionary Lookup mismatch");
+        Require(actual.Lines.Count == expected.Lines.Count && string.Equals(actual.Lines[1].Sku, "SKU-2", StringComparison.Ordinal) && actual.Lines[1].Price == 4.50m, $"{stage}: Lines mismatch");
+        Require(actual.UnwrappedEntries.Count == 2 && string.Equals(actual.UnwrappedEntries[0].Sku, "UW-1", StringComparison.Ordinal) && actual.UnwrappedEntries[1].Quantity == 3, $"{stage}: UnwrappedEntries mismatch");
+        Require(actual.Lookup.Count == 1 && string.Equals(actual.Lookup["primary"].Sku, "MAP-1", StringComparison.Ordinal), $"{stage}: Dictionary Lookup mismatch");
         Require(actual.Attachment.AsSpan().SequenceEqual(expected.Attachment), $"{stage}: Base64 Attachment mismatch");
     }
 
@@ -199,7 +199,7 @@ internal static class AotGateProgram
         string tagXml = Serializer.Serialize(tagged, converterContext);
         Require(tagXml.Contains("<Label>tag:alpha</Label>", StringComparison.Ordinal), "Custom converter wire mismatch: " + tagXml);
         TaggedRecord? tagCopy = Serializer.Deserialize<TaggedRecord>(tagXml, converterContext);
-        Require(tagCopy is not null && tagCopy.Label.Text == "alpha" && tagCopy.Count == 7, "Custom converter readback mismatch");
+        Require(tagCopy is not null && string.Equals(tagCopy.Label.Text, "alpha", StringComparison.Ordinal) && tagCopy.Count == 7, "Custom converter readback mismatch");
         Require(converter.Writes == 1 && converter.Reads == 1, "Custom converter invocation count mismatch");
 
         Console.WriteLine("  OK polymorphism + custom XmlConverter<T>");
@@ -337,7 +337,7 @@ internal static class AotGateProgram
         foreach (ProblemDetails problem in new ProblemDetails[]
         {
             new ProblemDetails { Title = "a & b", Status = 409 },
-            new ValidationProblemDetails(new Dictionary<string, string[]> { ["id[0]"] = ["a & b"] }) { Status = 400 }
+            new ValidationProblemDetails(new Dictionary<string, string[]>(StringComparer.Ordinal) { ["id[0]"] = ["a & b"] }) { Status = 400 }
         })
         {
             problem.Extensions["trace"] = "t42";
@@ -350,7 +350,7 @@ internal static class AotGateProgram
             Encoding target = problem is ValidationProblemDetails ? Encoding.Unicode : Encoding.UTF8;
             await outputFormatter.WriteResponseBodyAsync(ctx, target);
             byte[] wire = bytes.ToArray();
-            int skip = target == Encoding.Unicode ? 2 : 0;
+            int skip = target.Equals(Encoding.Unicode) ? 2 : 0;
             Require(wire.AsSpan().StartsWith(Encoding.Unicode.GetPreamble()) == (skip == 2), "Unexpected MVC problem BOM");
             string text = target.GetString(wire.AsSpan(skip));
             Require(text.StartsWith("<problem xmlns=\"urn:ietf:rfc:7807\">", StringComparison.Ordinal)
@@ -412,7 +412,7 @@ internal static class AotGateProgram
         SchematronSchema compiledSch = SchematronSchema.Compile(sch);
         Require(compiledSch.Validate(catalogXml).IsValid, "Schematron valid document rejected");
         SchematronReport badSch = compiledSch.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
-        Require(!badSch.IsValid && badSch.Findings.Count == 1 && badSch.Findings[0].AssertionId == "a-positive", "Schematron failed assert mismatch");
+        Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
     }
@@ -608,7 +608,7 @@ internal static class AotGateProgram
         GateP7ESecret? secretBack = Serializer.Deserialize<GateP7ESecret>(
             "<GateP7ESecret><Id>19</Id><Secret>aot-secret</Secret><_count>42</_count></GateP7ESecret>",
             p7eContext);
-        Require(secretBack is not null && secretBack.Id == 19 && secretBack.ReadSecret() == "aot-secret" && secretBack.ReadCount() == 42,
+        Require(secretBack is not null && secretBack.Id == 19 && string.Equals(secretBack.ReadSecret(), "aot-secret", StringComparison.Ordinal) && secretBack.ReadCount() == 42,
             "AOT P7E UnsafeAccessor + byref ctor failed");
         string secretXml = Serializer.Serialize(secretBack!, p7eContext);
         Require(secretXml.Contains("<Secret>aot-secret</Secret>", StringComparison.Ordinal) && secretXml.Contains("<_count>42</_count>", StringComparison.Ordinal),
@@ -617,7 +617,7 @@ internal static class AotGateProgram
         GateP7EInitSeed? seedBack = Serializer.Deserialize<GateP7EInitSeed>(
             "<GateP7EInitSeed><Port>9090</Port></GateP7EInitSeed>",
             p7eContext);
-        Require(seedBack is not null && seedBack.Host == "aot-host" && seedBack.Port == 9090,
+        Require(seedBack is not null && string.Equals(seedBack.Host, "aot-host", StringComparison.Ordinal) && seedBack.Port == 9090,
             "AOT P7E PreserveInitOnlyPropertyDefaults failed");
 
         // P7F (#136): naming policies, type-level ignore, open generic [XmlConverter], IReadOnlySet<T>, and [XmlExtensionData] under NativeAOT/trimming
@@ -639,10 +639,10 @@ internal static class AotGateProgram
             p7fXml.Contains("<Extra>v</Extra>", StringComparison.Ordinal),
             "AOT P7F serialize failed");
         GateP7FModel? p7fBack = Serializer.Deserialize<GateP7FModel>(p7fXml, p7fContext);
-        Require(p7fBack is not null && p7fBack.ReleaseVersion == "11.0" && p7fBack.Tags is { Count: 2 } &&
+        Require(p7fBack is not null && string.Equals(p7fBack.ReleaseVersion, "11.0", StringComparison.Ordinal) && p7fBack.Tags is { Count: 2 } &&
             p7fBack.Wrapped is { Value: 55 } && p7fBack.Token is { Text: "tok" } &&
-            p7fBack.Overflow?.Attribute("x")?.Value == "1" &&
-            p7fBack.Overflow?.Element("Extra")?.Value == "v",
+            string.Equals(p7fBack.Overflow?.Attribute("x")?.Value, "1", StringComparison.Ordinal) &&
+            string.Equals(p7fBack.Overflow?.Element("Extra")?.Value, "v", StringComparison.Ordinal),
             "AOT P7F deserialize failed");
 
         // P7G: SerializeAsyncEnumerable (WrappedDocument + FramedDocuments), nested IAsyncEnumerable<T>, and reusable writer Reset/XmlWriterOptions under NativeAOT
@@ -659,7 +659,7 @@ internal static class AotGateProgram
         {
             await Serializer.SerializeAsyncEnumerable(p7gWrappedMs, YieldGateP7GItems(), p7gCtx);
             string wrappedXml = Encoding.UTF8.GetString(p7gWrappedMs.ToArray());
-            Require(wrappedXml == "<List><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></List>",
+            Require(string.Equals(wrappedXml, "<List><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></List>", StringComparison.Ordinal),
                 $"AOT P7G WrappedDocument mismatch: {wrappedXml}");
         }
 
@@ -671,7 +671,7 @@ internal static class AotGateProgram
             await p7gPipe.Reader.CopyToAsync(p7gFramedMs);
             await p7gPipe.Reader.CompleteAsync();
             string framedXml = Encoding.UTF8.GetString(p7gFramedMs.ToArray());
-            Require(framedXml == "\u001E<GateP7GItem><Id>1</Id><Name>alpha</Name></GateP7GItem>\u001E<GateP7GItem><Id>2</Id><Name>beta</Name></GateP7GItem>",
+            Require(string.Equals(framedXml, "\u001E<GateP7GItem><Id>1</Id><Name>alpha</Name></GateP7GItem>\u001E<GateP7GItem><Id>2</Id><Name>beta</Name></GateP7GItem>", StringComparison.Ordinal),
                 $"AOT P7G FramedDocuments mismatch: {framedXml}");
         }
 
@@ -680,7 +680,7 @@ internal static class AotGateProgram
             var envelope = new GateP7GEnvelope { BatchId = "b-1", Items = YieldGateP7GItems() };
             await Serializer.SerializeAsync(p7gNestedMs, envelope, p7gCtx);
             string nestedXml = Encoding.UTF8.GetString(p7gNestedMs.ToArray());
-            Require(nestedXml == "<GateP7GEnvelope><BatchId>b-1</BatchId><Items><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></Items></GateP7GEnvelope>",
+            Require(string.Equals(nestedXml, "<GateP7GEnvelope><BatchId>b-1</BatchId><Items><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></Items></GateP7GEnvelope>", StringComparison.Ordinal),
                 $"AOT P7G nested IAsyncEnumerable mismatch: {nestedXml}");
         }
 
@@ -698,8 +698,8 @@ internal static class AotGateProgram
             reusableWriter.EndElement();
             reusableWriter.Complete();
         }
-        Require(Encoding.UTF8.GetString(p7gBuf1.WrittenSpan) == "<A>one</A>" &&
-            Encoding.UTF8.GetString(p7gBuf2.WrittenSpan) == "<B>two</B>",
+        Require(string.Equals(Encoding.UTF8.GetString(p7gBuf1.WrittenSpan), "<A>one</A>", StringComparison.Ordinal) &&
+            string.Equals(Encoding.UTF8.GetString(p7gBuf2.WrittenSpan), "<B>two</B>", StringComparison.Ordinal),
             "AOT P7G Utf8XmlWriter.Reset mismatch");
 
 #if NET11_0_OR_GREATER
@@ -913,7 +913,7 @@ public sealed class GateOrder
     public int[] Codes { get; set; } = [];
 
     [XmlElement("Tags", Namespace = "urn:stx:aot-gate")]
-    public HashSet<string> Tags { get; set; } = [];
+    public HashSet<string> Tags { get; set; } = new(StringComparer.Ordinal);
 
     [XmlElement("Lines", Namespace = "urn:stx:aot-gate")]
     public List<GateLine> Lines { get; set; } = [];
@@ -922,7 +922,7 @@ public sealed class GateOrder
     public List<GateLine> UnwrappedEntries { get; set; } = [];
 
     [XmlElement("Lookup", Namespace = "urn:stx:aot-gate")]
-    public Dictionary<string, GateLine> Lookup { get; set; } = [];
+    public Dictionary<string, GateLine> Lookup { get; set; } = new(StringComparer.Ordinal);
 
     [XmlElement("Attachment", Namespace = "urn:stx:aot-gate")]
     public byte[] Attachment { get; set; } = [];

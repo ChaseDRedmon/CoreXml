@@ -20,6 +20,7 @@ internal static class WireOracle
     private static readonly XNamespace Rs = TefcaNamespaces.EbXmlRs;
     private static readonly XNamespace Lcm = TefcaNamespaces.EbXmlLcm;
     private static readonly XNamespace Xop = Xds.Xop;
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private sealed record Part(string Id, string Type, string Transfer, byte[] Bytes);
 
     internal static async Task VerifyAsync(string path, DocumentRequest request, bool reply, Documents docs,
@@ -64,17 +65,17 @@ internal static class WireOracle
         XElement head = soap.Elements(Env + "Header").Single();
         XElement body = soap.Elements(Env + "Body").Single().Elements().Single();
         string action = (request.Submit ? Xds.Put : Xds.Get) + (reply ? "Response" : "");
-        Xds.Check(soap.Name == Env + "Envelope" && head.Elements(Wsa + "Action").Single().Value == action, "Wrong SOAP action.");
+        Xds.Check(soap.Name == Env + "Envelope" && string.Equals(head.Elements(Wsa + "Action").Single().Value, action, StringComparison.Ordinal), "Wrong SOAP action.");
         if (reply)
         {
-            Xds.Check(head.Elements(Wsa + "RelatesTo").Single().Value == request.Id, "Reply belongs to another request.");
+            Xds.Check(string.Equals(head.Elements(Wsa + "RelatesTo").Single().Value, request.Id, StringComparison.Ordinal), "Reply belongs to another request.");
             XElement status = request.Submit ? body : body.Elements(Rs + "RegistryResponse").Single();
-            Xds.Check(status.Name == Rs + "RegistryResponse" && (string?)status.Attribute("status") == Xds.Success, "Registry failure.");
+            Xds.Check(status.Name == Rs + "RegistryResponse" && string.Equals((string?)status.Attribute("status"), Xds.Success, StringComparison.Ordinal), "Registry failure.");
         }
         else
         {
-            Xds.Check(head.Element(Wsa + "To")?.Value == request.Endpoint.AbsoluteUri &&
-                head.Element(Wsa + "MessageID")?.Value == request.Id, "Wrong request addressing.");
+            Xds.Check(string.Equals(head.Element(Wsa + "To")?.Value, request.Endpoint.AbsoluteUri, StringComparison.Ordinal) &&
+                string.Equals(head.Element(Wsa + "MessageID")?.Value, request.Id, StringComparison.Ordinal), "Wrong request addressing.");
         }
 
         var payloads = new List<XElement>();
@@ -88,8 +89,9 @@ internal static class WireOracle
             for (int i = 0; i < docs.Count; i++)
             {
                 string id = (string)payloads[i].Attribute("id")!;
-                Xds.Check(id == Documents.DocumentId(i) && (string?)entries[id].Attribute("mimeType") == "application/octet-stream" &&
-                    (string?)entries[id].Elements(Rim + "ExternalIdentifier").Single().Attribute("value") == Documents.UniqueId(i),
+                Xds.Check(string.Equals(id, Documents.DocumentId(i), StringComparison.Ordinal) &&
+                    string.Equals((string?)entries[id].Attribute("mimeType"), "application/octet-stream", StringComparison.Ordinal) &&
+                    string.Equals((string?)entries[id].Elements(Rim + "ExternalIdentifier").Single().Attribute("value"), Documents.UniqueId(i), StringComparison.Ordinal),
                     "Submission references the wrong metadata entry.");
             }
         }
@@ -100,10 +102,10 @@ internal static class WireOracle
             Xds.Check(records.Length == docs.Count, "Wrong retrieval count.");
             for (int i = 0; i < docs.Count; i++)
             {
-                Xds.Check(records[i].Element(App + "RepositoryUniqueId")?.Value == Documents.Repository &&
-                    records[i].Element(App + "DocumentUniqueId")?.Value == Documents.UniqueId(i), "Lost retrieval identity.");
+                Xds.Check(string.Equals(records[i].Element(App + "RepositoryUniqueId")?.Value, Documents.Repository, StringComparison.Ordinal) &&
+                    string.Equals(records[i].Element(App + "DocumentUniqueId")?.Value, Documents.UniqueId(i), StringComparison.Ordinal), "Lost retrieval identity.");
                 if (!reply) continue;
-                Xds.Check(records[i].Element(App + "mimeType")?.Value == "application/octet-stream", "Wrong content type.");
+                Xds.Check(string.Equals(records[i].Element(App + "mimeType")?.Value, "application/octet-stream", StringComparison.Ordinal), "Wrong content type.");
                 payloads.Add(records[i].Elements(App + "Document").Single());
             }
         }
@@ -125,7 +127,7 @@ internal static class WireOracle
                 cid = Uri.UnescapeDataString(href[4..]);
                 Xds.Check(seen.Add(cid) && parts.ContainsKey(cid), "Unknown or reused Content-ID.");
                 Part part = parts[cid];
-                Xds.Check(part.Transfer == "binary" && Is(MediaTypeHeaderValue.Parse(part.Type), "application/octet-stream"),
+                Xds.Check(string.Equals(part.Transfer, "binary", StringComparison.Ordinal) && Is(MediaTypeHeaderValue.Parse(part.Type), "application/octet-stream"),
                     "Expected binary part.");
                 actual = part.Bytes;
             }
@@ -135,7 +137,7 @@ internal static class WireOracle
                 actual = Convert.FromBase64String(element.Value);
             }
             string hash = Hash(actual);
-            Xds.Check(actual.Length == docs.Size && actual.AsSpan().SequenceEqual(docs.Content[i]) && hash == docs.ExpectedHashes[i], "Wrong document bytes.");
+            Xds.Check(actual.Length == docs.Size && actual.AsSpan().SequenceEqual(docs.Content[i]) && string.Equals(hash, docs.ExpectedHashes[i], StringComparison.Ordinal), "Wrong document bytes.");
             results.Add(new { id = Documents.DocumentId(i), cid, actual.Length, sha256 = hash });
         }
         int expectedAttachments = mtom && docs.Size >= 768 ? payloads.Count : 0;
@@ -154,7 +156,7 @@ internal static class WireOracle
             root = root.Id, rootSha256 = Hash(root.Bytes),
             parts = parts.Values.Select(p => new { p.Id, p.Type, p.Transfer, p.Bytes.Length, sha256 = Hash(p.Bytes) }),
             documents = results,
-        }, new JsonSerializerOptions { WriteIndented = true });
+        }, s_indentedJson);
     }
 
     private static string Hash(byte[] input) => Convert.ToHexStringLower(SHA256.HashData(input));
