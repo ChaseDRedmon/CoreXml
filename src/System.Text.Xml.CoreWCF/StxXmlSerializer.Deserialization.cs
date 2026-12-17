@@ -10,14 +10,14 @@ namespace System.Text.Xml.CoreWCF
 {
     internal sealed partial class StxXmlSerializer
     {
-        private static object DeserializePart(XmlDictionaryReader reader, PartInfo part, XmlSerializerContext serializerContext, bool isRequest = false)
+        private static object DeserializePart(XmlDictionaryReader reader, PartInfo part, XmlSerializerContext serializerContext, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
         {
-            return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, serializerContext, isRequest);
+            return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, serializerContext, isRequest, isDataContract, dataContractOptions);
         }
 
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
-        internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext serializerContext = null, bool isRequest = false)
+        internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext serializerContext = null, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
         {
             if (reader.NodeType == XmlNodeType.None)
             {
@@ -43,7 +43,7 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            if (serializerContext is not null)
+            if (serializerContext is not null && !isDataContract)
             {
                 PartFastPlan plan = GetContextFastPlan(type, deserializeNamespace, serializerContext);
                 if (plan.Mode != PartFastMode.UseRootOverride)
@@ -75,10 +75,9 @@ namespace System.Text.Xml.CoreWCF
             var rootOverride = new XmlRootOverride(
                 rootName: name,
                 rootNamespace: deserializeNamespace ?? string.Empty,
-                defaultElementNamespace: deserializeNamespace ?? string.Empty);
-            XmlSerializerOptions options = serializerContext is not null
-                ? GetContextPartOptions(serializerContext)
-                : s_partOptions;
+                defaultElementNamespace: isDataContract ? null : (deserializeNamespace ?? string.Empty));
+            XmlSerializerOptions options = dataContractOptions
+                ?? (serializerContext is not null ? GetContextPartOptions(serializerContext) : s_partOptions);
             XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, serializerContext, rootNameOverride: null, stripContractNamespace: null);
             try
             {

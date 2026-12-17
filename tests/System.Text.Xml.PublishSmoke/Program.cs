@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Dom;
@@ -57,6 +58,9 @@ internal static class Program
                     break;
                 case "generated-p19-5":
                     GeneratedXmlLinqErgonomics();
+                    break;
+                case "generated-p20-1":
+                    GeneratedDataContract();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -366,6 +370,34 @@ internal static class Program
         Require(backFromView is not null && backFromView.Value == 99, "P19.5 AOT view Deserialize mismatch");
     }
 
+    private static void GeneratedDataContract()
+    {
+        P20SmokeDataContractContext ctx = P20SmokeDataContractContext.Default;
+        var order = new P20SmokeOrder
+        {
+            Id = "AOT-DC-1",
+            Level = P20SmokeLevel.High,
+            CreatedAt = new DateTimeOffset(2026, 9, 1, 10, 0, 0, TimeSpan.FromHours(-5)),
+            Counts = new Dictionary<string, int>(StringComparer.Ordinal) { ["x"] = 7 },
+            Secret = "priv-ok"
+        };
+        order.Parent = order;
+
+        string xml = Serializer.Serialize(order, ctx);
+        Require(xml.Contains("high", StringComparison.Ordinal) && xml.Contains("Id=\"i1\"", StringComparison.Ordinal) && xml.Contains("Ref=\"i1\"", StringComparison.Ordinal),
+            "P20.1 AOT DataContract XML mismatch: " + xml);
+
+        P20SmokeOrder? roundTrip = Serializer.Deserialize<P20SmokeOrder>(xml, ctx);
+        Require(roundTrip is not null &&
+                roundTrip.Id == "AOT-DC-1" &&
+                roundTrip.Level == P20SmokeLevel.High &&
+                roundTrip.CreatedAt == order.CreatedAt &&
+                roundTrip.Counts is { Count: 1 } && roundTrip.Counts["x"] == 7 &&
+                roundTrip.Secret == "priv-ok" &&
+                ReferenceEquals(roundTrip, roundTrip.Parent),
+            "P20.1 AOT DataContract round-trip mismatch");
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -591,3 +623,42 @@ public sealed class P18SmokeLegacyHost
 [XmlSerializable(typeof(P18SmokeNodeDoc))]
 [XmlSerializable(typeof(P18SmokeLegacyHost))]
 public partial class P18Part6SmokeContext : XmlSerializerContext;
+
+[DataContract(Namespace = "urn:p20:smoke")]
+public enum P20SmokeLevel
+{
+    [EnumMember(Value = "low")] Low = 0,
+    [EnumMember(Value = "high")] High = 1
+}
+
+[DataContract(Namespace = "urn:p20:smoke", IsReference = true)]
+public sealed class P20SmokeOrder
+{
+    [DataMember(Order = 0, IsRequired = true)]
+    public string? Id { get; set; }
+
+    [DataMember(Order = 1)]
+    public P20SmokeLevel Level { get; set; }
+
+    [DataMember(Order = 2)]
+    public DateTimeOffset CreatedAt { get; set; }
+
+    [DataMember(Order = 3)]
+    public Dictionary<string, int>? Counts { get; set; }
+
+    [DataMember(Order = 4)]
+    public P20SmokeOrder? Parent { get; set; }
+
+    [DataMember(Name = "Secret", Order = 5)]
+    private string? _secret;
+
+    public string? Secret
+    {
+        get => _secret;
+        set => _secret = value;
+    }
+}
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(P20SmokeOrder))]
+public partial class P20SmokeDataContractContext : XmlSerializerContext;

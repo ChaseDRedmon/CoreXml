@@ -397,6 +397,8 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 invalid = true;
             }
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+        if (ContextUsesDataContractAttributes(settings))
+            return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, settings, defaults, diagnostics);
         bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         bool contextPreserveInitOnly = ContextPreservesInitOnlyDefaults(settings);
         int contextPropertyNamingPolicy = settings.SelectMany(setting => setting.NamedArguments)

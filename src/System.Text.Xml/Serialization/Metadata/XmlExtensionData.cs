@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 using System.Xml.Linq;
 
 namespace System.Text.Xml.Serialization.Metadata;
@@ -15,7 +17,8 @@ internal enum XmlExtensionDataKind
     XNameXElementReadOnlyDictionary,
     XElementContainer,
     XElementList,
-    XElementReadOnlyList
+    XElementReadOnlyList,
+    ExtensionDataObject
 }
 
 internal sealed class XmlExtensionDataInfo
@@ -33,6 +36,8 @@ internal sealed class XmlExtensionDataInfo
         Set = set;
         Kind = kind;
     }
+
+    private static readonly ConditionalWeakTable<ExtensionDataObject, List<XElement>> s_dataContractExtensionData = new();
 
     internal Type MemberType { get; }
     internal Func<object, object?> Get { get; }
@@ -97,6 +102,11 @@ internal sealed class XmlExtensionDataInfo
             kind = XmlExtensionDataKind.XElementReadOnlyList;
             return true;
         }
+        if (memberType == typeof(ExtensionDataObject))
+        {
+            kind = XmlExtensionDataKind.ExtensionDataObject;
+            return true;
+        }
         kind = default;
         return false;
     }
@@ -130,6 +140,7 @@ internal sealed class XmlExtensionDataInfo
             XmlExtensionDataKind.XElementContainer => existing as XElement ?? CreateAndAssign(instance, new XElement("ExtensionData")),
             XmlExtensionDataKind.XElementList => existing as IList<XElement> ?? CreateAndAssign(instance, new List<XElement>()),
             XmlExtensionDataKind.XElementReadOnlyList => existing is IReadOnlyList<XElement> roList ? new List<XElement>(roList) : new List<XElement>(),
+            XmlExtensionDataKind.ExtensionDataObject => BeginDataContractExtensionDataRead(instance, existing),
             _ => throw new InvalidOperationException()
         };
     }
@@ -147,6 +158,16 @@ internal sealed class XmlExtensionDataInfo
                 throw new InvalidOperationException($"Read-only [XmlExtensionData] member of type '{MemberType}' requires a setter.");
             Set(instance, buffer);
         }
+    }
+
+    private List<XElement> BeginDataContractExtensionDataRead(object instance, object? existing)
+    {
+        if (existing is not ExtensionDataObject edo)
+        {
+            edo = (ExtensionDataObject)RuntimeHelpers.GetUninitializedObject(typeof(ExtensionDataObject));
+            CreateAndAssign(instance, edo);
+        }
+        return s_dataContractExtensionData.GetOrCreateValue(edo);
     }
 
     private object CreateAndAssign(object instance, object created)
@@ -190,6 +211,7 @@ internal sealed class XmlExtensionDataInfo
                 ((IList<XElement>)buffer).Add(element);
                 break;
             case XmlExtensionDataKind.XElementReadOnlyList:
+            case XmlExtensionDataKind.ExtensionDataObject:
                 ((List<XElement>)buffer).Add(element);
                 break;
             case XmlExtensionDataKind.XNameXElementDictionary:
@@ -356,6 +378,18 @@ internal sealed class XmlExtensionDataInfo
                     if (child is null) continue;
                     WriteElementChecked(writer, child.Name.LocalName, child.Name.NamespaceName, child, ownerInfo, options, depth, layoutContent);
                     wroteAny = true;
+                }
+                break;
+
+            case XmlExtensionDataKind.ExtensionDataObject:
+                if (s_dataContractExtensionData.TryGetValue((ExtensionDataObject)raw, out List<XElement>? dcList))
+                {
+                    foreach (XElement child in dcList)
+                    {
+                        if (child is null) continue;
+                        WriteElementChecked(writer, child.Name.LocalName, child.Name.NamespaceName, child, ownerInfo, options, depth, layoutContent);
+                        wroteAny = true;
+                    }
                 }
                 break;
 

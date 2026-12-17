@@ -81,8 +81,11 @@ public static partial class XmlSerializer
     {
         if (string.Equals(ns, Xsi, StringComparison.Ordinal) && local is "type" or "nil")
             return true;
-        if (string.Equals(ns, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal) &&
-            local is ReferenceIdLocalName or ReferenceRefLocalName)
+        if (IsReferenceAttribute(local, ns, options) ||
+            (string.Equals(ns, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal) &&
+             local is ReferenceIdLocalName or ReferenceRefLocalName) ||
+            (string.Equals(ns, XmlReferenceHandler.DataContractReferenceNamespace, StringComparison.Ordinal) &&
+             local is "Id" or "Ref"))
             return true;
         if (string.Equals(ns, XmlTypeInfo.DiscriminatorNamespace, StringComparison.Ordinal) &&
             string.Equals(local, "type", StringComparison.Ordinal))

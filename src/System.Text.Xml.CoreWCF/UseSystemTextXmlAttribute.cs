@@ -16,15 +16,16 @@ using CoreWCF.Dispatcher;
 namespace System.Text.Xml.CoreWCF
 {
     /// <summary>
-    /// Operation-level opt-in that serializes the body and header of the XMLSerializer
-    /// message format with System.Text.Xml.
+    /// Operation-level opt-in that serializes the body and header of both <see cref="XmlSerializerFormatAttribute"/>
+    /// and DataContract (<see cref="DataContractFormatAttribute"/> / default) operations with System.Text.Xml.
     /// </summary>
     /// <remarks>
     /// Apply this attribute to an operation method to use the STX serializer for that
     /// operation. CoreWCF discovers IOperationBehavior attributes on the operation method
-    /// (not on the contract), so it is applied per operation. The operation must also use
-    /// the XML serializer format (<see cref="XmlSerializerFormatAttribute"/>). A single
-    /// application header can declare MustUnderstand, an absolute Actor URI and Relay.
+    /// (not on the contract), so it is applied per operation. Operations decorated with
+    /// <see cref="XmlSerializerFormatAttribute"/> use XML serializer semantics; operations without
+    /// it (or decorated with <see cref="DataContractFormatAttribute"/>) use DataContract semantics.
+    /// A single application header can declare MustUnderstand, an absolute Actor URI and Relay.
     /// The binding writes Relay only for SOAP 1.2.
     /// </remarks>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
@@ -68,6 +69,13 @@ namespace System.Text.Xml.CoreWCF
         /// </summary>
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
         public Type SerializerContextType { get; set; }
+
+        /// <summary>
+        /// When the operation uses DataContract formatting (no <see cref="XmlSerializerFormatAttribute"/>),
+        /// preserves object references for all reference types using <c>z:Id</c>/<c>z:Ref</c> attributes.
+        /// Defaults to <see langword="false"/> (preserving only <c>[DataContract(IsReference = true)]</c> types).
+        /// </summary>
+        public bool PreserveObjectReferences { get; set; }
 
         private static void PruneCollectedLocked()
         {
@@ -150,8 +158,8 @@ namespace System.Text.Xml.CoreWCF
             }
             ValidateOperation(description);
             XmlSerializerContext serializerContext = ResolveSerializerContext();
-            var (isRpc, isEncoded) = GetFormat(description);
-            dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext);
+            var (isRpc, isEncoded, isDataContract) = GetFormat(description);
+            dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
             dispatch.DeserializeRequest = true;
             dispatch.SerializeReply = !description.IsOneWay;
             lock (_appliedLock)
@@ -176,8 +184,8 @@ namespace System.Text.Xml.CoreWCF
 
             ValidateOperation(description);
             XmlSerializerContext serializerContext = ResolveSerializerContext();
-            var (isRpc, isEncoded) = GetFormat(description);
-            proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext);
+            var (isRpc, isEncoded, isDataContract) = GetFormat(description);
+            proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
             proxy.SerializeRequest = true;
             proxy.DeserializeReply = !description.IsOneWay;
         }
@@ -226,11 +234,18 @@ namespace System.Text.Xml.CoreWCF
         // the adapter never silently drops or mis-serializes them.
         private static void ValidateOperation(OperationDescription description)
         {
-            ValidateFormat(FindSerializerFormat(description), description.Name);
+            XmlSerializerFormatAttribute xmlFormat = FindSerializerFormat(description);
+            ValidateFormat(xmlFormat, description.Name);
+            if (xmlFormat == null)
+            {
+                ValidateDataContractFormat(FindDataContractFormat(description), description.Name);
+            }
             foreach (IOperationBehavior behavior in description.OperationBehaviors)
             {
                 if (behavior is XmlSerializerOperationBehavior xml)
                     ValidateFormat(xml.XmlSerializerFormatAttribute, description.Name);
+                else if (behavior is DataContractSerializerOperationBehavior dc)
+                    ValidateDataContractFormat(dc.DataContractFormatAttribute, description.Name);
             }
 
             foreach (MessageDescription message in description.Messages)
@@ -238,6 +253,13 @@ namespace System.Text.Xml.CoreWCF
                 ValidateBody(message);
                 ValidateHeaders(message);
             }
+        }
+
+        private static void ValidateDataContractFormat(DataContractFormatAttribute format, string name)
+        {
+            if (format?.Style == OperationFormatStyle.Rpc)
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter requires document/literal on '{name}'. Use the stock formatter for RPC.");
         }
 
         private static void ValidateFormat(XmlSerializerFormatAttribute format, string name)
@@ -333,19 +355,57 @@ namespace System.Text.Xml.CoreWCF
             return description.DeclaringContract?.ContractType?.GetCustomAttribute<XmlSerializerFormatAttribute>();
         }
 
-        private static (bool IsRpc, bool IsEncoded) GetFormat(OperationDescription description)
+        private static DataContractFormatAttribute FindDataContractFormat(OperationDescription description)
+        {
+            foreach (MethodInfo method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
+            {
+                if (method != null)
+                {
+                    DataContractFormatAttribute attr = method.GetCustomAttribute<DataContractFormatAttribute>();
+                    if (attr != null)
+                    {
+                        return attr;
+                    }
+                }
+            }
+            return description.DeclaringContract?.ContractType?.GetCustomAttribute<DataContractFormatAttribute>();
+        }
+
+        private static (bool IsRpc, bool IsEncoded, bool IsDataContract) GetFormat(OperationDescription description)
         {
             XmlSerializerFormatAttribute attr = FindSerializerFormat(description);
             if (attr == null)
             {
-                throw new InvalidOperationException(
-                    $"The STX CoreWCF adapter requires the operation to use the XML serializer format " +
-                    $"([XmlSerializerFormat]) on '{description.Name}'.");
+                foreach (IOperationBehavior behavior in description.OperationBehaviors)
+                {
+                    if (behavior is XmlSerializerOperationBehavior xmlBehavior)
+                    {
+                        attr = xmlBehavior.XmlSerializerFormatAttribute ?? new XmlSerializerFormatAttribute();
+                        break;
+                    }
+                }
+            }
+            if (attr != null)
+            {
+                bool isRpc = attr.Style == OperationFormatStyle.Rpc;
+                bool isEncoded = attr.Use == OperationFormatUse.Encoded;
+                return (isRpc, isEncoded, false);
             }
 
-            bool isRpc = attr.Style == OperationFormatStyle.Rpc;
-            bool isEncoded = attr.Use == OperationFormatUse.Encoded;
-            return (isRpc, isEncoded);
+            DataContractFormatAttribute dcAttr = FindDataContractFormat(description);
+            if (dcAttr == null)
+            {
+                foreach (IOperationBehavior behavior in description.OperationBehaviors)
+                {
+                    if (behavior is DataContractSerializerOperationBehavior dcBehavior)
+                    {
+                        dcAttr = dcBehavior.DataContractFormatAttribute;
+                        break;
+                    }
+                }
+            }
+            bool dcRpc = dcAttr?.Style == OperationFormatStyle.Rpc;
+            return (dcRpc, false, true);
         }
     }
 }

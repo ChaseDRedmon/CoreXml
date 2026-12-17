@@ -854,6 +854,8 @@ public static partial class XmlSerializer
         if (rootInfo is not null) return rootInfo.RootName;
         if (Scalar.IsSupported(type) || options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
         {
+            if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
+                return dcProvider.GetRootName(type);
             var name = (Nullable.GetUnderlyingType(type) ?? type).Name;
             if (type.IsArray) name = "Array";
             int tick = name.IndexOf('`', StringComparison.Ordinal);
