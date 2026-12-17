@@ -51,7 +51,7 @@ public ref partial struct Utf8XmlReader
     public bool TryMoveToSibling(XmlScalarElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        if (_fourthEdition || !_isSingleSegment || !InElementContent || _depth < 2 ||
+        if (_fourthEdition || _xml11 || !_isSingleSegment || !InElementContent || _depth < 2 ||
             !_elementStack.TopEquals(element.Name.EncodedUtf8Bytes)) return false;
         ReadOnlySpan<byte> source = _buffer[_consumed..];
         ReadOnlySpan<byte> end = element.EndTagUtf8;
@@ -78,7 +78,7 @@ public ref partial struct Utf8XmlReader
         ArgumentNullException.ThrowIfNull(element);
         raw = default;
         escaped = false;
-        if (_fourthEdition || !_isSingleSegment || !InElementContent || _depth >= _options.MaxDepth ||
+        if (_fourthEdition || _xml11 || !_isSingleSegment || !InElementContent || _depth >= _options.MaxDepth ||
             element.Name.EncodedUtf8Bytes.Length > _options.MaxNameLength) return false;
         ReadOnlySpan<byte> source = _buffer[_consumed..];
         ReadOnlySpan<byte> start = element.StartTagUtf8;
@@ -94,7 +94,7 @@ public ref partial struct Utf8XmlReader
             if (ch == (byte)'<') break;
             if (ch == (byte)'&')
             {
-                if (!ValidateReferenceInSpan(text, ref scan, false, out _)) return false;
+                if (!ValidateReferenceInSpan(text, ref scan, false, xml11: false, out _)) return false;
                 escaped = true;
                 continue;
             }
@@ -112,7 +112,7 @@ public ref partial struct Utf8XmlReader
                 continue;
             }
             if (ch < 0x80) return false;
-            if (!ValidateUtf8ScalarInSpan(text, ref scan, _isFinalBlock, out _)) return false;
+            if (!ValidateUtf8ScalarInSpan(text, ref scan, _isFinalBlock, xml11: false, out _, out _)) return false;
         }
         ReadOnlySpan<byte> end = element.EndTagUtf8;
         if (!text[scan..].StartsWith(end)) return false;

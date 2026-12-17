@@ -17,6 +17,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private const int LinearAttrThreshold = 32;
 
     private readonly int _maxBindings;
+    private readonly XmlVersion _xmlVersion;
 
     private byte[]? _byteBuffer;
     private int _bytesUsed;
@@ -67,10 +68,22 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     /// <summary>Initializes a new <see cref="Utf8XmlNamespaceResolver"/> with an optional maximum active binding count.</summary>
     /// <param name="maxBindings">Maximum number of simultaneously in-scope namespace declarations permitted (default unbounded).</param>
     public Utf8XmlNamespaceResolver(int maxBindings = int.MaxValue)
+        : this(maxBindings, XmlVersion.Xml10)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="Utf8XmlNamespaceResolver"/> with the specified maximum active binding count and XML version (XML 1.0 or Namespaces 1.1).</summary>
+    public Utf8XmlNamespaceResolver(int maxBindings, XmlVersion xmlVersion)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxBindings);
+        if (xmlVersion is not (XmlVersion.Xml10 or XmlVersion.Xml11))
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(xmlVersion));
         _maxBindings = maxBindings;
+        _xmlVersion = xmlVersion;
     }
+
+    /// <summary>Gets the configured XML version (Namespaces 1.0 or Namespaces 1.1).</summary>
+    public XmlVersion XmlVersion => _xmlVersion;
 
     /// <summary>Gets the configured maximum number of simultaneously active namespace bindings.</summary>
     public int MaxBindings => _maxBindings;
@@ -182,7 +195,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_depth == 0)
             ThrowHelper.ThrowInvalidOperationException("PushScope must be called before declaring a namespace binding.");
 
-        if (!IsValidDeclarationUtf8(prefixUtf8, namespaceUriUtf8))
+        if (!IsValidDeclarationUtf8(prefixUtf8, namespaceUriUtf8, _xmlVersion == XmlVersion.Xml11))
             ThrowHelper.ThrowFormatException("Invalid XML namespace binding.");
 
         if (_bindingCount >= _maxBindings)
@@ -280,6 +293,11 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                 if (b.PrefixLength == prefixUtf8.Length &&
                     buffer.AsSpan(b.ByteStart, b.PrefixLength).SequenceEqual(prefixUtf8))
                 {
+                    if (_xmlVersion == XmlVersion.Xml11 && b.UriLength == 0)
+                    {
+                        namespaceUriUtf8 = default;
+                        return false;
+                    }
                     namespaceUriUtf8 = buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
                     return true;
                 }
@@ -537,7 +555,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool IsValidDeclarationUtf8(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<byte> uriUtf8)
+    internal static bool IsValidDeclarationUtf8(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<byte> uriUtf8, bool xml11 = false)
     {
         if (prefixUtf8.SequenceEqual(XmlnsPrefixUtf8) || uriUtf8.SequenceEqual(XmlnsNamespaceUtf8))
             return false;
@@ -547,7 +565,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (isXmlPrefix != isXmlUri)
             return false;
 
-        if (!prefixUtf8.IsEmpty && uriUtf8.IsEmpty)
+        if (!xml11 && !prefixUtf8.IsEmpty && uriUtf8.IsEmpty)
             return false;
 
         return true;

@@ -332,7 +332,8 @@ internal static partial class ReflectionFastRead
     private static bool TryGetEligiblePlan(Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false)
     {
         plan = null;
-        if (options.Converters.Count != 0 ||
+        if (options.IsXml11 ||
+            options.Converters.Count != 0 ||
             options.PreservesReferences ||
             options.XopResolver is not null ||
             options.ApplyDefaultValuesOnRead ||

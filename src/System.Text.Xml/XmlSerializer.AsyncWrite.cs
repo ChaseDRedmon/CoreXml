@@ -41,7 +41,7 @@ public static partial class XmlSerializer
 
     private static XmlTypeInfo? PrepareAsyncWrite(Type type, XmlSerializerOptions options, XmlTypeInfo? info)
     {
-        if (options.HasNamespacePrefixes || options.PreservesReferences || options.XopResolver is not null || !type.IsClass || type == typeof(object) || Scalar.IsSupported(type) ||
+        if (options.IsXml11 || options.HasNamespacePrefixes || options.PreservesReferences || options.XopResolver is not null || !type.IsClass || type == typeof(object) || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
             return null;
@@ -84,7 +84,7 @@ public static partial class XmlSerializer
         // Read only admitted metadata and actual frozen options, not getters, predicates,
         // converters or stream capabilities. No value-dependent cap or candidate retry.
         maxAttributes = 2; // A nil root/child has xsi:nil and its explicit declaration.
-        if (info.RootName.Namespace.Length != 0 ||
+        if (options.IsXml11 || info.RootName.Namespace.Length != 0 ||
             !BoundedOrdinaryName(info.RootName.Name, options.FourthEdition)) return false;
         int attributes = 0;
         int rootAttributes = 0;

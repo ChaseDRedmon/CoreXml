@@ -449,7 +449,7 @@ public static partial class XmlSerializer
 
                     // Contiguous single-segment fast path: when the entire UTF-8 payload arrives in one slab,
                     // dispatch directly to zero-copy generated or reflection FastXmlReader with zero streaming state-machine overhead.
-                    if (!isTranscoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
+                    if (!options.IsXml11 && !isTranscoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
                         buffer.FirstSpan.Length <= options.MaxCharactersInDocument &&
                         (buffer.FirstSpan.Length <= options.MaxCharactersFromEntities || buffer.FirstSpan.IndexOf((byte)'&') < 0))
                     {
@@ -513,6 +513,7 @@ public static partial class XmlSerializer
         new(new Utf8XmlReaderOptions
         {
             Edition = options.XmlEdition,
+            Version = options.XmlVersion,
             MaxDepth = options.MaxDepth,
             MaxAttributes = 256,
             MaxNameLength = 4096,

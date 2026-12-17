@@ -8,7 +8,12 @@ namespace System.Text.Xml;
 internal sealed class Utf8XmlNamespaceScope
 {
     private readonly bool fourthEdition;
-    internal Utf8XmlNamespaceScope(bool fourthEdition = false) => this.fourthEdition = fourthEdition;
+    private readonly bool xml11;
+    internal Utf8XmlNamespaceScope(bool fourthEdition = false, bool xml11 = false)
+    {
+        this.fourthEdition = fourthEdition;
+        this.xml11 = xml11;
+    }
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
     // A plain class deliberately retains reference equality/hash identity.
@@ -34,6 +39,7 @@ internal sealed class Utf8XmlNamespaceScope
     public string ElementNamespace => frames is { Count: > 0 } ? frames.Peek().ElementNamespace : emptyDepth > 0 ? "" : (frames ??= new Stack<Frame>()).Peek().ElementNamespace;
 
     internal bool FourthEdition => fourthEdition;
+    internal bool Xml11 => xml11;
 
     internal bool HasDefaultNamespace => activePrefixes is not null &&
         activePrefixes.TryGetValue("", out Binding? binding) && binding.Uri.Length != 0;
@@ -47,6 +53,11 @@ internal sealed class Utf8XmlNamespaceScope
         }
         if (activePrefixes is not null && activePrefixes.TryGetValue(prefix, out Binding? binding))
         {
+            if (xml11 && prefix.Length != 0 && binding.Uri.Length == 0)
+            {
+                uri = null;
+                return false;
+            }
             uri = binding.Uri;
             return true;
         }
@@ -74,22 +85,36 @@ internal sealed class Utf8XmlNamespaceScope
     }
 
     // Raw admission observes the actual effective scope, not the adapter's binding history.
-    internal int RawBindingCount => (activePrefixes?.Count ?? 0) +
-        (activePrefixes?.ContainsKey("") == true ? 0 : 1) +
-        (activePrefixes?.ContainsKey("xml") == true ? 0 : 1);
+    internal int RawBindingCount
+    {
+        get
+        {
+            int count = 0;
+            if (activePrefixes is not null)
+            {
+                foreach (var binding in activePrefixes)
+                    if (!xml11 || binding.Key.Length == 0 || binding.Value.Uri.Length != 0)
+                        count++;
+            }
+            if (activePrefixes?.ContainsKey("") != true) count++;
+            if (activePrefixes?.ContainsKey("xml") != true) count++;
+            return count;
+        }
+    }
 
     internal IEnumerable<KeyValuePair<string, string>> RawBindings()
     {
         if (activePrefixes is not null)
             foreach (var binding in activePrefixes)
-                yield return new(binding.Key, binding.Value.Uri);
+                if (!xml11 || binding.Key.Length == 0 || binding.Value.Uri.Length != 0)
+                    yield return new(binding.Key, binding.Value.Uri);
         if (activePrefixes?.ContainsKey("") != true) yield return new("", "");
         if (activePrefixes?.ContainsKey("xml") != true) yield return new("xml", Xml);
     }
     public static bool IsDeclaration(string qname) => string.Equals(qname, "xmlns", StringComparison.Ordinal) || qname.StartsWith("xmlns:", StringComparison.Ordinal);
 
-    internal static bool InvalidBinding(string prefix, string uri) => string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, XmlnsNamespace, StringComparison.Ordinal) ||
-        (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, Xml, StringComparison.Ordinal) : string.Equals(uri, Xml, StringComparison.Ordinal)) || (prefix.Length != 0 && uri.Length == 0);
+    internal static bool InvalidBinding(string prefix, string uri, bool xml11 = false) => string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, XmlnsNamespace, StringComparison.Ordinal) ||
+        (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, Xml, StringComparison.Ordinal) : string.Equals(uri, Xml, StringComparison.Ordinal)) || (!xml11 && prefix.Length != 0 && uri.Length == 0);
 
     private void EnsureFrames()
     {
@@ -164,7 +189,7 @@ internal sealed class Utf8XmlNamespaceScope
                 }
                 string declared = colon < 0 ? "" : attribute.Name[(colon + 1)..];
                 string uri = attribute.Value;
-                if (InvalidBinding(declared, uri))
+                if (InvalidBinding(declared, uri, xml11))
                     ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
                 activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
                 activePrefixes.TryGetValue(declared, out Binding? previous);
@@ -297,7 +322,7 @@ internal sealed class Utf8XmlNamespaceScope
                 }
                 string declared = colon < 0 ? "" : attribute.Key[(colon + 1)..];
                 string uri = attribute.Value;
-                if (InvalidBinding(declared, uri))
+                if (InvalidBinding(declared, uri, xml11))
                     ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
                 activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
                 activePrefixes.TryGetValue(declared, out Binding? previous);
@@ -453,9 +478,19 @@ internal sealed class Utf8XmlNamespaceScope
 
     private Binding Resolve(ReadOnlySpan<char> prefix)
     {
-        if (cachedBinding is not null && prefix.SequenceEqual(cachedPrefix)) return cachedBinding;
+        if (cachedBinding is not null && prefix.SequenceEqual(cachedPrefix))
+        {
+            if (xml11 && prefix.Length != 0 && cachedBinding.Uri.Length == 0)
+                ThrowHelper.ThrowFormatException("Unbound namespace prefix.");
+            return cachedBinding;
+        }
         if (prefix is "xml") return XmlBinding;
-        if (activePrefixes != null && activePrefixes.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out Binding? value)) return value;
+        if (activePrefixes != null && activePrefixes.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out Binding? value))
+        {
+            if (xml11 && prefix.Length != 0 && value.Uri.Length == 0)
+                ThrowHelper.ThrowFormatException("Unbound namespace prefix.");
+            return value;
+        }
         if (prefix.Length == 0) return Empty;
         ThrowHelper.ThrowFormatException("Unbound namespace prefix.");
         return Empty;

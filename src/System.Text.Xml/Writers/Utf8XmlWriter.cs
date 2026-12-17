@@ -48,6 +48,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private IBufferWriter<byte> _sink;
     private bool _lexicalMode;
     private bool _fourthEdition;
+    private bool _xml11;
     private readonly bool _spaceBeforeEmptyClose;
     internal bool SpaceBeforeEmptyClose => _spaceBeforeEmptyClose;
     internal int MaxDepth => _maxDepth;
@@ -146,7 +147,8 @@ public sealed class Utf8XmlWriter : IDisposable
     /// <summary>Creates a UTF-8 XML writer writing into <paramref name="sink"/> using the specified <paramref name="options"/>.</summary>
     public Utf8XmlWriter(IBufferWriter<byte> sink, XmlWriterOptions options = default)
         : this(sink, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
-            options.NamespaceMode, options.LexicalMode, long.MaxValue, fourthEdition: options.IsFourthEdition)
+            options.NamespaceMode, options.LexicalMode, long.MaxValue, fourthEdition: options.IsFourthEdition,
+            xml11: options.IsXml11)
     {
     }
 
@@ -161,8 +163,10 @@ public sealed class Utf8XmlWriter : IDisposable
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
         long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false,
-        bool fourthEdition = false, string? flatChildLayout = null)
+        bool fourthEdition = false, string? flatChildLayout = null, bool xml11 = false)
     {
+        if (fourthEdition && xml11)
+            ThrowHelper.ThrowArgumentException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.", nameof(fourthEdition));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
@@ -172,6 +176,7 @@ public sealed class Utf8XmlWriter : IDisposable
         _sink = sink;
         _lexicalMode = lexicalMode;
         _fourthEdition = fourthEdition;
+        _xml11 = xml11;
         _spaceBeforeEmptyClose = spaceBeforeEmptyClose;
         _flatChildLayout = flatChildLayout;
         _maxDepth = maxDepth;
@@ -179,7 +184,7 @@ public sealed class Utf8XmlWriter : IDisposable
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
-        _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope(fourthEdition) : null;
+        _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope(fourthEdition, xml11) : null;
         if (deferAutomaticDeclarations)
         {
             if (!namespaceMode) ThrowHelper.ThrowArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
@@ -219,6 +224,9 @@ public sealed class Utf8XmlWriter : IDisposable
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         bool fourthEdition = options.IsFourthEdition;
+        bool xml11 = options.IsXml11;
+        if (fourthEdition && xml11)
+            ThrowHelper.ThrowArgumentException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.", nameof(options));
         int maxDepth = options.MaxDepth;
         int maxNameLength = options.MaxNameLength;
         int maxAttributes = options.MaxAttributes;
@@ -230,6 +238,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
         _sink = sink;
         _fourthEdition = fourthEdition;
+        _xml11 = xml11;
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
@@ -241,9 +250,9 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             _namespaceScope = null;
         }
-        else if (_namespaceScope is null || _namespaceScope.FourthEdition != fourthEdition)
+        else if (_namespaceScope is null || _namespaceScope.FourthEdition != fourthEdition || _namespaceScope.Xml11 != xml11)
         {
-            _namespaceScope = new Utf8XmlNamespaceScope(fourthEdition);
+            _namespaceScope = new Utf8XmlNamespaceScope(fourthEdition, xml11);
         }
 
         ResetStateCore();
@@ -460,7 +469,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(name));
             if (_namespaceScope is not null)
             {
-                long escapedBytes = ValidateAndMeasureUtf8Attribute(value);
+                long escapedBytes = _xml11 ? ValidateAndMeasureXml11Utf8Attribute(value) : ValidateAndMeasureUtf8Attribute(value);
                 CheckAndTrackNamespaceAttribute(name);
                 int nameBytes = isAsciiName ? name.Length : Utf8.GetByteCount(name);
                 ReservePendingBytes(4L + nameBytes + escapedBytes); // space, equals, quotes, value
@@ -473,7 +482,8 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             else
             {
-                ValidateUtf8XmlCharacters(value);
+                if (_xml11) ValidateXml11Utf8Characters(value);
+                else ValidateUtf8XmlCharacters(value);
                 CheckAndTrackNonNamespaceAttribute(name);
                 WriteRawAscii(" "u8);
                 WriteNameChars(name.AsSpan(), isAsciiName);
@@ -511,7 +521,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 int charCount = isAsciiName ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
                 if (charCount > _maxNameLength)
                     ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
-                ValidateUtf8XmlCharacters(utf8Value);
+                if (_xml11) ValidateXml11Utf8Characters(utf8Value);
+                else ValidateUtf8XmlCharacters(utf8Value);
                 string decodedName = Utf8.GetString(utf8Name);
                 CheckAndTrackNonNamespaceAttribute(decodedName);
                 WriteRawAscii(" "u8);
@@ -530,7 +541,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 int charCount = isAsciiName ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
                 if (charCount > _maxNameLength)
                     ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
-                long escapedBytes = ValidateAndMeasureUtf8Attribute(utf8Value);
+                long escapedBytes = _xml11 ? ValidateAndMeasureXml11Utf8Attribute(utf8Value) : ValidateAndMeasureUtf8Attribute(utf8Value);
                 string decodedName = Utf8.GetString(utf8Name);
                 CheckAndTrackNamespaceAttribute(decodedName);
                 ReservePendingBytes(4L + utf8Name.Length + escapedBytes);
@@ -568,7 +579,7 @@ public sealed class Utf8XmlWriter : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             if (allowQName)
             {
-                long escapedBytes = ValidateAndMeasureAttributeChars(value.AsSpan());
+                long escapedBytes = _xml11 ? ValidateAndMeasureXml11AttributeChars(value.AsSpan()) : ValidateAndMeasureAttributeChars(value.AsSpan());
                 CheckAndTrackNamespaceAttribute(nameStr);
                 ReservePendingBytes(4L + nameUtf8.Length + escapedBytes);
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
@@ -579,7 +590,8 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             else
             {
-                FastWriteValidation.ValidateSpan(value);
+                if (_xml11) ValidateXml11Characters(value.AsSpan());
+                else FastWriteValidation.ValidateSpan(value);
                 CheckAndTrackNonNamespaceAttribute(nameStr);
                 WriteAttributeDirectUtf8Name(nameUtf8, value.AsSpan());
             }
@@ -727,7 +739,7 @@ public sealed class Utf8XmlWriter : IDisposable
             ArgumentNullException.ThrowIfNull(value);
             if (_namespaceScope is not null)
             {
-                long escapedBytes = ValidateAndMeasureAttributeChars(value.AsSpan());
+                long escapedBytes = _xml11 ? ValidateAndMeasureXml11AttributeChars(value.AsSpan()) : ValidateAndMeasureAttributeChars(value.AsSpan());
                 CheckAndTrackNamespaceAttribute(name);
                 ReservePendingBytes(4L + nameBytes + escapedBytes); // space, equals, quotes, value
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
@@ -742,7 +754,8 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             else
             {
-                FastWriteValidation.ValidateSpan(value);
+                if (_xml11) ValidateXml11Characters(value.AsSpan());
+                else FastWriteValidation.ValidateSpan(value);
                 CheckAndTrackNonNamespaceAttribute(name);
                 WriteAttributeDirect(name.AsSpan(), isAsciiName, value.AsSpan());
             }
@@ -858,6 +871,13 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private void WriteValidatedText(ReadOnlySpan<char> text)
     {
+        if (_xml11)
+        {
+            ValidateXml11Characters(text);
+            CloseStart();
+            WriteXml11Escaped(text, attribute: false);
+            return;
+        }
         if (text.Length <= 128)
         {
             Span<byte> buf = stackalloc byte[text.Length * 6];
@@ -1013,7 +1033,7 @@ public sealed class Utf8XmlWriter : IDisposable
         try
         {
             ReadOnlySpan<byte> key = name.EncodedUtf8Bytes;
-            if (!_startOpen || _namespaceScope is null || _pendingAttributes is { Count: > 0 } ||
+            if (_xml11 || !_startOpen || _namespaceScope is null || _pendingAttributes is { Count: > 0 } ||
                 _maxAttributes == 0 || name.Utf16Length > _maxNameLength || !name.IsValidNcName(_fourthEdition) ||
                 key.SequenceEqual("xmlns"u8) || key.Length > 64 || value.Length > 448 ||
                 XmlEscapeScan.IndexOf(value, attribute: true) >= 0)
@@ -1051,7 +1071,7 @@ public sealed class Utf8XmlWriter : IDisposable
         try
         {
             ReadOnlySpan<byte> attrLocal = attributeName.EncodedUtf8Bytes;
-            if (_elements.Count == 0 || _flatChildLayout is not null || _namespaceScope is null ||
+            if (_xml11 || _elements.Count == 0 || _flatChildLayout is not null || _namespaceScope is null ||
                 _maxAttributes == 0 || elementName.Utf16Length > _maxNameLength ||
                 attributeName.Utf16Length > _maxNameLength ||
                 !elementName.IsValidNcName(_fourthEdition) ||
@@ -1136,7 +1156,7 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             ReadOnlySpan<byte> start = element.StartTagUtf8;
             ReadOnlySpan<byte> end = element.EndTagUtf8;
-            if (_elements.Count == 0 || _flatChildLayout is not null || _fourthEdition ||
+            if (_xml11 || _elements.Count == 0 || _flatChildLayout is not null || _fourthEdition ||
                 element.Name.Utf16Length > _maxNameLength || start.Length + 1 > _maxPendingTagBytes)
             {
                 StartElement(element.Name);
@@ -1212,7 +1232,8 @@ public sealed class Utf8XmlWriter : IDisposable
             long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
             if (value.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
                 ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
-            ValidateUtf8XmlCharacters(value);
+            if (_xml11) ValidateXml11Utf8Characters(value);
+            else ValidateUtf8XmlCharacters(value);
             CloseStart();
             WriteEscapedUtf8(value, attribute: false);
         }
@@ -1306,6 +1327,11 @@ public sealed class Utf8XmlWriter : IDisposable
     private void WriteEscapedUtf8(ReadOnlySpan<byte> value, bool attribute)
     {
         if (value.IsEmpty) return;
+        if (_xml11)
+        {
+            WriteXml11EscapedUtf8(value, attribute);
+            return;
+        }
         Span<byte> scratch = stackalloc byte[1024];
         int buffered = 0;
         int previous = -1;
@@ -1452,8 +1478,8 @@ public sealed class Utf8XmlWriter : IDisposable
             EnsureLexicalMode();
             if (_elements.Count == 0)
                 ThrowHelper.ThrowInvalidOperationException("Character references require an element.");
-            if (!IsXmlCharacter(scalar))
-                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(scalar), "An XML 1.0 character is required.");
+            if (!(_xml11 ? Utf8XmlPrimitives.IsXml11Char(scalar) : IsXmlCharacter(scalar)))
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(scalar), _xml11 ? "An XML 1.1 character is required." : "An XML 1.0 character is required.");
             Span<char> reference = stackalloc char[10];
             "&#x".AsSpan().CopyTo(reference);
             if (!scalar.TryFormat(reference[3..^1], out int digits, "X", CultureInfo.InvariantCulture))
@@ -1754,7 +1780,7 @@ public sealed class Utf8XmlWriter : IDisposable
     }
 
     public void XmlDeclaration(bool includeEncoding, bool? standalone) =>
-        WriteDeclaration("1.0", includeEncoding, standalone);
+        WriteDeclaration(_xml11 ? "1.1" : "1.0", includeEncoding, standalone);
 
     /// <summary>
     /// Writes an XML 1.0 declaration: Fourth Edition requires exactly 1.0; Fifth permits 1.[0-9]+.
@@ -1772,7 +1798,12 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_operationStarted)
                 ThrowHelper.ThrowInvalidOperationException("The declaration must be the first operation.");
             ArgumentNullException.ThrowIfNull(version);
-            if (_fourthEdition ? !string.Equals(version, "1.0", StringComparison.Ordinal) :
+            if (_xml11)
+            {
+                if (!string.Equals(version, "1.1", StringComparison.Ordinal))
+                    ThrowHelper.ThrowArgumentException("An XML 1.1 VersionNum (1.1) is required.", nameof(version));
+            }
+            else if (_fourthEdition ? !string.Equals(version, "1.0", StringComparison.Ordinal) :
                 version.Length < 3 || version[0] != '1' || version[1] != '.' ||
                 version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
                 ThrowHelper.ThrowArgumentException(_fourthEdition
@@ -1804,6 +1835,11 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         EnsureLexicalMode();
         ArgumentNullException.ThrowIfNull(value);
+        if (_xml11)
+        {
+            ValidateXml11LiteralCharacters(value.AsSpan(), allowCarriageReturn);
+            return;
+        }
         FastWriteValidation.ValidateSpan(value);
         if (!allowCarriageReturn && value.Contains('\r', StringComparison.Ordinal))
             ThrowHelper.ThrowArgumentException("Literal lexical data cannot contain CR.", nameof(value));
@@ -1955,7 +1991,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 wireTagBytes += 4L + span[i].NameUtf8Bytes + span[i].EscapedValueUtf8Bytes;
         }
 
-        if (wireTagBytes <= 1024)
+        if (!_xml11 && wireTagBytes <= 1024)
         {
             int exactBytes = (int)wireTagBytes;
             if (exactBytes > _maxDocumentBytes - _bytesWritten)
@@ -2178,7 +2214,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private void WriteAttributeDirect(ReadOnlySpan<char> name, bool isAsciiName, ReadOnlySpan<char> value)
     {
         long maxBytes = (isAsciiName ? (long)name.Length : (long)name.Length * 3) + (long)value.Length * 6 + 4;
-        if (maxBytes <= 1024)
+        if (!_xml11 && maxBytes <= 1024)
         {
             Span<byte> buf = stackalloc byte[(int)maxBytes];
             int pos = 0;
@@ -2210,7 +2246,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private void WriteAttributeDirectUtf8Name(ReadOnlySpan<byte> nameUtf8, ReadOnlySpan<char> value)
     {
         long maxBytes = (long)nameUtf8.Length + (long)value.Length * 6 + 4;
-        if (maxBytes <= 1024)
+        if (!_xml11 && maxBytes <= 1024)
         {
             Span<byte> buf = stackalloc byte[(int)maxBytes];
             int pos = 0;
@@ -2453,6 +2489,150 @@ public sealed class Utf8XmlWriter : IDisposable
         }
     }
 
+    internal static void ValidateXml11Characters(ReadOnlySpan<char> value)
+    {
+        for (int i = 0; i < value.Length;)
+        {
+            int scalar = ReadScalar(value, ref i);
+            if (!Utf8XmlPrimitives.IsXml11Char(scalar))
+                ThrowHelper.ThrowArgumentException("An invalid XML 1.1 character was supplied.", nameof(value));
+        }
+    }
+
+    internal static void ValidateXml11LiteralCharacters(ReadOnlySpan<char> value, bool allowCarriageReturn = true)
+    {
+        for (int i = 0; i < value.Length;)
+        {
+            int scalar = ReadScalar(value, ref i);
+            if (!Utf8XmlPrimitives.IsXml11LiteralChar(scalar))
+                ThrowHelper.ThrowArgumentException("An invalid literal XML 1.1 character was supplied.", nameof(value));
+            if (!allowCarriageReturn && scalar is '\r' or 0x85 or 0x2028)
+                ThrowHelper.ThrowArgumentException("Literal lexical data cannot contain CR, NEL, or LS.", nameof(value));
+        }
+    }
+
+    private static void ValidateXml11Utf8Characters(ReadOnlySpan<byte> value)
+    {
+        while (!value.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
+                ThrowHelper.ThrowArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+            if (!Utf8XmlPrimitives.IsXml11Char(scalar.Value))
+                ThrowHelper.ThrowArgumentException("An invalid XML 1.1 character was supplied.", nameof(value));
+            value = value[consumed..];
+        }
+    }
+
+    internal static bool NeedsXml11NumericEscape(int scalar) =>
+        Utf8XmlPrimitives.IsXml11RestrictedChar(scalar) || scalar is 0x85 or 0x2028;
+
+    private static int FormatXml11NumericEscape(int scalar, Span<byte> dst)
+    {
+        "&#x"u8.CopyTo(dst);
+        _ = scalar.TryFormat(dst[3..], out int digits, "X", CultureInfo.InvariantCulture);
+        dst[3 + digits] = (byte)';';
+        return 4 + digits;
+    }
+
+    private static long ValidateAndMeasureXml11AttributeChars(ReadOnlySpan<char> value)
+    {
+        long total = 0;
+        for (int i = 0; i < value.Length;)
+        {
+            int scalar = ReadScalar(value, ref i);
+            if (!Utf8XmlPrimitives.IsXml11Char(scalar))
+                ThrowHelper.ThrowArgumentException("An invalid XML 1.1 character was supplied.", nameof(value));
+            total += MeasureXml11ScalarBytes(scalar, attribute: true);
+        }
+        return total;
+    }
+
+    private static long ValidateAndMeasureXml11Utf8Attribute(ReadOnlySpan<byte> value)
+    {
+        long total = 0;
+        while (!value.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
+                ThrowHelper.ThrowArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+            if (!Utf8XmlPrimitives.IsXml11Char(scalar.Value))
+                ThrowHelper.ThrowArgumentException("An invalid XML 1.1 character was supplied.", nameof(value));
+            total += MeasureXml11ScalarBytes(scalar.Value, attribute: true);
+            value = value[consumed..];
+        }
+        return total;
+    }
+
+    private static int MeasureXml11ScalarBytes(int scalar, bool attribute) => scalar switch
+    {
+        '&' => 5,
+        '<' or '>' => 4,
+        '"' when attribute => 6,
+        '\r' => 5,
+        '\n' or '\t' when attribute => 5,
+        _ when NeedsXml11NumericEscape(scalar) => scalar < 0x10 ? 5 : scalar < 0x100 ? 6 : 8,
+        < 0x80 => 1,
+        < 0x800 => 2,
+        < 0x10000 => 3,
+        _ => 4
+    };
+
+    private void WriteXml11Escaped(ReadOnlySpan<char> value, bool attribute)
+    {
+        Span<byte> buf = stackalloc byte[1024];
+        int buffered = 0;
+        for (int i = 0; i < value.Length;)
+        {
+            if (buffered > buf.Length - 12)
+            {
+                WriteUtf8Direct(buf[..buffered]);
+                buffered = 0;
+            }
+            int scalar = ReadScalar(value, ref i);
+            buffered = AppendXml11EscapedScalar(scalar, attribute, buf, buffered);
+        }
+        if (buffered > 0) WriteUtf8Direct(buf[..buffered]);
+    }
+
+    private void WriteXml11EscapedUtf8(ReadOnlySpan<byte> value, bool attribute)
+    {
+        Span<byte> buf = stackalloc byte[1024];
+        int buffered = 0;
+        while (!value.IsEmpty)
+        {
+            if (buffered > buf.Length - 12)
+            {
+                FlushEscapedUtf8Chunk(buf[..buffered]);
+                buffered = 0;
+            }
+            Rune.DecodeFromUtf8(value, out Rune rune, out int consumed);
+            buffered = AppendXml11EscapedScalar(rune.Value, attribute, buf, buffered);
+            value = value[consumed..];
+        }
+        if (buffered > 0) FlushEscapedUtf8Chunk(buf[..buffered]);
+    }
+
+    private static int AppendXml11EscapedScalar(int scalar, bool attribute, Span<byte> buf, int pos)
+    {
+        switch (scalar)
+        {
+            case '&': "&amp;"u8.CopyTo(buf[pos..]); return pos + 5;
+            case '<': "&lt;"u8.CopyTo(buf[pos..]); return pos + 4;
+            case '>': "&gt;"u8.CopyTo(buf[pos..]); return pos + 4;
+            case '\r': "&#xD;"u8.CopyTo(buf[pos..]); return pos + 5;
+            case '"' when attribute: "&quot;"u8.CopyTo(buf[pos..]); return pos + 6;
+            case '\n' when attribute: "&#xA;"u8.CopyTo(buf[pos..]); return pos + 5;
+            case '\t' when attribute: "&#x9;"u8.CopyTo(buf[pos..]); return pos + 5;
+        }
+        if (NeedsXml11NumericEscape(scalar))
+            return pos + FormatXml11NumericEscape(scalar, buf[pos..]);
+        if (scalar < 0x80)
+        {
+            buf[pos] = (byte)scalar;
+            return pos + 1;
+        }
+        return pos + new Rune(scalar).EncodeToUtf8(buf[pos..]);
+    }
+
     private static bool IsXmlCharacter(int scalar) => Internal.Utf8XmlPrimitives.IsXmlChar(scalar);
 
     private static int ReadScalar(ReadOnlySpan<char> value, ref int index)
@@ -2477,6 +2657,11 @@ public sealed class Utf8XmlWriter : IDisposable
     private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
         if (value.IsEmpty) return;
+        if (_xml11)
+        {
+            WriteXml11Escaped(value, attribute);
+            return;
+        }
         if (value.Length <= 128)
         {
             Span<byte> smallBuf = stackalloc byte[value.Length * 6];

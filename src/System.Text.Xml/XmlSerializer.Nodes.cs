@@ -105,7 +105,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static T? DeserializeNode<T>(XmlElementNode node, XmlRootOverride rootOverride, XmlSerializerOptions? options)
     {
-        string xml = node.ToXmlString(options);
+        string xml = Encoding.UTF8.GetString(WriteNodeToUtf8Bytes(node, options));
         return Deserialize<T>(xml, rootOverride, options);
     }
 
@@ -142,7 +142,7 @@ public static partial class XmlSerializer
     internal static T? DeserializeNode<T>(XmlElementNode node, XmlRootOverride rootOverride, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        string xml = node.ToXmlString(context.Options);
+        string xml = Encoding.UTF8.GetString(WriteNodeToUtf8Bytes(node, context.Options));
         return Deserialize<T>(xml, rootOverride, context);
     }
 
@@ -150,7 +150,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static T? DeserializeView<T>(XmlElementView view, XmlSerializerOptions? options)
     {
-        if (CanDeserializeRawSpan(view))
+        if (CanDeserializeRawSpan(view, options))
             return Deserialize<T>(view.RawUtf8Span, options);
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize<T>(utf8.AsSpan(), options);
@@ -160,7 +160,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static object? DeserializeView(XmlElementView view, Type returnType, XmlSerializerOptions? options)
     {
-        if (CanDeserializeRawSpan(view))
+        if (CanDeserializeRawSpan(view, options))
             return Deserialize(view.RawUtf8Span, returnType, options);
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize(utf8.AsSpan(), returnType, options);
@@ -170,7 +170,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static T? DeserializeView<T>(XmlElementView view, XmlRootOverride rootOverride, XmlSerializerOptions? options)
     {
-        string xml = CanDeserializeRawSpan(view)
+        string xml = CanDeserializeRawSpan(view, options)
             ? Encoding.UTF8.GetString(view.RawUtf8Span)
             : Encoding.UTF8.GetString(WriteViewToUtf8Bytes(view, options));
         return Deserialize<T>(xml, rootOverride, options);
@@ -180,7 +180,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static T? DeserializeView<T>(XmlElementView view, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
     {
-        if (CanDeserializeRawSpan(view))
+        if (CanDeserializeRawSpan(view, options))
             return Deserialize(view.RawUtf8Span, options, typeInfo);
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize(utf8.AsSpan(), options, typeInfo);
@@ -190,7 +190,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static object? DeserializeView(XmlElementView view, XmlSerializerOptions options, XmlTypeInfo typeInfo)
     {
-        if (CanDeserializeRawSpan(view))
+        if (CanDeserializeRawSpan(view, options))
             return Deserialize(view.RawUtf8Span, options, typeInfo);
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize(utf8.AsSpan(), options, typeInfo);
@@ -199,7 +199,7 @@ public static partial class XmlSerializer
     internal static T? DeserializeView<T>(XmlElementView view, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (CanDeserializeRawSpan(view))
+        if (CanDeserializeRawSpan(view, context.Options))
             return Deserialize<T>(view.RawUtf8Span, context);
         byte[] utf8 = WriteViewToUtf8Bytes(view, context.Options);
         return Deserialize<T>(utf8.AsSpan(), context);
@@ -208,7 +208,7 @@ public static partial class XmlSerializer
     internal static object? DeserializeView(XmlElementView view, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (CanDeserializeRawSpan(view))
+        if (CanDeserializeRawSpan(view, context.Options))
             return Deserialize(view.RawUtf8Span, returnType, context);
         byte[] utf8 = WriteViewToUtf8Bytes(view, context.Options);
         return Deserialize(utf8.AsSpan(), returnType, context);
@@ -217,14 +217,15 @@ public static partial class XmlSerializer
     internal static T? DeserializeView<T>(XmlElementView view, XmlRootOverride rootOverride, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        string xml = CanDeserializeRawSpan(view)
+        string xml = CanDeserializeRawSpan(view, context.Options)
             ? Encoding.UTF8.GetString(view.RawUtf8Span)
             : Encoding.UTF8.GetString(WriteViewToUtf8Bytes(view, context.Options));
         return Deserialize<T>(xml, rootOverride, context);
     }
 
-    private static bool CanDeserializeRawSpan(XmlElementView view) =>
-        view.Parent is null || !view.OwnerDocument.HasAncestorDeclarations(view.DocumentOrder);
+    private static bool CanDeserializeRawSpan(XmlElementView view, XmlSerializerOptions? options) =>
+        !(options?.IsXml11 ?? false) &&
+        (view.Parent is null || !view.OwnerDocument.HasAncestorDeclarations(view.DocumentOrder));
 
     private static byte[] WriteNodeToUtf8Bytes(XmlElementNode node, XmlSerializerOptions? options)
     {
@@ -232,6 +233,8 @@ public static partial class XmlSerializer
         using var ms = new MemoryStream(256);
         using (CoreXmlWriter writer = prepared.CreateCandidateWriter(ms))
         {
+            if (prepared.IsXml11)
+                writer.WriteStartDocument();
             node.WriteTo(writer);
             writer.Flush();
         }
@@ -244,13 +247,20 @@ public static partial class XmlSerializer
         var buffer = new ArrayBufferWriter<byte>(Math.Max(256, view.RawUtf8Length + 64));
         using (var writer = new Utf8XmlWriter(
             buffer,
-            maxDepth: Math.Max(64, prepared.MaxDepth),
-            maxNameLength: 4096,
-            maxAttributes: 256,
-            maxDocumentBytes: Math.Max(16 * 1024 * 1024, (long)view.RawUtf8Length * 2 + 4096),
-            namespaceMode: true,
-            lexicalMode: true))
+            new XmlWriterOptions
+            {
+                XmlEdition = prepared.XmlEdition,
+                XmlVersion = prepared.XmlVersion,
+                MaxDepth = Math.Max(64, prepared.MaxDepth),
+                MaxNameLength = 4096,
+                MaxAttributes = 256,
+                MaxDocumentBytes = Math.Max(16 * 1024 * 1024, (long)view.RawUtf8Length * 2 + 4096),
+                NamespaceMode = true,
+                LexicalMode = true,
+            }))
         {
+            if (prepared.IsXml11)
+                writer.XmlDeclaration(includeEncoding: false, standalone: null);
             view.WriteTo(writer);
             writer.Complete();
         }
