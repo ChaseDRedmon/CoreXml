@@ -95,15 +95,18 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");
             return converterOnlyInfo.WithConverter(typeConverter);
         }
-        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty, out PropertyInfo? namespaceDeclarationsProperty, out var wildcards);
+        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty, out PropertyInfo? namespaceDeclarationsProperty, out PropertyInfo? mixedContentProperty, out var wildcards);
         FieldInfo? extensionDataField = null;
         FieldInfo? namespaceDeclarationsField = null;
+        FieldInfo? mixedContentField = null;
         for (var current = type; current is not null; current = current.BaseType)
         {
             foreach (var f in current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
                 bool isExtData = f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false);
                 bool isNsDecl = IsNamespaceDeclarationsMember(f);
+                bool isMixed = !f.IsStatic && !f.IsLiteral && (f.IsPublic || f.IsDefined(typeof(XmlIncludeMemberAttribute), inherit: false)) &&
+                    IsMixedContentCandidate(f, f.FieldType);
                 if (isExtData && isNsDecl)
                     throw new InvalidOperationException($"Field '{f.Name}' on '{type}' cannot combine [XmlNamespaceDeclarations] with [XmlExtensionData].");
                 if (isExtData)
@@ -122,6 +125,12 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     if (namespaceDeclarationsProperty is not null || namespaceDeclarationsField is not null)
                         throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlNamespaceDeclarations] member.");
                     namespaceDeclarationsField = f;
+                }
+                if (isMixed)
+                {
+                    if (mixedContentProperty is not null || mixedContentField is not null)
+                        throw new InvalidOperationException($"Type '{type}' cannot declare more than one mixed-content member.");
+                    mixedContentField = f;
                 }
             }
         }
@@ -168,7 +177,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         {
             foreach (var f in current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
-                if (f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
+                if (f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false) || f == mixedContentField)
                     continue;
                 bool hasIncludeMember = f.IsDefined(typeof(XmlIncludeMemberAttribute), inherit: false);
                 bool hasXmlElement = f.IsDefined(typeof(XmlElementAttribute), inherit: false);
@@ -252,7 +261,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             var stxArrayItems = p.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var bclArrayItems = p.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
             bool hasArrayItems = stxArrayItems.Length > 0 || bclArrayItems.Length > 0;
-            bool text = p.IsDefined(typeof(XmlTextAttribute));
+            bool text = TryGetXmlTextAttribute(p, out _);
             XmlIgnoreCondition? ignoreCondition = memberIgnoreCondition;
             if (ignoreCondition is null && typeIgnoreCondition is { } typeCond)
             {
@@ -456,6 +465,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         info = AttachTypeConverterAndExtensionData(info, type, typeConverter, extensionDataProperty, extensionDataField);
         info = AttachNamespaceDeclarations(info, type, namespaceDeclarationsProperty, namespaceDeclarationsField);
         info = AttachWildcards(info, wildcards);
+        info = AttachMixedContent(info, type, mixedContentProperty, mixedContentField);
         if (hasPolymorphism)
         {
             if (parameterized is not null)
@@ -582,11 +592,13 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
-        return AttachWildcards(
-            AttachNamespaceDeclarations(
-                AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter, extensionDataProperty, extensionDataField),
-                type, namespaceDeclarationsProperty, namespaceDeclarationsField),
-            wildcards);
+        return AttachMixedContent(
+            AttachWildcards(
+                AttachNamespaceDeclarations(
+                    AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter, extensionDataProperty, extensionDataField),
+                    type, namespaceDeclarationsProperty, namespaceDeclarationsField),
+                wildcards),
+            type, mixedContentProperty, mixedContentField);
     }
 
     private static XmlTypeInfo AttachTypeConverterAndExtensionData(
@@ -745,11 +757,12 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
 
     [RequiresUnreferencedCode("Inspects non-public properties decorated with XmlIncludeMemberAttribute via reflection.")]
     private static PropertyInfo[] DiscoverProperties(Type type, out PropertyInfo? extensionDataProperty,
-        out PropertyInfo? namespaceDeclarationsProperty, out List<PropertyInfo>? wildcards)
+        out PropertyInfo? namespaceDeclarationsProperty, out PropertyInfo? mixedContentProperty, out List<PropertyInfo>? wildcards)
     {
         wildcards = null;
         extensionDataProperty = null;
         namespaceDeclarationsProperty = null;
+        mixedContentProperty = null;
         PropertyInfo[] rawPublicProps = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
         var publicProps = new List<PropertyInfo>(rawPublicProps.Length);
         foreach (PropertyInfo prop in rawPublicProps)
@@ -762,6 +775,13 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 if (namespaceDeclarationsProperty is not null)
                     throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlNamespaceDeclarations] member.");
                 namespaceDeclarationsProperty = prop;
+                continue;
+            }
+            if (prop.GetIndexParameters().Length == 0 && IsMixedContentCandidate(prop, prop.PropertyType))
+            {
+                if (mixedContentProperty is not null)
+                    throw new InvalidOperationException($"Type '{type}' cannot declare more than one mixed-content member.");
+                mixedContentProperty = prop;
                 continue;
             }
             if (CollectWildcard(prop, ref wildcards)) continue;
@@ -796,6 +816,14 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     if (namespaceDeclarationsProperty is not null)
                         throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlNamespaceDeclarations] member.");
                     namespaceDeclarationsProperty = prop;
+                    continue;
+                }
+                if (prop.GetIndexParameters().Length == 0 && Attribute.IsDefined(prop, typeof(XmlIncludeMemberAttribute), inherit: true) &&
+                    IsMixedContentCandidate(prop, prop.PropertyType))
+                {
+                    if (mixedContentProperty is not null)
+                        throw new InvalidOperationException($"Type '{type}' cannot declare more than one mixed-content member.");
+                    mixedContentProperty = prop;
                     continue;
                 }
                 if (CollectWildcard(prop, ref wildcards)) continue;

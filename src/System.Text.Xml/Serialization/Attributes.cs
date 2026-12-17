@@ -246,8 +246,13 @@ public sealed class XmlAttributeAttribute(string name) : Attribute
     public string Namespace { get; set; } = "";
 }
 
-[AttributeUsage(AttributeTargets.Property)]
-public sealed class XmlTextAttribute : Attribute;
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class XmlTextAttribute : Attribute
+{
+    public XmlTextAttribute() { }
+    public XmlTextAttribute(Type? type) => Type = type;
+    public Type? Type { get; }
+}
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Interface, AllowMultiple = false)]
 public sealed class XmlIgnoreAttribute : Attribute

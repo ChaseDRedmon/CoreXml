@@ -3,9 +3,11 @@ using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Nodes;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
+using System.Xml.Schema;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.PublishSmoke;
@@ -48,6 +50,9 @@ internal static class Program
                     break;
                 case "generated-p18-5":
                     GeneratedAsyncSequenceRead().GetAwaiter().GetResult();
+                    break;
+                case "generated-p18-6":
+                    GeneratedMixedAndXmlSerializable();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -296,6 +301,34 @@ internal static class Program
         }
     }
 
+    private static void GeneratedMixedAndXmlSerializable()
+    {
+        // 1. Ordered mixed-content TypedChoice + NodeList
+        const string mixedXml = "<P18SmokeMixed xml:space=\"preserve\">  Hi <bold>AOT</bold>  </P18SmokeMixed>";
+        P18SmokeMixedDoc? mixed = Serializer.Deserialize<P18SmokeMixedDoc>(mixedXml, P18Part6SmokeContext.Default);
+        Require(mixed is not null && mixed.XmlSpace == "preserve" && mixed.Parts is { Count: 3 } &&
+                Equals(mixed.Parts[0], "  Hi ") && mixed.Parts[1] is P18SmokeBold { Text: "AOT" } && Equals(mixed.Parts[2], "  "),
+            "P18.6 AOT TypedChoice mixed content mismatch");
+        string mixedOut = Serializer.Serialize(mixed!, P18Part6SmokeContext.Default);
+        Require(mixedOut == mixedXml, "P18.6 AOT TypedChoice round-trip XML mismatch: " + mixedOut);
+
+        const string nodeXml = "<P18SmokeNodes>a<!--c--><b>x</b></P18SmokeNodes>";
+        P18SmokeNodeDoc? nodes = Serializer.Deserialize<P18SmokeNodeDoc>(nodeXml, P18Part6SmokeContext.Default);
+        Require(nodes is not null && nodes.Nodes is { Count: 3 } && nodes.Nodes[1] is XmlCommentNode { Value: "c" },
+            "P18.6 AOT NodeList mixed content mismatch");
+        Require(Serializer.Serialize(nodes!, P18Part6SmokeContext.Default) == nodeXml, "P18.6 AOT NodeList round-trip mismatch");
+
+        // 2. Opt-in AOT-safe IXmlSerializable converter factory
+        var opts = new XmlSerializerOptions();
+        opts.Converters.Add(XmlSerializableConverterFactory.CreateAotSafe().Register<P18SmokeLegacyXml>());
+        var ctx = new P18Part6SmokeContext(opts);
+        var host = new P18SmokeLegacyHost { Legacy = new P18SmokeLegacyXml { Value = "bridge-ok" }, Tail = "tail-ok" };
+        string hostXml = Serializer.Serialize(host, ctx);
+        P18SmokeLegacyHost? hostBack = Serializer.Deserialize<P18SmokeLegacyHost>(hostXml, ctx);
+        Require(hostBack is not null && hostBack.Legacy?.Value == "bridge-ok" && hostBack.Tail == "tail-ok",
+            "P18.6 AOT IXmlSerializable bridge mismatch");
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -474,3 +507,50 @@ public sealed class P18SmokeSeqBatch
 [XmlSerializable(typeof(P18SmokeSeqRecord))]
 [XmlSerializable(typeof(P18SmokeSeqBatch))]
 public partial class P18Part5SmokeContext : XmlSerializerContext;
+
+public sealed class P18SmokeBold
+{
+    [XmlText]
+    public string? Text { get; set; }
+}
+
+[XmlRoot("P18SmokeMixed")]
+public sealed class P18SmokeMixedDoc
+{
+    [XmlAttribute("space", Namespace = "http://www.w3.org/XML/1998/namespace")]
+    public string? XmlSpace { get; set; }
+
+    [XmlText]
+    [XmlElement("bold", typeof(P18SmokeBold))]
+    public List<object>? Parts { get; set; }
+}
+
+[XmlRoot("P18SmokeNodes")]
+public sealed class P18SmokeNodeDoc
+{
+    [XmlText]
+    public List<System.Text.Xml.Nodes.XmlNode>? Nodes { get; set; }
+}
+
+public sealed class P18SmokeLegacyXml : global::System.Xml.Serialization.IXmlSerializable
+{
+    public string? Value { get; set; }
+    public XmlSchema? GetSchema() => null;
+    public void ReadXml(XmlReader reader) => Value = reader.ReadElementContentAsString();
+    public void WriteXml(XmlWriter writer)
+    {
+        if (Value is not null) writer.WriteString(Value);
+    }
+}
+
+[XmlRoot("P18SmokeLegacyHost")]
+public sealed class P18SmokeLegacyHost
+{
+    public P18SmokeLegacyXml? Legacy { get; set; }
+    public string? Tail { get; set; }
+}
+
+[XmlSerializable(typeof(P18SmokeMixedDoc))]
+[XmlSerializable(typeof(P18SmokeNodeDoc))]
+[XmlSerializable(typeof(P18SmokeLegacyHost))]
+public partial class P18Part6SmokeContext : XmlSerializerContext;
