@@ -1,6 +1,6 @@
 # System.Net.Http.Xml
 
-`HttpClient` and `HttpContent` XML serialization extensions and `XmlContent` backed by `System.Text.Xml` — mirroring `System.Net.Http.Json` with async UTF-8 streaming and source-generated `XmlSerializerContext` support.
+`HttpClient` and `HttpContent` XML serialization extensions (`GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `DeleteFromXmlAsync`, `GetFromXmlAsAsyncEnumerable`, `ReadFromXmlAsync`, `ReadFromXmlAsAsyncEnumerable`) and `XmlContent` backed by `System.Text.Xml` — mirroring `System.Net.Http.Json` with async UTF-8 streaming, source-generated `XmlSerializerContext` support, and `IsAotCompatible=true` on `net10.0` and `net11.0`. Depends only on `System.Text.Xml`.
 
 ## Usage
 
@@ -16,8 +16,11 @@ using HttpResponseMessage response = await httpClient.PostAsXmlAsync("/api/order
 response.EnsureSuccessStatusCode();
 Order? created = await response.Content.ReadFromXmlAsync<Order>(OrderContext.Default, ct);
 
-// Stream an IAsyncEnumerable<T> of built-in XML scalar items (<List><Item>...</Item></List>)
-await foreach (int id in httpClient.GetFromXmlAsAsyncEnumerable<int>("/api/order-ids", options, ct))
+// DELETE & deserialize response XML
+Order? deleted = await httpClient.DeleteFromXmlAsync<Order>("/api/orders/42", OrderContext.Default, ct);
+
+// Stream an IAsyncEnumerable<T> of scalar or complex XML items via XmlSerializer.DeserializeAsyncEnumerable<T>
+await foreach (Order? item in httpClient.GetFromXmlAsAsyncEnumerable<Order>("/api/orders", options, ct))
 {
     // ...
 }
@@ -49,7 +52,7 @@ The read adapter borrows the response stream and uses fixed-size pooled
 blocks. Object results are returned after the XML has been consumed.
 The same async restrictions on DTDs, quotas and custom converters apply
 to transcoded inputs. The parser can buffer individual tokens, user
-models and union replay separately. Scalar enumeration may yield before
+models and union replay separately. Async enumeration (`ReadFromXmlAsAsyncEnumerable<T>` / `GetFromXmlAsAsyncEnumerable<T>`) delegates to `XmlSerializer.DeserializeAsyncEnumerable<T>` (supporting both scalar and complex items) and may yield before
 EOF. A malformed suffix can fail a later iteration. Read-ahead may also
 detect an error in the current block before returning any item. The
 first observed failure wins. The reader does not drain after an error

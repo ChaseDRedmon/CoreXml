@@ -25,9 +25,13 @@ The runtime and generator add **no NuGet dependencies**.
 
 ## 2. Your first contract
 
-Mapping attributes live in `System.Text.Xml.Serialization`. They are deliberately similar to
-`System.Xml.Serialization` attributes but are a separate API, and they do not imply wire-format
-compatibility with the BCL serializer:
+Mapping attributes live in `System.Text.Xml.Serialization` as the primary API. For migration
+convenience, `System.Text.Xml` also honors BCL `System.Xml.Serialization` member attributes
+(`[XmlArray]`, `[XmlArrayItem]`, `[XmlChoiceIdentifier]`, `[XmlEnum]`, `[XmlText]`, and
+`[XmlNamespaceDeclarations]`) as well as `System.Runtime.Serialization` `[DataContract]` /
+`[DataMember]` contracts (via `DataContractXmlTypeInfoResolver`). These adapters do not imply full
+wire-format compatibility with the legacy BCL serializer — see
+[BCL-PARITY-TRIAGE.md](BCL-PARITY-TRIAGE.md) for intentional security and specification divergences:
 
 ```csharp
 using System.Text.Xml;
@@ -59,9 +63,13 @@ Order? order = Serializer.Deserialize<Order>(xml);
 byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);
 ```
 
-Streams work too (`Serializer.Serialize(stream, value)`, `Serializer.SerializeAsync(stream, value)`
-for the bounded async profile). Deserialization overloads accept strings, spans and streams per the
-[feature guide](FEATURE-GUIDE.md#reading-and-writing).
+Buffers, streams, pipes, async sequences, and MTOM packages are supported too:
+`Serializer.Serialize<T>(IBufferWriter<byte>, value)` writes directly into pooled buffers;
+`Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` work over `Stream`,
+`PipeWriter`, and `PipeReader`; `SerializeAsyncEnumerable` / `DeserializeAsyncEnumerable` stream
+both scalar and complex items (in wrapped documents or `0x1E` `XmlAsyncSequenceMode.FramedDocuments`);
+and `XmlMtomSerializer` streams MIME `multipart/related` (`application/xop+xml`) packages. See the
+[feature guide](FEATURE-GUIDE.md#reading-and-writing) for the full I/O surface.
 
 ## 4. Options
 
@@ -107,7 +115,20 @@ you intend to deploy. See the [compiler and deployment checks](ENGINEERING.md).
 
 ## 6. Where to go next
 
+- [Documentation hub](README.md) — full index of guides, specifications, and verification evidence.
 - [Feature guide](FEATURE-GUIDE.md) — collections, dictionaries, nil/null semantics, scalars,
-  constructors, converters, layout.
-- [Feature map](FEATURES.md) — supported contracts and integrations.
+  constructors, converters, layout, nodes, and async streaming.
+- [Feature map](FEATURES.md) — supported contracts, platform capabilities, and companion packages.
+- [XML Cryptography & Message Security](CRYPTOGRAPHY.md) — C14N 1.0/1.1, XMLDSig 1.1, XPath Filter 2.0,
+  XML Encryption 1.1, and CoreWCF SOAP security middleware.
+- [Fuzzing & Security Audit](FUZZING-AND-SECURITY-AUDIT.md) — default quotas, fuzzing targets, and
+  regression runbook.
+- [BCL Parity Triage](BCL-PARITY-TRIAGE.md) — `System.Private.Xml` parity ledger and intentional
+  divergences.
 - [Conformance](CONFORMANCE.md) & [Performance](PERFORMANCE.md) — XML profiles, test coverage and benchmark results.
+- Companion packages: [XPath](../src/System.Text.Xml.XPath/README.md),
+  [Schema](../src/System.Text.Xml.Schema/README.md),
+  [Schematron](../src/System.Text.Xml.Schematron/README.md),
+  [CoreWCF](../src/System.Text.Xml.CoreWCF/README.md) (& [CoreWCF.Security](../src/System.Text.Xml.CoreWCF.Security/README.md)),
+  [Compression](../src/System.Text.Xml.Compression/README.md), and
+  [Json](../src/System.Text.Xml.Json/README.md) (& [Json.AspNetCore](../src/System.Text.Xml.Json.AspNetCore/README.md)).

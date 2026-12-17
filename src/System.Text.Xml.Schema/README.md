@@ -1,11 +1,38 @@
 # System.Text.Xml.Schema
 
-Streaming, bounded-memory, NativeAOT-compatible W3C XSD 1.0 schema compiler and validator built directly over `Utf8XmlReader`.
+Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) W3C XSD 1.0 schema compiler and validator built directly over `Utf8XmlReader`, targeting `net10.0` and `net11.0`.
+
+## Requirements & Dependencies
+
+- **Target Frameworks:** `net10.0`, `net11.0`
+- **Runtime Dependencies:** `System.Text.Xml` only
+
+## Usage
+
+```csharp
+using System.Text.Xml.Schema;
+
+XmlCompiledSchema schema = new XmlSchemaSet()
+    .Add("urn:orders", xsdXml)
+    .Compile();
+
+XmlSchemaValidationResult result = schema.Validate(xmlString);
+if (!result.IsValid)
+{
+    foreach (XmlSchemaValidationDiagnostic diag in result.Diagnostics)
+    {
+        Console.WriteLine($"{diag.Line}:{diag.Column} [{diag.ErrorCode}] {diag.Path}: {diag.Message}");
+    }
+}
+
+// Asynchronous streaming validation over Stream or PipeReader:
+XmlSchemaValidationResult asyncResult = await schema.ValidateAsync(pipeReader, cancellationToken: ct);
+```
 
 ## Highlights
 
-- Immutable, thread-safe compiled schemas (`XmlSchemaSet` -> `XmlCompiledSchema`) with secure-by-default loading (`Resolver = null` performs zero file or network I/O; explicit `IXmlSchemaResolver` / `DictionaryXmlSchemaResolver` opt-in).
+- Immutable, thread-safe compiled schemas (`XmlSchemaSet` -> `XmlCompiledSchema`, or `XmlCompiledSchema.Compile`) with secure-by-default loading (`XmlSchemaCompilationOptions.Resolver = null` performs zero file or network I/O; explicit `IXmlSchemaResolver` / `DictionaryXmlSchemaResolver` opt-in).
 - O(1)-state counting content-model engine supporting `sequence`, `choice`, `all`, `any`/`anyAttribute`, `group`/`attributeGroup`, `extension`/`restriction`, `substitutionGroup`, `xsi:type`, and `xsi:nil` without state-explosion DoS on large `maxOccurs`.
 - Full XSD 1.0 built-in simple datatypes, facets (`pattern` via linear-time `RegexOptions.NonBacktracking`, `enumeration`, `min/maxInclusive/Exclusive`, `length`/`minLength`/`maxLength`, `whiteSpace`, `totalDigits`, `fractionDigits`), `list`, and `union`.
-- Streaming identity constraints (`xs:key`, `xs:keyref`, `xs:unique`, `xs:ID`/`xs:IDREF`/`xs:IDREFS`) and structured diagnostics (line/column, XPath-like path, rule violation).
-- Synchronous (`ReadOnlySpan<byte>`, `string`, `Stream`, `ref Utf8XmlReader`) and asynchronous (`Stream`, `PipeReader`) validation across `.NET 10` and `.NET 11`.
+- Streaming identity constraints (`xs:key`, `xs:keyref`, `xs:unique`, `xs:ID`/`xs:IDREF`/`xs:IDREFS`) and structured diagnostics (`XmlSchemaValidationDiagnostic`: line/column, byte offset, XPath-like path, error code, rule violation).
+- Synchronous (`ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`, `string`, `Stream`, `ref Utf8XmlReader`) and asynchronous (`Stream`, `PipeReader`) validation across `net10.0` and `net11.0`.

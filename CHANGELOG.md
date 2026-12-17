@@ -13,6 +13,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The build and verification workflows select .NET SDK 11.0.101 with the 11.0.1 runtime. The dual-target smoke consumer checks the exact patch on deployment.
 
 ### Added
+- **Security, Fuzzing & BCL Parity Suites (`#824`, `#825`):**
+  - Added multi-target SharpFuzz + in-process mutation fuzzing harness (`tools/System.Text.Xml.Fuzzing`, 7 targets: `reader`, `pipe`, `c14n`, `xsw`, `zstd`, `soap`, `json`), seed corpora, runbook ([docs/FUZZING-AND-SECURITY-AUDIT.md](docs/FUZZING-AND-SECURITY-AUDIT.md)), and permanent CI regression suite (`tests/System.Text.Xml.FuzzRegressions`).
+  - Expanded security and protocol conformance test suites across CoreWCF SOAP 1.1/1.2, Cryptography (Exc-C14N/C14N 1.1 idempotency, XMLDSig XSW, XML Encryption 1.1), CoreWCF.Security (WS-Security clock skew/timestamp limits, IHE XUA SAML 2.0, SwA/MTOM), Zstandard decompression bombs, and XML↔JSON / FHIR R4 bridge limits.
+  - Added isolated clean-room BCL `System.Xml` parity harness (`tests/System.Text.Xml.BclParity.Tests`) and triage ledger ([docs/BCL-PARITY-TRIAGE.md](docs/BCL-PARITY-TRIAGE.md)); fixed `FhirSchema.CheckValue` leaking `JsonReaderException` on malformed XML numerics and fixed `System.Text.Xml.SourceGeneration` honoring `[System.Xml.Serialization.XmlTextAttribute]`.
+- **Milestones P22–P25 — SIMD Hardening, Upstream Primitives & Allocation Elimination (`#747`–`#751`, `#777`–`#811`):**
+  - Added multi-ISA SIMD validation, OS guard-page safety tests, self-contained per-width AVX-512/AVX2/SSSE3/NEON dispatch, `SearchValues`/BCL delegation, and `XmlWhitespace.Collapse` acceleration.
+  - Exposed public `XmlRootOverride`, `Utf8XmlWriter.WriteRawUtf8`, `XmlSerializer.Serialize(IBufferWriter<byte>, ...)`, `XmlWhitespace`, `XmlScalar`, `XmlEncoding`, and `XmlXopCid` primitives; eliminated hot-path allocations across core serializer, reader, encoding, crypto, and FHIR schema paths.
+- **Milestone P21 — XML 1.1, Opt-in External DTDs, Additional Encodings & XInclude (`#250`, `#259`, `#304`, `#741`):**
+  - Implemented public **XML 1.1 & Namespaces 1.1** (`XmlVersion.Xml11`) across readers, writers, DOM, and serializer.
+  - Added opt-in explicitly configured external DTD resolution (`ExternalDtdResolver`, `IXmlExternalResourceResolver`, `XmlExternalDtdLimits`).
+  - Added additional & custom character encodings via `AllowAdditionalEncodings` and `EncodingProvider`.
+  - Added W3C `xml:id`, `xml:base`, and opt-in XInclude 1.0/1.1 support.
+- **Milestone P20 — DataContract Parity, Streaming MTOM/XOP & SOAP Security Extensions (`#738`, `#739`, `#740`):**
+  - Added `DataContractSerializer` parity (`[DataContract]`/`[DataMember]`, `DataContractXmlTypeInfoResolver`, source generation, and CoreWCF `[UseSystemTextXml]` DataContract + `PreserveObjectReferences` support).
+  - Added streaming MTOM/XOP on `XmlSerializer` (`XmlMtomSerializer`) and CoreWCF (`StxMtomMessageEncodingBindingElement`).
+  - Added WS-Addressing 1.0 (`WsAddressingHeaders`, `WsAddressingEndpointReference`), typed SOAP faults (`[UseSystemTextXml(FormatFaults = true)]`, `StxSoapFaultSerializer`), WS-Trust 1.3/1.4 (`WsTrustSerializer`), and SAML 2.0 Holder-of-Key & Sender-Vouches confirmation.
+- **Milestone P19 — Query, Schema, Schematron, C14N 1.1 & `System.Xml.Linq` Ergonomics (`#734`–`#737`, `#746`):**
+  - Added companion packages `System.Text.Xml.XPath` (bounded W3C XPath 1.0 + XMLDSig XPath Filter 2.0), `System.Text.Xml.Schema` (bounded XSD 1.0/1.1 validator), and `System.Text.Xml.Schematron` (ISO Schematron).
+  - Added Canonical XML 1.1 (`InclusiveC14n11WithoutComments`, `InclusiveC14n11WithComments`) in `System.Text.Xml.Cryptography`.
+  - Added `System.Xml.Linq`-style helpers (`XmlDocumentNode`, `XmlDeclarationNode`, `XmlNamespace`, `DeepEquals`, extension methods).
+- **Milestone P18 — BCL Contract Parity, Choices, Identity Preservation & Mixed Content (`#520`, `#729`–`#733`):**
+  - Added `[XmlNamespaceDeclarations]`/`XmlSerializerNamespaces`/`XmlQualifiedName`, `[XmlEnum]`, `[DefaultValue]`, `[XmlArray]`/`[XmlArrayItem]` (including jagged `NestingLevel` and polymorphic items), XSD choice (`[XmlChoiceIdentifier]`, multi-`[XmlElement]`, `STXG010`–`STXG011`), `XmlReferenceHandler.Preserve` & nested polymorphism, complex-item & `0x1E` `FramedDocuments` `DeserializeAsyncEnumerable<T>` + nested `IAsyncEnumerable<T>`, ordered typed mixed-content DTOs, and opt-in `IXmlSerializable`.
+- **Milestones P16–P17 — XML Cryptography & CoreWCF SOAP Security (`#684`–`#691`, `#719`):**
+  - Added `System.Text.Xml.Cryptography` (streaming Exc-C14N / C14N 1.0, bounded preflight, enveloped/enveloping/detached/multi-reference XMLDSig 1.1, XML Encryption 1.1 AES-GCM + RSA-OAEP-SHA256, detached binary AEAD/`CipherReference`) and `System.Text.Xml.CoreWCF.Security` (pre-dispatch SOAP 1.2 middleware for IHE XUA SAML 2.0, WS-Security 1.1.1, and SwA/MTOM attachments).
 - Optional [Zstandard pipe adapters](src/System.Text.Xml.Compression/README.md) on .NET 11 and [XML and JSON conversion](src/System.Text.Xml.Json/README.md) with a [FHIR directory HTTP bridge](src/System.Text.Xml.Json.AspNetCore/README.md).
 - [Synthetic SOAP and healthcare examples](docs/FEATURES.md#soap-and-healthcare-examples) for discovery, document exchange, metadata and assertion verification.
 - **Milestone P7A — `.NET 11` multi-targeting & Runtime Async V2 (`#130`):**
