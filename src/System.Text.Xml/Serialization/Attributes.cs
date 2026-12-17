@@ -149,17 +149,49 @@ public sealed class XmlRootAttribute(string name) : Attribute
     public string Namespace { get; set; } = "";
 }
 
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-public sealed class XmlElementAttribute(string name) : Attribute
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = true)]
+public sealed class XmlElementAttribute : Attribute
 {
-    public string Name { get; } = name;
+    public XmlElementAttribute()
+    {
+        Name = "";
+    }
+
+    public XmlElementAttribute(string name)
+    {
+        Name = name;
+    }
+
+    public XmlElementAttribute(Type type)
+    {
+        Name = "";
+        Type = type;
+    }
+
+    public XmlElementAttribute(string name, Type type)
+    {
+        Name = name;
+        Type = type;
+    }
+
+    public string Name { get; }
     public string Namespace { get; set; } = "";
+    public Type? Type { get; set; }
     /// <summary>
     /// When <see langword="true"/> on a non-dictionary collection member, serializes and deserializes
     /// items directly as repeated sibling elements with <see cref="Name"/> and <see cref="Namespace"/>
     /// instead of wrapping them in an outer collection element.
     /// </summary>
     public bool IsUnwrapped { get; set; }
+}
+
+/// <summary>Links an XML choice member to a companion enum (or enum collection) member that disambiguates branches sharing the same CLR type.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlChoiceIdentifierAttribute : Attribute
+{
+    public XmlChoiceIdentifierAttribute() { }
+    public XmlChoiceIdentifierAttribute(string memberName) => MemberName = memberName;
+    public string? MemberName { get; set; }
 }
 
 /// <summary>Overrides the XML wire name emitted and accepted for an enumeration member.</summary>

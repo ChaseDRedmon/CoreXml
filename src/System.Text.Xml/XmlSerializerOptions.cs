@@ -429,6 +429,13 @@ public sealed class XmlSerializerOptions
         return result.Info ?? throw result.Missing!;
     }
 
+    internal bool TryGetTypeInfoCore(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo? typeInfo)
+    {
+        var result = GetContract(type);
+        typeInfo = result.Info;
+        return typeInfo is not null;
+    }
+
     internal bool TryGetCachedTypeInfo(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo? typeInfo)
     {
         if (Volatile.Read(ref _contracts) is { } contracts && contracts.TryGetValue(type, out var lazy) && lazy.IsValueCreated && lazy.Value.Info is { } info)

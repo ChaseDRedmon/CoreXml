@@ -92,6 +92,16 @@ public sealed partial class XmlSerializerGenerator
             {
                 var pf = PropertyFactsCache.Get(p, coreAssembly);
                 if (!string.Equals(pf.Kind, "Element", StringComparison.Ordinal)) continue;
+                if (TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out GeneratedChoicePlan? cPlan, out _) && cPlan is not null)
+                {
+                    for (int bIdx = 0; bIdx < cPlan.Branches.Length; bIdx++)
+                    {
+                        var br = cPlan.Branches[bIdx];
+                        if (seenFilters.Contains((br.Name, br.NamespaceUri)))
+                            return $"wildcard element filter '{{{br.NamespaceUri}}}{br.Name}' duplicates a declared choice branch on '{model.Name}'";
+                    }
+                    continue;
+                }
                 string name = ResolveGeneratedPropertyName(coreAssembly, model, p, contextPropertyNamingPolicy);
                 if (seenFilters.Contains((name, pf.Namespace)))
                     return $"wildcard element filter '{{{pf.Namespace}}}{name}' duplicates a declared element member on '{model.Name}'";

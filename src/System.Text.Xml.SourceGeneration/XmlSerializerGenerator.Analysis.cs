@@ -43,6 +43,17 @@ public sealed partial class XmlSerializerGenerator
         foreach (var property in ReadableProperties(coreAssembly, model))
             if (GetKind(coreAssembly, property) is not null && FindDirectAttributeOrSubclass(coreAssembly, property, ConverterAttr) is null)
             {
+                if (TryAnalyzeChoice(coreAssembly, module, model, property, property.Type, out GeneratedChoicePlan? choicePlan, out _) && choicePlan is not null)
+                {
+                    if (choicePlan.IsCollection)
+                        RootChoiceCollectionBuilder(module, property.Type, collections[model]);
+                    for (int bIdx = 0; bIdx < choicePlan.Branches.Length; bIdx++)
+                    {
+                        foreach (var nested in ObjectTypes(coreAssembly, module, choicePlan.Branches[bIdx].BranchType, collections[model], contextInferClosed))
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                    }
+                    continue;
+                }
                 var pf = PropertyFactsCache.Get(property, coreAssembly);
                 bool skipAbstractCollectionItem = HasLevel0TypedArrayItemRules(pf);
                 if (skipAbstractCollectionItem)
@@ -77,6 +88,17 @@ public sealed partial class XmlSerializerGenerator
         foreach (var field in IncludedFields(coreAssembly, model))
             if (FindDirectAttributeOrSubclass(coreAssembly, field, ConverterAttr) is null)
             {
+                if (TryAnalyzeChoice(coreAssembly, module, model, field, field.Type, out GeneratedChoicePlan? fieldChoicePlan, out _) && fieldChoicePlan is not null)
+                {
+                    if (fieldChoicePlan.IsCollection)
+                        RootChoiceCollectionBuilder(module, field.Type, collections[model]);
+                    for (int bIdx = 0; bIdx < fieldChoicePlan.Branches.Length; bIdx++)
+                    {
+                        foreach (var nested in ObjectTypes(coreAssembly, module, fieldChoicePlan.Branches[bIdx].BranchType, collections[model], contextInferClosed))
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                    }
+                    continue;
+                }
                 foreach (var nested in ObjectTypes(coreAssembly, module, field.Type, collections[model], contextInferClosed))
                     AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
                 foreach (var rule in GetMemberArrayItemRules(coreAssembly, field))
@@ -249,6 +271,12 @@ public sealed partial class XmlSerializerGenerator
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
                     _ = ResolveConverterInstantiationExpression(coreAssembly, binding, property, property.Type, out bool hasMemberConv, out string? memberConvErr);
                     if (memberConvErr is not null) { reason = $"property '{property.Name}': {memberConvErr}"; break; }
+                    bool analyzedChoice = TryAnalyzeChoice(coreAssembly, module, model, property, property.Type, out GeneratedChoicePlan? propChoicePlan, out string? propChoiceErr);
+                    if (propChoiceErr is not null)
+                    {
+                        diagnostics.Report(AmbiguousChoice, property.Locations.FirstOrDefault() ?? model.Locations.FirstOrDefault(), model.ToDisplayString(), propChoiceErr, model);
+                        return false;
+                    }
                     if (hasMemberConv)
                     {
                         if (!string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal))
@@ -263,6 +291,27 @@ public sealed partial class XmlSerializerGenerator
                         { reason = $"property '{property.Name}' has [DefaultValue] on a core assembly without WithDefaultValue"; break; }
                         if (TryFormatDefaultValueExpression(property, property.Type, out string? defaultErr) is null && defaultErr is not null)
                         { reason = $"property '{property.Name}': {defaultErr}"; break; }
+                    }
+                    if (analyzedChoice && propChoicePlan is not null)
+                    {
+                        if (!CanEmitChoiceMetadata(coreAssembly))
+                        { reason = $"property '{property.Name}' uses XML choice on a core assembly without WithChoice"; break; }
+                        if (!CanEmitType(binding, property.Type))
+                        { reason = $"property '{property.Name}' type cannot be emitted with the expected globally bound identity"; break; }
+                        if (propChoicePlan.IdentifierType is not null && !CanEmitType(binding, propChoicePlan.IdentifierType))
+                        { reason = $"property '{property.Name}' choice identifier type cannot be emitted"; break; }
+                        if (propChoicePlan.IdentifierEnumType is not null && !CanEmitType(binding, propChoicePlan.IdentifierEnumType))
+                        { reason = $"property '{property.Name}' choice identifier enum type cannot be emitted"; break; }
+                        for (int bIdx = 0; bIdx < propChoicePlan.Branches.Length; bIdx++)
+                        {
+                            ITypeSymbol bType = propChoicePlan.Branches[bIdx].BranchType;
+                            if (!CanEmitType(binding, bType))
+                            { reason = $"property '{property.Name}' choice branch type '{bType}' cannot be emitted"; break; }
+                            if (!ValidateType(coreAssembly, module, binding, bType, diagnostics, validated, out string? bReason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                            { reason = $"property '{property.Name}' choice branch '{propChoicePlan.Branches[bIdx].Name}': {bReason}"; break; }
+                        }
+                        if (reason is not null) break;
+                        continue;
                     }
                     if (ValidateArrayAndItemRules(coreAssembly, module, binding, property, GetKind(coreAssembly, property) ?? "", diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy) is { } arrErr)
                     { reason = arrErr; break; }
@@ -281,12 +330,25 @@ public sealed partial class XmlSerializerGenerator
             if (reason is null) reason = ValidateIncludedFields(coreAssembly, module, binding, model, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
             if (reason is null)
             {
+                var seenChoiceIdTargets = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                foreach (var propCheck in ReadableProperties(coreAssembly, model))
+                {
+                    if (GetKind(coreAssembly, propCheck) is null) continue;
+                    if (TryAnalyzeChoice(coreAssembly, module, model, propCheck, propCheck.Type, out GeneratedChoicePlan? cp, out _) &&
+                        cp?.IdentifierTarget is { } idT && !seenChoiceIdTargets.Add(idT))
+                    {
+                        diagnostics.Report(AmbiguousChoice, propCheck.Locations.FirstOrDefault() ?? model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                            $"choice identifier member '{idT.Name}' cannot be referenced by more than one choice member", model);
+                        return false;
+                    }
+                }
                 foreach (var f in AllMappedFields(coreAssembly, model))
                 {
                     _ = GetKnownNamingPolicyAttribute(coreAssembly, f, out string? fPolicyErr);
                     if (fPolicyErr is not null) { reason = fPolicyErr; break; }
-                    _ = GetFieldIgnoreCondition(coreAssembly, f, typeIgnoreCondition, out string? fIgnoreErr);
+                    int? fIgnoreCond = GetFieldIgnoreCondition(coreAssembly, f, typeIgnoreCondition, out string? fIgnoreErr);
                     if (fIgnoreErr is not null) { reason = fIgnoreErr; break; }
+                    if (fIgnoreCond == 1) continue;
                     _ = ResolveConverterInstantiationExpression(coreAssembly, binding, f, f.Type, out _, out string? fConvErr);
                     if (fConvErr is not null) { reason = $"field '{f.Name}': {fConvErr}"; break; }
                     if (HasDefaultValueAttr(f))
@@ -296,12 +358,40 @@ public sealed partial class XmlSerializerGenerator
                         if (TryFormatDefaultValueExpression(f, f.Type, out string? fDefErr) is null && fDefErr is not null)
                         { reason = $"field '{f.Name}': {fDefErr}"; break; }
                     }
+                    if (IsExplicitlyIncludedField(coreAssembly, f))
+                    {
+                        bool fAnalyzedChoice = TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out GeneratedChoicePlan? fChoicePlan, out string? fChoiceErr);
+                        if (fChoiceErr is not null)
+                        {
+                            diagnostics.Report(AmbiguousChoice, f.Locations.FirstOrDefault() ?? model.Locations.FirstOrDefault(), model.ToDisplayString(), fChoiceErr, model);
+                            return false;
+                        }
+                        if (fAnalyzedChoice && fChoicePlan is not null)
+                        {
+                            if (fChoicePlan.IdentifierTarget is { } fidT && !seenChoiceIdTargets.Add(fidT))
+                            {
+                                diagnostics.Report(AmbiguousChoice, f.Locations.FirstOrDefault() ?? model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                                    $"choice identifier member '{fidT.Name}' cannot be referenced by more than one choice member", model);
+                                return false;
+                            }
+                            if (!CanEmitChoiceMetadata(coreAssembly))
+                            { reason = $"field '{f.Name}' uses XML choice on a core assembly without WithChoice"; break; }
+                            for (int bIdx = 0; bIdx < fChoicePlan.Branches.Length; bIdx++)
+                            {
+                                ITypeSymbol bType = fChoicePlan.Branches[bIdx].BranchType;
+                                if (!CanEmitType(binding, bType) || !ValidateType(coreAssembly, module, binding, bType, diagnostics, validated, out _, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                                { reason = $"field '{f.Name}' choice branch type '{bType}' is unsupported"; break; }
+                            }
+                            if (reason is not null) break;
+                            continue;
+                        }
+                    }
                     if (ValidateFieldArrayAndItemRules(coreAssembly, module, binding, f, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy) is { } fArrErr)
                     { reason = fArrErr; break; }
                 }
             }
             bool useFifthEditionNames = SupportsFifthEditionNames(coreAssembly, binding);
-            if (reason is null) reason = ValidateMappings(coreAssembly, model, useFifthEditionNames, contextPropertyNamingPolicy);
+            if (reason is null) reason = ValidateMappings(coreAssembly, module, model, useFifthEditionNames, contextPropertyNamingPolicy);
             if (reason is null && string.Equals(GetRootNamespace(coreAssembly, model), "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) reason = "root uses a reserved xmlns name or namespace";
             if (reason is null)
             {
@@ -1403,7 +1493,7 @@ public sealed partial class XmlSerializerGenerator
             : member is null ? $"root name '{name}' is not a valid XML name" : $"{subject} has invalid XML name '{name}'";
     }
 
-    private static string? ValidateMappings(IAssemblySymbol coreAssembly, INamedTypeSymbol model, bool useFifthEditionNames, int contextPropertyNamingPolicy = 0)
+    private static string? ValidateMappings(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, bool useFifthEditionNames, int contextPropertyNamingPolicy = 0)
     {
         var expanded = new HashSet<(string Name, string Namespace, string Kind)>();
         var textCount = 0;
@@ -1419,6 +1509,22 @@ public sealed partial class XmlSerializerGenerator
             {
                 textCount++;
                 if (!IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as Text";
+                continue;
+            }
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out GeneratedChoicePlan? propChoice, out _) &&
+                propChoice is not null)
+            {
+                for (int bIdx = 0; bIdx < propChoice.Branches.Length; bIdx++)
+                {
+                    var br = propChoice.Branches[bIdx];
+                    var brReason = ValidateXmlName(br.Name, "property", p.Name, useFifthEditionNames);
+                    if (brReason is not null) return brReason;
+                    if (string.Equals(br.NamespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+                        return $"property '{p.Name}' uses a reserved XML namespace";
+                    if (!expanded.Add((br.Name, br.NamespaceUri, "Element")))
+                        return $"duplicate Element mapping '{{{br.NamespaceUri}}}{br.Name}'";
+                }
                 continue;
             }
             var name = ResolveGeneratedPropertyName(coreAssembly, model, p, contextPropertyNamingPolicy); var ns = pf.Namespace;
@@ -1441,6 +1547,22 @@ public sealed partial class XmlSerializerGenerator
         foreach (var field in IncludedFields(coreAssembly, model))
         {
             if (GetFieldIgnoreCondition(coreAssembly, field, null, out _) == 1) continue;
+            if (TryAnalyzeChoice(coreAssembly, module, model, field, field.Type, out GeneratedChoicePlan? fieldChoice, out _) &&
+                fieldChoice is not null)
+            {
+                for (int bIdx = 0; bIdx < fieldChoice.Branches.Length; bIdx++)
+                {
+                    var br = fieldChoice.Branches[bIdx];
+                    var brReason = ValidateXmlName(br.Name, "field", field.Name, useFifthEditionNames);
+                    if (brReason is not null) return brReason;
+                    if (string.Equals(br.NamespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+                        return $"field '{field.Name}' uses a reserved XML namespace";
+                    if (!expanded.Add((br.Name, br.NamespaceUri, "Element")))
+                        return $"duplicate Element mapping '{{{br.NamespaceUri}}}{br.Name}'";
+                }
+                if (textCount > 0) return "text and element mappings cannot be combined";
+                continue;
+            }
             var name = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded: true, contextPropertyNamingPolicy); var ns = IncludedFieldNamespace(coreAssembly, field);
             var nameReason = ValidateXmlName(name, "field", field.Name, useFifthEditionNames);
             if (nameReason is not null) return nameReason;
