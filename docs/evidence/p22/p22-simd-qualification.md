@@ -1,6 +1,6 @@
 # P22 SIMD, AVX2/AVX-512 Vectorization & Throughput Qualification (`#747`–`#753`)
 
-- **Pinned Commit:** `2fd45ae0a551b4360e61ba90bcefd3b5661107c0` (`main`, post-PRs `#754` P22.1, `#755` P22.2–P22.3, `#756` P22.4–P22.5)
+- **Pinned Commit:** `2fd45ae0a551b4360e61ba90bcefd3b5661107c0` (`main` post-PRs `#754` P22.1, `#755` P22.2–P22.3, `#756` P22.4–P22.5); 3-trial E2E medians and 69-byte `FlatBench`/`BorrowedFlatBench`/`StringFlatBench` BDN runs captured on `50f1c0ac` (identical `src/` tree; docs-only PR `#757` in between).
 - **Host Hardware:** `AMD Ryzen 9 5900X 12-Core Processor` (12 physical / 24 logical CPUs, 62.71 GiB RAM), Linux (`CachyOS`, x64)
 - **Host SIMD ISA Flags:** `SSE2`, `SSSE3`, `SSE4.1`, `SSE4.2`, `POPCNT`, `AVX`, `AVX2`, `FMA`, `BMI1`, `BMI2`, `AES`, `PCLMUL`, `SHA` (`x86-64-v3`, `VectorSize=256`). **No native AVX-512 on this host** — all `Vector512` / `Avx512BW` / `Avx512Vbmi` / `Avx512Vbmi2` kernels are guarded behind `IsSupported`, compile-verified, and algebraically audited; see [Section 5](#5-avx-512-hardware-verification-instructions) for physical AVX-512 qualification.
 - **SDK & Runtimes:** `.NET SDK 11.0.101`, `.NET 10.0.8` (`SignedXml 10.0.0.0`), `.NET 11.0.1` (`SignedXml 11.0.0.0`, `IdentityModel 8.25.0.0`, `runtime-async=on` where applicable)
@@ -14,33 +14,31 @@
 
 ---
 
-## 1. End-to-End ASP.NET Core, CoreWCF SOAP & Healthcare Pipelines (38 Workloads)
+## 1. End-to-End ASP.NET Core, CoreWCF SOAP & Healthcare Pipelines (38 Workloads, 3-Trial Medians)
 
-Single full pass across all 38 loopback Kestrel / ASP.NET Core MVC / CoreWCF SOAP 1.1 & 1.2 / TEFCA / Carequality / FHIR workloads (`DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_ReadyToRun=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0`), verified via `--e2e-verify` before timing.
+Three full trials per workload across all 38 loopback Kestrel / ASP.NET Core MVC / CoreWCF SOAP 1.1 & 1.2 / TEFCA / Carequality / FHIR workloads (`DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_ReadyToRun=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0`), verified via `--e2e-verify` before timing.
 
-Raw CSV artifacts:
-- `.NET 10.0.8`: [e2e-net10.0-aspnetcore.csv](e2e-net10.0-aspnetcore.csv), [e2e-net10.0-corewcf.csv](e2e-net10.0-corewcf.csv), [e2e-net10.0-healthcare.csv](e2e-net10.0-healthcare.csv)
-- `.NET 11.0.1`: [e2e-net11.0-aspnetcore.csv](e2e-net11.0-aspnetcore.csv), [e2e-net11.0-corewcf.csv](e2e-net11.0-corewcf.csv), [e2e-net11.0-healthcare.csv](e2e-net11.0-healthcare.csv)
+Raw 3-trial CSV artifacts (`e2e-3trial/`):
+- `.NET 10.0.8`: `e2e-3trial/net10.0-t{1,2,3}-{aspnetcore,corewcf,healthcare}.csv`
+- `.NET 11.0.1`: `e2e-3trial/net11.0-t{1,2,3}-{aspnetcore,corewcf,healthcare}.csv`
 
-### Overall Summary (Geometric Mean Across All 38 Workloads vs. Native XML)
+### Overall Summary (Geometric Mean of 3-Trial Medians Across All 38 Workloads vs. Native XML)
 
 | Runtime | Mode | Fewer B/req | Higher req/s | Managed B/req vs. native | Rate vs. native |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `.NET 11.0.1` | Reflection | `31/38` | `33/38` | `0.552×` (`-44.84%`) | `1.966×` |
-| `.NET 11.0.1` | **Source generation** | **`38/38`** | **`38/38`** | **`0.397×` (`-60.34%`)** | **`3.282×`** |
-| `.NET 10.0.8` | Reflection | `31/38` | `33/38` | `0.575×` (`-42.49%`) | `1.865×` |
-| `.NET 10.0.8` | **Source generation** | **`38/38`** | `36/38` | **`0.417×` (`-58.26%`)** | **`3.111×`** |
+| `.NET 11.0.1` | Reflection | `31/38` | `33/38` | `0.551×` (`-44.89%`) | `1.953×` |
+| `.NET 11.0.1` | **Source generation** | **`38/38`** | **`38/38`** | **`0.397×` (`-60.34%`)** | **`3.212×`** |
+| `.NET 10.0.8` | Reflection | `31/38` | `32/38` | `0.575×` (`-42.54%`) | `1.851×` |
+| `.NET 10.0.8` | **Source generation** | **`38/38`** | **`38/38`** | **`0.417×` (`-58.25%`)** | **`3.287×`** |
 
-*(On `.NET 10.0.8`, the two slower single-trial sourcegen cases were warmup-sensitive TEFCA CoreWCF SOAP 1.2 `iti38-50` (`0.538×` rate, `0.607×` alloc) and `iti39-250k` (`0.680×` rate, `0.978×` alloc); on `.NET 11.0.1` sourcegen won all `38/38` workloads in both throughput and managed allocation.)*
-
-### Source Generation Grouped by Pipeline
+### Source Generation Grouped by Pipeline (3-Trial Medians)
 
 | Pipeline | Cases | `.NET 11.0.1` B/req | `.NET 11.0.1` rate | `.NET 10.0.8` B/req | `.NET 10.0.8` rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ASP.NET Core MVC | 25 | `-69.94%` | `4.38×` | `-67.53%` | `4.33×` |
-| CoreWCF SOAP 1.1 | 5 | `-14.20%` | `3.04×` | `-14.15%` | `2.84×` |
-| CoreWCF SOAP 1.2 | 7 | `-39.54%` | `1.37×` | `-39.92%` | `1.13×` |
-| FHIR HTTP client | 1 | `-55.55%` | `1.64×` | `-52.83%` | `1.59×` |
+| ASP.NET Core MVC | 25 | `-69.93%` | `4.30×` | `-67.50%` | `4.32×` |
+| CoreWCF SOAP 1.1 | 5 | `-13.98%` | `2.85×` | `-14.48%` | `2.62×` |
+| CoreWCF SOAP 1.2 | 7 | `-39.77%` | `1.35×` | `-39.99%` | `1.61×` |
+| FHIR HTTP client | 1 | `-54.92%` | `1.70×` | `-52.36%` | `1.63×` |
 
 ### ASP.NET Core MVC Buffer-Sizing Guidance (16 KiB Default vs. Opt-In 32 KiB)
 
@@ -83,11 +81,32 @@ Raw CSV artifacts: [crypto-stages-net10.csv](crypto-stages-net10.csv), [crypto-s
 
 ---
 
-## 3. `System.Text.Xml.Dom.XmlDocument` & `LongTextBench` (BenchmarkDotNet `ShortRun`)
+## 3. 69-Byte Serializer, `System.Text.Xml.Dom.XmlDocument` & `LongTextBench` (BenchmarkDotNet)
 
 Raw BDN reports:
 - `.NET 10.0.8` (out-of-process `ShortRun`): [P4Performance.XmlDomBench-report-github.md](bdn-net10/results/P4Performance.XmlDomBench-report-github.md), [P4Performance.LongTextBench-report-github.md](bdn-net10/results/P4Performance.LongTextBench-report-github.md)
 - `.NET 11.0.1` (`InProcessEmitToolchain` `ShortRun`, due to BDN `0.16.0-preview.2` out-of-process codegen issue on `.NET 11.0.1`): [P4Performance.XmlDomBench-report-github.md](bdn-net11/results/P4Performance.XmlDomBench-report-github.md), [P4Performance.LongTextBench-report-github.md](bdn-net11/results/P4Performance.LongTextBench-report-github.md)
+
+### 69-Byte Serializer Microbenchmarks (`FlatBench`, `BorrowedFlatBench`, `StringFlatBench`, `DefaultJob` / `InProcess`)
+
+Raw BDN reports:
+- `.NET 10.0.8`: [FlatBench](bdn-flat-net10/results/P4Performance.FlatBench-report-github.md), [BorrowedFlatBench](bdn-flat-net10/results/P4Performance.BorrowedFlatBench-report-github.md), [StringFlatBench](bdn-flat-net10/results/P4Performance.StringFlatBench-report-github.md)
+- `.NET 11.0.1`: [FlatBench](bdn-flat-net11/results/P4Performance.FlatBench-report-github.md), [BorrowedFlatBench](bdn-flat-net11/results/P4Performance.BorrowedFlatBench-report-github.md), [StringFlatBench](bdn-flat-net11/results/P4Performance.StringFlatBench-report-github.md)
+
+| Runtime | Operation | Native (ns / B) | Reflection (ns / B) | Source generation (ns / B) | Gen Gain vs. Native |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `.NET 11.0.1` | Write to `byte[]` | `589.3 / 8,296` | `156.9 / 96` | **`61.1 / 96`** | **9.64× faster · 86.4× less alloc** |
+| `.NET 11.0.1` | Write to borrowed `Stream` | `583.1 / 7,856` | `145.1 / 0` | **`63.5 / 0`** | **9.19× faster · 0 B alloc** |
+| `.NET 11.0.1` | Write to `string` | `854.2 / 14,680` | `208.2 / 160` | **`104.4 / 160`** | **8.18× faster · 91.8× less alloc** |
+| `.NET 11.0.1` | Read from `byte[]` | `1,436.3 / 4,376` | `331.5 / 72` | **`250.7 / 72`** | **5.73× faster · 60.8× less alloc** |
+| `.NET 11.0.1` | Read from borrowed `Stream` | `1,498.3 / 4,288` | `303.1 / 72` | **`260.2 / 72`** | **5.76× faster · 59.6× less alloc** |
+| `.NET 11.0.1` | Read from `string` | `1,920.0 / 12,192` | `365.0 / 72` | **`309.7 / 72`** | **6.20× faster · 169× less alloc** |
+| `.NET 10.0.8` | Write to `byte[]` | `610.8 / 8,296` | `155.8 / 96` | **`66.8 / 96`** | **9.15× faster · 86.4× less alloc** |
+| `.NET 10.0.8` | Write to borrowed `Stream` | `663.5 / 7,856` | `132.4 / 0` | **`66.6 / 0`** | **9.96× faster · 0 B alloc** |
+| `.NET 10.0.8` | Write to `string` | `777.0 / 14,680` | `216.7 / 160` | **`96.8 / 160`** | **8.02× faster · 91.8× less alloc** |
+| `.NET 10.0.8` | Read from `byte[]` | `1,561.3 / 4,368` | `299.6 / 72` | **`243.5 / 72`** | **6.41× faster · 60.7× less alloc** |
+| `.NET 10.0.8` | Read from borrowed `Stream` | `1,526.8 / 4,280` | `311.2 / 72` | **`255.6 / 72`** | **5.97× faster · 59.4× less alloc** |
+| `.NET 10.0.8` | Read from `string` | `1,600.1 / 12,184` | `352.4 / 72` | **`300.1 / 72`** | **5.33× faster · 169× less alloc** |
 
 ### `XmlDomBench` (`System.Text.Xml.Dom.XmlDocument` vs. `System.Xml.XmlDocument`)
 
@@ -153,17 +172,20 @@ dotnet run -c Release -f net11.0 \
   --project benchmarks/System.Text.Xml.Cryptography.Benchmarks/System.Text.Xml.Cryptography.Benchmarks.csproj \
   -- --stages-only --stage-csv "$PWD/docs/evidence/p22/crypto-stages-net11.csv"
 
-# 2. Core serializer, token, and DOM / LongText BDN probes
+# 2. Core serializer, token, 69-byte DefaultJob, and DOM / LongText BDN probes
 dotnet build benchmarks/System.Text.Xml.Benchmarks -c Release -p:EnableNet11Benchmarks=false
 dotnet build benchmarks/System.Text.Xml.Benchmarks -c Release -p:EnableNet11Benchmarks=true
 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll 20000 > docs/evidence/p22/core-serializer-net10.json
 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net11.0/System.Text.Xml.Benchmarks.dll 20000 > docs/evidence/p22/core-serializer-net11.json
 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --tokens 100 > docs/evidence/p22/tokens-net10.json
 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net11.0/System.Text.Xml.Benchmarks.dll --tokens 100 > docs/evidence/p22/tokens-net11.json
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --bdn --filter "*FlatBench.*" "*BorrowedFlatBench.*" --artifacts docs/evidence/p22/bdn-flat-net10
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net11.0/System.Text.Xml.Benchmarks.dll --bdn --filter "*FlatBench.*" "*BorrowedFlatBench.*" --inProcess --artifacts docs/evidence/p22/bdn-flat-net11
 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --bdn --filter "*XmlDomBench*" "*LongTextBench*" --job short --artifacts docs/evidence/p22/bdn-net10
 dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net11.0/System.Text.Xml.Benchmarks.dll --bdn --filter "*XmlDomBench*" "*LongTextBench*" --job short --inProcess --artifacts docs/evidence/p22/bdn-net11
 
-# 3. E2E ASP.NET Core, CoreWCF, and Healthcare suites (38 workloads)
+# 3. E2E ASP.NET Core, CoreWCF, and Healthcare suites (38 workloads, 3-trial medians)
+mkdir -p docs/evidence/p22/e2e-3trial
 commit=$(git rev-parse HEAD)
 export DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_ReadyToRun=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0
 for tfm in net10.0 net11.0; do
@@ -171,8 +193,10 @@ for tfm in net10.0 net11.0; do
     dotnet build benchmarks/System.Text.Xml.IntegrationBenchmarks -c Release -p:EnableNet11Benchmarks="$use11"
     app="benchmarks/System.Text.Xml.IntegrationBenchmarks/bin/Release/$tfm/System.Text.Xml.IntegrationBenchmarks.dll"
     dotnet "$app" --e2e-verify
-    for suite in aspnetcore corewcf healthcare; do
-        dotnet "$app" --run-all --suite "$suite" --commit "$commit" --csv "docs/evidence/p22/e2e-$tfm-$suite.csv"
+    for trial in 1 2 3; do
+        for suite in aspnetcore corewcf healthcare; do
+            dotnet "$app" --run-all --suite "$suite" --commit "$commit" --csv "docs/evidence/p22/e2e-3trial/$tfm-t$trial-$suite.csv"
+        done
     done
 done
 ```
