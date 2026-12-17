@@ -23,8 +23,22 @@ public sealed partial class XmlSerializerGenerator
             || IsFrameworkType(module, named, "System.Numerics.Decimal128");
     }
 
+    private static bool IsQualifiedNameType(IModuleSymbol module, ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named || named.ContainingType is not null) return false;
+        if (string.Equals(named.MetadataName, "XmlQualifiedName", StringComparison.Ordinal) &&
+            named.ContainingNamespace is { Name: "Xml", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+            return IsFrameworkType(module, named, "System.Xml.XmlQualifiedName");
+        if (string.Equals(named.MetadataName, "XmlExpandedName", StringComparison.Ordinal) &&
+            named.ContainingNamespace is { Name: "Xml",
+                ContainingNamespace: { Name: "Text",
+                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } })
+            return true;
+        return false;
+    }
+
     private static bool IsSupportedDictionaryKeyType(IModuleSymbol module, ITypeSymbol type) =>
-        type.SpecialType == SpecialType.System_String || IsExtendedNumericType(module, type);
+        type.SpecialType == SpecialType.System_String || IsExtendedNumericType(module, type) || IsQualifiedNameType(module, type);
 
     private static string ConvertKnownNamingPolicy(int knownPolicy, string name) => knownPolicy switch
     {
@@ -269,7 +283,8 @@ public sealed partial class XmlSerializerGenerator
             if (type is INamedTypeSymbol colNamed)
             {
                 INamedTypeSymbol concreteCol = CollectionType(module, colNamed);
-                if (concreteCol.TypeArguments.Length == 2 && IsExtendedNumericType(module, concreteCol.TypeArguments[0]))
+                if (concreteCol.TypeArguments.Length == 2 &&
+                    (IsExtendedNumericType(module, concreteCol.TypeArguments[0]) || IsQualifiedNameType(module, concreteCol.TypeArguments[0])))
                     return true;
             }
             if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1))
@@ -288,6 +303,7 @@ public sealed partial class XmlSerializerGenerator
         if (GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
         if (FindDirectAttributeOrSubclass(coreAssembly, model, ConverterAttr) is not null) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers.Length > 0) return true;
+        if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length > 0) return true;
         foreach (var p in ReadableProperties(coreAssembly, model))
         {
@@ -626,6 +642,169 @@ public sealed partial class XmlSerializerGenerator
                 ? "null"
                 : "static (o,v) => " + fieldAccess + " = (" + field.Type.ToDisplayString(castFormat) + ")v!";
             b.Append(".WithExtensionData(typeof(").Append(field.Type.ToDisplayString(format))
+                .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
+        }
+    }
+
+    private static bool IsSupportedNamespaceDeclarationsType(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named) return false;
+        var stxNs = CoreAssemblyCache.Get(coreAssembly).GetType("System.Text.Xml.Serialization.XmlSerializerNamespaces");
+        if (stxNs is not null && SymbolEqualityComparer.Default.Equals(named, stxNs))
+            return true;
+        if (string.Equals(named.MetadataName, "XmlSerializerNamespaces", StringComparison.Ordinal) &&
+            named.ContainingNamespace is { Name: "Serialization",
+                ContainingNamespace: { Name: "Xml",
+                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } })
+            return true;
+        if (named.TypeArguments.Length == 2 &&
+            named.TypeArguments[0].SpecialType == SpecialType.System_String &&
+            named.TypeArguments[1].SpecialType == SpecialType.System_String)
+        {
+            string? orig = named.OriginalDefinition?.ToDisplayString();
+            if (orig is "System.Collections.Generic.Dictionary<TKey, TValue>" or
+                "System.Collections.Generic.IDictionary<TKey, TValue>" or
+                "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>")
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasConflictingNamespaceDeclarationsAttributes(IAssemblySymbol coreAssembly, ISymbol member)
+    {
+        var core = CoreAssemblyCache.Get(coreAssembly);
+        foreach (var attr in member.GetAttributes())
+        {
+            var ac = attr.AttributeClass;
+            if (ac is null) continue;
+            if (SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlElementAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlAttributeAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlTextAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlRequiredAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlExtensionDataAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlAnyElementAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlAnyAttributeAttribute")) ||
+                SymbolEqualityComparer.Default.Equals(ac, core.GetType("System.Text.Xml.Serialization.XmlIgnoreAttribute")))
+                return true;
+        }
+        return false;
+    }
+
+    private static string? ValidateNamespaceDeclarationsMember(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        (SemanticModel Model, int Position) binding,
+        INamedTypeSymbol model,
+        out ISymbol? nsMember)
+    {
+        nsMember = null;
+        ISymbol[] nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
+        if (nsMembers.Length == 0) return null;
+        if (model.TypeKind != TypeKind.Class)
+            return $"[XmlNamespaceDeclarations] on '{model.Name}' is only supported on reference types";
+        if (nsMembers.Length > 1)
+            return $"type '{model.Name}' cannot declare more than one [XmlNamespaceDeclarations] member";
+        nsMember = nsMembers[0];
+        if (HasConflictingNamespaceDeclarationsAttributes(coreAssembly, nsMember))
+            return $"[XmlNamespaceDeclarations] member '{nsMember.Name}' on '{model.Name}' cannot be combined with other XML mapping attributes";
+
+        ITypeSymbol memberType;
+        if (nsMember is IPropertySymbol prop)
+        {
+            if (prop.IsStatic || prop.IsIndexer || IsErrorObsolete(prop))
+                return $"[XmlNamespaceDeclarations] property '{prop.Name}' must be a non-static non-indexed instance property";
+            bool hasGet = prop.GetMethod is not null && !IsErrorObsolete(prop.GetMethod);
+            bool hasSet = prop.SetMethod is not null && !IsErrorObsolete(prop.SetMethod);
+            if (!hasGet && !hasSet)
+                return $"[XmlNamespaceDeclarations] property '{prop.Name}' requires a getter or setter";
+            memberType = prop.Type;
+            if (((hasGet && prop.GetMethod!.DeclaredAccessibility != Accessibility.Public) ||
+                 (hasSet && (prop.SetMethod!.DeclaredAccessibility != Accessibility.Public || prop.SetMethod.IsInitOnly))) &&
+                !CanEmitUnsafeAccessors(module, binding))
+                return $"non-public [XmlNamespaceDeclarations] property '{prop.Name}' requires UnsafeAccessorAttribute";
+        }
+        else if (nsMember is IFieldSymbol field)
+        {
+            if (field.IsStatic || field.IsConst || field.IsVolatile || IsErrorObsolete(field))
+                return $"[XmlNamespaceDeclarations] field '{field.Name}' must be a non-static non-const instance field";
+            memberType = field.Type;
+            if (field.DeclaredAccessibility != Accessibility.Public && !CanEmitUnsafeAccessors(module, binding))
+                return $"non-public [XmlNamespaceDeclarations] field '{field.Name}' requires UnsafeAccessorAttribute";
+        }
+        else
+        {
+            return $"[XmlNamespaceDeclarations] member '{nsMember.Name}' is unsupported";
+        }
+
+        if (!IsSupportedNamespaceDeclarationsType(coreAssembly, module, memberType))
+            return $"[XmlNamespaceDeclarations] member '{nsMember.Name}' type '{memberType.ToDisplayString()}' is unsupported";
+        if (!CanEmitType(binding, memberType))
+            return $"[XmlNamespaceDeclarations] member '{nsMember.Name}' type cannot be emitted";
+        return null;
+    }
+
+    private static void EmitNamespaceDeclarationsUnsafeAccessors(StringBuilder b, int modelIndex, ISymbol nsMember)
+    {
+        if (nsMember is IPropertySymbol prop)
+        {
+            if (NeedsUnsafeExtensionDataGetter(prop))
+                EmitUnsafePropertyGetterDecl(b, modelIndex, 999991, prop);
+            if (NeedsUnsafeExtensionDataSetter(prop))
+                EmitUnsafePropertySetterDecl(b, modelIndex, 999991, prop);
+        }
+        else if (nsMember is IFieldSymbol field && NeedsUnsafeExtensionDataField(field))
+        {
+            EmitUnsafeFieldDecl(b, modelIndex, 999991, field);
+        }
+    }
+
+    private static void CollectNamespaceDeclarationsUnsafeMemberNames(ISymbol nsMember, int modelIndex, List<string> reserved)
+    {
+        if (nsMember is IPropertySymbol prop)
+        {
+            if (NeedsUnsafeExtensionDataGetter(prop))
+                reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Get999991"));
+            if (NeedsUnsafeExtensionDataSetter(prop))
+                reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Set999991"));
+        }
+        else if (nsMember is IFieldSymbol field && NeedsUnsafeExtensionDataField(field))
+        {
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Field999991"));
+        }
+    }
+
+    private static void AppendWithNamespaceDeclarations(StringBuilder b, int modelIndex, ISymbol nsMember)
+    {
+        var format = SymbolDisplayFormat.FullyQualifiedFormat;
+        var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+        if (nsMember is IPropertySymbol prop)
+        {
+            string declaring = prop.ContainingType.ToDisplayString(format);
+            string receiver = "((" + declaring + ")o)";
+            string getExpr = prop.GetMethod is null || IsErrorObsolete(prop.GetMethod)
+                ? "null"
+                : NeedsUnsafeExtensionDataGetter(prop)
+                    ? "static o => " + FormatUnsafeAccessorCallTarget(modelIndex, "Get", 999991, prop.ContainingType) + "(" + receiver + ")"
+                    : "static o => " + receiver + "." + Escape(prop.Name);
+            string setExpr = prop.SetMethod is null || IsErrorObsolete(prop.SetMethod)
+                ? "null"
+                : NeedsUnsafeExtensionDataSetter(prop)
+                    ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999991, prop.ContainingType) + "(" + receiver + ", (" + prop.Type.ToDisplayString(castFormat) + ")v!)"
+                    : "static (o,v) => " + receiver + "." + Escape(prop.Name) + " = (" + prop.Type.ToDisplayString(castFormat) + ")v!";
+            b.Append(".WithNamespaceDeclarations(typeof(").Append(prop.Type.ToDisplayString(format))
+                .Append("), ").Append(getExpr).Append(", ").Append(setExpr).Append(')');
+        }
+        else if (nsMember is IFieldSymbol field)
+        {
+            string declaring = field.ContainingType.ToDisplayString(format);
+            string receiver = "((" + declaring + ")o)";
+            string fieldAccess = NeedsUnsafeExtensionDataField(field)
+                ? FormatUnsafeAccessorCallTarget(modelIndex, "Field", 999991, field.ContainingType) + "(" + receiver + ")"
+                : receiver + "." + Escape(field.Name);
+            string setExpr = field.IsReadOnly
+                ? "null"
+                : "static (o,v) => " + fieldAccess + " = (" + field.Type.ToDisplayString(castFormat) + ")v!";
+            b.Append(".WithNamespaceDeclarations(typeof(").Append(field.Type.ToDisplayString(format))
                 .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
         }
     }

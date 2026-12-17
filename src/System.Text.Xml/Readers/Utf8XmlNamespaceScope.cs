@@ -38,6 +38,27 @@ internal sealed class Utf8XmlNamespaceScope
     internal bool HasDefaultNamespace => activePrefixes is not null &&
         activePrefixes.TryGetValue("", out Binding? binding) && binding.Uri.Length != 0;
 
+    internal bool TryLookupActiveNamespace(string prefix, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? uri)
+    {
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+        {
+            uri = Xml;
+            return true;
+        }
+        if (activePrefixes is not null && activePrefixes.TryGetValue(prefix, out Binding? binding))
+        {
+            uri = binding.Uri;
+            return true;
+        }
+        if (prefix.Length == 0)
+        {
+            uri = string.Empty;
+            return true;
+        }
+        uri = null;
+        return false;
+    }
+
     internal void Reset()
     {
         activeUris?.Clear();

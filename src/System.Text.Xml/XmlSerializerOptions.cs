@@ -29,6 +29,8 @@ public sealed class XmlSerializerOptions
     private IXmlTypeInfoResolver? _resolver;
     private XmlNamingPolicy? _dictionaryKeyPolicy;
     private XmlNamingPolicy? _propertyNamingPolicy;
+    private XmlSerializerNamespaces? _namespaces;
+    private volatile XmlSerializerNamespaces? _frozenNamespaces;
     private ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>>? _contracts;
     private volatile ConcurrentDictionary<Type, XmlTypeInfo>? _typedContracts;
     private ConcurrentDictionary<Type, CollectionShape>? _collections;
@@ -109,6 +111,7 @@ public sealed class XmlSerializerOptions
         _resolver = options._resolver;
         _dictionaryKeyPolicy = options._dictionaryKeyPolicy;
         _propertyNamingPolicy = options._propertyNamingPolicy;
+        if (options._namespaces is { } namespaces) _namespaces = namespaces.Clone();
         foreach (var converter in options._converters) _converters.Add(converter);
         foreach (var classifier in options._unionClassifiers) _unionClassifiers.Add(classifier);
     }
@@ -286,6 +289,10 @@ public sealed class XmlSerializerOptions
     /// Policies are caller-owned collaborators; freezing options does not freeze or synchronize them.</remarks>
     public XmlNamingPolicy? PropertyNamingPolicy { get => _propertyNamingPolicy; set { VerifyMutable(); _propertyNamingPolicy = value; } }
     public IXmlTypeInfoResolver? TypeInfoResolver { get => _resolver; set { VerifyMutable(); _resolver = value; } }
+    /// <summary>Gets or sets optional namespace prefix mappings hoisted onto the serialized root element.</summary>
+    public XmlSerializerNamespaces? Namespaces { get => _namespaces; set { VerifyMutable(); _namespaces = value; } }
+    internal XmlSerializerNamespaces? FrozenNamespaces => _frozenNamespaces;
+    internal bool HasNamespacePrefixes => _frozenNamespaces is { Count: > 0 } || _namespaces is { Count: > 0 };
     public IList<XmlConverter> Converters => _converters;
     public IList<XmlUnionTypeClassifierFactory> UnionClassifiers => _unionClassifiers;
 
@@ -323,6 +330,13 @@ public sealed class XmlSerializerOptions
 
     private void InitializeConverterCache()
     {
+        if (_namespaces is { } namespaces)
+        {
+            namespaces.ValidateForEdition(_xmlEdition);
+            XmlSerializerNamespaces frozenNs = namespaces.FreezeClone();
+            _namespaces = frozenNs;
+            _frozenNamespaces = frozenNs.Count > 0 ? frozenNs : null;
+        }
         var frozen = _converters.Count == 0 ? Array.Empty<XmlConverter>() : [.. _converters];
         _frozenConverters = frozen;
         _frozenUnionClassifiers = _unionClassifiers.Count == 0 ? Array.Empty<XmlUnionTypeClassifierFactory>() : [.. _unionClassifiers];

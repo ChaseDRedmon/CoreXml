@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Xml;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.PublishSmoke;
@@ -29,6 +30,9 @@ internal static class Program
                     break;
                 case "generated-interfaces":
                     InterfaceCollections();
+                    break;
+                case "generated-namespaces":
+                    GeneratedNamespacesAndQName();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -117,6 +121,26 @@ internal static class Program
         Require(Serializer.Serialize(copy, options) == wire, "Interface collection rewrite mismatch");
     }
 
+    private static void GeneratedNamespacesAndQName()
+    {
+        const string hl7 = "urn:hl7-org:v3";
+        const string rim = "urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0";
+        var ctx = new NamespaceSmokeContext();
+        var doc = new NamespaceSmokeDocument
+        {
+            Namespaces = new XmlSerializerNamespaces { { "hl7", hl7 }, { "rim", rim } },
+            TypeCode = new XmlQualifiedName("CD", hl7),
+            Code = new XmlQualifiedName("RimCode", rim)
+        };
+        string xml = Serializer.Serialize(doc, ctx);
+        Require(xml.StartsWith("<hl7:Doc ", StringComparison.Ordinal), "Expected hoisted hl7 root prefix: " + xml);
+        Require(xml.Contains("typeCode=\"hl7:CD\"", StringComparison.Ordinal), "Expected hoisted QName attribute: " + xml);
+        Require(xml.Contains("<rim:Code>rim:RimCode</rim:Code>", StringComparison.Ordinal), "Expected hoisted QName element: " + xml);
+        var back = Serializer.Deserialize<NamespaceSmokeDocument>(xml, ctx);
+        Require(back is not null && back.TypeCode == doc.TypeCode && back.Code == doc.Code, "QName round-trip mismatch");
+        Require(back!.Namespaces is not null && back.Namespaces.TryGetNamespace("hl7", out string? u) && u == hl7, "NamespaceDeclarations round-trip mismatch");
+    }
+
     private static void MissingContract()
     {
         var options = new XmlSerializerOptions { TypeInfoResolver = new SmokeContext() };
@@ -187,3 +211,19 @@ public sealed class InterfaceEnvelope
 
 [XmlSerializable(typeof(InterfaceEnvelope))]
 public partial class InterfaceContext : XmlSerializerContext;
+
+[XmlRoot("Doc", Namespace = "urn:hl7-org:v3")]
+public sealed class NamespaceSmokeDocument
+{
+    [XmlNamespaceDeclarations]
+    public XmlSerializerNamespaces? Namespaces { get; set; }
+
+    [XmlAttribute("typeCode")]
+    public XmlQualifiedName? TypeCode { get; set; }
+
+    [XmlElement("Code", Namespace = "urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0")]
+    public XmlQualifiedName? Code { get; set; }
+}
+
+[XmlSerializable(typeof(NamespaceSmokeDocument))]
+public partial class NamespaceSmokeContext : XmlSerializerContext;

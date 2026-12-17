@@ -534,6 +534,7 @@ internal static partial class ReflectionFastWrite
         plan = null;
         if (value is null ||
             options.Converters.Count != 0 ||
+            options.HasNamespacePrefixes ||
             options.IgnoreReferenceCycles ||
             options.UseXsiTypeDiscriminator ||
             options.UseCollectionPropertyNameAsItemName ||

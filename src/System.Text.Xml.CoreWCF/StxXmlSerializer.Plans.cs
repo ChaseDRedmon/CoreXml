@@ -19,7 +19,8 @@ namespace System.Text.Xml.CoreWCF
 
         private static PartFastPlan BuildContextFastPlan(Type rootType, string namespaceUri, XmlSerializerContext serializerContext)
         {
-            if (IsScalarOrCollectionForPlan(rootType) || !rootType.IsClass || rootType == typeof(object) || rootType.IsAbstract)
+            if (serializerContext.Options.Namespaces is { Count: > 0 } ||
+                IsScalarOrCollectionForPlan(rootType) || !rootType.IsClass || rootType == typeof(object) || rootType.IsAbstract)
             {
                 return PartFastPlan.UseRootOverride;
             }
@@ -101,6 +102,10 @@ namespace System.Text.Xml.CoreWCF
                 }
 
                 Type memberType = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                if (memberType == typeof(System.Xml.XmlQualifiedName) || memberType == typeof(XmlExpandedName))
+                {
+                    return false;
+                }
                 if (IsScalarTypeForPlan(memberType))
                 {
                     continue;
@@ -180,7 +185,7 @@ namespace System.Text.Xml.CoreWCF
         private static bool IsScalarOrCollectionForPlan(Type type)
         {
             Type t = Nullable.GetUnderlyingType(type) ?? type;
-            return IsScalarTypeForPlan(t) || typeof(IEnumerable).IsAssignableFrom(t);
+            return IsScalarTypeForPlan(t) || t == typeof(System.Xml.XmlQualifiedName) || t == typeof(XmlExpandedName) || typeof(IEnumerable).IsAssignableFrom(t);
         }
 
         private static Type TryGetCollectionElementType(Type collectionType)

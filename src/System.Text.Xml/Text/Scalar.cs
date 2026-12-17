@@ -22,7 +22,14 @@ internal static class Scalar
             || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri) || type == typeof(XmlHexBinary)
             || type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)
             || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version)
+            || type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName)
             || NumericCompat.IsExtendedNumeric(type);
+    }
+
+    internal static bool IsQualifiedName(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName);
     }
 
     internal static bool IsDefault(object value, Type type)
@@ -176,11 +183,23 @@ internal static class Scalar
             Memory<byte> v => Convert.ToBase64String(v.Span), ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), Version v => v.ToString(),
+            System.Xml.XmlQualifiedName v => FormatContextFreeQName(v.Name, v.Namespace, v.IsEmpty),
+            XmlExpandedName v => FormatContextFreeQName(v.Name, v.Namespace, v.IsEmpty),
             _ => FormatUnsupported(type)
         };
         // Retain a custom memory manager while its borrowed span is encoded.
         GC.KeepAlive(value);
         return result;
+    }
+
+    private static string FormatContextFreeQName(string name, string ns, bool isEmpty)
+    {
+        if (isEmpty) return string.Empty;
+        if (ns.Length != 0)
+            ThrowHelper.ThrowNotSupportedException("Formatting a namespaced XML qualified name requires an active XML writer namespace scope.");
+        if (!XmlName.IsValidNCName(name, Xml10Edition.Fifth))
+            ThrowHelper.ThrowArgumentException($"'{name}' is not a valid XML NCName.", nameof(name));
+        return name;
     }
 
     [DoesNotReturn]
@@ -461,9 +480,28 @@ internal static class Scalar
         if (type == typeof(Version)) return Version.Parse(text);
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return ScalarCalendar.ParseTimeOnly(text);
+        if (type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName))
+            return ParseContextFreeQName(text, type);
         if (NumericCompat.TryParse(text, type, out object? extendedParsed)) return extendedParsed!;
         if (type.IsEnum) return ParseEnum(text, type);
         ThrowHelper.ThrowNotAScalarXmlValue(type);
         return null!;
+    }
+
+    internal static readonly XmlExpandedName EmptyExpandedName = new(string.Empty, string.Empty);
+
+    private static object ParseContextFreeQName(string text, Type type)
+    {
+        ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
+        if (trimmed.IsEmpty)
+            return type == typeof(XmlExpandedName) ? EmptyExpandedName : System.Xml.XmlQualifiedName.Empty;
+        if (trimmed.Contains(':'))
+            ThrowHelper.ThrowXmlProcessingException($"Undeclared XML namespace prefix in qualified name '{trimmed}'.");
+        if (!XmlName.IsValidNCName(trimmed, Xml10Edition.Fifth))
+            ThrowHelper.ThrowXmlProcessingException($"'{trimmed}' is not a valid XML qualified name.");
+        string local = trimmed.Length == text.Length ? text : trimmed.ToString();
+        return type == typeof(XmlExpandedName)
+            ? new XmlExpandedName(local, string.Empty)
+            : new System.Xml.XmlQualifiedName(local, string.Empty);
     }
 }
