@@ -496,14 +496,8 @@ public static partial class SoapAttachmentProcessor
 
                 if (encoding != SoapAttachmentTransferEncoding.Base64)
                 {
-                    if (encoding == SoapAttachmentTransferEncoding.SevenBit)
-                    {
-                        for (int i = 0; i < read; i++)
-                        {
-                            if (readBuf[i] > 0x7F)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_7BIT");
-                        }
-                    }
+                    if (encoding == SoapAttachmentTransferEncoding.SevenBit && !Ascii.IsValid(readBuf.AsSpan(0, read)))
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_7BIT");
 
                     totalOut += read;
                     if (totalOut > maxDecodedBytes)

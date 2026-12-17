@@ -87,12 +87,32 @@ public ref partial struct Utf8XmlReader
         int scan = 0;
         while (true)
         {
-            int next = Internal.XmlTokenScan.Text.IndexOfNonPlainAscii(text[scan..]);
+            int next = Internal.XmlTokenScan.Text.IndexOfSpecial(text[scan..], ref escaped);
             if (next < 0) return false;
             scan += next;
-            if (text[scan] != (byte)'&') break;
-            if (!ValidateReferenceInSpan(text, ref scan, false, out _)) return false;
-            escaped = true;
+            byte ch = text[scan];
+            if (ch == (byte)'<') break;
+            if (ch == (byte)'&')
+            {
+                if (!ValidateReferenceInSpan(text, ref scan, false, out _)) return false;
+                escaped = true;
+                continue;
+            }
+            if (ch == (byte)'\r')
+            {
+                escaped = true;
+                scan++;
+                continue;
+            }
+            if (ch == (byte)']')
+            {
+                if (scan + 2 < text.Length && text[scan + 1] == (byte)']' && text[scan + 2] == (byte)'>')
+                    return false;
+                scan++;
+                continue;
+            }
+            if (ch < 0x80) return false;
+            if (!ValidateUtf8ScalarInSpan(text, ref scan, _isFinalBlock, out _)) return false;
         }
         ReadOnlySpan<byte> end = element.EndTagUtf8;
         if (!text[scan..].StartsWith(end)) return false;

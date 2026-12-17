@@ -321,23 +321,26 @@ public sealed class XmlTokenScanTests
     }
 
     [Fact]
-    public void ScalarElement_RemainsAsciiOnlyAndLeavesOtherValuesForTheTokenReader()
+    public void ScalarElement_HandlesUnicodeAndLeavesNonTextMarkupForTheTokenReader()
     {
         string prefix = new('a', 127);
         string unicode = string.Concat(Enumerable.Repeat("漢😀", 64));
-        byte[] wire = Encoding.UTF8.GetBytes($"<r><v>{prefix}&amp;</v><v>{unicode}</v></r>");
+        byte[] wire = Encoding.UTF8.GetBytes($"<r><v>{prefix}&amp;</v><v>{unicode}</v><v>pre<!--c-->post</v></r>");
         var element = new XmlScalarElement("v");
         var reader = new Utf8XmlReader(wire);
         Assert.True(reader.Read());
         Assert.True(reader.TryReadScalarElement(element, out var raw, out bool escaped));
         Assert.True(escaped);
         Assert.Equal(prefix + "&amp;", Encoding.UTF8.GetString(raw));
+        Assert.True(reader.TryReadScalarElement(element, out var unicodeRaw, out bool unicodeEscaped));
+        Assert.False(unicodeEscaped);
+        Assert.Equal(unicode, Encoding.UTF8.GetString(unicodeRaw));
         long position = reader.BytesConsumed;
         Assert.False(reader.TryReadScalarElement(element, out _, out _));
         Assert.Equal(position, reader.BytesConsumed);
-        Assert.True(reader.Read());
-        Assert.True(reader.Read());
-        Assert.Equal(unicode, reader.GetString());
+        Assert.True(reader.Read()); // <v>
+        Assert.True(reader.Read()); // "pre"
+        Assert.Equal("pre", reader.GetString());
         while (reader.Read()) { }
         Assert.Equal(wire.Length, reader.BytesConsumed);
     }

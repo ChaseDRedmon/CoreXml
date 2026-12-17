@@ -876,22 +876,24 @@ public ref partial struct Utf8XmlReader
         var seqReader = new SequenceReader<byte>(_sequence.Slice(startPos));
         long count = 0;
         bool hasCr = false;
-        while (seqReader.TryRead(out byte ch))
+        while (!seqReader.End)
         {
-            if (ch is (byte)' ' or (byte)'\t' or (byte)'\n')
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int nonWs = XmlByteScan.IndexOfNonSpace(span);
+            int wsLen = nonWs < 0 ? span.Length : nonWs;
+            if (wsLen > 0)
             {
-                count++;
-                continue;
+                if (!hasCr && span[..wsLen].Contains((byte)'\r'))
+                    hasCr = true;
+                seqReader.Advance(wsLen);
+                count += wsLen;
             }
-            if (ch == (byte)'\r')
+            if (nonWs >= 0)
             {
-                hasCr = true;
-                count++;
-                continue;
+                if (span[nonWs] != (byte)'<')
+                    ThrowHelper.ThrowFormatException("Unexpected character data outside the root element.");
+                break;
             }
-            if (ch != (byte)'<')
-                ThrowHelper.ThrowFormatException("Unexpected character data outside the root element.");
-            break;
         }
         if (seqReader.End && !_isFinalBlock && count > 0)
         {
@@ -1006,17 +1008,22 @@ public ref partial struct Utf8XmlReader
         long nameLen = 0;
         byte term = 0;
         bool foundTerm = false;
-        while (seqReader.TryRead(out byte ch))
+        while (!seqReader.End)
         {
-            if (ch is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'/' or (byte)'>' or (byte)'=' or (byte)'?')
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int termIdx = XmlByteScan.IndexOfTokenNameEnd(span);
+            int segNameLen = termIdx < 0 ? span.Length : termIdx;
+            nameLen += segNameLen;
+            if (nameLen > _options.MaxNameLength)
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            if (termIdx >= 0)
             {
-                term = ch;
+                term = span[termIdx];
+                seqReader.Advance(termIdx + 1);
                 foundTerm = true;
                 break;
             }
-            nameLen++;
-            if (nameLen > _options.MaxNameLength)
-                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            seqReader.Advance(span.Length);
         }
         if (!foundTerm)
         {
@@ -1229,12 +1236,24 @@ public ref partial struct Utf8XmlReader
         byte first = 0;
         bool hasFirst = false;
         SequencePosition nameStartPos = startPos;
-        while (true)
+        while (!seqReader.End)
         {
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int nonWs = XmlByteScan.IndexOfNonSpace(span);
+            if (nonWs < 0)
+            {
+                wsCount += span.Length;
+                seqReader.Advance(span.Length);
+                continue;
+            }
+            if (nonWs > 0)
+            {
+                wsCount += nonWs;
+                seqReader.Advance(nonWs);
+            }
             nameStartPos = seqReader.Position;
-            if (!seqReader.TryRead(out byte ch)) break;
-            if (IsXmlSpace(ch)) { wsCount++; continue; }
-            first = ch;
+            first = span[nonWs];
+            seqReader.Advance(1);
             hasFirst = true;
             break;
         }
@@ -1273,17 +1292,22 @@ public ref partial struct Utf8XmlReader
         byte afterName = 0;
         bool foundAfterName = false;
         if (first is (byte)'=' or (byte)'?') ThrowHelper.ThrowFormatException("Invalid attribute name.");
-        while (seqReader.TryRead(out byte ch))
+        while (!seqReader.End)
         {
-            if (ch is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'/' or (byte)'>' or (byte)'=' or (byte)'?')
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int termIdx = XmlByteScan.IndexOfTokenNameEnd(span);
+            int segNameLen = termIdx < 0 ? span.Length : termIdx;
+            nameLen += segNameLen;
+            if (nameLen > _options.MaxNameLength)
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            if (termIdx >= 0)
             {
-                afterName = ch;
+                afterName = span[termIdx];
+                seqReader.Advance(termIdx + 1);
                 foundAfterName = true;
                 break;
             }
-            nameLen++;
-            if (nameLen > _options.MaxNameLength)
-                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            seqReader.Advance(span.Length);
         }
         if (!foundAfterName)
         {
@@ -1291,24 +1315,20 @@ public ref partial struct Utf8XmlReader
             return false;
         }
         // Skip optional whitespace before '='.
-        while (IsXmlSpace(afterName))
+        if (IsXmlSpace(afterName))
         {
-            if (!seqReader.TryRead(out afterName))
+            if (!SkipXmlSpaceAndRead(ref seqReader, out afterName))
             {
                 if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
                 return false;
             }
         }
         if (afterName != (byte)'=') ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
-        byte quote;
-        do
+        if (!SkipXmlSpaceAndRead(ref seqReader, out byte quote))
         {
-            if (!seqReader.TryRead(out quote))
-            {
-                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected quote for attribute value.");
-                return false;
-            }
-        } while (IsXmlSpace(quote));
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected quote for attribute value.");
+            return false;
+        }
         if (quote is not ((byte)'"' or (byte)'\''))
             ThrowHelper.ThrowFormatException("Attribute value must be quoted.");
 
@@ -1417,12 +1437,51 @@ public ref partial struct Utf8XmlReader
         long nameLen = 0;
         bool inTrailingWs = false;
         bool foundGt = false;
-        while (seqReader.TryRead(out byte ch))
+        while (!seqReader.End)
         {
-            if (ch == (byte)'>') { foundGt = true; break; }
-            if (IsXmlSpace(ch)) { inTrailingWs = true; continue; }
-            if (inTrailingWs) ThrowHelper.ThrowFormatException("Invalid whitespace inside end tag name.");
-            nameLen++;
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            if (!inTrailingWs)
+            {
+                int stop = XmlByteScan.IndexOfTokenNameEnd(span);
+                if (stop < 0)
+                {
+                    nameLen += span.Length;
+                    seqReader.Advance(span.Length);
+                    continue;
+                }
+                byte ch = span[stop];
+                if (ch == (byte)'>')
+                {
+                    nameLen += stop;
+                    seqReader.Advance(stop + 1);
+                    foundGt = true;
+                    break;
+                }
+                if (IsXmlSpace(ch))
+                {
+                    nameLen += stop;
+                    inTrailingWs = true;
+                    seqReader.Advance(stop + 1);
+                    continue;
+                }
+                // Non-space punctuation ('/', '=', '?') inside an end tag stays part of name so TopEquals rejects it identically.
+                nameLen += stop + 1;
+                seqReader.Advance(stop + 1);
+            }
+            else
+            {
+                int nonWs = XmlByteScan.IndexOfNonSpace(span);
+                if (nonWs < 0)
+                {
+                    seqReader.Advance(span.Length);
+                    continue;
+                }
+                if (span[nonWs] != (byte)'>')
+                    ThrowHelper.ThrowFormatException("Invalid whitespace inside end tag name.");
+                seqReader.Advance(nonWs + 1);
+                foundGt = true;
+                break;
+            }
         }
         if (!foundGt)
         {
@@ -2006,17 +2065,22 @@ public ref partial struct Utf8XmlReader
         long targetLen = 0;
         byte term = 0;
         bool foundTerm = false;
-        while (seqReader.TryRead(out byte ch))
+        while (!seqReader.End)
         {
-            if (ch is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'/' or (byte)'>' or (byte)'=' or (byte)'?')
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int termIdx = XmlByteScan.IndexOfTokenNameEnd(span);
+            int segLen = termIdx < 0 ? span.Length : termIdx;
+            targetLen += segLen;
+            if (targetLen > _options.MaxNameLength)
+                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            if (termIdx >= 0)
             {
-                term = ch;
+                term = span[termIdx];
+                seqReader.Advance(termIdx + 1);
                 foundTerm = true;
                 break;
             }
-            targetLen++;
-            if (targetLen > _options.MaxNameLength)
-                ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            seqReader.Advance(span.Length);
         }
         if (!foundTerm)
         {
@@ -2086,7 +2150,18 @@ public ref partial struct Utf8XmlReader
         if (!IsXmlSpace(term))
             ThrowHelper.ThrowFormatException("Whitespace is required after processing instruction target.");
 
-        while (seqReader.TryPeek(out byte ws) && IsXmlSpace(ws)) seqReader.Advance(1);
+        while (!seqReader.End)
+        {
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int nonWs = XmlByteScan.IndexOfNonSpace(span);
+            if (nonWs < 0)
+            {
+                seqReader.Advance(span.Length);
+                continue;
+            }
+            if (nonWs > 0) seqReader.Advance(nonWs);
+            break;
+        }
         SequencePosition dataStartPos = seqReader.Position;
         long dataLen = 0;
         bool hasCr = false;
@@ -2274,6 +2349,25 @@ public ref partial struct Utf8XmlReader
         value = s[..close];
         s = s[(close + 1)..];
         return true;
+    }
+
+    private static bool SkipXmlSpaceAndRead(ref SequenceReader<byte> seqReader, out byte next)
+    {
+        while (!seqReader.End)
+        {
+            ReadOnlySpan<byte> span = seqReader.UnreadSpan;
+            int nonWs = XmlByteScan.IndexOfNonSpace(span);
+            if (nonWs < 0)
+            {
+                seqReader.Advance(span.Length);
+                continue;
+            }
+            next = span[nonWs];
+            seqReader.Advance(nonWs + 1);
+            return true;
+        }
+        next = 0;
+        return false;
     }
 
     private readonly void ValidateTagName(ReadOnlySpan<byte> name, out int colonIndex)

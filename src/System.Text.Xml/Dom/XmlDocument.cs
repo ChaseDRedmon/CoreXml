@@ -438,13 +438,6 @@ public sealed class XmlDocument : IDisposable
         return offset;
     }
 
-    private static int ValidateQNameUtf8(ReadOnlySpan<byte> name, bool fourthEdition)
-    {
-        if (!XmlNameCharacters.TryValidateUtf8QName(name, fourthEdition, out int colon))
-            ThrowHelper.ThrowFormatException("Invalid XML QName.");
-        return colon;
-    }
-
     private static string DecodeUtf8Span(ReadOnlySpan<byte> raw, XmlTokenType kind, bool escaped)
     {
         if (raw.IsEmpty) return string.Empty;
@@ -464,7 +457,6 @@ public sealed class XmlDocument : IDisposable
 
     private void Index(ReadOnlySpan<byte> data, Utf8XmlReaderOptions options)
     {
-        bool fourthEdition = options.Edition == Xml10Edition.Fourth;
         var reader = new Utf8XmlReader(data, state: new Utf8XmlReaderState(options));
 
         NsBinding[]? pooledBindings = null;
@@ -483,8 +475,8 @@ public sealed class XmlDocument : IDisposable
                     ReadOnlySpan<byte> elemName = reader.NameSpan;
                     int nameOffset = Offset(data, elemName);
                     int elemStart = nameOffset - 1;
-                    int elemColon = ValidateQNameUtf8(elemName, fourthEdition);
-                    int elemPrefixLen = elemColon < 0 ? 0 : elemColon;
+                    // Utf8XmlReader has already validated the QName and edition rules.
+                    int elemPrefixLen = reader.PrefixSpan.Length;
                     if (elemPrefixLen == 5 && elemName.Slice(0, 5).SequenceEqual("xmlns"u8))
                         ThrowHelper.ThrowFormatException("Reserved element prefix.");
 
@@ -512,9 +504,9 @@ public sealed class XmlDocument : IDisposable
                         bool attrEscaped = reader.ValueIsEscaped;
                         byte flags = attrEscaped ? FlagEscaped : (byte)0;
 
-                        int attrColon = ValidateQNameUtf8(attrName, fourthEdition);
-                        bool isDefaultDecl = attrColon < 0 && attrName.SequenceEqual("xmlns"u8);
-                        bool isPrefixDecl = attrColon == 5 && attrName.Slice(0, 5).SequenceEqual("xmlns"u8);
+                        int attrPrefixLen = reader.PrefixSpan.Length;
+                        bool isDefaultDecl = attrPrefixLen == 0 && attrName.SequenceEqual("xmlns"u8);
+                        bool isPrefixDecl = attrPrefixLen == 5 && attrName.Slice(0, 5).SequenceEqual("xmlns"u8);
 
                         if (isDefaultDecl || isPrefixDecl)
                         {
@@ -567,7 +559,7 @@ public sealed class XmlDocument : IDisposable
                                 Aux = attrValOffset,
                                 NameLength = attrName.Length,
                                 NamespaceId = XmlnsNamespaceId,
-                                PrefixAndFlags = Row.Pack(XmlTokenType.Attribute, flags, attrColon < 0 ? 0 : attrColon)
+                                PrefixAndFlags = Row.Pack(XmlTokenType.Attribute, flags, attrPrefixLen)
                             });
                         }
                         else
@@ -581,7 +573,7 @@ public sealed class XmlDocument : IDisposable
                                 Aux = attrValOffset,
                                 NameLength = attrName.Length,
                                 NamespaceId = 0,
-                                PrefixAndFlags = Row.Pack(XmlTokenType.Attribute, flags, attrColon < 0 ? 0 : attrColon)
+                                PrefixAndFlags = Row.Pack(XmlTokenType.Attribute, flags, attrPrefixLen)
                             });
                         }
                     }
@@ -972,19 +964,13 @@ public sealed class XmlDocument : IDisposable
 
     private static bool Utf8EqualsChars(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> chars)
     {
-        // Fast ASCII check
+        // For valid UTF-8, byte length equals UTF-16 char length iff every character is ASCII;
+        // valid UTF-8 is never shorter than its UTF-16 char count.
         if (utf8.Length == chars.Length)
-        {
-            bool allAscii = true;
-            for (int i = 0; i < utf8.Length; i++)
-            {
-                byte b = utf8[i];
-                char c = chars[i];
-                if ((b | c) >= 0x80) { allAscii = false; break; }
-                if (b != c) return false;
-            }
-            if (allAscii) return true;
-        }
+            return Ascii.Equals(utf8, chars);
+        if (utf8.Length < chars.Length)
+            return false;
+
         int charLen = Encoding.UTF8.GetCharCount(utf8);
         if (charLen != chars.Length) return false;
         char[]? rented = null;
@@ -1003,20 +989,10 @@ public sealed class XmlDocument : IDisposable
     private static bool CharsEqualsUtf8Exact(ReadOnlySpan<char> chars, ReadOnlySpan<byte> utf8)
     {
         if (chars.IsEmpty) return utf8.IsEmpty;
-        if (utf8.IsEmpty) return false;
-
         if (utf8.Length == chars.Length)
-        {
-            bool allAscii = true;
-            for (int i = 0; i < utf8.Length; i++)
-            {
-                byte b = utf8[i];
-                char c = chars[i];
-                if ((b | c) >= 0x80) { allAscii = false; break; }
-                if (b != c) return false;
-            }
-            if (allAscii) return true;
-        }
+            return Ascii.Equals(utf8, chars);
+        if (utf8.Length < chars.Length)
+            return false;
 
         int byteCount = Encoding.UTF8.GetByteCount(chars);
         if (byteCount != utf8.Length) return false;

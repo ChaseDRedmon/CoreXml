@@ -790,17 +790,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 return;
             }
             ReadOnlySpan<char> text = value.AsSpan(index, count);
-            if (count <= 128)
-            {
-                Span<byte> buf = stackalloc byte[count * 6];
-                int written = ValidateAndEscapeTextToUtf8(text, buf);
-                CloseStart();
-                WriteUtf8Direct(buf[..written]);
-                return;
-            }
-            FastWriteValidation.ValidateSpan(text);
-            CloseStart();
-            WriteEscaped(text, attribute: false);
+            WriteValidatedText(text);
         }
         catch { _faulted = true; throw; }
     }
@@ -812,11 +802,46 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             if (_elements.Count == 0)
                 ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
-            FastWriteValidation.ValidateSpan(text);
-            CloseStart();
-            WriteEscaped(text, attribute: false);
+            if (text.IsEmpty)
+            {
+                CloseStart();
+                return;
+            }
+            WriteValidatedText(text);
         }
         catch { _faulted = true; throw; }
+    }
+
+    private void WriteValidatedText(ReadOnlySpan<char> text)
+    {
+        if (text.Length <= 128)
+        {
+            Span<byte> buf = stackalloc byte[text.Length * 6];
+            int written = ValidateAndEscapeTextToUtf8(text, buf);
+            CloseStart();
+            WriteUtf8Direct(buf[..written]);
+            return;
+        }
+        if (text.Length <= WriteChunkChars && XmlAsciiWrite.IsPlainTextAscii(text[0]))
+        {
+            Span<byte> buf = stackalloc byte[text.Length];
+            int narrowed = XmlAsciiWrite.ValidateAndNarrowPlainText(text, buf);
+            if (narrowed == text.Length)
+            {
+                CloseStart();
+                WriteUtf8Direct(buf);
+                return;
+            }
+            FastWriteValidation.ValidateSpan(text[narrowed..]);
+            CloseStart();
+            if (narrowed > 0)
+                WriteUtf8Direct(buf[..narrowed]);
+            WriteEscaped(text[narrowed..], attribute: false);
+            return;
+        }
+        FastWriteValidation.ValidateSpan(text);
+        CloseStart();
+        WriteEscaped(text, attribute: false);
     }
 
     // Trusted internal entry point for pre-formatted pure ASCII scalar text (digits, booleans, ISO timestamps, GUIDs)
@@ -2415,6 +2440,43 @@ public sealed class Utf8XmlWriter : IDisposable
             if (written > 0) WriteUtf8Direct(smallBuf[..written]);
             return;
         }
+
+        // Fused single-pass escape-check + ASCII narrow directly into the sink for plain ASCII chunks.
+        while (value.Length >= 16 &&
+               (attribute ? XmlAsciiWrite.IsPlainAttributeAscii(value[0]) : XmlAsciiWrite.IsPlainTextAscii(value[0])))
+        {
+            int chunkLen = Math.Min(value.Length, WriteChunkChars);
+            if (chunkLen > _maxDocumentBytes - _bytesWritten)
+                break;
+
+            ReadOnlySpan<char> chunk = value[..chunkLen];
+            int narrowed;
+            _inSinkCallback = true;
+            try
+            {
+                Span<byte> destination = _sink.GetSpan(chunkLen);
+                if (destination.Length < chunkLen)
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                narrowed = attribute
+                    ? XmlAsciiWrite.ValidateAndNarrowPlainAttribute(chunk, destination)
+                    : XmlAsciiWrite.ValidateAndNarrowPlainText(chunk, destination);
+                if (narrowed > 0)
+                {
+                    _sink.Advance(narrowed);
+                    _bytesWritten += narrowed;
+                    _bracketSuffix = chunk[narrowed - 1] != ']' ? 0 : narrowed == 1
+                        ? Math.Min(2, _bracketSuffix + 1) : chunk[narrowed - 2] == ']' ? 2 : 1;
+                }
+            }
+            finally { _inSinkCallback = false; }
+
+            value = value[narrowed..];
+            if (value.IsEmpty)
+                return;
+            if (narrowed < chunkLen)
+                break;
+        }
+
         int firstEscape = XmlEscapeScan.IndexOf(value, attribute);
         if (firstEscape < 0)
         {
@@ -2499,6 +2561,16 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private static int WriteEscapedCharsToUtf8Span(ReadOnlySpan<char> value, bool attribute, Span<byte> dst, int pos)
     {
+        if (value.Length >= 16)
+        {
+            int narrowed = attribute
+                ? XmlAsciiWrite.ValidateAndNarrowPlainAttribute(value, dst[pos..])
+                : XmlAsciiWrite.ValidateAndNarrowPlainText(value, dst[pos..]);
+            pos += narrowed;
+            value = value[narrowed..];
+            if (value.IsEmpty)
+                return pos;
+        }
         if (value.Length >= 32)
         {
             while (!value.IsEmpty)
@@ -2561,8 +2633,14 @@ public sealed class Utf8XmlWriter : IDisposable
     private static int ValidateAndEscapeTextToUtf8(ReadOnlySpan<char> value, Span<byte> dst)
     {
         int pos = 0;
+        int i = 0;
+        if (value.Length >= 16)
+        {
+            i = XmlAsciiWrite.ValidateAndNarrowPlainText(value, dst);
+            pos = i;
+        }
         byte[] kinds = s_asciiCharKind;
-        for (int i = 0; i < value.Length; i++)
+        for (; i < value.Length; i++)
         {
             char c = value[i];
             if (c < 128)
