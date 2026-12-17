@@ -79,7 +79,7 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
     /// <summary>Adds a pre-existing attachment with an explicit Content-ID for deserialization.</summary>
     public void AddAttachment(string contentId, ReadOnlyMemory<byte> data, string contentType = "application/octet-stream")
     {
-        string normalized = XmlXopCidValidation.NormalizeHeaderContentId(contentId);
+        string normalized = XmlXopCid.NormalizeHeaderContentId(contentId);
         ArgumentNullException.ThrowIfNull(contentType);
         if (_attachments.ContainsKey(normalized))
             throw new XmlProcessingException($"Duplicate XOP attachment Content-ID '{normalized}'.");
@@ -97,7 +97,7 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
     /// <inheritdoc />
     public override string RegisterAttachment(ReadOnlyMemory<byte> data, string? contentType = null)
     {
-        string cid = XmlXopCidValidation.GenerateContentId(++_sequence);
+        string cid = XmlXopCid.GenerateContentId(++_sequence);
         AddAttachment(cid, data, contentType ?? "application/octet-stream");
         return cid;
     }

@@ -63,7 +63,7 @@ public static partial class XmlSerializer
 
     internal static void WriteXopIncludeElement(CoreXmlWriter writer, string normalizedContentId)
     {
-        string href = XmlXopCidValidation.FormatCidHref(normalizedContentId);
+        string href = XmlXopCid.FormatCidHref(normalizedContentId);
         writer.WriteStartElement(XmlXopConstants.XopPrefix, XmlXopConstants.IncludeLocalName, XmlXopConstants.XopNamespace);
         writer.WriteAttributeString(XmlXopConstants.HrefLocalName, href);
         writer.WriteEndElement();
@@ -209,7 +209,7 @@ public static partial class XmlSerializer
             reader.MoveToElement();
         }
 
-        string contentId = XmlXopCidValidation.ParseCidHref(href);
+        string contentId = XmlXopCid.ParseCidHref(href);
 
         if (reader.IsEmptyElement)
         {

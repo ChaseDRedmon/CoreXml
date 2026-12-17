@@ -56,7 +56,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
 
         StartContentId = string.IsNullOrEmpty(startContentId)
             ? "http://tempuri.org/0"
-            : XmlXopCidValidation.NormalizeHeaderContentId(startContentId);
+            : XmlXopCid.NormalizeHeaderContentId(startContentId);
 
         StartInfo = string.IsNullOrEmpty(startInfo)
             ? "application/xml"
@@ -137,7 +137,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         if (_totalDeclaredBytes + data.Length > _limits.MaxTotalAttachmentBytes)
             throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
 
-        string cid = XmlXopCidValidation.GenerateContentId(++_sequence);
+        string cid = XmlXopCid.GenerateContentId(++_sequence);
         _attachments.Add(new QueuedAttachment(cid, safeCt, data, stream: null));
         _totalDeclaredBytes += data.Length;
         return cid;
@@ -157,7 +157,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         if (_attachments.Count + 1 >= _limits.MaxParts)
             throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment count exceeds MaxParts limit ({_limits.MaxParts})."));
 
-        string cid = XmlXopCidValidation.GenerateContentId(++_sequence);
+        string cid = XmlXopCid.GenerateContentId(++_sequence);
         _attachments.Add(new QueuedAttachment(cid, safeCt, default, data));
         return cid;
     }

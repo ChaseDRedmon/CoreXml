@@ -479,10 +479,9 @@ public static partial class SoapAttachmentProcessor
         CancellationToken cancellationToken)
     {
         byte[] readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
-        byte[]? b64CleanBuf = encoding == SoapAttachmentTransferEncoding.Base64 ? ArrayPool<byte>.Shared.Rent(16 * 1024 + 4) : null;
-        byte[]? b64OutBuf = encoding == SoapAttachmentTransferEncoding.Base64 ? ArrayPool<byte>.Shared.Rent(16 * 1024) : null;
-        int b64Carry = 0;
-        bool seenPadding = false;
+        using Utf8XmlBase64Decoder? b64Decoder = encoding == SoapAttachmentTransferEncoding.Base64
+            ? new Utf8XmlBase64Decoder(maxDecodedBytes, zeroBuffersOnDispose: true)
+            : null;
         long totalOut = 0;
 
         try
@@ -494,7 +493,7 @@ public static partial class SoapAttachmentProcessor
                 if (read == 0)
                     break;
 
-                if (encoding != SoapAttachmentTransferEncoding.Base64)
+                if (b64Decoder is null)
                 {
                     if (encoding == SoapAttachmentTransferEncoding.SevenBit && !Ascii.IsValid(readBuf.AsSpan(0, read)))
                         throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_7BIT");
@@ -506,62 +505,37 @@ public static partial class SoapAttachmentProcessor
                 }
                 else
                 {
-                    int compacted = XmlEncoding.RemoveXmlWhitespace(
-                        readBuf.AsSpan(0, read),
-                        b64CleanBuf!.AsSpan(b64Carry, read));
-                    if (compacted > 0 && seenPadding)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
-
-                    int cleanLen = b64Carry + compacted;
-                    int fullQuartets = (cleanLen / 4) * 4;
-                    if (fullQuartets > 0)
+                    try
                     {
-                        ReadOnlySpan<byte> qSpan = b64CleanBuf!.AsSpan(0, fullQuartets);
-                        OperationStatus st = Base64.DecodeFromUtf8(qSpan, b64OutBuf!, out int consumed, out int written, isFinalBlock: true);
-                        if (st != OperationStatus.Done || consumed != fullQuartets)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
-
-                        if (qSpan[^1] == (byte)'=')
-                            seenPadding = true;
-
-                        totalOut += written;
-                        if (totalOut > maxDecodedBytes)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_PART_BYTES");
-                        if (written > 0)
-                            await onDecodedChunk(b64OutBuf.AsMemory(0, written)).ConfigureAwait(false);
-
-                        b64Carry = cleanLen - fullQuartets;
-                        if (b64Carry > 0)
-                        {
-                            if (seenPadding)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
-                            Buffer.BlockCopy(b64CleanBuf!, fullQuartets, b64CleanBuf!, 0, b64Carry);
-                        }
+                        await b64Decoder.DecodeAsync(readBuf.AsMemory(0, read), onDecodedChunk, cancellationToken).ConfigureAwait(false);
                     }
-                    else
+                    catch (FormatException ex)
                     {
-                        b64Carry = cleanLen;
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64", ex);
+                    }
+                    catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+                    {
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_PART_BYTES", ex);
                     }
                 }
             }
 
-            if (encoding == SoapAttachmentTransferEncoding.Base64 && b64Carry != 0)
-                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
+            if (b64Decoder is not null)
+            {
+                try
+                {
+                    b64Decoder.Complete(requireNonEmpty: false);
+                }
+                catch (FormatException ex)
+                {
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64", ex);
+                }
+            }
         }
         finally
         {
             CryptographicOperations.ZeroMemory(readBuf.AsSpan(0, 16 * 1024));
             ArrayPool<byte>.Shared.Return(readBuf);
-            if (b64CleanBuf is not null)
-            {
-                CryptographicOperations.ZeroMemory(b64CleanBuf);
-                ArrayPool<byte>.Shared.Return(b64CleanBuf);
-            }
-            if (b64OutBuf is not null)
-            {
-                CryptographicOperations.ZeroMemory(b64OutBuf);
-                ArrayPool<byte>.Shared.Return(b64OutBuf);
-            }
         }
     }
 
@@ -581,12 +555,14 @@ public static partial class SoapAttachmentProcessor
     }
 
 
+    private static readonly byte[] CrlfBytes = "\r\n"u8.ToArray();
+
     private static async ValueTask WriteRootPartAsync(Stream dest, string boundary, string rootCid, string rootType, byte[] soapBytes, CancellationToken ct)
     {
         byte[] hdr = Encoding.ASCII.GetBytes($"--{boundary}\r\nContent-Type: {rootType}\r\nContent-Transfer-Encoding: 8bit\r\nContent-ID: <{rootCid}>\r\n\r\n");
         await dest.WriteAsync(hdr, ct).ConfigureAwait(false);
         await dest.WriteAsync(soapBytes, ct).ConfigureAwait(false);
-        await dest.WriteAsync("\r\n"u8.ToArray(), ct).ConfigureAwait(false);
+        await dest.WriteAsync(CrlfBytes, ct).ConfigureAwait(false);
     }
 
     private static async ValueTask WriteAttachmentPartAsync(Stream dest, string boundary, StagedAttachment part, CancellationToken ct)
@@ -666,7 +642,7 @@ public static partial class SoapAttachmentProcessor
             }
         }
 
-        await dest.WriteAsync("\r\n"u8.ToArray(), ct).ConfigureAwait(false);
+        await dest.WriteAsync(CrlfBytes, ct).ConfigureAwait(false);
     }
 
 
