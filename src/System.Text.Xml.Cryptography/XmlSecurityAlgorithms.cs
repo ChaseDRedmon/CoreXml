@@ -49,6 +49,9 @@ public enum XmlCanonicalizationAlgorithm
 
     /// <summary>Canonical XML 1.1 without comments (<c>http://www.w3.org/2006/12/xml-c14n11</c>).</summary>
     InclusiveC14n11WithoutComments = 4,
+
+    /// <summary>Canonical XML 1.1 with comments (<c>http://www.w3.org/2006/12/xml-c14n11#WithComments</c>).</summary>
+    InclusiveC14n11WithComments = 5,
 }
 
 /// <summary>Allowlisted XML signature reference transform algorithms.</summary>
@@ -71,6 +74,9 @@ public enum XmlTransformAlgorithm
 
     /// <summary>XMLDSig Base64 decoding transform (<c>http://www.w3.org/2000/09/xmldsig#base64</c>).</summary>
     Base64 = 6,
+
+    /// <summary>Canonical XML 1.1 with comments (<c>http://www.w3.org/2006/12/xml-c14n11#WithComments</c>).</summary>
+    InclusiveC14n11WithComments = 7,
 }
 
 /// <summary>Allowlisted authenticated XML Encryption 1.1 content encryption algorithms.</summary>
@@ -144,6 +150,9 @@ public static class XmlSecurityAlgorithmUris
     /// <summary>Canonical XML 1.1 without comments URI.</summary>
     public const string InclusiveC14n11WithoutComments = "http://www.w3.org/2006/12/xml-c14n11";
 
+    /// <summary>Canonical XML 1.1 with comments URI.</summary>
+    public const string InclusiveC14n11WithComments = "http://www.w3.org/2006/12/xml-c14n11#WithComments";
+
     /// <summary>XMLDSig Base64 transform URI.</summary>
     public const string Base64Transform = "http://www.w3.org/2000/09/xmldsig#base64";
 
@@ -187,6 +196,7 @@ public static class XmlSecurityAlgorithmUris
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments => ExclusiveC14n10WithComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments => InclusiveC14n10WithoutComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments => InclusiveC14n11WithoutComments,
+        XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments => InclusiveC14n11WithComments,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
 
@@ -198,6 +208,7 @@ public static class XmlSecurityAlgorithmUris
         XmlTransformAlgorithm.ExclusiveC14n10WithComments => ExclusiveC14n10WithComments,
         XmlTransformAlgorithm.InclusiveC14n10WithoutComments => InclusiveC14n10WithoutComments,
         XmlTransformAlgorithm.InclusiveC14n11WithoutComments => InclusiveC14n11WithoutComments,
+        XmlTransformAlgorithm.InclusiveC14n11WithComments => InclusiveC14n11WithComments,
         XmlTransformAlgorithm.Base64 => Base64Transform,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
@@ -253,6 +264,7 @@ public static class XmlSecurityAlgorithmUris
             case ExclusiveC14n10WithComments: algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments; return true;
             case InclusiveC14n10WithoutComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments; return true;
             case InclusiveC14n11WithoutComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments; return true;
+            case InclusiveC14n11WithComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments; return true;
             default: algorithm = default; return false;
         }
     }
@@ -267,6 +279,7 @@ public static class XmlSecurityAlgorithmUris
             case ExclusiveC14n10WithComments: algorithm = XmlTransformAlgorithm.ExclusiveC14n10WithComments; return true;
             case InclusiveC14n10WithoutComments: algorithm = XmlTransformAlgorithm.InclusiveC14n10WithoutComments; return true;
             case InclusiveC14n11WithoutComments: algorithm = XmlTransformAlgorithm.InclusiveC14n11WithoutComments; return true;
+            case InclusiveC14n11WithComments: algorithm = XmlTransformAlgorithm.InclusiveC14n11WithComments; return true;
             case Base64Transform: algorithm = XmlTransformAlgorithm.Base64; return true;
             default: algorithm = default; return false;
         }
@@ -296,4 +309,45 @@ public static class XmlSecurityAlgorithmUris
         algorithm = default;
         return false;
     }
+
+    internal static bool IsExclusive(XmlCanonicalizationAlgorithm algorithm) =>
+        algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
+
+    internal static bool IsExclusiveTransform(XmlTransformAlgorithm algorithm) =>
+        algorithm is XmlTransformAlgorithm.ExclusiveC14n10WithoutComments or XmlTransformAlgorithm.ExclusiveC14n10WithComments;
+
+    internal static bool TryMapTransformToCanonicalization(XmlTransformAlgorithm transform, out XmlCanonicalizationAlgorithm algorithm)
+    {
+        switch (transform)
+        {
+            case XmlTransformAlgorithm.ExclusiveC14n10WithoutComments:
+                algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments;
+                return true;
+            case XmlTransformAlgorithm.ExclusiveC14n10WithComments:
+                algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
+                return true;
+            case XmlTransformAlgorithm.InclusiveC14n10WithoutComments:
+                algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments;
+                return true;
+            case XmlTransformAlgorithm.InclusiveC14n11WithoutComments:
+                algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments;
+                return true;
+            case XmlTransformAlgorithm.InclusiveC14n11WithComments:
+                algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
+                return true;
+            default:
+                algorithm = default;
+                return false;
+        }
+    }
+
+    internal static XmlTransformAlgorithm MapCanonicalizationToTransform(XmlCanonicalizationAlgorithm algorithm) => algorithm switch
+    {
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments => XmlTransformAlgorithm.ExclusiveC14n10WithoutComments,
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments => XmlTransformAlgorithm.ExclusiveC14n10WithComments,
+        XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments => XmlTransformAlgorithm.InclusiveC14n10WithoutComments,
+        XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments => XmlTransformAlgorithm.InclusiveC14n11WithoutComments,
+        XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments => XmlTransformAlgorithm.InclusiveC14n11WithComments,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
+    };
 }

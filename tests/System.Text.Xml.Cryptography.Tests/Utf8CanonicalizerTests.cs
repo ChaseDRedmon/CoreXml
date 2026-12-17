@@ -142,26 +142,25 @@ public sealed class Utf8CanonicalizerTests
     }
 
     [Fact]
-    public void UnsupportedProfiles_C14n11AndInclusivePrefixListOnInclusiveC14n_FailClosed()
+    public void UnsupportedProfiles_InclusivePrefixListOnInclusiveC14n_FailClosed()
     {
         byte[] sample = Encoding.UTF8.GetBytes("<doc/>");
 
-        var c14n11 = new XmlCanonicalizationOptions
+        foreach (XmlCanonicalizationAlgorithm alg in new[]
         {
-            Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
-        };
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(sample, c14n11)).FailureKind);
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(sample, XmlDigestAlgorithm.Sha256, c14n11)).FailureKind);
-
-        var invalidPrefixList = new XmlCanonicalizationOptions
+            XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
+            XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+            XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments,
+        })
         {
-            Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
-            InclusiveNamespacePrefixes = ["p"],
-        };
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(sample, invalidPrefixList)).FailureKind);
+            var invalidPrefixList = new XmlCanonicalizationOptions
+            {
+                Algorithm = alg,
+                InclusiveNamespacePrefixes = ["p"],
+            };
+            Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,
+                Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(sample, invalidPrefixList)).FailureKind);
+        }
     }
 
     [Theory]

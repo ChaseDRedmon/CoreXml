@@ -203,7 +203,8 @@ public sealed class XmlDetachedResource
         XmlDigestAlgorithm digestAlgorithm,
         XmlSecurityLimits limits,
         IReadOnlyList<string>? overrideInclusivePrefixes,
-        CancellationToken cancellationToken)
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+        CancellationToken cancellationToken = default)
     {
         if (IsStreamingSource && Interlocked.Exchange(ref _consumed, 1) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_STREAM_ALREADY_CONSUMED");
@@ -267,7 +268,7 @@ public sealed class XmlDetachedResource
         IReadOnlyList<string> effectivePrefixes = overrideInclusivePrefixes ?? _inclusiveNamespacePrefixes;
         var c14nOpts = new XmlCanonicalizationOptions
         {
-            Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            Algorithm = canonicalizationAlgorithm,
             InclusiveNamespacePrefixes = effectivePrefixes,
             Limits = limits,
         };
