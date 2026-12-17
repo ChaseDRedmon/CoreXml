@@ -55,12 +55,18 @@ internal sealed class DtdAttributeValidator
                 DtdDeclarationRule.DuplicateMixedName => "No Duplicate Types",
                 DtdDeclarationRule.DuplicateEnumerationToken => "No Duplicate Tokens",
                 DtdDeclarationRule.EntityDeclared => "EntityDeclared",
+                DtdDeclarationRule.ProperGroupPeNesting => "Proper Group/PE Nesting",
+                DtdDeclarationRule.ProperDeclarationPeNesting => "Proper Declaration/PE Nesting",
                 _ => ""
             };
             if (rule.Length == 0) { IsComplete = false; return; }
-            Report(rule, diagnostic.Rule == DtdDeclarationRule.EntityDeclared
-                ? "An entity declaration contains an undeclared entity reference."
-                : "The DTD contains a duplicate declaration or token.", diagnostic.Location);
+            Report(rule, diagnostic.Rule switch
+            {
+                DtdDeclarationRule.EntityDeclared => "An entity declaration contains an undeclared entity reference.",
+                DtdDeclarationRule.ProperGroupPeNesting => "A content-model parenthesis group does not open and close in the same entity.",
+                DtdDeclarationRule.ProperDeclarationPeNesting => "A DTD markup declaration does not open and close in the same entity.",
+                _ => "The DTD contains a duplicate declaration or token."
+            }, diagnostic.Location);
         }
 
         foreach (var declaration in evidence.Attributes)
@@ -133,8 +139,8 @@ internal sealed class DtdAttributeValidator
         foreach (var entity in model.Entities.Values)
         {
             if (!Work(1)) return;
-            if (standalone && entity.Origin is not { IsFromParameterEntity: false } &&
-                !(standaloneEntityOriginChecks && entity.Origin is { IsFromParameterEntity: true } &&
+            if (standalone && entity.Origin is not { IsExternalMarkupDeclaration: false } &&
+                !(standaloneEntityOriginChecks && entity.Origin is { IsExternalMarkupDeclaration: true } &&
                     !entity.IsParameter && !entity.IsExternal && !entity.IsUnparsed))
                 _standaloneEntityProvenanceIncomplete = true;
             if (!entity.IsParameter && entity.NotationName is { } notation && !model.Notations.ContainsKey(notation))

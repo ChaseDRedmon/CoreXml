@@ -37,6 +37,9 @@ public sealed class DefaultOptionsTests
         Assert.Null(options.EncodingProvider);
         Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
         Assert.False(options.AllowDtd);
+        Assert.Null(options.ExternalDtdResolver);
+        Assert.Same(XmlExternalDtdLimits.Default, options.ExternalDtdLimits);
+        Assert.Equal("", options.BaseUri);
         Assert.Equal(64, options.MaxDepth);
         Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities);
@@ -82,7 +85,10 @@ public sealed class DefaultOptionsTests
             () => options.XopResolver = new System.Text.Xml.Mtom.XmlInMemoryXopResolver(),
             () => options.MtomThresholdBytes = 1024,
             () => options.AllowAdditionalEncodings = true,
-            () => options.EncodingProvider = CodePagesEncodingProvider.Instance
+            () => options.EncodingProvider = CodePagesEncodingProvider.Instance,
+            () => options.ExternalDtdResolver = null,
+            () => options.ExternalDtdLimits = XmlExternalDtdLimits.Default,
+            () => options.BaseUri = "file:///doc.xml"
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));
         foreach (var mutation in mutations) Assert.Throws<InvalidOperationException>(mutation);

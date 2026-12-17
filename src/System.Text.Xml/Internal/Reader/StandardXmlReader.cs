@@ -88,6 +88,7 @@ internal sealed partial class StandardXmlReader
 
     private readonly ParserInput _input;
     private readonly XmlStreamTextReader? _streamInput;
+    private readonly ExternalResourceLoader? _externalResourceLoader;
     private readonly InternalSubsetReader _lexer;
     private Action<string, SourceLocation> CommentPublisher => field ??= PublishComment;
     private Action<string, string, SourceLocation> ProcessingInstructionPublisher => field ??= PublishProcessingInstruction;
@@ -122,19 +123,24 @@ internal sealed partial class StandardXmlReader
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
         bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false,
         bool historicalExperimentalSemantics = false, bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096,
-        bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null)
+        bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
+        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null)
         : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics, allowLatin1AndWindows1252, byteBufferSize,
             allowAdditionalEncodings, encodingProvider), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
-            historicalExperimentalSemantics) { }
+            historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
+            externalDtdResolver, externalDtdLimits) { }
 
     internal StandardXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
-        bool eventObservation = false, bool fourthEdition = false, bool historicalExperimentalSemantics = false)
+        bool eventObservation = false, bool fourthEdition = false, bool historicalExperimentalSemantics = false,
+        bool strictUtf8Utf16 = true, bool allowLatin1AndWindows1252 = false,
+        bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
+        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null)
     {
         if (xml11 && fourthEdition)
             throw new ArgumentException("XML 1.1 cannot select XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -159,9 +165,14 @@ internal sealed partial class StandardXmlReader
         _xml11TextEntities = xml11TextEntities;
         _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
+        _externalResourceLoader = allowDtd && externalDtdResolver is not null
+            ? new ExternalResourceLoader(externalDtdResolver, externalDtdLimits ?? XmlExternalDtdLimits.Default,
+                strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider, fourthEdition)
+            : null;
         _lexer = new InternalSubsetReader(_input,
             onComment: null, onProcessingInstruction: null,
-            contentModelDepthLimit, xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities);
+            contentModelDepthLimit, xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities,
+            _externalResourceLoader);
     }
 
     private void PublishComment(string value, SourceLocation location) =>
@@ -682,6 +693,8 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
         await RequireSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
         bool separated = await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string? externalPublicId = null;
+        string? externalSystemId = null;
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is not ('[' or '>'))
         {
             if (_allowDtd && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0)
@@ -696,8 +709,10 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
                 // Only XML 1.0 allowDtd refines the historical early policy denial.
                 if (_allowDtd)
                 {
-                    if (asynchronous) await _lexer.ReadRequiredExternalIdentifierAsync(keyword, retain: false, cancellationToken: cancellationToken).ConfigureAwait(false);
-                    else _lexer.ReadRequiredExternalIdentifier(keyword, retain: false);
+                    bool retainIds = _externalResourceLoader is not null;
+                    (externalPublicId, externalSystemId) = asynchronous
+                        ? await _lexer.ReadRequiredExternalIdentifierAsync(keyword, retain: retainIds, cancellationToken: cancellationToken).ConfigureAwait(false)
+                        : _lexer.ReadRequiredExternalIdentifier(keyword, retain: retainIds);
                     await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                     if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0)
                         _input.Throw(ParserErrorCode.TruncatedToken, "Truncated DOCTYPE header.");
@@ -705,26 +720,49 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
                         _input.Throw(ParserErrorCode.MalformedSubset, "Expected '[' or '>' after external identifier.");
                 }
                 HasExternalSubset = true;
-                _input.RejectExternal();
+                if (_externalResourceLoader is null)
+                    _input.RejectExternal();
             }
-            Error("Invalid DOCTYPE external identifier.");
+            else
+            {
+                Error("Invalid DOCTYPE external identifier.");
+            }
         }
-        HasExternalSubset = false;
+        else
+        {
+            HasExternalSubset = false;
+        }
         string subset = "";
         DtdModel? model = null;
+        _lexer.AllowUnresolvedReferences = Standalone != true;
+        _lexer.EnforceStandaloneEntityOrigins = Standalone == true && !_historicalExperimentalSemantics;
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[')
         {
-            _lexer.AllowUnresolvedReferences = Standalone != true;
-            _lexer.EnforceStandaloneEntityOrigins = Standalone == true && !_historicalExperimentalSemantics;
             await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             _input.BeginCapture();
             model = asynchronous
-                ? await _lexer.ReadModelAsync(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true, cancellationToken: cancellationToken).ConfigureAwait(false)
-                : _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true);
+                ? await _lexer.ReadModelAsync(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true, deferPublish: HasExternalSubset == true, cancellationToken: cancellationToken).ConfigureAwait(false)
+                : _lexer.ReadModel(stopAtEndBracket: true, retainEntityValueReferences: Standalone == true, deferPublish: HasExternalSubset == true);
             subset = _input.EndCapture();
             await ExpectAsync(']', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (HasExternalSubset == true)
+        {
+            var request = new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: externalPublicId,
+                systemId: externalSystemId!,
+                baseUri: _input.Location.BaseUri);
+            var loaded = asynchronous
+                ? await _externalResourceLoader!.LoadAsync(request, _input, cancellationToken).ConfigureAwait(false)
+                : _externalResourceLoader!.Load(request, _input);
+            _input.PushExternalSubset(loaded.Text, loaded.ResolvedUri);
+            model = asynchronous
+                ? await _lexer.ReadExternalSubsetAsync(retainEntityValueReferences: Standalone == true, cancellationToken: cancellationToken).ConfigureAwait(false)
+                : _lexer.ReadExternalSubset(retainEntityValueReferences: Standalone == true);
+        }
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
         // §2.9 includes INTERNAL PE markup declarations. The declaration-only profile
         // also permits unused PE-origin internal general bindings: the scanner checks
@@ -739,7 +777,7 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
             (model.Elements.Values.Any(e => e.Origin.IsExternalMarkupDeclaration) ||
                 model.Attributes.Values.Any(a => a.Origin.IsExternalMarkupDeclaration) ||
                 model.Entities.Values.Any(e => e.Origin is { IsFromParameterEntity: true }));
-        if (Standalone == true && model?.HasParameterEntityReferences == true &&
+        if (_externalResourceLoader is null && Standalone == true && model?.HasParameterEntityReferences == true &&
             model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0 &&
                 (_historicalExperimentalSemantics || _lexer.HasNonemptyParameterEntityInclusion && !parameterDeclarationProfile))) is { } binding)
         {
