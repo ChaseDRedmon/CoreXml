@@ -50,6 +50,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     private readonly int _maxDepth;
     private readonly int _maxNameLength;
     private readonly uint _maxAttributesPlusOne;
+    private readonly uint _maxNamespaceDeclarationsPlusOne;
 
     public Xml10Edition Edition
     {
@@ -106,9 +107,11 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     }
 
     /// <summary>
-    /// Gets or sets the maximum number of lexical attributes permitted on a single start tag (default 256),
-    /// including <c>xmlns</c> and <c>xmlns:*</c> namespace declarations. Exceeding this limit throws
-    /// <see cref="XmlProcessingException"/> with <see cref="XmlProcessingFailureKind.MaxAttributesExceeded"/>.
+    /// Gets or sets the maximum number of lexical attributes permitted on a single start tag (default 256).
+    /// When <see cref="MaxNamespaceDeclarations"/> is <see langword="null"/>, this cap includes <c>xmlns</c> and
+    /// <c>xmlns:*</c> namespace declarations; when <see cref="MaxNamespaceDeclarations"/> is set, this cap applies
+    /// exclusively to non-namespace attributes. Exceeding this limit throws <see cref="XmlProcessingException"/>
+    /// with <see cref="XmlProcessingFailureKind.MaxAttributesExceeded"/>.
     /// </summary>
     public int MaxAttributes
     {
@@ -117,6 +120,30 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
             _maxAttributesPlusOne = (uint)value + 1u;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets an optional independent maximum number of <c>xmlns</c> / <c>xmlns:*</c> namespace declarations
+    /// permitted on a single start tag. When <see langword="null"/> (the default), namespace declarations share the
+    /// <see cref="MaxAttributes"/> quota. When set to a non-negative value, namespace declarations are counted against
+    /// this quota independently of <see cref="MaxAttributes"/>, throwing <see cref="XmlProcessingException"/> with
+    /// <see cref="XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded"/> when exceeded.
+    /// </summary>
+    public int? MaxNamespaceDeclarations
+    {
+        get => _maxNamespaceDeclarationsPlusOne == 0u ? null : (int)(_maxNamespaceDeclarationsPlusOne - 1u);
+        init
+        {
+            if (value is int v)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(v, nameof(value));
+                _maxNamespaceDeclarationsPlusOne = (uint)v + 1u;
+            }
+            else
+            {
+                _maxNamespaceDeclarationsPlusOne = 0u;
+            }
         }
     }
 
@@ -131,6 +158,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         MaxDepth == other.MaxDepth &&
         MaxNameLength == other.MaxNameLength &&
         MaxAttributes == other.MaxAttributes &&
+        MaxNamespaceDeclarations == other.MaxNamespaceDeclarations &&
         SkipComments == other.SkipComments &&
         SkipProcessingInstructions == other.SkipProcessingInstructions &&
         SkipWhitespace == other.SkipWhitespace &&
@@ -146,6 +174,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         hc.Add(MaxDepth);
         hc.Add(MaxNameLength);
         hc.Add(MaxAttributes);
+        hc.Add(MaxNamespaceDeclarations);
         hc.Add(SkipComments);
         hc.Add(SkipProcessingInstructions);
         hc.Add(SkipWhitespace);
@@ -168,6 +197,7 @@ public readonly struct Utf8XmlReaderState
     internal readonly byte _docFlags; // bit0=bomChecked, bit1=rootStarted, bit2=rootClosed, bit3=anyMarkupSeen
     internal readonly int _depth;
     internal readonly int _attrCount;
+    internal readonly int _nsDeclCount;
     internal readonly InlineNameStack _elementStack;
     internal readonly AttributeNames _attributeNames;
 
@@ -178,6 +208,7 @@ public readonly struct Utf8XmlReaderState
         _docFlags = 0;
         _depth = 0;
         _attrCount = 0;
+        _nsDeclCount = 0;
         _elementStack = default;
         _attributeNames = default;
     }
@@ -188,6 +219,7 @@ public readonly struct Utf8XmlReaderState
         byte docFlags,
         int depth,
         int attrCount,
+        int nsDeclCount,
         in InlineNameStack elementStack,
         in AttributeNames attributeNames)
     {
@@ -196,6 +228,7 @@ public readonly struct Utf8XmlReaderState
         _docFlags = docFlags;
         _depth = depth;
         _attrCount = attrCount;
+        _nsDeclCount = nsDeclCount;
         _elementStack = elementStack;
         _attributeNames = attributeNames;
     }
@@ -528,6 +561,7 @@ public ref partial struct Utf8XmlReader
     private byte _docFlags;
     private int _depth;
     private int _attrCount;
+    private int _nsDeclCount;
     private Utf8XmlReaderState.InlineNameStack _elementStack;
     private Utf8XmlReaderState.AttributeNames _attributeNames;
 
@@ -571,6 +605,7 @@ public ref partial struct Utf8XmlReader
         _docFlags = state._docFlags;
         _depth = state._depth;
         _attrCount = state._attrCount;
+        _nsDeclCount = state._nsDeclCount;
         _elementStack = state._elementStack.CloneIfOverflow();
         _attributeNames = state._attributeNames.CloneIfOverflow();
         _syntheticEndNameBuf = default;
@@ -619,6 +654,7 @@ public ref partial struct Utf8XmlReader
         _docFlags = state._docFlags;
         _depth = state._depth;
         _attrCount = state._attrCount;
+        _nsDeclCount = state._nsDeclCount;
         _elementStack = state._elementStack.CloneIfOverflow();
         _attributeNames = state._attributeNames.CloneIfOverflow();
         _syntheticEndNameBuf = default;
@@ -671,7 +707,7 @@ public ref partial struct Utf8XmlReader
         {
             Utf8XmlReaderState.InlineNameStack elemCopy = _elementStack.CloneIfOverflow();
             Utf8XmlReaderState.AttributeNames attrCopy = _attributeNames.CloneIfOverflow();
-            return new(_options, _phase, _docFlags, _depth, _attrCount, in elemCopy, in attrCopy);
+            return new(_options, _phase, _docFlags, _depth, _attrCount, _nsDeclCount, in elemCopy, in attrCopy);
         }
     }
 
@@ -1067,6 +1103,7 @@ public ref partial struct Utf8XmlReader
             _elementStack.Push(name);
             _attributeNames.Clear();
             _attrCount = 0;
+            _nsDeclCount = 0;
             _depth++;
             _docFlags |= FlagRootStarted | FlagAnyMarkupSeen;
             _tokenStartIndex = startConsumed;
@@ -1121,6 +1158,7 @@ public ref partial struct Utf8XmlReader
 
         _attributeNames.Clear();
         _attrCount = 0;
+        _nsDeclCount = 0;
         _depth++;
         _docFlags |= FlagRootStarted | FlagAnyMarkupSeen;
         _tokenStartIndex = startConsumed;
@@ -1196,7 +1234,8 @@ public ref partial struct Utf8XmlReader
             // Must have had whitespace separating from element name or previous attribute.
             if (wsCount == 0)
                 ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
-            if (_attrCount >= _options.MaxAttributes)
+            int? maxNsDecls = _options.MaxNamespaceDeclarations;
+            if (maxNsDecls is null && _attrCount >= _options.MaxAttributes)
                 ThrowHelper.ThrowReaderAttributeQuotaExceeded();
             int pos = wsCount;
             ReadOnlySpan<byte> afterWs = rem[pos..];
@@ -1213,6 +1252,20 @@ public ref partial struct Utf8XmlReader
             ReadOnlySpan<byte> attrName = afterWs[..nameLen];
             if (attrName.Length > _options.MaxNameLength)
                 ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+            bool isSeparateNsDecl = false;
+            if (maxNsDecls is int maxNs)
+            {
+                isSeparateNsDecl = IsNamespaceDeclarationName(attrName);
+                if (isSeparateNsDecl)
+                {
+                    if (_nsDeclCount >= maxNs)
+                        ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
+                }
+                else if (_attrCount >= _options.MaxAttributes)
+                {
+                    ThrowHelper.ThrowReaderAttributeQuotaExceeded();
+                }
+            }
             int eqIdx = pos + nameLen;
             int eqWs = FindNonSpaceSpan(rem[eqIdx..], _xml11, out _, out bool needMoreEqWs);
             if (needMoreEqWs || eqWs < 0)
@@ -1283,11 +1336,21 @@ public ref partial struct Utf8XmlReader
                 if (isLineEnd) escaped = true;
             }
             ValidateTagName(attrName, out int colonIndex);
-            if (_attrCount >= _options.MaxAttributes)
+            if (isSeparateNsDecl)
+            {
+                if (_nsDeclCount >= maxNsDecls!.Value)
+                    ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
+            }
+            else if (_attrCount >= _options.MaxAttributes)
+            {
                 ThrowHelper.ThrowReaderAttributeQuotaExceeded();
+            }
             if (!_attributeNames.TryAdd(attrName))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attrCount++;
+            if (isSeparateNsDecl)
+                _nsDeclCount++;
+            else
+                _attrCount++;
 
             _tokenStartIndex = BytesConsumed + pos;
             _tokenType = XmlTokenType.Attribute;
@@ -1369,7 +1432,8 @@ public ref partial struct Utf8XmlReader
         }
         if (wsCount == 0)
             ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
-        if (_attrCount >= _options.MaxAttributes)
+        int? maxNsDecls = _options.MaxNamespaceDeclarations;
+        if (maxNsDecls is null && _attrCount >= _options.MaxAttributes)
             ThrowHelper.ThrowReaderAttributeQuotaExceeded();
 
         // Read attribute name starting at 'first' (which was already read).
@@ -1380,6 +1444,21 @@ public ref partial struct Utf8XmlReader
         {
             if (needMoreAttrTerm || !_isFinalBlock) return false;
             ThrowHelper.ThrowFormatException("Unterminated attribute name.");
+        }
+        ReadOnlySequence<byte> nameSeq = _sequence.Slice(nameStartPos, nameLen);
+        bool isSeparateNsDecl = false;
+        if (maxNsDecls is int maxNs)
+        {
+            isSeparateNsDecl = IsNamespaceDeclarationName(nameSeq);
+            if (isSeparateNsDecl)
+            {
+                if (_nsDeclCount >= maxNs)
+                    ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
+            }
+            else if (_attrCount >= _options.MaxAttributes)
+            {
+                ThrowHelper.ThrowReaderAttributeQuotaExceeded();
+            }
         }
         // Skip optional whitespace before '='.
         if (isXml11AttrSpace || IsXmlSpace(afterName))
@@ -1453,9 +1532,11 @@ public ref partial struct Utf8XmlReader
             return false;
         }
 
-        ReadOnlySequence<byte> nameSeq = _sequence.Slice(nameStartPos, nameLen);
-        int colonIndex = ValidateAndPushAttributeNameSequence(nameSeq);
-        _attrCount++;
+        int colonIndex = ValidateAndPushAttributeNameSequence(nameSeq, isSeparateNsDecl);
+        if (isSeparateNsDecl)
+            _nsDeclCount++;
+        else
+            _attrCount++;
 
         ReadOnlySequence<byte> valSeq = _sequence.Slice(valStartPos, valLen);
         AdvanceToPosition(seqReader.Position, startConsumed + seqReader.Consumed);
@@ -1833,7 +1914,7 @@ public ref partial struct Utf8XmlReader
                 return false;
             }
             if (MatchesLiteralAt(2, "DOCTYPE"u8))
-                ThrowHelper.ThrowNotSupportedException("DTD declarations are not supported by Utf8XmlReader.");
+                ThrowHelper.ThrowReaderDtdProhibited();
         }
         ThrowHelper.ThrowFormatException("Unsupported or invalid '<!' markup construct.");
         return false;
@@ -2683,12 +2764,39 @@ public ref partial struct Utf8XmlReader
         finally { ArrayPool<byte>.Shared.Return(rented); }
     }
 
-    private int ValidateAndPushAttributeNameSequence(ReadOnlySequence<byte> nameSeq)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsNamespaceDeclarationName(ReadOnlySpan<byte> name) =>
+        name.Length == 5
+            ? name.SequenceEqual("xmlns"u8)
+            : name.Length > 5 && name[5] == (byte)':' && name[..5].SequenceEqual("xmlns"u8);
+
+    private static bool IsNamespaceDeclarationName(ReadOnlySequence<byte> nameSeq)
+    {
+        if (nameSeq.IsSingleSegment)
+            return IsNamespaceDeclarationName(nameSeq.FirstSpan);
+        if (nameSeq.Length < 5)
+            return false;
+        Span<byte> head = stackalloc byte[6];
+        int copyLen = (int)Math.Min(nameSeq.Length, 6);
+        nameSeq.Slice(0, copyLen).CopyTo(head);
+        return nameSeq.Length == 5
+            ? head[..5].SequenceEqual("xmlns"u8)
+            : head[5] == (byte)':' && head[..5].SequenceEqual("xmlns"u8);
+    }
+
+    private int ValidateAndPushAttributeNameSequence(ReadOnlySequence<byte> nameSeq, bool isSeparateNsDecl)
     {
         if (nameSeq.Length > _options.MaxNameLength)
             ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
-        if (_attrCount >= _options.MaxAttributes)
+        if (isSeparateNsDecl)
+        {
+            if (_nsDeclCount >= _options.MaxNamespaceDeclarations!.Value)
+                ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
+        }
+        else if (_attrCount >= _options.MaxAttributes)
+        {
             ThrowHelper.ThrowReaderAttributeQuotaExceeded();
+        }
         if (nameSeq.IsSingleSegment)
         {
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;

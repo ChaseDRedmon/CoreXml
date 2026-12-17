@@ -940,7 +940,7 @@ internal static class XsdSchemaParser
             {
                 try
                 {
-                    ns.Declare(declaredPrefix, Encoding.UTF8.GetBytes(value));
+                    ns.Declare(declaredPrefix, value.AsSpan());
                 }
                 catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
                 {
@@ -970,9 +970,8 @@ internal static class XsdSchemaParser
 
     private static string ResolvePrefix(string prefix, Utf8XmlNamespaceResolver ns, bool isAttribute, string? loc)
     {
-        byte[] prefixBytes = prefix.Length == 0 ? [] : Encoding.UTF8.GetBytes(prefix);
-        if (ns.TryLookupNamespace(prefixBytes, isAttribute, out ReadOnlySpan<byte> uriUtf8))
-            return uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
+        if (ns.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? uri))
+            return uri;
         if (prefix.Length == 0)
             return string.Empty;
         throw new XmlSchemaException($"Unbound XML namespace prefix '{prefix}'.", XmlSchemaErrorCode.SchemaCompileError, loc);

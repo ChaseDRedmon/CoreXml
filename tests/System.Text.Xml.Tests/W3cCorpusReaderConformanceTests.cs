@@ -214,9 +214,11 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
 
         if (string.Equals(readerSelection, "token", StringComparison.Ordinal))
         {
-            if (error is InvalidOperationException)
+            if (error is InvalidOperationException ||
+                error is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxAttributesExceeded or XmlProcessingFailureKind.MaxNameLengthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded })
                 return ("not-run", "policy/quota");
-            if (error is NotSupportedException)
+            if (error is NotSupportedException ||
+                error is XmlProcessingException { FailureKind: XmlProcessingFailureKind.DtdProhibited })
                 return ("not-run", "unsupported");
             if (error is FormatException)
                 return ("reject", kind is "not-wf" or "error" ? "pass" : "mismatch");

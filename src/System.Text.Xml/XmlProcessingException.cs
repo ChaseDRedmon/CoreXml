@@ -15,6 +15,10 @@ public enum XmlProcessingFailureKind
     MaxNameLengthExceeded = 3,
     /// <summary>A configured document, character, or token size budget was exceeded.</summary>
     MaxSizeExceeded = 4,
+    /// <summary>A Document Type Definition (DTD) declaration was encountered where DTD processing is prohibited or unsupported.</summary>
+    DtdProhibited = 5,
+    /// <summary>The configured maximum XML namespace declaration count per element was exceeded.</summary>
+    MaxNamespaceDeclarationsExceeded = 6,
 }
 
 /// <summary>An error reported by owned XML processing or object binding.</summary>

@@ -1567,7 +1567,7 @@ public static class XmlStreamingSignature
                             attrs.Add((aPrefix, aLocal, aVal));
                     }
 
-                    ArenaSlice elemNs = ResolveNs(nsResolver, ref arena, elemPrefix, isAttribute: false);
+                    ArenaSlice elemNs = arena.ResolveNamespace(nsResolver, elemPrefix, isAttribute: false);
 
                     bool isSigParent = false;
                     if (expectedSignatureParent is not null)
@@ -1592,7 +1592,7 @@ public static class XmlStreamingSignature
                             {
                                 for (int i = 0; i < attrs.Count; i++)
                                 {
-                                    ArenaSlice aNs = ResolveNs(nsResolver, ref arena, attrs[i].Prefix, isAttribute: true);
+                                    ArenaSlice aNs = arena.ResolveNamespace(nsResolver, attrs[i].Prefix, isAttribute: true);
                                     if (arena.Equals(attrs[i].Local, parentIdLocal) && arena.Equals(aNs, parentIdNs!))
                                     {
                                         isSigParent = true;
@@ -1978,7 +1978,7 @@ public static class XmlStreamingSignature
                             attrs.Add((ap, al, av));
                     }
 
-                    ArenaSlice ns = ResolveNs(nsResolver, ref arena, prefix, isAttribute: false);
+                    ArenaSlice ns = arena.ResolveNamespace(nsResolver, prefix, isAttribute: false);
                     if (arena.Equals(local, "Signature"u8) && arena.Equals(ns, XmlDsigNamespaceUtf8))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ALREADY_SIGNED");
 
@@ -2007,7 +2007,7 @@ public static class XmlStreamingSignature
                         {
                             for (int i = 0; i < attrs.Count; i++)
                             {
-                                ArenaSlice aNs = ResolveNs(nsResolver, ref arena, attrs[i].Prefix, isAttribute: true);
+                                ArenaSlice aNs = arena.ResolveNamespace(nsResolver, attrs[i].Prefix, isAttribute: true);
                                 if (arena.Equals(attrs[i].Local, idLocal) && arena.Equals(aNs, idNs!))
                                 {
                                     matchCount++;
@@ -2272,13 +2272,6 @@ public static class XmlStreamingSignature
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         }));
-
-    private static ArenaSlice ResolveNs(Utf8XmlNamespaceResolver nsResolver, ref Utf8ByteArena arena, ArenaSlice prefix, bool isAttribute)
-    {
-        if (!nsResolver.TryLookupNamespace(arena.GetSpan(prefix), isAttribute, out ReadOnlySpan<byte> uri))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
-        return uri.IsEmpty ? ArenaSlice.Empty : arena.Append(uri);
-    }
 
     private static bool MultiAncestorPathMatches(List<MultiFrame> stack, ref Utf8ByteArena arena, byte[][] expectedLocals, byte[][] expectedNs)
     {
