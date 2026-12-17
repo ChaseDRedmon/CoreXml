@@ -486,6 +486,7 @@ namespace System.Text.Xml.CoreWCF
                     PreserveInitOnlyPropertyDefaults = source.PreserveInitOnlyPropertyDefaults,
                     InferClosedTypePolymorphism = source.InferClosedTypePolymorphism,
                     XmlEdition = source.XmlEdition,
+                    Namespaces = source.Namespaces?.Clone(),
                 };
                 foreach (XmlConverter converter in source.Converters)
                 {

@@ -456,6 +456,7 @@ public partial class XmlTypeInfo
         Converter = source.Converter;
         ExtensionData = source.ExtensionData;
         Wildcards = source.Wildcards;
+        NamespaceDeclarations = source.NamespaceDeclarations;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
@@ -498,6 +499,7 @@ public partial class XmlTypeInfo
         UnmappedMemberHandling = definition.UnmappedMemberHandling;
         Converter = definition.Converter;
         ExtensionData = definition.ExtensionData;
+        NamespaceDeclarations = definition.NamespaceDeclarations;
     }
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
@@ -774,7 +776,7 @@ public partial class XmlTypeInfo
     /// <summary>Optional type-level converter declared via <see cref="XmlConverterAttribute"/>; lower precedence than <see cref="XmlSerializerOptions.Converters"/> and member-level converters.</summary>
     public XmlConverter? Converter { get; }
     internal XmlExtensionDataInfo? ExtensionData { get; }
-    internal bool HasOverflowMembers => ExtensionData is not null || Wildcards is not null;
+    internal bool HasOverflowMembers => ExtensionData is not null || Wildcards is not null || NamespaceDeclarations is not null;
     internal bool HasMemberConverters
     {
         get

@@ -1,3 +1,5 @@
+using System.Text.Xml.Serialization;
+
 namespace System.Text.Xml;
 
 /// <summary>
@@ -31,16 +33,23 @@ public readonly record struct XmlRootOverride
     /// attributes, <c>xsi:nil</c>, and child/text content into the caller's already-open element without writing
     /// the outer start or end tags. Not valid for deserialization or string serialization.
     /// </param>
+    /// <param name="namespaces">
+    /// Optional per-call namespace prefix mappings hoisted onto the root element (or into the caller's open element
+    /// when <paramref name="omitRootElement"/> is <see langword="true"/>). Overrides matching prefixes in
+    /// <see cref="XmlSerializerOptions.Namespaces"/>.
+    /// </param>
     public XmlRootOverride(
         string? rootName = null,
         string? rootNamespace = null,
         string? defaultElementNamespace = null,
-        bool omitRootElement = false)
+        bool omitRootElement = false,
+        XmlSerializerNamespaces? namespaces = null)
     {
         RootName = rootName;
         RootNamespace = rootNamespace;
         DefaultElementNamespace = defaultElementNamespace;
         OmitRootElement = omitRootElement;
+        Namespaces = namespaces;
     }
 
     /// <summary>Gets the optional root element local name override.</summary>
@@ -61,10 +70,16 @@ public readonly record struct XmlRootOverride
     /// </summary>
     public bool OmitRootElement { get; init; }
 
+    /// <summary>
+    /// Gets the optional per-call namespace prefix mappings hoisted onto the root element during serialization.
+    /// </summary>
+    public XmlSerializerNamespaces? Namespaces { get; init; }
+
     /// <summary>Gets a value indicating whether no override properties are active.</summary>
     public bool IsDefault =>
         RootName is null &&
         RootNamespace is null &&
         DefaultElementNamespace is null &&
-        !OmitRootElement;
+        !OmitRootElement &&
+        Namespaces is not { Count: > 0 };
 }

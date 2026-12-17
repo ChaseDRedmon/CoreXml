@@ -205,6 +205,11 @@ public static partial class XmlSerializer
         {
             ThrowHelper.ThrowArgumentException($"'{rootOverride.RootName}' is not a valid XML NCName.", nameof(rootOverride));
         }
+
+        if (rootOverride.Namespaces is { Count: > 0 } namespaces)
+        {
+            namespaces.ValidateForEdition(options.XmlEdition);
+        }
     }
 
     private static XmlExpandedName ResolveRootName(Type type, XmlSerializerOptions options, ref XmlTypeInfo? rootInfo, XmlRootOverride rootOverride)

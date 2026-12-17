@@ -334,7 +334,24 @@ public static partial class XmlSerializer
             for (int i = 0; i < count; i++)
             {
                 PendingAttrSlice attr = _pendingAttrs[i];
-                if (attr.IsXmlns) continue;
+                if (attr.IsXmlns)
+                {
+                    if (info.NamespaceDeclarations is not null)
+                    {
+                        string declPrefix = attr.PrefixLen == 0
+                            ? string.Empty
+                            : Encoding.UTF8.GetString(scratch.Slice(attr.LocalOff, attr.LocalLen));
+                        if (!string.Equals(declPrefix, "xml", StringComparison.Ordinal))
+                        {
+                            string declUri = attr.ValLen == 0
+                                ? string.Empty
+                                : Encoding.UTF8.GetString(scratch.Slice(attr.ValOff, attr.ValLen));
+                            (frame.CapturedNamespaces ??= new List<KeyValuePair<string, string>>(4))
+                                .Add(new KeyValuePair<string, string>(declPrefix, declUri));
+                        }
+                    }
+                    continue;
+                }
                 ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
                     ? ReadOnlySpan<byte>.Empty
                     : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
@@ -365,7 +382,9 @@ public static partial class XmlSerializer
                     else
                     {
                         ReadOnlySpan<byte> valUtf8 = scratch.Slice(attr.ValOff, attr.ValLen);
-                        object? parsed = ParseScalarUtf8(valUtf8, p.PropertyType);
+                        object? parsed = Scalar.IsQualifiedName(p.ActualType)
+                            ? ParseQualifiedNameStreaming(Encoding.UTF8.GetString(valUtf8), p.PropertyType)
+                            : ParseScalarUtf8(valUtf8, p.PropertyType);
                         AssignStreaming(ref frame, p, parsed, index);
                     }
                 }
@@ -494,32 +513,45 @@ public static partial class XmlSerializer
 
         private void HandleEndElement()
         {
-            // Pop namespace scope for the closing element.
+            // Keep the closing element's namespace bindings visible until CompleteFrame finishes
+            // so QName scalar/text values can resolve local xmlns:* declarations.
             if (_nsScopeWatermarks.Count == 0)
                 ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
             int watermark = _nsScopeWatermarks[^1];
             _nsScopeWatermarks.RemoveAt(_nsScopeWatermarks.Count - 1);
-            if (_nsBindings.Count > watermark)
-                _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
 
             if (_depth == 0)
-                ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
-
-            int topIdx = _depth - 1;
-            if (_frames[topIdx].Kind == FrameKind.CapturedElement &&
-                !((Nodes.XmlElementNode.Builder)_frames[topIdx].Instance!).End())
-                return;
-            if (_frames[topIdx].Kind == FrameKind.Skip)
             {
-                _frames[topIdx].SkipDepth--;
-                if (_frames[topIdx].SkipDepth == 0)
-                    _frames[--_depth] = default;
-                return;
+                if (_nsBindings.Count > watermark)
+                    _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
             }
 
-            ReadFrame frame = _frames[topIdx];
-            _frames[--_depth] = default;
-            object? completedValue = CompleteFrame(ref frame);
+            object? completedValue;
+            ReadFrame frame;
+            try
+            {
+                int topIdx = _depth - 1;
+                if (_frames[topIdx].Kind == FrameKind.CapturedElement &&
+                    !((Nodes.XmlElementNode.Builder)_frames[topIdx].Instance!).End())
+                    return;
+                if (_frames[topIdx].Kind == FrameKind.Skip)
+                {
+                    _frames[topIdx].SkipDepth--;
+                    if (_frames[topIdx].SkipDepth == 0)
+                        _frames[--_depth] = default;
+                    return;
+                }
+
+                frame = _frames[topIdx];
+                _frames[--_depth] = default;
+                completedValue = CompleteFrame(ref frame);
+            }
+            finally
+            {
+                if (_nsBindings.Count > watermark)
+                    _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
+            }
 
             if (_depth == 0)
             {
@@ -582,7 +614,11 @@ public static partial class XmlSerializer
                     if (frame.IsNil) return null;
                     if (frame.CollectBase64)
                         return _base64.Finish(frame.TargetType, allowNullOnEmpty: false);
-                    return frame.Instance ?? Scalar.Parse(ExtractFrameText(in frame), frame.TargetType);
+                    if (frame.Instance is not null) return frame.Instance;
+                    string scalarText = ExtractFrameText(in frame);
+                    return Scalar.IsQualifiedName(frame.TargetType)
+                        ? ParseQualifiedNameStreaming(scalarText, frame.TargetType)
+                        : Scalar.Parse(scalarText, frame.TargetType);
 
                 case FrameKind.Object:
                     return CompleteObjectFrame(ref frame);
@@ -633,7 +669,10 @@ public static partial class XmlSerializer
                 {
                     string contentText = ExtractFrameText(in frame);
                     content = contentText.Length == 0 && Nullable.GetUnderlyingType(tp.PropertyType) is not null
-                        ? null : Scalar.Parse(contentText, tp.PropertyType);
+                        ? null
+                        : Scalar.IsQualifiedName(tp.ActualType)
+                            ? ParseQualifiedNameStreaming(contentText, tp.PropertyType)
+                            : Scalar.Parse(contentText, tp.PropertyType);
                 }
                 AssignStreaming(ref frame, tp, content, info.TextIndex);
             }
@@ -683,6 +722,8 @@ public static partial class XmlSerializer
                         defs[i].Set(value!, capturedList);
                 }
             }
+            if (frame.CapturedNamespaces is not null)
+                info.NamespaceDeclarations?.CommitRead(value!, frame.CapturedNamespaces);
             info.OnDeserialized?.Invoke(value!);
             return value!;
         }

@@ -299,6 +299,34 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         return string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : string.Equals(prefix, "xmlns", StringComparison.Ordinal) ? XmlnsNamespace : prefix.Length == 0 ? string.Empty : null;
     }
 
+    internal bool TryLookupActiveNamespace(string prefix, out string? uri)
+    {
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+        {
+            uri = XmlNamespace;
+            return true;
+        }
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
+        {
+            uri = XmlnsNamespace;
+            return true;
+        }
+        if (_namespacesActive && _scopeFrames is not null)
+        {
+            for (int i = _scopeFrames.Count - 1; i >= 0; i--)
+            {
+                if (TryGetScopeBinding(i, prefix, out uri)) return true;
+            }
+        }
+        if (prefix.Length == 0)
+        {
+            uri = string.Empty;
+            return true;
+        }
+        uri = null;
+        return false;
+    }
+
     private string GenerateNativePrefix()
     {
         MaterializeNamespaces(_depth);

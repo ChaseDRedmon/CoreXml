@@ -70,6 +70,41 @@ public abstract class CoreXmlWriter : IDisposable
         WriteEndAttribute();
     }
 
+    /// <summary>
+    /// Writes non-redundant namespace declarations from <paramref name="namespaces"/> onto the currently open element start tag.
+    /// </summary>
+    public void WriteNamespaceDeclarations(Serialization.XmlSerializerNamespaces namespaces)
+    {
+        ArgumentNullException.ThrowIfNull(namespaces);
+        if (WriteState != CoreXmlWriteState.Element)
+            ThrowHelper.ThrowInvalidOperationException("Namespace declarations require an open element start tag.");
+        if (Settings?.XmlEdition == Xml10Edition.Fourth)
+            namespaces.ValidateForEdition(Xml10Edition.Fourth);
+        var coreUtf8 = this as Internal.Writer.CoreUtf8XmlWriter;
+        ReadOnlySpan<KeyValuePair<string, string>> entries = namespaces.AsSpan();
+        for (int i = 0; i < entries.Length; i++)
+        {
+            string prefix = entries[i].Key;
+            string uri = entries[i].Value;
+            if (coreUtf8 is not null)
+            {
+                if (coreUtf8.TryLookupActiveNamespace(prefix, out string? existingUri) &&
+                    string.Equals(existingUri, uri, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+            }
+            else if (string.Equals(LookupPrefix(uri), prefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (prefix.Length == 0)
+                WriteAttributeString(null, "xmlns", Utf8XmlNamespaceScope.XmlnsNamespace, uri);
+            else
+                WriteAttributeString("xmlns", prefix, Utf8XmlNamespaceScope.XmlnsNamespace, uri);
+        }
+    }
+
     public void WriteElementString(string localName, string? value) => WriteElementString(localName, null, value);
     public void WriteElementString(string localName, string? ns, string? value)
     {

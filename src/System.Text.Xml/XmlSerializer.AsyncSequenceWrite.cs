@@ -149,6 +149,10 @@ public static partial class XmlSerializer
         {
             var writer = CoreUtf8XmlWriter.Create(sink, options);
             writer.WriteStartElement("List", "");
+            if (options.FrozenNamespaces is { Count: > 0 } optionsNs)
+            {
+                WriteHoistedNamespaces(writer, string.Empty, null, optionsNs, null, null, omitStartEndElement: false);
+            }
             bool wroteAny = false;
             bool layoutContent = options.WriteIndented;
 

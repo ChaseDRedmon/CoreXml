@@ -216,6 +216,10 @@ public class XmlConverterAttribute : Attribute
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
 public sealed class XmlExtensionDataAttribute : Attribute;
 
+/// <summary>Marks a property or field to supply namespace prefix declarations on serialization and capture declared namespaces on deserialization.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlNamespaceDeclarationsAttribute : Attribute;
+
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlRequiredAttribute : Attribute;
 

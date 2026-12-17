@@ -107,6 +107,11 @@ public sealed partial class XmlSerializerGenerator
             diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), extDataError, model);
             return false;
         }
+        if (ValidateNamespaceDeclarationsMember(coreAssembly, module, binding, model, out _) is { } nsDeclError)
+        {
+            diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), nsDeclError, model);
+            return false;
+        }
         PolymorphicPlan? polyPlan = null;
         if (!structural && IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed))
         {
@@ -288,6 +293,7 @@ public sealed partial class XmlSerializerGenerator
         if (model.TypeKind != TypeKind.Struct || model.IsRecord || model.IsReadOnly || model.IsRefLikeType ||
             model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public ||
             IsScalar(coreAssembly, model) || model.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
+            ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers.Length != 0 ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             model.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared) ||
             model.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&

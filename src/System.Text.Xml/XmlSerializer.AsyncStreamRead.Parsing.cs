@@ -348,6 +348,15 @@ public static partial class XmlSerializer
 
         private readonly string? TryLookupNamespace(string prefix)
         {
+            if (prefix.Length == 0)
+            {
+                for (int i = _nsBindings.Count - 1; i >= 0; i--)
+                {
+                    if (_nsBindings[i].PrefixUtf8.Length == 0)
+                        return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
+                }
+                return string.Empty;
+            }
             if (string.Equals(prefix, "xml", StringComparison.Ordinal))
                 return XmlNamespace;
             byte[] prefixUtf8 = Encoding.UTF8.GetBytes(prefix);
@@ -357,6 +366,36 @@ public static partial class XmlSerializer
                     return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
             }
             return null;
+        }
+
+        private readonly object ParseQualifiedNameStreaming(string lexical, Type targetType)
+        {
+            if (!TrySplitQualifiedName(lexical, _options.XmlEdition, out bool isEmpty, out string? prefix, out string local, out string? error))
+            {
+                ThrowHelper.ThrowXmlProcessingException(error!);
+            }
+            Type actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+            if (isEmpty)
+            {
+                return actualType == typeof(XmlExpandedName) ? Scalar.EmptyExpandedName : System.Xml.XmlQualifiedName.Empty;
+            }
+            string ns;
+            if (prefix is not null)
+            {
+                string? resolved = TryLookupNamespace(prefix);
+                if (string.IsNullOrEmpty(resolved))
+                {
+                    ThrowHelper.ThrowXmlProcessingException($"Undeclared XML namespace prefix '{prefix}' in qualified name '{prefix}:{local}'.");
+                }
+                ns = resolved!;
+            }
+            else
+            {
+                ns = TryLookupNamespace(string.Empty) ?? string.Empty;
+            }
+            return actualType == typeof(XmlExpandedName)
+                ? new XmlExpandedName(local, ns)
+                : new System.Xml.XmlQualifiedName(local, ns);
         }
 
         private readonly void ValidateSimpleAttributes(bool allowKey, bool allowNil)

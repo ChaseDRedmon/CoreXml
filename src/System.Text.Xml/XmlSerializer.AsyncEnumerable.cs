@@ -129,7 +129,7 @@ public static partial class XmlSerializer
                             throw Error(reader, "Expected collection item '{}Item'.");
                         var value = await ReadAsyncScalar(reader, type, options, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
-                        Current = value.IsNil ? default : (T?)Scalar.Parse(value.Text, type);
+                        Current = value.IsNil ? default : (T?)(Scalar.IsQualifiedName(type) ? ParseQualifiedName(value.Text, type, reader, options) : Scalar.Parse(value.Text, type));
                         return true;
                     }
                     containerClosed = true;

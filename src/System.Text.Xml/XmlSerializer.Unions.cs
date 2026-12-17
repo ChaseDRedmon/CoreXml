@@ -290,7 +290,7 @@ public static partial class XmlSerializer
 
         if (Scalar.IsSupported(actualCaseType))
         {
-            WriteScalarElementContent(writer, caseValue, actualCaseType);
+            WriteScalarElementContent(writer, caseValue, actualCaseType, options);
             return;
         }
 
