@@ -23,9 +23,10 @@ public sealed class XmlCanonicalizationOptions
     /// <summary>
     /// Gets or initializes the canonicalization algorithm.
     /// Supported: <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments"/>,
-    /// <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments"/>, and
-    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments"/>.
-    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments"/> fails closed with <see cref="XmlSecurityFailureKind.UnsupportedAlgorithm"/>.
+    /// <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments"/>,
+    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments"/>,
+    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments"/>, and
+    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments"/>.
     /// </summary>
     public XmlCanonicalizationAlgorithm Algorithm
     {
@@ -105,6 +106,9 @@ public static class Utf8Canonicalizer
     private static ReadOnlySpan<byte> XmlnsPrefixUtf8 => "xmlns"u8;
     private static ReadOnlySpan<byte> XmlPrefixUtf8 => "xml"u8;
     private static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
+    private static ReadOnlySpan<byte> XmlLangLocalNameUtf8 => "lang"u8;
+    private static ReadOnlySpan<byte> XmlSpaceLocalNameUtf8 => "space"u8;
+    private static ReadOnlySpan<byte> XmlBaseLocalNameUtf8 => "base"u8;
     private static ReadOnlySpan<byte> XmlnsNamespaceUtf8 => "http://www.w3.org/2000/xmlns/"u8;
     private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     private static ReadOnlySpan<byte> SignatureLocalNameUtf8 => "Signature"u8;
@@ -364,10 +368,11 @@ public static class Utf8Canonicalizer
             case XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments:
                 break;
             case XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments:
+            case XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments:
+            case XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments:
                 if (options.InclusiveNamespacePrefixes.Count > 0)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCLUSIVE_PREFIXES_FOR_INCLUSIVE_C14N");
                 break;
-            case XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments:
             default:
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
         }
@@ -411,8 +416,9 @@ public static class Utf8Canonicalizer
         CancellationToken cancellationToken)
     {
         XmlSecurityLimits limits = options.Limits;
-        bool isExclusive = options.Algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
-        bool includeComments = options.Algorithm == XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
+        bool isExclusive = XmlSecurityAlgorithmUris.IsExclusive(options.Algorithm);
+        bool isC14n11 = options.Algorithm is XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
+        bool includeComments = options.Algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
 
         XmlTargetSelector? selector = targetOverride.HasValue ? null : options.TargetSelector;
         bool isWholeDoc = !targetOverride.HasValue && (selector is null || selector.IsWholeDocument);
@@ -573,13 +579,6 @@ public static class Utf8Canonicalizer
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_IDS");
                                 matchedIdAttr = true;
                             }
-
-                            // Track ancestor xml:* attributes for Inclusive C14N 1.0 subtree inheritance
-                            if (xmlInheritAttrs is not null && !inOutputSubtree &&
-                                arena.Equals(aNs, XmlNamespaceUtf8))
-                            {
-                                xmlInheritAttrs.Add(new XmlInheritAttr(attr.Prefix, attr.Local, attr.Value, depth));
-                            }
                         }
 
                         if (depth == 1)
@@ -629,6 +628,16 @@ public static class Utf8Canonicalizer
                             inOutputSubtree = true;
                             outputRootDepth = depth;
                         }
+                        else if (xmlInheritAttrs is not null && !inOutputSubtree)
+                        {
+                            // Record xml:* attributes strictly from omitted ancestors (never from the subtree root itself).
+                            for (int i = 0; i < currentAttrs.Count; i++)
+                            {
+                                AttrEntry attr = currentAttrs[i];
+                                if (arena.Equals(attr.Namespace, XmlNamespaceUtf8))
+                                    xmlInheritAttrs.Add(new XmlInheritAttr(attr.Prefix, attr.Local, attr.Value, depth));
+                            }
+                        }
 
                         // Check enveloped <ds:Signature> exclusion (direct child of output target root)
                         if (inOutputSubtree && skipEnvelopedDepth < 0 &&
@@ -644,10 +653,24 @@ public static class Utf8Canonicalizer
 
                         if (emitThisElement)
                         {
-                            // Inclusive C14N 1.0 §2.4: inherit ancestor xml:* attributes onto subtree root if not already present.
+                            // Inclusive C14N 1.0 / 1.1 §2.4: inherit/fixup omitted ancestor xml:* attributes onto subtree root.
                             if (startsOutputSubtree && xmlInheritAttrs is not null && xmlInheritAttrs.Count > 0)
                             {
-                                AppendInheritedXmlAttributes(xmlInheritAttrs, currentAttrs, ref arena);
+                                if (isC14n11)
+                                {
+                                    AppendInheritedXmlAttributesC14n11(
+                                        xmlInheritAttrs,
+                                        currentAttrs,
+                                        ref arena,
+                                        limits,
+                                        ref workUnits,
+                                        ref nextCancelCheck,
+                                        cancellationToken);
+                                }
+                                else
+                                {
+                                    AppendInheritedXmlAttributes(xmlInheritAttrs, currentAttrs, ref arena);
+                                }
                             }
 
                             EmitCanonicalStartElement(
@@ -1000,6 +1023,128 @@ public static class Utf8Canonicalizer
                 ArenaSlice xmlNsSlice = arena.Append(XmlNamespaceUtf8);
                 currentAttrs.Add(new AttrEntry(inherited.Prefix, inherited.Local, xmlNsSlice, inherited.Value));
             }
+        }
+    }
+
+    private static void AppendInheritedXmlAttributesC14n11(
+        List<XmlInheritAttr> xmlInheritAttrs,
+        List<AttrEntry> currentAttrs,
+        ref Utf8ByteArena arena,
+        XmlSecurityLimits limits,
+        ref long workUnits,
+        ref long nextCancelCheck,
+        CancellationToken cancellationToken)
+    {
+        ChargeWork(xmlInheritAttrs.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+
+        // W3C Canonical XML 1.1 §2.4:
+        // 1. Simple inheritable attributes are ONLY xml:lang and xml:space (xml:id and other xml:* are NOT inherited).
+        // Walk innermost to outermost so nearer omitted ancestors win.
+        for (int i = xmlInheritAttrs.Count - 1; i >= 0; i--)
+        {
+            XmlInheritAttr inherited = xmlInheritAttrs[i];
+            if (!arena.Equals(inherited.Local, XmlLangLocalNameUtf8) &&
+                !arena.Equals(inherited.Local, XmlSpaceLocalNameUtf8))
+            {
+                continue;
+            }
+
+            bool alreadyPresent = false;
+            for (int j = 0; j < currentAttrs.Count; j++)
+            {
+                if (arena.Equals(currentAttrs[j].Namespace, XmlNamespaceUtf8) &&
+                    arena.Equals(currentAttrs[j].Local, inherited.Local))
+                {
+                    alreadyPresent = true;
+                    break;
+                }
+            }
+
+            if (!alreadyPresent)
+            {
+                ArenaSlice xmlNsSlice = arena.Append(XmlNamespaceUtf8);
+                currentAttrs.Add(new AttrEntry(inherited.Prefix, inherited.Local, xmlNsSlice, inherited.Value));
+            }
+        }
+
+        // 2. xml:base fixup: join omitted ancestor xml:base values outermost-to-innermost with RFC 3986 §5.2.2 + C14N 1.1 §2.4 / Appendix A.
+        int ancestorBaseCount = 0;
+        ArenaSlice accumulatedBase = ArenaSlice.Empty;
+        ArenaSlice basePrefix = ArenaSlice.Empty;
+        ArenaSlice baseLocal = ArenaSlice.Empty;
+
+        for (int i = 0; i < xmlInheritAttrs.Count; i++)
+        {
+            XmlInheritAttr inherited = xmlInheritAttrs[i];
+            if (!arena.Equals(inherited.Local, XmlBaseLocalNameUtf8))
+                continue;
+
+            if (ancestorBaseCount == 0)
+            {
+                accumulatedBase = inherited.Value;
+                basePrefix = inherited.Prefix;
+                baseLocal = inherited.Local;
+            }
+            else
+            {
+                ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
+                ReadOnlySpan<byte> nextSpan = arena.GetSpan(inherited.Value);
+                ChargeWork(Math.Max(1, (accSpan.Length + nextSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+                accumulatedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, nextSpan, ref arena);
+            }
+            ancestorBaseCount++;
+        }
+
+        if (ancestorBaseCount == 0)
+            return;
+
+        // Check whether the output subtree root already declares xml:base.
+        int existingBaseIndex = -1;
+        for (int j = 0; j < currentAttrs.Count; j++)
+        {
+            if (arena.Equals(currentAttrs[j].Namespace, XmlNamespaceUtf8) &&
+                arena.Equals(currentAttrs[j].Local, XmlBaseLocalNameUtf8))
+            {
+                existingBaseIndex = j;
+                break;
+            }
+        }
+
+        ArenaSlice resolvedBase;
+        if (existingBaseIndex >= 0)
+        {
+            ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
+            ReadOnlySpan<byte> ownSpan = arena.GetSpan(currentAttrs[existingBaseIndex].Value);
+            ChargeWork(Math.Max(1, (accSpan.Length + ownSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            resolvedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, ownSpan, ref arena);
+        }
+        else if (ancestorBaseCount == 1)
+        {
+            // Normalize a single omitted ancestor's xml:base (strips fragment, resolves dot segments, normalizes trailing "..").
+            ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
+            ChargeWork(Math.Max(1, (accSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            resolvedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, ReadOnlySpan<byte>.Empty, ref arena);
+        }
+        else
+        {
+            resolvedBase = accumulatedBase;
+        }
+
+        if (resolvedBase.IsEmpty)
+        {
+            // C14N 1.1 §2.4: omit xml:base when the resolved relative base collapses to empty.
+            if (existingBaseIndex >= 0)
+                currentAttrs.RemoveAt(existingBaseIndex);
+        }
+        else if (existingBaseIndex >= 0)
+        {
+            AttrEntry existing = currentAttrs[existingBaseIndex];
+            currentAttrs[existingBaseIndex] = new AttrEntry(existing.Prefix, existing.Local, existing.Namespace, resolvedBase);
+        }
+        else
+        {
+            ArenaSlice xmlNsSlice = arena.Append(XmlNamespaceUtf8);
+            currentAttrs.Add(new AttrEntry(basePrefix, baseLocal, xmlNsSlice, resolvedBase));
         }
     }
 

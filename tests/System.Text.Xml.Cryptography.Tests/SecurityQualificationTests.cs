@@ -94,13 +94,14 @@ public sealed class SecurityQualificationTests : IDisposable
     [Fact]
     public void UnsupportedCases_RemainDistinctFromPassedCases_AndFailClosed()
     {
-        // 1. Canonical XML 1.1 explicitly unsupported
+        // 1. Canonical XML 1.1 with Exclusive C14N PrefixList fails closed (profile mismatch)
         var c14n11Ex = Assert.Throws<XmlSecurityException>(() =>
             Utf8Canonicalizer.ComputeDigest("<Doc/>"u8, XmlDigestAlgorithm.Sha256, new XmlCanonicalizationOptions
             {
                 Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+                InclusiveNamespacePrefixes = ["p"],
             }));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, c14n11Ex.FailureKind);
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, c14n11Ex.FailureKind);
 
         XmlTargetSelector docSelector = XmlTargetSelector.ForIdentifiedElement(
             new XmlExpandedName("Doc"),
