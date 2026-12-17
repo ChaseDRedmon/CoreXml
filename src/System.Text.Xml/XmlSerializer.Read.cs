@@ -384,6 +384,10 @@ public static partial class XmlSerializer
                 if (actualScalar == typeof(Memory<byte>)) return new Memory<byte>(decoded);
                 return new ReadOnlyMemory<byte>(decoded);
             }
+            if (Scalar.IsQualifiedName(actualScalar))
+            {
+                return ReadQualifiedNameElement(reader, type, options);
+            }
             string text = reader.ReadElementContentAsString();
             ThrowIfReaderFailed(reader);
             return Scalar.Parse(text, type);
@@ -507,11 +511,27 @@ public static partial class XmlSerializer
         bool wildcardScopeCaptured = false;
         List<(string LocalName, string Ns, string Value)>? deferredExtensionAttrs = null;
         List<(System.Xml.Linq.XElement Element, bool IsNil)>? deferredExtensionElems = null;
+        List<KeyValuePair<string, string>>? capturedNamespaces = null;
         if (reader.MoveToFirstAttribute())
         {
             do
             {
-                if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) || (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))) continue;
+                if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal))
+                {
+                    if (info.NamespaceDeclarations is not null)
+                    {
+                        string declPrefix = reader.Prefix.Length == 0 && string.Equals(reader.LocalName, "xmlns", StringComparison.Ordinal)
+                            ? string.Empty
+                            : reader.LocalName;
+                        if (!string.Equals(declPrefix, "xml", StringComparison.Ordinal))
+                        {
+                            (capturedNamespaces ??= new List<KeyValuePair<string, string>>(4))
+                                .Add(new KeyValuePair<string, string>(declPrefix, reader.Value));
+                        }
+                    }
+                    continue;
+                }
+                if (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal)) continue;
                 if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, GetDiscriminatorLocalName(options), StringComparison.Ordinal)) continue;
                 if (ignoredAttributeName is not null && string.Equals(reader.LocalName, ignoredAttributeName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, ignoredAttributeNs ?? string.Empty, StringComparison.Ordinal)) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
@@ -522,7 +542,13 @@ public static partial class XmlSerializer
                         if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
                         seen.Mark(index);
                     }
-                    else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, ref seen, index, gathered, assignmentOrder);
+                    else
+                    {
+                        object attrVal = Scalar.IsQualifiedName(p.ActualType)
+                            ? ParseQualifiedName(reader.Value, p.PropertyType, reader, options)
+                            : Scalar.Parse(reader.Value, p.PropertyType);
+                        Assign(value, p, attrVal, reader, options, ref seen, index, gathered, assignmentOrder);
+                    }
                 }
                 else if (options.UseXsiTypeDiscriminator && string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
                 else if (wildcards?.SetAttributes is not null)
@@ -573,6 +599,7 @@ public static partial class XmlSerializer
         (CollectionShape Shape, object Builder)? first = null;
         Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
         char[]? valueBuffer = null;
+        object? preParsedQNameText = null;
         try
         {
             if (!empty)
@@ -731,6 +758,10 @@ public static partial class XmlSerializer
                     }
                 }
                 ThrowIfReaderFailed(reader);
+                if (text is not null && Scalar.IsQualifiedName(info.Properties[info.TextIndex].ActualType))
+                {
+                    preParsedQNameText = ParseQualifiedName(text.ToString(), info.Properties[info.TextIndex].PropertyType, reader, options);
+                }
                 reader.ReadEndElement();
                 ThrowIfReaderFailed(reader);
             }
@@ -763,8 +794,11 @@ public static partial class XmlSerializer
             {
                 var p = info.Properties[info.TextIndex];
                 // Empty text is a present value, including an empty string.
-                object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
-                    ? null : Scalar.Parse(text.ToString(), p.PropertyType);
+                object? content = preParsedQNameText ?? (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
+                    ? null
+                    : Scalar.IsQualifiedName(p.ActualType)
+                        ? ParseQualifiedName(text.ToString(), p.PropertyType, reader, options)
+                        : Scalar.Parse(text.ToString(), p.PropertyType));
                 Assign(value, p, content, reader, options, ref seen, info.TextIndex, gathered, assignmentOrder);
             }
         }
@@ -808,6 +842,7 @@ public static partial class XmlSerializer
             }
         }
         extensionData?.CommitRead(value!, extensionBuffer);
+        info.NamespaceDeclarations?.CommitRead(value!, capturedNamespaces);
         if (wildcardAttributes is not null) wildcards!.SetAttributes!(value!, wildcardAttributes);
         if (wildcardElementBuckets is not null)
         {
@@ -864,7 +899,11 @@ public static partial class XmlSerializer
                     var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
                     ValidateAttributes(reader, options, allowKey: true, allowNil: false);
                     Type keyType = shape.KeyType ?? typeof(string);
-                    object parsedKey = keyType == typeof(string) ? key : Scalar.Parse(key, keyType);
+                    object parsedKey = keyType == typeof(string)
+                        ? key
+                        : Scalar.IsQualifiedName(keyType)
+                            ? ParseQualifiedName(key, keyType, reader, options)
+                            : Scalar.Parse(key, keyType);
                     var dictionary = (IDictionary)target;
                     if (dictionary.Contains(parsedKey)) ThrowError(reader, $"Duplicate dictionary key '{key}'.");
                     if (reader.IsEmptyElement) ThrowError(reader, "A dictionary entry needs one Value element.");

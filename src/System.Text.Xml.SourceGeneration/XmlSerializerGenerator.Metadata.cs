@@ -126,6 +126,7 @@ public sealed partial class XmlSerializerGenerator
         bool canGuardCollectionItemName = CanEmitCollectionItemOptionGuard(coreAssembly);
         bool canGuardXsiType = CanEmitXsiTypeDiscriminatorOptionGuard(coreAssembly);
         bool canGuardTypeDisc = CanEmitTypeDiscriminatorAttributeOptionGuard(coreAssembly);
+        bool canGuardNamespaces = CanEmitNamespacesOptionGuard(coreAssembly);
         bool readXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, readModels);
         bool writeXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, writeModels);
         string readInteropCheck =
@@ -133,6 +134,7 @@ public sealed partial class XmlSerializerGenerator
             (canGuardXsiType && readXsiSensitive ? "Options.UseXsiTypeDiscriminator || " : "") +
             (canGuardTypeDisc && readXsiSensitive ? "Options.TypeDiscriminatorAttribute is not null || " : "");
         string writeInteropCheck =
+            (canGuardNamespaces ? "Options.Namespaces is { Count: > 0 } || " : "") +
             (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, writeModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
             (canGuardXsiType && writeXsiSensitive ? "Options.UseXsiTypeDiscriminator || " : "") +
             (canGuardTypeDisc && writeXsiSensitive ? "Options.TypeDiscriminatorAttribute is not null || " : "");
@@ -705,6 +707,9 @@ public sealed partial class XmlSerializerGenerator
         var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
         if (extMembers.Length == 1)
             AppendWithExtensionData(b, modelIndex, extMembers[0]);
+        var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
+        if (nsMembers.Length == 1)
+            AppendWithNamespaceDeclarations(b, modelIndex, nsMembers[0]);
         AppendWildcardMembers(b, coreAssembly, model);
         if (polyPlan is not null && compilation is not null && models is not null)
             AppendPolymorphicDerivedTypes(b, polyPlan, coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, models);

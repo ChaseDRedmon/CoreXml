@@ -145,7 +145,7 @@ namespace System.Text.Xml.CoreWCF
                     ?? (string.IsNullOrEmpty(ns) && _defaultEmptyElementNamespace is not null
                         ? _defaultEmptyElementNamespace
                         : (ns ?? string.Empty));
-                string outPrefix = _rootNameOverride is not null || _rootNamespaceOverride is not null ? string.Empty : prefix;
+                string outPrefix = _rootNameOverride is not null || _rootNamespaceOverride is not null ? null : prefix;
                 WriteElementStartInternal(outPrefix, outName, outNs);
                 return;
             }
@@ -159,14 +159,14 @@ namespace System.Text.Xml.CoreWCF
 
         private void WriteElementStartInternal(string prefix, string localName, string ns)
         {
-            if (string.IsNullOrEmpty(prefix) &&
+            if (prefix is null &&
                 TryGetAtom(localName, out XmlDictionaryString localAtom) &&
                 TryGetNsAtom(ns, out XmlDictionaryString nsAtom))
             {
                 _inner.WriteStartElement(null, localAtom, nsAtom);
                 return;
             }
-            _inner.WriteStartElement(string.IsNullOrEmpty(prefix) ? null : prefix, localName, ns);
+            _inner.WriteStartElement(prefix, localName, ns);
         }
 
         public override void WriteEndElement()

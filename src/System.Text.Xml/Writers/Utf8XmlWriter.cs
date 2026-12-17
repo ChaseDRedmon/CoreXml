@@ -651,6 +651,50 @@ public sealed class Utf8XmlWriter : IDisposable
 
     public void Attribute(string name, string value) => Attribute(name, value, automaticDeclaration: false);
 
+    /// <summary>
+    /// Writes non-redundant namespace declarations from <paramref name="namespaces"/> onto the currently open start tag.
+    /// Requires namespace mode to be enabled.
+    /// </summary>
+    public void WriteNamespaceDeclarations(Serialization.XmlSerializerNamespaces namespaces)
+    {
+        ArgumentNullException.ThrowIfNull(namespaces);
+        EnsureActive();
+        if (_namespaceScope is null)
+            ThrowHelper.ThrowInvalidOperationException("Namespace declarations require namespace mode.");
+        if (!_startOpen)
+            ThrowHelper.ThrowInvalidOperationException("Namespace declarations require an open start tag.");
+        namespaces.ValidateForEdition(_fourthEdition ? Xml10Edition.Fourth : Xml10Edition.Fifth);
+        ReadOnlySpan<KeyValuePair<string, string>> entries = namespaces.AsSpan();
+        for (int i = 0; i < entries.Length; i++)
+        {
+            string prefix = entries[i].Key;
+            string uri = entries[i].Value;
+            string attrName = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
+            if (_pendingAttributes is { Count: > 0 } pending)
+            {
+                bool alreadyPendingSame = false;
+                for (int j = 0; j < pending.Count; j++)
+                {
+                    if (string.Equals(pending[j].Name, attrName, StringComparison.Ordinal))
+                    {
+                        if (string.Equals(pending[j].Value, uri, StringComparison.Ordinal))
+                        {
+                            alreadyPendingSame = true;
+                        }
+                        break;
+                    }
+                }
+                if (alreadyPendingSame) continue;
+            }
+            if (_namespaceScope.TryLookupActiveNamespace(prefix, out string? existingUri) &&
+                string.Equals(existingUri, uri, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            Attribute(attrName, uri, automaticDeclaration: false);
+        }
+    }
+
     internal void AutomaticNamespaceDeclaration(string name, string value) =>
         Attribute(name, value, automaticDeclaration: true);
 

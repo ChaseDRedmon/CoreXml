@@ -1552,6 +1552,8 @@ System.Text.Xml.XmlRootOverride.DefaultElementNamespace.get -> string?
 System.Text.Xml.XmlRootOverride.DefaultElementNamespace.init -> void
 System.Text.Xml.XmlRootOverride.Equals(System.Text.Xml.XmlRootOverride other) -> bool
 System.Text.Xml.XmlRootOverride.IsDefault.get -> bool
+System.Text.Xml.XmlRootOverride.Namespaces.get -> System.Text.Xml.Serialization.XmlSerializerNamespaces?
+System.Text.Xml.XmlRootOverride.Namespaces.init -> void
 System.Text.Xml.XmlRootOverride.OmitRootElement.get -> bool
 System.Text.Xml.XmlRootOverride.OmitRootElement.init -> void
 System.Text.Xml.XmlRootOverride.RootName.get -> string?
@@ -1559,7 +1561,7 @@ System.Text.Xml.XmlRootOverride.RootName.init -> void
 System.Text.Xml.XmlRootOverride.RootNamespace.get -> string?
 System.Text.Xml.XmlRootOverride.RootNamespace.init -> void
 System.Text.Xml.XmlRootOverride.XmlRootOverride() -> void
-System.Text.Xml.XmlRootOverride.XmlRootOverride(string? rootName = null, string? rootNamespace = null, string? defaultElementNamespace = null, bool omitRootElement = false) -> void
+System.Text.Xml.XmlRootOverride.XmlRootOverride(string? rootName = null, string? rootNamespace = null, string? defaultElementNamespace = null, bool omitRootElement = false, System.Text.Xml.Serialization.XmlSerializerNamespaces? namespaces = null) -> void
 ~override System.Text.Xml.XmlRootOverride.Equals(object obj) -> bool
 override System.Text.Xml.XmlRootOverride.GetHashCode() -> int
 ~override System.Text.Xml.XmlRootOverride.ToString() -> string
@@ -1577,3 +1579,33 @@ static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter!
 static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> void
 static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> string!
 static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> string!
+System.Text.Xml.CoreXmlWriter.WriteNamespaceDeclarations(System.Text.Xml.Serialization.XmlSerializerNamespaces! namespaces) -> void
+System.Text.Xml.Utf8XmlWriter.WriteNamespaceDeclarations(System.Text.Xml.Serialization.XmlSerializerNamespaces! namespaces) -> void
+System.Text.Xml.XmlSerializerOptions.Namespaces.get -> System.Text.Xml.Serialization.XmlSerializerNamespaces?
+System.Text.Xml.XmlSerializerOptions.Namespaces.set -> void
+System.Text.Xml.Serialization.XmlNamespaceDeclarationsAttribute
+System.Text.Xml.Serialization.XmlNamespaceDeclarationsAttribute.XmlNamespaceDeclarationsAttribute() -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces
+System.Text.Xml.Serialization.XmlSerializerNamespaces.XmlSerializerNamespaces() -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.XmlSerializerNamespaces(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>! namespaces) -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.XmlSerializerNamespaces(System.Xml.Serialization.XmlSerializerNamespaces! namespaces) -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Add(string! prefix, string! ns) -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Clear() -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Clone() -> System.Text.Xml.Serialization.XmlSerializerNamespaces!
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Count.get -> int
+System.Text.Xml.Serialization.XmlSerializerNamespaces.GetEnumerator() -> System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator
+System.Text.Xml.Serialization.XmlSerializerNamespaces.IsReadOnly.get -> bool
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Remove(string! prefix) -> bool
+System.Text.Xml.Serialization.XmlSerializerNamespaces.ToArray() -> System.Xml.XmlQualifiedName![]!
+System.Text.Xml.Serialization.XmlSerializerNamespaces.ToBclNamespaces() -> System.Xml.Serialization.XmlSerializerNamespaces!
+System.Text.Xml.Serialization.XmlSerializerNamespaces.TryGetNamespace(string! prefix, out string? ns) -> bool
+System.Text.Xml.Serialization.XmlSerializerNamespaces.TryGetPrefix(string! ns, out string? prefix) -> bool
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator.Enumerator() -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator.Current.get -> System.Collections.Generic.KeyValuePair<string!, string!>
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator.Dispose() -> void
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator.MoveNext() -> bool
+System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator.Reset() -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithNamespaceDeclarations(System.Type! memberType, System.Func<object!, object?>? get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithNamespaceDeclarations(System.Type! memberType, System.Func<object!, object?>? get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithNamespaceDeclarations<TMember>(System.Func<T, TMember?>? get, System.Action<T, TMember?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!

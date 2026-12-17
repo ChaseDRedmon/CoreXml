@@ -344,6 +344,9 @@ public sealed partial class XmlSerializerGenerator
         var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
         if (extMembers.Length == 1)
             CollectExtensionDataUnsafeMemberNames(extMembers[0], modelIndex, reserved);
+        var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
+        if (nsMembers.Length == 1)
+            CollectNamespaceDeclarationsUnsafeMemberNames(nsMembers[0], modelIndex, reserved);
     }
 
     private static void EmitModelUnsafeAccessors(
@@ -395,6 +398,9 @@ public sealed partial class XmlSerializerGenerator
         var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
         if (extMembers.Length == 1)
             EmitExtensionDataUnsafeAccessors(b, modelIndex, extMembers[0]);
+        var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
+        if (nsMembers.Length == 1)
+            EmitNamespaceDeclarationsUnsafeAccessors(b, modelIndex, nsMembers[0]);
     }
 
     private static void EmitUnsafeConstructorDecl(StringBuilder b, int modelIndex, INamedTypeSymbol model, IMethodSymbol ctor)

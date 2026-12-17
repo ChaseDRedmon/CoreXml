@@ -174,7 +174,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!prepared.Participating && value is not null)
+        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes)
         {
             if (rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext streamingContext &&
@@ -249,7 +249,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!prepared.Participating && value is not null)
+        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {
@@ -351,11 +351,17 @@ public static partial class XmlSerializer
             && active.Contains(value)
             && resolvedConverter is null
             && !isScalar;
+        XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
+        List<KeyValuePair<string, string>>? instanceNs = ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
+        bool hasHoistedNamespaces = optionsNs is not null || instanceNs is not null;
+        string? startPrefix = hasHoistedNamespaces ? SelectStartElementPrefix(ns, optionsNs, null, instanceNs) : null;
         if (layoutBefore) WriteLayout(writer, depth, options);
         if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
             value = snapshot.WriteStart(writer, name, ns, depth, options);
         else
-            writer.WriteStartElement(name, ns);
+            writer.WriteStartElement(startPrefix, name, ns);
+        if (hasHoistedNamespaces)
+            WriteHoistedNamespaces(writer, ns, startPrefix, optionsNs, null, instanceNs, omitStartEndElement: false);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
             WriteDiscriminator(writer, options, discriminator);
@@ -384,7 +390,7 @@ public static partial class XmlSerializer
         }
         else if (isScalar)
         {
-            await WriteScalarElementContentStreamingAsync(writer, sink, value, actualType, cancellationToken).ConfigureAwait(false);
+            await WriteScalarElementContentStreamingAsync(writer, sink, value, actualType, options, cancellationToken).ConfigureAwait(false);
             if (sink.IsCompleted) return;
         }
         else
@@ -589,6 +595,7 @@ public static partial class XmlSerializer
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
                     var properties = info.PropertyArray;
+                    int syntheticQNamePrefixIndex = 0;
                     if (info.HasAttributes && info.Wildcards is { HasAttributes: true })
                         PredeclareWildcardAttributeNamespaces(writer, value, info, options);
                     if (info.HasAttributes)
@@ -605,8 +612,16 @@ public static partial class XmlSerializer
                                 if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{p.Name}' is null.");
                                 continue;
                             }
-                            writer.WriteAttributeString(p.Name, p.NamespaceUri,
-                                NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
+                            if (Scalar.IsQualifiedName(p.ActualType))
+                            {
+                                WriteQualifiedNameAttribute(writer, null, p.Name, p.NamespaceUri, member, p.PropertyType, options,
+                                    ref syntheticQNamePrefixIndex, optionsNs, null, instanceNs);
+                            }
+                            else
+                            {
+                                writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                                    NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
+                            }
                         }
                     }
                     info.ExtensionData?.WriteAttributes(writer, value, info);
@@ -623,11 +638,19 @@ public static partial class XmlSerializer
                         {
                             if (member is not null)
                             {
-                                string text = Scalar.FormatDeclared(member, p.PropertyType);
-                                if (text.Length == 0 && p.IsNullableValueType)
-                                    ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                                await WriteStringStreamingAsync(writer, sink, text, cancellationToken).ConfigureAwait(false);
-                                if (sink.IsCompleted) return;
+                                if (Scalar.IsQualifiedName(p.ActualType))
+                                {
+                                    WriteQualifiedNameText(writer, member, p.PropertyType, options,
+                                        ref syntheticQNamePrefixIndex, optionsNs, null, instanceNs);
+                                }
+                                else
+                                {
+                                    string text = Scalar.FormatDeclared(member, p.PropertyType);
+                                    if (text.Length == 0 && p.IsNullableValueType)
+                                        ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                    await WriteStringStreamingAsync(writer, sink, text, cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
                             }
                             else if (p.IsRequired || !p.IsNullableValueType)
                             {
@@ -642,7 +665,7 @@ public static partial class XmlSerializer
                             if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                             if (layoutContent) WriteLayout(writer, depth + 1, options);
                             writer.WriteStartElement(p.Name, p.NamespaceUri);
-                            await WriteScalarElementContentStreamingAsync(writer, sink, member, p.ActualType, cancellationToken).ConfigureAwait(false);
+                            await WriteScalarElementContentStreamingAsync(writer, sink, member, p.ActualType, options, cancellationToken).ConfigureAwait(false);
                             if (sink.IsCompleted) return;
                             writer.WriteEndElement();
                             wroteChild = true;
@@ -818,27 +841,37 @@ public static partial class XmlSerializer
         CancellationToken cancellationToken)
     {
         if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
-        string attrKey;
-        if (keyType == typeof(string))
+        if (Scalar.IsQualifiedName(keyType))
         {
-            string? key = (string)rawKey;
-#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
-            ArgumentNullException.ThrowIfNull(key);
-#pragma warning restore MA0015
-            if (keyPolicy is not null)
-            {
-                key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-                if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
-            }
-            attrKey = key;
+            if (layoutContent) WriteLayout(writer, depth + 1, options);
+            writer.WriteStartElement("Entry", "");
+            int keyPrefixIndex = 0;
+            WriteQualifiedNameAttribute(writer, null, "key", null, rawKey, keyType, options, ref keyPrefixIndex, options.FrozenNamespaces);
         }
         else
         {
-            attrKey = Scalar.Format(rawKey, keyType);
+            string attrKey;
+            if (keyType == typeof(string))
+            {
+                string? key = (string)rawKey;
+#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
+                ArgumentNullException.ThrowIfNull(key);
+#pragma warning restore MA0015
+                if (keyPolicy is not null)
+                {
+                    key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
+                    if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                }
+                attrKey = key;
+            }
+            else
+            {
+                attrKey = Scalar.Format(rawKey, keyType);
+            }
+            if (layoutContent) WriteLayout(writer, depth + 1, options);
+            writer.WriteStartElement("Entry", "");
+            writer.WriteAttributeString("key", attrKey);
         }
-        if (layoutContent) WriteLayout(writer, depth + 1, options);
-        writer.WriteStartElement("Entry", "");
-        writer.WriteAttributeString("key", attrKey);
         await WriteElementStreamingAsync(writer, sink, "Value", "", entryValue, valueType, options, active,
             depth + 2, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
         if (sink.IsCompleted) return;
@@ -847,7 +880,7 @@ public static partial class XmlSerializer
     }
 
     private static ValueTask WriteScalarElementContentStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
-        object value, Type actualType, CancellationToken cancellationToken)
+        object value, Type actualType, XmlSerializerOptions options, CancellationToken cancellationToken)
     {
         if (value is string s)
         {
@@ -858,6 +891,11 @@ public static partial class XmlSerializer
                 return default;
             }
             return WriteStringStreamingAsync(writer, sink, s, cancellationToken);
+        }
+        if (Scalar.IsQualifiedName(actualType))
+        {
+            WriteQualifiedNameElementContent(writer, value, actualType, options);
+            return default;
         }
         if (!actualType.IsEnum)
         {

@@ -132,6 +132,7 @@ public static partial class XmlSerializer
             public int WildcardBucketIndex;
             public List<Nodes.XmlAttributeNode>? WildcardAttributes;
             public List<Nodes.XmlElementNode>?[]? WildcardElementBuckets;
+            public List<KeyValuePair<string, string>>? CapturedNamespaces;
         }
 
         private readonly Type _rootType;
@@ -796,7 +797,11 @@ public static partial class XmlSerializer
             ValidateSimpleAttributes(allowKey: true, allowNil: false);
             string key = Encoding.UTF8.GetString(keyUtf8);
             Type keyType = _frames[parentIdx].Collection!.KeyType ?? typeof(string);
-            object parsedKey = keyType == typeof(string) ? key : Scalar.Parse(key, keyType);
+            object parsedKey = keyType == typeof(string)
+                ? key
+                : Scalar.IsQualifiedName(keyType)
+                    ? ParseQualifiedNameStreaming(key, keyType)
+                    : Scalar.Parse(key, keyType);
             var dictionary = (IDictionary)_frames[parentIdx].Instance!;
             if (dictionary.Contains(parsedKey))
                 ThrowHelper.ThrowXmlProcessingException($"Duplicate dictionary key '{key}'.");

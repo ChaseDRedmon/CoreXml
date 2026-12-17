@@ -30,7 +30,7 @@ public static partial class XmlSerializer
     private static void WriteElementCore(CoreXmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
         string? collectionItemName = null, string? collectionItemNamespace = null, XmlConverter? memberConverter = null,
-        string? defaultElementNamespace = null, bool omitStartEndElement = false)
+        string? defaultElementNamespace = null, bool omitStartEndElement = false, XmlSerializerNamespaces? rootOverrideNamespaces = null)
     {
         if (depth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
@@ -67,11 +67,18 @@ public static partial class XmlSerializer
             && active.Contains(value)
             && resolvedConverter is null
             && !isScalar;
+        XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
+        XmlSerializerNamespaces? overrideNs = depth == 0 && rootOverrideNamespaces is { Count: > 0 } ? rootOverrideNamespaces : null;
+        List<KeyValuePair<string, string>>? instanceNs = ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
+        bool hasHoistedNamespaces = optionsNs is not null || overrideNs is not null || instanceNs is not null;
+        string? startPrefix = hasHoistedNamespaces ? SelectStartElementPrefix(ns, optionsNs, overrideNs, instanceNs) : null;
         if (layoutBefore && !omitStartEndElement) WriteLayout(writer, depth, options);
         if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
             value = snapshot.WriteStart(writer, name, ns, depth, options, writeStartElement: !omitStartEndElement);
         else if (!omitStartEndElement)
-            writer.WriteStartElement(name, ns);
+            writer.WriteStartElement(startPrefix, name, ns);
+        if (hasHoistedNamespaces)
+            WriteHoistedNamespaces(writer, ns, startPrefix, optionsNs, overrideNs, instanceNs, omitStartEndElement);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
             WriteDiscriminator(writer, options, discriminator);
@@ -93,7 +100,7 @@ public static partial class XmlSerializer
             // the stock serializer skips the text write for element members whose value formats to ""
             // (empty string, empty byte[]), leaving the writer to self-close <S />. A whitespace-only or
             // non-empty value still commits an explicit close; [XmlText] members keep committing "" separately.
-            WriteScalarElementContent(writer, value, actualType);
+            WriteScalarElementContent(writer, value, actualType, options);
         }
         else
         {
@@ -231,7 +238,7 @@ public static partial class XmlSerializer
                         addedToActive = active.Add(value);
                     }
                     if (participatingRoot) rootInfo = null;
-                    WriteObjectBody(writer, value, info, options, active, depth, rootInfo, options.Converters.Count != 0, ref layoutContent, ref wroteChild, defaultElementNamespace);
+                    WriteObjectBody(writer, value, info, options, active, depth, rootInfo, options.Converters.Count != 0, ref layoutContent, ref wroteChild, defaultElementNamespace, optionsNs, overrideNs, instanceNs);
                     }
                 }
             }
@@ -252,12 +259,16 @@ public static partial class XmlSerializer
         bool hasConverters,
         ref bool layoutContent,
         ref bool wroteChild,
-        string? defaultElementNamespace = null)
+        string? defaultElementNamespace = null,
+        XmlSerializerNamespaces? optionsNs = null,
+        XmlSerializerNamespaces? overrideNs = null,
+        List<KeyValuePair<string, string>>? instanceNs = null)
     {
         layoutContent = options.WriteIndented && info.TextIndex < 0;
         info.OnSerializing?.Invoke(value);
         // Attributes must precede content regardless of CLR declaration order.
         var properties = info.PropertyArray;
+        int syntheticQNamePrefixIndex = 0;
         if (info.HasAttributes && info.Wildcards is { HasAttributes: true })
             PredeclareWildcardAttributeNamespaces(writer, value, info, options);
         if (info.HasAttributes)
@@ -273,8 +284,16 @@ public static partial class XmlSerializer
                     if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{p.Name}' is null.");
                     continue;
                 }
-                writer.WriteAttributeString(p.Name, p.NamespaceUri,
-                    NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
+                if (Scalar.IsQualifiedName(p.ActualType))
+                {
+                    WriteQualifiedNameAttribute(writer, null, p.Name, p.NamespaceUri, member, p.PropertyType, options,
+                        ref syntheticQNamePrefixIndex, optionsNs, overrideNs, instanceNs);
+                }
+                else
+                {
+                    writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                        NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
+                }
             }
         }
         info.ExtensionData?.WriteAttributes(writer, value, info);
@@ -324,6 +343,11 @@ public static partial class XmlSerializer
                             }
                         }
                     }
+                    else if (Scalar.IsQualifiedName(p.ActualType))
+                    {
+                        WriteQualifiedNameText(writer, member, p.PropertyType, options,
+                            ref syntheticQNamePrefixIndex, optionsNs, overrideNs, instanceNs);
+                    }
                     else
                     {
                         string text = Scalar.FormatDeclared(member, p.PropertyType);
@@ -343,7 +367,7 @@ public static partial class XmlSerializer
                 if (layoutContent) WriteLayout(writer, depth + 1, options);
                 string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
                 writer.WriteStartElement(p.Name, memberNs);
-                WriteScalarElementContent(writer, member, p.ActualType);
+                WriteScalarElementContent(writer, member, p.ActualType, options);
                 writer.WriteEndElement();
                 wroteChild = true;
             }
@@ -429,11 +453,16 @@ public static partial class XmlSerializer
         info.OnSerialized?.Invoke(value);
     }
 
-    private static void WriteScalarElementContent(CoreXmlWriter writer, object value, Type actualType)
+    private static void WriteScalarElementContent(CoreXmlWriter writer, object value, Type actualType, XmlSerializerOptions options)
     {
         if (value is string s)
         {
             if (s.Length > 0) writer.WriteString(s);
+            return;
+        }
+        if (Scalar.IsQualifiedName(actualType))
+        {
+            WriteQualifiedNameElementContent(writer, value, actualType, options);
             return;
         }
         if (value is byte[] bytes)
@@ -513,6 +542,13 @@ public static partial class XmlSerializer
             if (layoutContent) WriteLayout(writer, depth + 1, options);
             writer.WriteStartElement("Entry", "");
             writer.WriteAttributeString("key", (string)rawKey);
+        }
+        else if (Scalar.IsQualifiedName(keyType))
+        {
+            if (layoutContent) WriteLayout(writer, depth + 1, options);
+            writer.WriteStartElement("Entry", "");
+            int keyPrefixIndex = 0;
+            WriteQualifiedNameAttribute(writer, null, "key", null, rawKey, keyType, options, ref keyPrefixIndex, options.FrozenNamespaces);
         }
         else
         {

@@ -131,6 +131,7 @@ internal sealed class ModelCoreFacts
     public IFieldSymbol[] IncludedFields { get; }
     public IPropertySymbol[] ReadableProperties { get; }
     public ISymbol[] ExtensionDataMembers { get; }
+    public ISymbol[] NamespaceDeclarationsMembers { get; }
     public IPropertySymbol[] WildcardMembers { get; }
     public bool HasIncludedMembers { get; }
     public IPropertySymbol? TextMember { get; }
@@ -147,6 +148,7 @@ internal sealed class ModelCoreFacts
         IFieldSymbol[] includedFields,
         IPropertySymbol[] readableProperties,
         ISymbol[] extensionDataMembers,
+        ISymbol[] namespaceDeclarationsMembers,
         IPropertySymbol[] wildcardMembers,
         bool hasIncludedMembers,
         IPropertySymbol? textMember,
@@ -162,6 +164,7 @@ internal sealed class ModelCoreFacts
         IncludedFields = includedFields;
         ReadableProperties = readableProperties;
         ExtensionDataMembers = extensionDataMembers;
+        NamespaceDeclarationsMembers = namespaceDeclarationsMembers;
         WildcardMembers = wildcardMembers;
         HasIncludedMembers = hasIncludedMembers;
         TextMember = textMember;
@@ -178,6 +181,7 @@ internal sealed class ModelCoreFacts
         var elementContract = core.GetType("System.Text.Xml.Serialization.XmlElementAttribute");
         var includeMemberContract = core.GetType("System.Text.Xml.Serialization.XmlIncludeMemberAttribute");
         var extensionDataContract = core.GetType("System.Text.Xml.Serialization.XmlExtensionDataAttribute");
+        var nsDeclContract = core.GetType("System.Text.Xml.Serialization.XmlNamespaceDeclarationsAttribute");
 
         AttributeData? rootAttr = null;
         AttributeData? includeAttr = null;
@@ -240,7 +244,8 @@ internal sealed class ModelCoreFacts
         var mappedFieldsList = new List<IFieldSymbol>();
         var includedFieldsList = new List<IFieldSymbol>();
         var extensionDataList = new List<ISymbol>();
-        if (elementContract is not null || includeMemberContract is not null || extensionDataContract is not null)
+        var nsDeclList = new List<ISymbol>();
+        if (elementContract is not null || includeMemberContract is not null || extensionDataContract is not null || nsDeclContract is not null)
         {
             for (var t = model; t is not null; t = t.BaseType)
             {
@@ -249,24 +254,34 @@ internal sealed class ModelCoreFacts
                     if (member is IFieldSymbol f)
                     {
                         bool hasExtData = false;
+                        bool hasNsDecl = false;
                         bool hasIncludeMember = false;
                         bool hasElement = false;
                         var fAttrs = f.GetAttributes();
                         for (int i = 0; i < fAttrs.Length; i++)
                         {
-                            if (extensionDataContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, extensionDataContract))
+                            var ac = fAttrs[i].AttributeClass;
+                            if (extensionDataContract is not null && SymbolEqualityComparer.Default.Equals(ac, extensionDataContract))
                                 hasExtData = true;
-                            else if (includeMemberContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, includeMemberContract))
+                            else if ((nsDeclContract is not null && SymbolEqualityComparer.Default.Equals(ac, nsDeclContract)) ||
+                                     IsBclNamespaceDeclarationsAttr(ac))
+                                hasNsDecl = true;
+                            else if (includeMemberContract is not null && SymbolEqualityComparer.Default.Equals(ac, includeMemberContract))
                                 hasIncludeMember = true;
-                            else if (elementContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, elementContract))
+                            else if (elementContract is not null && SymbolEqualityComparer.Default.Equals(ac, elementContract))
                                 hasElement = true;
                         }
                         if (hasExtData)
                             extensionDataList.Add(f);
-                        else if (hasIncludeMember)
-                            includedFieldsList.Add(f);
-                        else if (hasElement)
-                            mappedFieldsList.Add(f);
+                        if (hasNsDecl)
+                            nsDeclList.Add(f);
+                        if (!hasExtData && !hasNsDecl)
+                        {
+                            if (hasIncludeMember)
+                                includedFieldsList.Add(f);
+                            else if (hasElement)
+                                mappedFieldsList.Add(f);
+                        }
                     }
                 }
             }
@@ -301,6 +316,15 @@ internal sealed class ModelCoreFacts
                     extensionDataList.Add(p);
                     extensionDataPropSet.Add(p);
                 }
+            }
+        }
+        for (int i = 0; i < allProps.Length; i++)
+        {
+            var p = allProps[i];
+            if ((nsDeclContract is not null && HasDirectAttr(p, nsDeclContract)) || HasBclNamespaceDeclarationsAttr(p))
+            {
+                nsDeclList.Add(p);
+                extensionDataPropSet.Add(p);
             }
         }
         // Pass 1: match Reflection's BindingFlags.Public pass (any property with a public getter or public setter).
@@ -376,6 +400,7 @@ internal sealed class ModelCoreFacts
             includedFieldsList.Count == 0 ? [] : includedFieldsList.ToArray(),
             readableProps,
             extensionDataList.Count == 0 ? [] : extensionDataList.ToArray(),
+            nsDeclList.Count == 0 ? [] : nsDeclList.ToArray(),
             wildcardMembers?.ToArray() ?? [],
             hasIncludedMembers,
             textMember,
@@ -387,6 +412,21 @@ internal sealed class ModelCoreFacts
             var attrs = symbol.GetAttributes();
             for (int i = 0; i < attrs.Length; i++)
                 if (SymbolEqualityComparer.Default.Equals(attrs[i].AttributeClass, contract))
+                    return true;
+            return false;
+        }
+
+        static bool IsBclNamespaceDeclarationsAttr(INamedTypeSymbol? attrClass) =>
+            attrClass is { MetadataName: "XmlNamespaceDeclarationsAttribute",
+                ContainingNamespace: { Name: "Serialization",
+                    ContainingNamespace: { Name: "Xml",
+                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } };
+
+        static bool HasBclNamespaceDeclarationsAttr(ISymbol symbol)
+        {
+            var attrs = symbol.GetAttributes();
+            for (int i = 0; i < attrs.Length; i++)
+                if (IsBclNamespaceDeclarationsAttr(attrs[i].AttributeClass))
                     return true;
             return false;
         }

@@ -27,7 +27,7 @@ public static partial class XmlSerializer
             throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
         if (options.FindConverter(type) is not null)
             throw new NotSupportedException("Asynchronous reading supports only contracts without custom converters.");
-        if (!Scalar.IsSupported(type))
+        if (!Scalar.IsSupported(type) || Scalar.IsQualifiedName(type))
             return (T?)await StartStreamingFromStreamAsync(xml, type, options, rootInfo: null, context: null, cancellationToken).ConfigureAwait(false);
         // Match the synchronous built-in scalar route: resolver metadata does not override its root.
         XmlTypeInfo? rootInfo = null;

@@ -95,18 +95,34 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");
             return converterOnlyInfo.WithConverter(typeConverter);
         }
-        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty, out var wildcards);
+        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty, out PropertyInfo? namespaceDeclarationsProperty, out var wildcards);
         FieldInfo? extensionDataField = null;
+        FieldInfo? namespaceDeclarationsField = null;
         for (var current = type; current is not null; current = current.BaseType)
         {
             foreach (var f in current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
-                if (!f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false)) continue;
-                if (f.IsStatic || f.IsLiteral)
-                    throw new InvalidOperationException($"[XmlExtensionData] field '{f.Name}' on '{type}' must be a non-static instance field.");
-                if (extensionDataProperty is not null || extensionDataField is not null)
-                    throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlExtensionData] member.");
-                extensionDataField = f;
+                bool isExtData = f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false);
+                bool isNsDecl = IsNamespaceDeclarationsMember(f);
+                if (isExtData && isNsDecl)
+                    throw new InvalidOperationException($"Field '{f.Name}' on '{type}' cannot combine [XmlNamespaceDeclarations] with [XmlExtensionData].");
+                if (isExtData)
+                {
+                    if (f.IsStatic || f.IsLiteral)
+                        throw new InvalidOperationException($"[XmlExtensionData] field '{f.Name}' on '{type}' must be a non-static instance field.");
+                    if (extensionDataProperty is not null || extensionDataField is not null)
+                        throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlExtensionData] member.");
+                    extensionDataField = f;
+                }
+                if (isNsDecl)
+                {
+                    if (f.IsStatic || f.IsLiteral)
+                        throw new InvalidOperationException($"[XmlNamespaceDeclarations] field '{f.Name}' on '{type}' must be a non-static instance field.");
+                    ValidateNoConflictingNamespaceDeclarationsAttributes(f, type);
+                    if (namespaceDeclarationsProperty is not null || namespaceDeclarationsField is not null)
+                        throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlNamespaceDeclarations] member.");
+                    namespaceDeclarationsField = f;
+                }
             }
         }
         for (var current = type; current is not null; current = current.BaseType)
@@ -287,6 +303,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         }
         foreach (var field in legacyFields.Concat(includedFields).OrderBy(f => f.Name, StringComparer.Ordinal))
         {
+            if (field == namespaceDeclarationsField) continue;
             bool isIncludedMember = field.IsDefined(typeof(XmlIncludeMemberAttribute), inherit: false);
             var fieldIgnoreAttr = field.GetCustomAttribute<XmlIgnoreAttribute>(inherit: false);
             XmlIgnoreCondition? fieldIgnoreCondition = null;
@@ -364,6 +381,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null,
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
         info = AttachTypeConverterAndExtensionData(info, type, typeConverter, extensionDataProperty, extensionDataField);
+        info = AttachNamespaceDeclarations(info, type, namespaceDeclarationsProperty, namespaceDeclarationsField);
         info = AttachWildcards(info, wildcards);
         if (hasPolymorphism)
         {
@@ -491,8 +509,11 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
-        return AttachWildcards(AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter,
-            extensionDataProperty, extensionDataField), wildcards);
+        return AttachWildcards(
+            AttachNamespaceDeclarations(
+                AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter, extensionDataProperty, extensionDataField),
+                type, namespaceDeclarationsProperty, namespaceDeclarationsField),
+            wildcards);
     }
 
     private static XmlTypeInfo AttachTypeConverterAndExtensionData(
@@ -535,6 +556,64 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return info;
     }
 
+    private static bool IsNamespaceDeclarationsMember(MemberInfo member) =>
+        member.IsDefined(typeof(XmlNamespaceDeclarationsAttribute), inherit: false) ||
+        member.IsDefined(typeof(System.Xml.Serialization.XmlNamespaceDeclarationsAttribute), inherit: false);
+
+    private static void ValidateNoConflictingNamespaceDeclarationsAttributes(MemberInfo member, Type ownerType)
+    {
+        if (member.IsDefined(typeof(XmlElementAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlAttributeAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlTextAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlRequiredAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlAnyElementAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlAnyAttributeAttribute), inherit: false) ||
+            member.IsDefined(typeof(XmlIgnoreAttribute), inherit: false))
+        {
+            throw new InvalidOperationException($"[XmlNamespaceDeclarations] member '{member.Name}' on '{ownerType}' cannot be combined with other XML mapping attributes.");
+        }
+    }
+
+    private static XmlTypeInfo AttachNamespaceDeclarations(
+        XmlTypeInfo info,
+        Type type,
+        PropertyInfo? nsProperty,
+        FieldInfo? nsField)
+    {
+        if (nsProperty is not null)
+        {
+            Func<object, object?>? nsGet = null;
+            if (nsProperty.GetMethod is { } nsGetMethod)
+            {
+                var getInvoker = MethodInvoker.Create(nsGetMethod);
+                nsGet = o =>
+                {
+                    try { return getInvoker.Invoke(o); }
+                    catch (Exception ex) { throw new TargetInvocationException(ex); }
+                };
+            }
+            Action<object, object?>? nsSet = null;
+            if (nsProperty.SetMethod is { } nsSetMethod)
+            {
+                var setInvoker = MethodInvoker.Create(nsSetMethod);
+                nsSet = (o, v) =>
+                {
+                    try { setInvoker.Invoke(o, v); }
+                    catch (Exception ex) { throw new TargetInvocationException(ex); }
+                };
+            }
+            info = info.WithNamespaceDeclarations(nsProperty.PropertyType, nsGet, nsSet);
+        }
+        else if (nsField is not null)
+        {
+            Func<object, object?> nsGet = nsField.GetValue;
+            Action<object, object?>? nsSet = nsField.IsInitOnly ? null : nsField.SetValue;
+            info = info.WithNamespaceDeclarations(nsField.FieldType, nsGet, nsSet);
+        }
+        return info;
+    }
+
     private static string ResolveImplicitMemberName(MemberInfo member, XmlNamingPolicy? typeNamingPolicy, XmlNamingPolicy? optionsNamingPolicy)
     {
         XmlNamingPolicy? policy = member.GetCustomAttribute<XmlNamingPolicyAttribute>(inherit: false)?.NamingPolicy
@@ -565,14 +644,25 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
 
     [RequiresUnreferencedCode("Inspects non-public properties decorated with XmlIncludeMemberAttribute via reflection.")]
     private static PropertyInfo[] DiscoverProperties(Type type, out PropertyInfo? extensionDataProperty,
-        out List<PropertyInfo>? wildcards)
+        out PropertyInfo? namespaceDeclarationsProperty, out List<PropertyInfo>? wildcards)
     {
         wildcards = null;
         extensionDataProperty = null;
+        namespaceDeclarationsProperty = null;
         PropertyInfo[] rawPublicProps = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
         var publicProps = new List<PropertyInfo>(rawPublicProps.Length);
         foreach (PropertyInfo prop in rawPublicProps)
         {
+            if (IsNamespaceDeclarationsMember(prop))
+            {
+                if (prop.GetIndexParameters().Length != 0)
+                    throw new InvalidOperationException($"[XmlNamespaceDeclarations] property '{prop.Name}' on '{type}' cannot be an indexer.");
+                ValidateNoConflictingNamespaceDeclarationsAttributes(prop, type);
+                if (namespaceDeclarationsProperty is not null)
+                    throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlNamespaceDeclarations] member.");
+                namespaceDeclarationsProperty = prop;
+                continue;
+            }
             if (CollectWildcard(prop, ref wildcards)) continue;
             if (prop.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
             {
@@ -590,9 +680,23 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         for (Type? current = type; current is not null && current != typeof(object); current = current.BaseType)
         {
             foreach (PropertyInfo prop in current.GetProperties(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                if (IsNamespaceDeclarationsMember(prop))
+                    throw new InvalidOperationException($"[XmlNamespaceDeclarations] property '{prop.Name}' on '{type}' must be an instance property.");
                 CollectWildcard(prop, ref wildcards);
+            }
             foreach (PropertyInfo prop in current.GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
+                if (IsNamespaceDeclarationsMember(prop))
+                {
+                    if (prop.GetIndexParameters().Length != 0)
+                        throw new InvalidOperationException($"[XmlNamespaceDeclarations] property '{prop.Name}' on '{type}' cannot be an indexer.");
+                    ValidateNoConflictingNamespaceDeclarationsAttributes(prop, type);
+                    if (namespaceDeclarationsProperty is not null)
+                        throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlNamespaceDeclarations] member.");
+                    namespaceDeclarationsProperty = prop;
+                    continue;
+                }
                 if (CollectWildcard(prop, ref wildcards)) continue;
                 if (prop.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
                 {

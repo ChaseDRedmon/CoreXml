@@ -209,7 +209,10 @@ internal sealed class CollectionShape
     }
 
     internal static bool IsSupportedDictionaryKey(Type keyType) =>
-        keyType == typeof(string) || NumericCompat.IsExtendedNumeric(keyType);
+        keyType == typeof(string) ||
+        keyType == typeof(System.Xml.XmlQualifiedName) ||
+        keyType == typeof(XmlExpandedName) ||
+        NumericCompat.IsExtendedNumeric(keyType);
 
     [RequiresUnreferencedCode("Dictionary enumeration binds generic key and item types.")]
     [RequiresDynamicCode("Dictionary enumeration binds the generic iterator for the key and item types.")]
