@@ -25,12 +25,12 @@ public sealed class SoapAttachmentMiddleware
     {
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Profile);
-        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy);
-        ArgumentNullException.ThrowIfNull(options.ReplayCache);
-        ArgumentNullException.ThrowIfNull(options.TimeProvider);
-        ArgumentNullException.ThrowIfNull(options.Limits);
-        options.Limits.Validate();
+        ArgumentNullException.ThrowIfNull(options.Profile, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.ReplayCache, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Limits, nameof(options));
+        options.Limits.Validate(nameof(options));
         if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.DecryptionKeyResolver is null)
             throw new ArgumentException("DecryptionKeyResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));
         if (options.ClockSkew < TimeSpan.Zero || options.ClockSkew > TimeSpan.FromMinutes(15))
@@ -322,8 +322,7 @@ public sealed class SoapAttachmentMiddleware
     }
 }
 
-/// <summary>ASP.NET Core middleware registration extensions for signed and encrypted SOAP attachments.</summary>
-public static class SoapAttachmentMiddlewareExtensions
+public static partial class SystemTextXmlCoreWcfSecurityExtensions
 {
     /// <summary>
     /// Registers pre-dispatch multipart SOAP 1.2 SwA and MTOM/XOP attachment security validation.

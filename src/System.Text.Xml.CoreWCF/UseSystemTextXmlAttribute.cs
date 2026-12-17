@@ -68,7 +68,7 @@ namespace System.Text.Xml.CoreWCF
         /// operation body and header parts through source-generated contracts and fast paths.
         /// </summary>
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
-        public Type SerializerContextType { get; set; }
+        public Type? SerializerContextType { get; set; }
 
         /// <summary>
         /// When the operation uses DataContract formatting (no <see cref="XmlSerializerFormatAttribute"/>),
@@ -106,7 +106,7 @@ namespace System.Text.Xml.CoreWCF
                     var live = new List<DispatchOperation>();
                     foreach (WeakReference<DispatchOperation> reference in _appliedOperations)
                     {
-                        if (reference.TryGetTarget(out DispatchOperation operation))
+                        if (reference.TryGetTarget(out DispatchOperation? operation))
                         {
                             live.Add(operation);
                         }
@@ -149,33 +149,32 @@ namespace System.Text.Xml.CoreWCF
         /// <summary>
         /// Attaches the <see cref="System.Text.Xml"/> dispatch message formatter to the operation.
         /// </summary>
-        /// <param name="description">The operation description.</param>
-        /// <param name="dispatch">The dispatch operation to configure.</param>
-        [SuppressMessage("Naming", "CA1725:Parameter names should match base declaration", Justification = "Preserve existing public API parameter names.")]
-        public void ApplyDispatchBehavior(OperationDescription description, DispatchOperation dispatch)
+        /// <param name="operationDescription">The operation description.</param>
+        /// <param name="dispatchOperation">The dispatch operation to configure.</param>
+        public void ApplyDispatchBehavior(OperationDescription operationDescription, DispatchOperation dispatchOperation)
         {
-            ArgumentNullException.ThrowIfNull(description);
-            ArgumentNullException.ThrowIfNull(dispatch);
+            ArgumentNullException.ThrowIfNull(operationDescription);
+            ArgumentNullException.ThrowIfNull(dispatchOperation);
 
             // CoreWCF supplies the channel version before binding operation behaviors.
             // An unattached DispatchOperation does not yet have a channel dispatcher.
-            if (Equals(dispatch.Parent.ChannelDispatcher?.MessageVersion, MessageVersion.None))
+            if (Equals(dispatchOperation.Parent.ChannelDispatcher?.MessageVersion, MessageVersion.None))
             {
                 throw new NotSupportedException(
-                    $"'{description.Name}' requires a SOAP envelope. Leave MessageVersion.None endpoints on their binding formatter.");
+                    $"'{operationDescription.Name}' requires a SOAP envelope. Leave MessageVersion.None endpoints on their binding formatter.");
             }
-            ValidateOperation(description);
-            XmlSerializerContext serializerContext = ResolveSerializerContext();
-            var (isRpc, isEncoded, isDataContract) = GetFormat(description);
-            var formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
-            dispatch.Formatter = formatter;
-            dispatch.DeserializeRequest = true;
-            dispatch.SerializeReply = !description.IsOneWay;
+            ValidateOperation(operationDescription);
+            XmlSerializerContext? serializerContext = ResolveSerializerContext();
+            var (isRpc, isEncoded, isDataContract) = GetFormat(operationDescription);
+            var formatter = new StxOperationFormatter(operationDescription, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
+            dispatchOperation.Formatter = formatter;
+            dispatchOperation.DeserializeRequest = true;
+            dispatchOperation.SerializeReply = !operationDescription.IsOneWay;
             if (FormatFaults)
             {
-                dispatch.FaultFormatter = new StxDispatchFaultFormatter(
-                    description,
-                    dispatch.FaultFormatter,
+                dispatchOperation.FaultFormatter = new StxDispatchFaultFormatter(
+                    operationDescription,
+                    dispatchOperation.FaultFormatter,
                     serializerContext,
                     isDataContract,
                     formatter.DataContractOptions);
@@ -185,30 +184,29 @@ namespace System.Text.Xml.CoreWCF
                 // Prune on registration too: with no production reader of the observation
                 // list, repeated channel rebuilds would otherwise grow it without bound.
                 PruneCollectedLocked();
-                _appliedOperations.Add(new WeakReference<DispatchOperation>(dispatch));
+                _appliedOperations.Add(new WeakReference<DispatchOperation>(dispatchOperation));
             }
         }
 
         /// <summary>
         /// Attaches the <see cref="System.Text.Xml"/> client message formatter to the operation.
         /// </summary>
-        /// <param name="description">The operation description.</param>
-        /// <param name="proxy">The client operation to configure.</param>
-        [SuppressMessage("Naming", "CA1725:Parameter names should match base declaration", Justification = "Preserve existing public API parameter names.")]
-        public void ApplyClientBehavior(OperationDescription description, ClientOperation proxy)
+        /// <param name="operationDescription">The operation description.</param>
+        /// <param name="clientOperation">The client operation to configure.</param>
+        public void ApplyClientBehavior(OperationDescription operationDescription, ClientOperation clientOperation)
         {
-            ArgumentNullException.ThrowIfNull(description);
-            ArgumentNullException.ThrowIfNull(proxy);
+            ArgumentNullException.ThrowIfNull(operationDescription);
+            ArgumentNullException.ThrowIfNull(clientOperation);
 
-            ValidateOperation(description);
-            XmlSerializerContext serializerContext = ResolveSerializerContext();
-            var (isRpc, isEncoded, isDataContract) = GetFormat(description);
-            proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
-            proxy.SerializeRequest = true;
-            proxy.DeserializeReply = !description.IsOneWay;
+            ValidateOperation(operationDescription);
+            XmlSerializerContext? serializerContext = ResolveSerializerContext();
+            var (isRpc, isEncoded, isDataContract) = GetFormat(operationDescription);
+            clientOperation.Formatter = new StxOperationFormatter(operationDescription, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
+            clientOperation.SerializeRequest = true;
+            clientOperation.DeserializeReply = !operationDescription.IsOneWay;
         }
 
-        internal XmlSerializerContext ResolveSerializerContext()
+        internal XmlSerializerContext? ResolveSerializerContext()
         {
             if (SerializerContextType is null)
             {
@@ -223,7 +221,7 @@ namespace System.Text.Xml.CoreWCF
                     $"SerializerContextType '{SerializerContextType.FullName}' must be a concrete closed type deriving from '{typeof(XmlSerializerContext).FullName}'.");
             }
 
-            PropertyInfo defaultProperty = SerializerContextType.GetProperty(
+            PropertyInfo? defaultProperty = SerializerContextType.GetProperty(
                 "Default",
                 BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
             if (defaultProperty is not null
@@ -237,7 +235,7 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            ConstructorInfo ctor = SerializerContextType.GetConstructor(Type.EmptyTypes);
+            ConstructorInfo? ctor = SerializerContextType.GetConstructor(Type.EmptyTypes);
             if (ctor is not null)
             {
                 return (XmlSerializerContext)ctor.Invoke(null);
@@ -252,7 +250,7 @@ namespace System.Text.Xml.CoreWCF
         // the adapter never silently drops or mis-serializes them.
         private static void ValidateOperation(OperationDescription description)
         {
-            XmlSerializerFormatAttribute xmlFormat = FindSerializerFormat(description);
+            XmlSerializerFormatAttribute? xmlFormat = FindSerializerFormat(description);
             ValidateFormat(xmlFormat, description.Name);
             if (xmlFormat == null)
             {
@@ -273,14 +271,14 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        private static void ValidateDataContractFormat(DataContractFormatAttribute format, string name)
+        private static void ValidateDataContractFormat(DataContractFormatAttribute? format, string name)
         {
             if (format?.Style == OperationFormatStyle.Rpc)
                 throw new NotSupportedException(
                     $"The STX CoreWCF adapter requires document/literal on '{name}'. Use the stock formatter for RPC.");
         }
 
-        private static void ValidateFormat(XmlSerializerFormatAttribute format, string name)
+        private static void ValidateFormat(XmlSerializerFormatAttribute? format, string name)
         {
             if (format?.Use == OperationFormatUse.Encoded)
                 throw new NotSupportedException($"The STX CoreWCF adapter does not support encoded use on '{name}'.");
@@ -291,13 +289,13 @@ namespace System.Text.Xml.CoreWCF
 
         private static void ValidateBody(MessageDescription message)
         {
-            MessagePartDescription result = message.Body.ReturnValue;
+            MessagePartDescription? result = message.Body.ReturnValue;
             // A typed message's void return descriptor represents its container.
             bool hasResult = result != null && result.Type != typeof(void);
             int count = message.Body.Parts.Count + (hasResult ? 1 : 0);
 
             if (hasResult)
-                ValidatePart("return value", result, count);
+                ValidatePart("return value", result!, count);
             foreach (MessagePartDescription part in message.Body.Parts)
                 ValidatePart(part.Name, part, count);
 
@@ -357,13 +355,13 @@ namespace System.Text.Xml.CoreWCF
         // contract or on any of the operation's method shapes: a Task-returning operation
         // has no SyncMethod, and an APM operation carries Begin/End methods, so every
         // method handle is inspected before falling back to the contract type.
-        private static XmlSerializerFormatAttribute FindSerializerFormat(OperationDescription description)
+        private static XmlSerializerFormatAttribute? FindSerializerFormat(OperationDescription description)
         {
-            foreach (MethodInfo method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
+            foreach (MethodInfo? method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
             {
                 if (method != null)
                 {
-                    XmlSerializerFormatAttribute attr = method.GetCustomAttribute<XmlSerializerFormatAttribute>();
+                    XmlSerializerFormatAttribute? attr = method.GetCustomAttribute<XmlSerializerFormatAttribute>();
                     if (attr != null)
                     {
                         return attr;
@@ -373,13 +371,13 @@ namespace System.Text.Xml.CoreWCF
             return description.DeclaringContract?.ContractType?.GetCustomAttribute<XmlSerializerFormatAttribute>();
         }
 
-        private static DataContractFormatAttribute FindDataContractFormat(OperationDescription description)
+        private static DataContractFormatAttribute? FindDataContractFormat(OperationDescription description)
         {
-            foreach (MethodInfo method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
+            foreach (MethodInfo? method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
             {
                 if (method != null)
                 {
-                    DataContractFormatAttribute attr = method.GetCustomAttribute<DataContractFormatAttribute>();
+                    DataContractFormatAttribute? attr = method.GetCustomAttribute<DataContractFormatAttribute>();
                     if (attr != null)
                     {
                         return attr;
@@ -391,7 +389,7 @@ namespace System.Text.Xml.CoreWCF
 
         private static (bool IsRpc, bool IsEncoded, bool IsDataContract) GetFormat(OperationDescription description)
         {
-            XmlSerializerFormatAttribute attr = FindSerializerFormat(description);
+            XmlSerializerFormatAttribute? attr = FindSerializerFormat(description);
             if (attr == null)
             {
                 foreach (IOperationBehavior behavior in description.OperationBehaviors)
@@ -410,7 +408,7 @@ namespace System.Text.Xml.CoreWCF
                 return (isRpc, isEncoded, false);
             }
 
-            DataContractFormatAttribute dcAttr = FindDataContractFormat(description);
+            DataContractFormatAttribute? dcAttr = FindDataContractFormat(description);
             if (dcAttr == null)
             {
                 foreach (IOperationBehavior behavior in description.OperationBehaviors)

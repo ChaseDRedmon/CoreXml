@@ -721,6 +721,7 @@ public static partial class SoapAttachmentProcessor
     private sealed class PrefixedReadStream(byte[] prefix, Stream inner) : Stream
     {
         private int _prefixPos;
+        private bool _disposed;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -761,15 +762,29 @@ public static partial class SoapAttachmentProcessor
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) inner.Dispose();
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                inner.Dispose();
+            }
             base.Dispose(disposing);
         }
 
-        public override ValueTask DisposeAsync() => inner.DisposeAsync();
+        public override async ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                await inner.DisposeAsync().ConfigureAwait(false);
+            }
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private sealed class HashingReadStream(Stream inner, IncrementalHash hasher) : Stream
     {
+        private bool _disposed;
+
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
@@ -797,10 +812,22 @@ public static partial class SoapAttachmentProcessor
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) inner.Dispose();
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                inner.Dispose();
+            }
             base.Dispose(disposing);
         }
 
-        public override ValueTask DisposeAsync() => inner.DisposeAsync();
+        public override async ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                await inner.DisposeAsync().ConfigureAwait(false);
+            }
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
     }
 }

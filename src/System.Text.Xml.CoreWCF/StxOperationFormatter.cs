@@ -19,14 +19,14 @@ namespace System.Text.Xml.CoreWCF
     // The binding owns addressing, SOAP processing attributes and protocol faults.
     internal sealed class StxOperationFormatter : OperationFormatter
     {
-        private readonly XmlSerializerContext _serializerContext;
+        private readonly XmlSerializerContext? _serializerContext;
         private readonly bool _isDataContract;
-        private readonly XmlSerializerOptions _dataContractOptions;
-        internal XmlSerializerOptions DataContractOptions => _dataContractOptions;
+        private readonly XmlSerializerOptions? _dataContractOptions;
+        internal XmlSerializerOptions? DataContractOptions => _dataContractOptions;
         private readonly StxXmlSerializer _requestBodySerializer;
-        private readonly StxXmlSerializer _replyBodySerializer;
+        private readonly StxXmlSerializer? _replyBodySerializer;
         private readonly StxXmlSerializer _requestHeaderSerializer;
-        private readonly StxXmlSerializer _replyHeaderSerializer;
+        private readonly StxXmlSerializer? _replyHeaderSerializer;
 
         [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
@@ -34,7 +34,7 @@ namespace System.Text.Xml.CoreWCF
             OperationDescription description,
             bool isRpc,
             bool isEncoded,
-            XmlSerializerContext serializerContext = null,
+            XmlSerializerContext? serializerContext = null,
             bool isDataContract = false,
             bool preserveObjectReferences = false)
             : base(description, isRpc, isEncoded)
@@ -75,13 +75,13 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        protected override void SerializeBody(XmlDictionaryWriter writer, MessageVersion version, string action, MessageDescription messageDescription, object returnValue, object[] parameters, bool isRequest)
+        protected override void SerializeBody(XmlDictionaryWriter writer, MessageVersion version, string action, MessageDescription messageDescription, object? returnValue, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
             serializer!.SerializeBody(writer, returnValue, parameters);
         }
 
-        protected override object DeserializeBody(XmlDictionaryReader reader, MessageVersion version, string action, MessageDescription messageDescription, object[] parameters, bool isRequest)
+        protected override object? DeserializeBody(XmlDictionaryReader reader, MessageVersion version, string action, MessageDescription messageDescription, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
             try
@@ -109,13 +109,13 @@ namespace System.Text.Xml.CoreWCF
                 or InvalidOperationException { InnerException: XmlProcessingException }
                 or (ArgumentException and not ArgumentNullException);
 
-        protected override void AddHeadersToMessage(Message message, MessageDescription messageDescription, object[] parameters, bool isRequest)
+        protected override void AddHeadersToMessage(Message message, MessageDescription messageDescription, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestHeaderSerializer : _replyHeaderSerializer;
             serializer?.AddMessageHeaders(message.Headers, parameters);
         }
 
-        protected override void GetHeadersFromMessage(Message message, MessageDescription messageDescription, object[] parameters, bool isRequest)
+        protected override void GetHeadersFromMessage(Message message, MessageDescription messageDescription, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestHeaderSerializer : _replyHeaderSerializer;
             if (serializer is null || serializer.HeaderParts.IsEmpty) return;
@@ -159,10 +159,10 @@ namespace System.Text.Xml.CoreWCF
             return header.Multiple && header.Type == typeof(XmlElement);
         }
 
-        private static StxXmlSerializer CreateBodySerializer(MessageDescription message, XmlSerializerContext serializerContext, bool isDataContract, XmlSerializerOptions dataContractOptions)
+        private static StxXmlSerializer CreateBodySerializer(MessageDescription message, XmlSerializerContext? serializerContext, bool isDataContract, XmlSerializerOptions? dataContractOptions)
         {
             MessagePartDescriptionCollection bodyParts = message.Body.Parts;
-            MessagePartDescription returnValue = message.Body.ReturnValue;
+            MessagePartDescription? returnValue = message.Body.ReturnValue;
             bool hasReturnValue = returnValue != null;
             // A typed message (message contract) has a void return value; the return value
             // is the container and the body parts are its members, so it is not a part itself.
@@ -181,12 +181,12 @@ namespace System.Text.Xml.CoreWCF
                 bodyPartInfos.Add(new StxXmlSerializer.PartInfo(part.Name, part.Type, part.Index, part.Namespace, part.Namespace));
             }
 
-            string rootName = message.Body.WrapperName;
-            string rootNamespace = message.Body.WrapperNamespace;
+            string? rootName = message.Body.WrapperName;
+            string? rootNamespace = message.Body.WrapperNamespace;
             return new StxXmlSerializer(rootName, rootNamespace, hasReturnValue, bodyPartInfos.ToArray(), Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage, serializerContext, isDataContract, dataContractOptions);
         }
 
-        private static StxXmlSerializer CreateHeaderSerializer(MessageDescription message, string operationName, XmlSerializerContext serializerContext, bool isDataContract, XmlSerializerOptions dataContractOptions)
+        private static StxXmlSerializer CreateHeaderSerializer(MessageDescription message, string operationName, XmlSerializerContext? serializerContext, bool isDataContract, XmlSerializerOptions? dataContractOptions)
         {
             var headerPartInfos = new List<StxXmlSerializer.PartInfo>();
             foreach (MessageHeaderDescription header in message.Headers)

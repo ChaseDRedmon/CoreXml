@@ -781,7 +781,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
     private sealed class AlwaysAcceptReplayCache : IXmlReplayCache
     {
-        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) =>
+        public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) =>
             XmlReplayCheckResult.Accepted;
     }
 }

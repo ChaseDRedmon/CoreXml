@@ -474,6 +474,71 @@ public sealed class XmlContentAndExtensionsTests
     }
 
     [Fact]
+    public async Task Context_overloads_support_synchronous_non_utf8_XmlContent_and_AsyncEnumerable_reads()
+    {
+        HttpOrderDto sample1 = CreateSample(1);
+        HttpOrderDto sample2 = new() { Id = "ORD-2", Customer = "Clinic Two", Total = 99.5m };
+
+        // 1. Synchronous XmlContent.SerializeToStream with context + non-UTF-8 charset (UTF-16)
+        var utf16MediaType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-16" };
+        using XmlContent utf16Content = XmlContent.Create(sample1, HttpXmlTestContext.Default, utf16MediaType);
+        using var syncSink = new MemoryStream();
+        utf16Content.CopyTo(syncSink, context: null, CancellationToken.None);
+        syncSink.Position = 0;
+        using var decodedContent = new StreamContent(syncSink);
+        decodedContent.Headers.ContentType = utf16MediaType;
+        HttpOrderDto? decoded = await decodedContent.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
+        AssertOrderEqual(sample1, decoded);
+
+        // 2. Context-backed ReadFromXmlAsAsyncEnumerable and GetFromXmlAsAsyncEnumerable (string & Uri)
+        string xmlList = "<List>"
+            + Serializer.Serialize(sample1, new XmlRootOverride("Item", string.Empty), HttpXmlTestContext.Default.Options)
+            + Serializer.Serialize(sample2, new XmlRootOverride("Item", string.Empty), HttpXmlTestContext.Default.Options)
+            + "</List>";
+        byte[] xmlBytes = Encoding.UTF8.GetBytes(xmlList);
+
+        using var listContent = new ByteArrayContent(xmlBytes);
+        listContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        var fromContent = new List<HttpOrderDto?>();
+        await foreach (HttpOrderDto? item in listContent.ReadFromXmlAsAsyncEnumerable<HttpOrderDto>(HttpXmlTestContext.Default))
+        {
+            fromContent.Add(item);
+        }
+        Assert.Equal(2, fromContent.Count);
+        AssertOrderEqual(sample1, fromContent[0]);
+        AssertOrderEqual(sample2, fromContent[1]);
+
+        using var handler = new DelegateHandler((_, _) =>
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(xmlBytes) };
+            resp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return Task.FromResult(resp);
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+
+        var fromStringUri = new List<HttpOrderDto?>();
+        await foreach (HttpOrderDto? item in client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>("/orders", HttpXmlTestContext.Default))
+        {
+            fromStringUri.Add(item);
+        }
+        Assert.Equal(2, fromStringUri.Count);
+        AssertOrderEqual(sample2, fromStringUri[1]);
+
+        var fromUri = new List<HttpOrderDto?>();
+        await foreach (HttpOrderDto? item in client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>(new Uri("/orders", UriKind.Relative), HttpXmlTestContext.Default))
+        {
+            fromUri.Add(item);
+        }
+        Assert.Equal(2, fromUri.Count);
+        AssertOrderEqual(sample1, fromUri[0]);
+
+        Assert.Throws<ArgumentNullException>(() => ((HttpContent)null!).ReadFromXmlAsAsyncEnumerable<HttpOrderDto>(HttpXmlTestContext.Default));
+        Assert.Throws<ArgumentNullException>(() => listContent.ReadFromXmlAsAsyncEnumerable<HttpOrderDto>((XmlSerializerContext)null!));
+        Assert.Throws<ArgumentNullException>(() => client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>("/orders", (XmlSerializerContext)null!));
+        Assert.Throws<ArgumentNullException>(() => client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>(new Uri("/orders", UriKind.Relative), (XmlSerializerContext)null!));
+    }
+
+    [Fact]
     public async Task HttpClient_extensions_honor_cancellation_before_sending()
     {
         using var cts = new CancellationTokenSource();

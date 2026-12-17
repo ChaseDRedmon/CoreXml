@@ -27,7 +27,7 @@ public static class WsTrustSerializer
     public static byte[] SerializeRst(WsTrustRequestSecurityToken request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.RequestType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.RequestType, nameof(request));
         if (!Enum.IsDefined(request.Version))
             throw new ArgumentOutOfRangeException(nameof(request), "Invalid WsTrustVersion.");
 
@@ -699,7 +699,7 @@ public static class WsTrustSerializer
                         if (elem.LocalNameEquals("Reference"u8))
                         {
                             string uri = elem.GetAttribute("URI") ?? string.Empty;
-                            return uri.StartsWith('#') ? uri[1..] : uri;
+                            return uri.Length > 0 && uri[0] == '#' ? uri[1..] : uri;
                         }
                     }
                 }

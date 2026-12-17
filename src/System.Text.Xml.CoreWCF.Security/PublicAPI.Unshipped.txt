@@ -12,9 +12,9 @@ System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache
 System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.BoundedMemoryReplayCache(int maxEntries = 65536) -> void
 System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.Count.get -> int
 System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.MaxEntries.get -> int
-System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.TryAdd(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.BoundedMemoryReplayCache.CheckAndRecord(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
 System.Text.Xml.CoreWCF.Security.IXmlReplayCache
-System.Text.Xml.CoreWCF.Security.IXmlReplayCache.TryAdd(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
+System.Text.Xml.CoreWCF.Security.IXmlReplayCache.CheckAndRecord(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> System.Text.Xml.CoreWCF.Security.XmlReplayCheckResult
 System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent
 System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.ElapsedMicroseconds.get -> double
 System.Text.Xml.CoreWCF.Security.SoapSecurityAuditEvent.EndpointPath.get -> string!
@@ -102,8 +102,7 @@ System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode.SignThenEncrypt = 1 ->
 System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddleware
 System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
 System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddleware.WsSecuritySoapMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next, System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions! options) -> void
-System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddlewareExtensions
-static System.Text.Xml.CoreWCF.Security.WsSecuritySoapMiddlewareExtensions.UseSystemTextXmlWsSecurity(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions! options) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+static System.Text.Xml.CoreWCF.Security.SystemTextXmlCoreWcfSecurityExtensions.UseSystemTextXmlWsSecurity(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions! options) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
 System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile
 System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.EncryptionProfile.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
 System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.ExpectedSecurityHeaderRole.get -> string?
@@ -228,8 +227,7 @@ static System.Text.Xml.CoreWCF.Security.SoapAttachmentLimits.Default.get -> Syst
 System.Text.Xml.CoreWCF.Security.SoapAttachmentMiddleware
 System.Text.Xml.CoreWCF.Security.SoapAttachmentMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
 System.Text.Xml.CoreWCF.Security.SoapAttachmentMiddleware.SoapAttachmentMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next, System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions! options) -> void
-System.Text.Xml.CoreWCF.Security.SoapAttachmentMiddlewareExtensions
-static System.Text.Xml.CoreWCF.Security.SoapAttachmentMiddlewareExtensions.UseSystemTextXmlSoapAttachments(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions! options) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+static System.Text.Xml.CoreWCF.Security.SystemTextXmlCoreWcfSecurityExtensions.UseSystemTextXmlSoapAttachments(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app, System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions! options) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProcessor
 static System.Text.Xml.CoreWCF.Security.SoapAttachmentProcessor.ValidateMultipartAsync(System.IO.Stream! multipartStream, string! contentTypeHeader, System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage!>
 static System.Text.Xml.CoreWCF.Security.SoapAttachmentProcessor.WriteProtectedMultipartAsync(System.ReadOnlyMemory<byte> soap12EnvelopeUtf8, System.Collections.Generic.IReadOnlyList<System.Text.Xml.CoreWCF.Security.SoapAttachmentInput!>! attachments, System.IO.Stream! destination, System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
@@ -240,12 +238,8 @@ System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.EncryptionRecip
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.EncryptionRecipient.init -> void
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.Limits.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentLimits!
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.Limits.init -> void
-System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.PlaceAttachmentsBeforeRoot.get -> bool
-System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.PlaceAttachmentsBeforeRoot.init -> void
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.Profile.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.Profile.init -> void
-System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.ReverseAttachmentOrder.get -> bool
-System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.ReverseAttachmentOrder.init -> void
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.RootContentId.get -> string!
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.RootContentId.init -> void
 System.Text.Xml.CoreWCF.Security.SoapAttachmentProtectionOptions.SigningCredentials.get -> System.Text.Xml.Cryptography.XmlSigningCredentials!

@@ -4,6 +4,7 @@
     <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Optional bounded XML cryptography profiles, trust policy, resource limits, and verified-content contracts for System.Text.Xml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;cryptography;xmldsig;xmlenc;c14n;exc-c14n;aes-gcm;aot;performance</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

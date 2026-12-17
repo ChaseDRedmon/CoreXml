@@ -41,15 +41,15 @@ namespace System.Text.Xml.CoreWCF
 
         internal static XmlSerializerOptions DefaultPartOptions => s_partOptions;
 
-        private readonly string _rootName;
-        private readonly string _rootNamespace;
+        private readonly string? _rootName;
+        private readonly string? _rootNamespace;
         private readonly bool _hasReturnValue;
         private readonly PartInfo[] _bodyParts;
         private readonly PartInfo[] _headerParts;
         private readonly bool _isTypedMessage;
-        private readonly XmlSerializerContext _serializerContext;
+        private readonly XmlSerializerContext? _serializerContext;
         private readonly bool _isDataContract;
-        private readonly XmlSerializerOptions _dataContractOptions;
+        private readonly XmlSerializerOptions? _dataContractOptions;
 
         internal sealed class PartInfo
         {
@@ -64,14 +64,14 @@ namespace System.Text.Xml.CoreWCF
             private static readonly string[] s_ultimate = [string.Empty, UltimateReceiver];
             private static readonly string[] s_soap11Next = [EnvelopeVersion.Soap11.NextDestinationActorValue];
             private static readonly string[] s_soap12Next = [EnvelopeVersion.Soap12.NextDestinationActorValue];
-            private readonly string[] _explicitActor;
+            private readonly string[]? _explicitActor;
 
             public string Actor => _explicitActor?[0] ?? string.Empty;
             public bool MustUnderstand { get; }
             public bool Relay { get; }
 
             public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace,
-                string actor = null, bool mustUnderstand = false, bool relay = false)
+                string? actor = null, bool mustUnderstand = false, bool relay = false)
             {
                 Name = name;
                 Type = type;
@@ -102,15 +102,15 @@ namespace System.Text.Xml.CoreWCF
         }
 
         public StxXmlSerializer(
-            string rootName,
-            string rootNamespace,
+            string? rootName,
+            string? rootNamespace,
             bool hasReturnValue,
-            PartInfo[] bodyParts,
-            PartInfo[] headerParts,
+            PartInfo[]? bodyParts,
+            PartInfo[]? headerParts,
             bool isTypedMessage,
-            XmlSerializerContext serializerContext = null,
+            XmlSerializerContext? serializerContext = null,
             bool isDataContract = false,
-            XmlSerializerOptions dataContractOptions = null)
+            XmlSerializerOptions? dataContractOptions = null)
         {
             _rootName = rootName;
             _rootNamespace = rootNamespace;
@@ -123,7 +123,7 @@ namespace System.Text.Xml.CoreWCF
             _dataContractOptions = dataContractOptions;
         }
 
-        public void SerializeBody(XmlDictionaryWriter writer, object returnValue, object[] parameters)
+        public void SerializeBody(XmlDictionaryWriter writer, object? returnValue, object?[] parameters)
         {
             ArgumentNullException.ThrowIfNull(writer);
             ArgumentNullException.ThrowIfNull(parameters);
@@ -152,7 +152,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        public object DeserializeBody(XmlDictionaryReader reader, object[] parameters, bool isRequest = false)
+        public object? DeserializeBody(XmlDictionaryReader reader, object?[] parameters, bool isRequest = false)
         {
             ArgumentNullException.ThrowIfNull(reader);
             ArgumentNullException.ThrowIfNull(parameters);
@@ -161,7 +161,7 @@ namespace System.Text.Xml.CoreWCF
             // message declares one. Verify the wrapper and advance into it.
             if (_rootName != null)
             {
-                if (!reader.IsStartElement(_rootName, _rootNamespace))
+                if (!reader.IsStartElement(_rootName, _rootNamespace ?? string.Empty))
                 {
                     CoreWcfThrowHelper.ThrowXmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
                 }
@@ -175,7 +175,7 @@ namespace System.Text.Xml.CoreWCF
                 reader.Read();
             }
 
-            object[] results = new object[_bodyParts.Length];
+            object?[] results = new object?[_bodyParts.Length];
             for (int i = 0; i < _bodyParts.Length; i++)
             {
                 PartInfo part = _bodyParts[i];
@@ -202,7 +202,7 @@ namespace System.Text.Xml.CoreWCF
                 CoreWcfThrowHelper.ThrowXmlException($"Unexpected body element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
             }
 
-            object returnValue = null;
+            object? returnValue = null;
             bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
             int index = hasReturnValue ? 1 : 0;
             if (hasReturnValue)
@@ -216,7 +216,7 @@ namespace System.Text.Xml.CoreWCF
             return returnValue;
         }
 
-        private object InitializeOmittedBodyResults(object[] parameters)
+        private object? InitializeOmittedBodyResults(object?[] parameters)
         {
             bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
             int index = hasReturnValue ? 1 : 0;
@@ -227,7 +227,7 @@ namespace System.Text.Xml.CoreWCF
             return hasReturnValue ? DefaultValue(_bodyParts[0].Type) : null;
         }
 
-        public void SerializeHeaders(XmlDictionaryWriter writer, object[] headerValues)
+        public void SerializeHeaders(XmlDictionaryWriter writer, object?[] headerValues)
         {
             ArgumentNullException.ThrowIfNull(writer);
             ArgumentNullException.ThrowIfNull(headerValues);
@@ -240,7 +240,7 @@ namespace System.Text.Xml.CoreWCF
 
         internal ReadOnlySpan<PartInfo> HeaderParts => _headerParts;
 
-        internal void AddMessageHeaders(MessageHeaders destination, object[] parameters)
+        internal void AddMessageHeaders(MessageHeaders destination, object?[] parameters)
         {
             foreach (PartInfo part in _headerParts)
             {
@@ -248,7 +248,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        internal MessageHeader[] CreateMessageHeaders(object[] headerValues)
+        internal MessageHeader[] CreateMessageHeaders(object?[] headerValues)
         {
             ArgumentNullException.ThrowIfNull(headerValues);
 
@@ -260,11 +260,11 @@ namespace System.Text.Xml.CoreWCF
             return headers;
         }
 
-        public object[] DeserializeHeaders(XmlDictionaryReader reader)
+        public object?[] DeserializeHeaders(XmlDictionaryReader reader)
         {
             ArgumentNullException.ThrowIfNull(reader);
 
-            object[] results = new object[_headerParts.Length];
+            object?[] results = new object?[_headerParts.Length];
             if (reader.IsEmptyElement)
             {
                 for (int i = 0; i < _headerParts.Length; i++)
@@ -294,7 +294,7 @@ namespace System.Text.Xml.CoreWCF
         }
 
         [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Value types always have an implicit default value; CoreWCF operations are reflection-based.")]
-        internal static object DefaultValue(Type type)
+        internal static object? DefaultValue(Type type)
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             {
@@ -305,7 +305,7 @@ namespace System.Text.Xml.CoreWCF
 
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
-        internal static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
+        internal static void WritePart(XmlDictionaryWriter writer, object? value, PartInfo part, XmlSerializerContext? serializerContext, bool contentsOnly, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
         {
             if (value == null)
             {
@@ -347,8 +347,7 @@ namespace System.Text.Xml.CoreWCF
 
         private static XmlDictionaryCoreXmlWriter RentCoreWriter(XmlDictionaryWriter inner)
         {
-            XmlDictionaryCoreXmlWriter coreWriter;
-            if (s_coreWriterPool.TryDequeue(out coreWriter))
+            if (s_coreWriterPool.TryDequeue(out XmlDictionaryCoreXmlWriter? coreWriter))
             {
                 Interlocked.Decrement(ref s_coreWriterPoolCount);
             }
@@ -373,10 +372,9 @@ namespace System.Text.Xml.CoreWCF
 
         private static XmlDictionaryCoreXmlReader RentCoreReader(
             XmlDictionaryReader inner,
-            XmlSerializerOptions options)
+            XmlSerializerOptions? options)
         {
-            XmlDictionaryCoreXmlReader coreReader;
-            if (s_coreReaderPool.TryDequeue(out coreReader))
+            if (s_coreReaderPool.TryDequeue(out XmlDictionaryCoreXmlReader? coreReader))
             {
                 Interlocked.Decrement(ref s_coreReaderPoolCount);
             }
@@ -459,12 +457,12 @@ namespace System.Text.Xml.CoreWCF
         private sealed class StxPartMessageHeader : MessageHeader
         {
             private readonly PartInfo _part;
-            private readonly object _value;
-            private readonly XmlSerializerContext _serializerContext;
+            private readonly object? _value;
+            private readonly XmlSerializerContext? _serializerContext;
             private readonly bool _isDataContract;
-            private readonly XmlSerializerOptions _dataContractOptions;
+            private readonly XmlSerializerOptions? _dataContractOptions;
 
-            public StxPartMessageHeader(PartInfo part, object value, XmlSerializerContext serializerContext, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
+            public StxPartMessageHeader(PartInfo part, object? value, XmlSerializerContext? serializerContext, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
             {
                 _part = part;
                 _value = value;

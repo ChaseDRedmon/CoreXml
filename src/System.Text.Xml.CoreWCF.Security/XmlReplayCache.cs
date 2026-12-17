@@ -25,7 +25,7 @@ public interface IXmlReplayCache
     /// <summary>
     /// Atomically checks whether <paramref name="replayKey"/> has already been observed and records it until <paramref name="expiresAtUtc"/> if unseen.
     /// </summary>
-    XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc);
+    XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc);
 }
 
 /// <summary>
@@ -61,7 +61,7 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
     }
 
     /// <inheritdoc />
-    public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc)
+    public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(replayKey);
 

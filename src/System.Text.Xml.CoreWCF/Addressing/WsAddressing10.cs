@@ -105,8 +105,8 @@ namespace System.Text.Xml.CoreWCF
         /// <summary>Initializes a new <see cref="WsAddressingEndpointReference"/>.</summary>
         public WsAddressingEndpointReference(
             string address,
-            IEnumerable<XmlElement> referenceParameters = null,
-            IEnumerable<XmlElement> metadata = null)
+            IEnumerable<XmlElement>? referenceParameters = null,
+            IEnumerable<XmlElement>? metadata = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(address);
             Address = address.Trim();
@@ -115,7 +115,7 @@ namespace System.Text.Xml.CoreWCF
         }
 
         /// <summary>Creates a standalone <see cref="XmlElement"/> suitable for <see cref="ReferenceParameters"/>.</summary>
-        public static XmlElement CreateReferenceParameter(string localName, string namespaceUri, string innerText)
+        public static XmlElement CreateReferenceParameter(string localName, string? namespaceUri, string? innerText)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(localName);
             var doc = new XmlDocument { XmlResolver = null };
@@ -128,7 +128,7 @@ namespace System.Text.Xml.CoreWCF
         }
 
         /// <summary>Writes this endpoint reference element (including <c>Address</c>, <c>ReferenceParameters</c>, and <c>Metadata</c>) to <paramref name="writer"/>.</summary>
-        public void WriteTo(XmlDictionaryWriter writer, string localName = WsAddressing10.EndpointReferenceElementName, string namespaceUri = WsAddressing10.Namespace)
+        public void WriteTo(XmlDictionaryWriter writer, string localName = WsAddressing10.EndpointReferenceElementName, string? namespaceUri = WsAddressing10.Namespace)
         {
             ArgumentNullException.ThrowIfNull(writer);
             ArgumentException.ThrowIfNullOrWhiteSpace(localName);
@@ -138,7 +138,7 @@ namespace System.Text.Xml.CoreWCF
         }
 
         /// <summary>Writes this endpoint reference element (including <c>Address</c>, <c>ReferenceParameters</c>, and <c>Metadata</c>) directly to <paramref name="writer"/> without intermediate buffering.</summary>
-        public void WriteTo(Utf8XmlWriter writer, string localName = WsAddressing10.EndpointReferenceElementName, string namespaceUri = WsAddressing10.Namespace)
+        public void WriteTo(Utf8XmlWriter writer, string localName = WsAddressing10.EndpointReferenceElementName, string? namespaceUri = WsAddressing10.Namespace)
         {
             ArgumentNullException.ThrowIfNull(writer);
             ArgumentException.ThrowIfNullOrWhiteSpace(localName);
@@ -244,9 +244,9 @@ namespace System.Text.Xml.CoreWCF
         {
             writer.StartElement(element.Name);
 
-            HashSet<string> emittedDecls = null;
-            HashSet<string> usedPrefixes = null;
-            Dictionary<string, string> uriToPrefix = null;
+            HashSet<string>? emittedDecls = null;
+            HashSet<string>? usedPrefixes = null;
+            Dictionary<string, string>? uriToPrefix = null;
             bool childHasDefaultNamespace = parentHasDefaultNamespace;
 
             if (!string.IsNullOrEmpty(element.Prefix))
@@ -324,7 +324,7 @@ namespace System.Text.Xml.CoreWCF
                     {
                         if (!string.IsNullOrEmpty(attr.NamespaceURI))
                         {
-                            string prefix;
+                            string? prefix;
                             if (uriToPrefix == null || !uriToPrefix.TryGetValue(attr.NamespaceURI, out prefix))
                             {
                                 usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal);
@@ -367,7 +367,7 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            for (XmlNode child = element.FirstChild; child != null; child = child.NextSibling)
+            for (XmlNode? child = element.FirstChild; child != null; child = child.NextSibling)
             {
                 switch (child.NodeType)
                 {
@@ -411,9 +411,9 @@ namespace System.Text.Xml.CoreWCF
                 throw new FormatException("WS-Addressing 1.0 endpoint reference is missing required wsa:Address.");
             }
 
-            string address = null;
-            List<XmlElement> refParams = null;
-            List<XmlElement> metadata = null;
+            string? address = null;
+            List<XmlElement>? refParams = null;
+            List<XmlElement>? metadata = null;
             var ownerDoc = new XmlDocument { XmlResolver = null };
 
             while (reader.NodeType != XmlNodeType.EndElement && !reader.EOF)
@@ -474,7 +474,7 @@ namespace System.Text.Xml.CoreWCF
             {
                 if (reader.NodeType == XmlNodeType.Element)
                 {
-                    XmlNode node = ownerDoc.ReadNode(reader);
+                    XmlNode? node = ownerDoc.ReadNode(reader);
                     if (node is XmlElement elem)
                     {
                         target.Add(elem);
@@ -492,7 +492,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        private static IReadOnlyList<XmlElement> CloneElements(IEnumerable<XmlElement> elements)
+        private static IReadOnlyList<XmlElement> CloneElements(IEnumerable<XmlElement>? elements)
         {
             if (elements == null)
             {
@@ -525,7 +525,7 @@ namespace System.Text.Xml.CoreWCF
         public string RelationshipType { get; }
 
         /// <summary>Initializes a new <see cref="WsAddressingRelatesTo"/> value.</summary>
-        public WsAddressingRelatesTo(string uri, string relationshipType = WsAddressing10.ReplyRelationshipUri)
+        public WsAddressingRelatesTo(string uri, string? relationshipType = WsAddressing10.ReplyRelationshipUri)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(uri);
             Uri = uri.Trim();
@@ -542,25 +542,25 @@ namespace System.Text.Xml.CoreWCF
     public sealed class WsAddressingHeaders
     {
         /// <summary>Gets or sets the <c>wsa:Action</c> URI.</summary>
-        public string Action { get; set; }
+        public string? Action { get; set; }
 
         /// <summary>Gets or sets the <c>wsa:To</c> URI.</summary>
-        public string To { get; set; }
+        public string? To { get; set; }
 
         /// <summary>Gets or sets the <c>wsa:MessageID</c> URI.</summary>
-        public string MessageId { get; set; }
+        public string? MessageId { get; set; }
 
         /// <summary>Gets the list of <c>wsa:RelatesTo</c> correlation headers.</summary>
         public IList<WsAddressingRelatesTo> RelatesTo { get; } = new List<WsAddressingRelatesTo>();
 
         /// <summary>Gets or sets the <c>wsa:ReplyTo</c> endpoint reference.</summary>
-        public WsAddressingEndpointReference ReplyTo { get; set; }
+        public WsAddressingEndpointReference? ReplyTo { get; set; }
 
         /// <summary>Gets or sets the <c>wsa:FaultTo</c> endpoint reference.</summary>
-        public WsAddressingEndpointReference FaultTo { get; set; }
+        public WsAddressingEndpointReference? FaultTo { get; set; }
 
         /// <summary>Gets or sets the <c>wsa:From</c> endpoint reference.</summary>
-        public WsAddressingEndpointReference From { get; set; }
+        public WsAddressingEndpointReference? From { get; set; }
 
         /// <summary>
         /// Gets the SOAP reference parameter headers carrying <c>wsa:IsReferenceParameter="true"</c>
@@ -601,7 +601,7 @@ namespace System.Text.Xml.CoreWCF
         /// Creates WS-Addressing 1.0 reply headers from this inbound request according to W3C WS-Addressing 1.0 Core §3.4,
         /// propagating <c>MessageID</c> into <c>RelatesTo</c> and <c>ReplyTo/ReferenceParameters</c> into reference parameter headers.
         /// </summary>
-        public WsAddressingHeaders CreateReplyHeaders(string replyAction, string replyMessageId = null)
+        public WsAddressingHeaders CreateReplyHeaders(string replyAction, string? replyMessageId = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(replyAction);
             WsAddressingEndpointReference target = ReplyTo ?? WsAddressingEndpointReference.Anonymous;
@@ -612,7 +612,7 @@ namespace System.Text.Xml.CoreWCF
         /// Creates WS-Addressing 1.0 fault headers from this inbound request, routing to <c>FaultTo</c> when present,
         /// otherwise <c>ReplyTo</c>, otherwise <see cref="WsAddressingEndpointReference.Anonymous"/>.
         /// </summary>
-        public WsAddressingHeaders CreateFaultHeaders(string faultAction = null, string faultMessageId = null)
+        public WsAddressingHeaders CreateFaultHeaders(string? faultAction = null, string? faultMessageId = null)
         {
             string effectiveAction = string.IsNullOrWhiteSpace(faultAction)
                 ? WsAddressing10.FaultActionUri
@@ -625,7 +625,7 @@ namespace System.Text.Xml.CoreWCF
         /// Creates WS-Addressing 1.0 headers for an asynchronous / deferred callback directed at a non-anonymous <c>ReplyTo</c> EPR,
         /// propagating <c>MessageID</c> into <c>RelatesTo</c> and copying all <c>ReplyTo/ReferenceParameters</c>.
         /// </summary>
-        public WsAddressingHeaders CreateDeferredCallbackHeaders(string callbackAction, string callbackMessageId = null)
+        public WsAddressingHeaders CreateDeferredCallbackHeaders(string callbackAction, string? callbackMessageId = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(callbackAction);
             if (ReplyTo == null || ReplyTo.IsAnonymous || ReplyTo.IsNone)
@@ -638,7 +638,7 @@ namespace System.Text.Xml.CoreWCF
         private WsAddressingHeaders CreateResponseHeadersCore(
             WsAddressingEndpointReference target,
             string action,
-            string messageId)
+            string? messageId)
         {
             var result = new WsAddressingHeaders
             {
@@ -699,7 +699,7 @@ namespace System.Text.Xml.CoreWCF
                             result.MessageId = reader.ReadElementContentAsString().Trim();
                             break;
                         case WsAddressing10.RelatesToElementName:
-                            string relType = reader.GetAttribute(WsAddressing10.RelationshipTypeAttributeName);
+                            string? relType = reader.GetAttribute(WsAddressing10.RelationshipTypeAttributeName);
                             string relUri = reader.ReadElementContentAsString().Trim();
                             if (!string.IsNullOrEmpty(relUri))
                             {
@@ -722,11 +722,11 @@ namespace System.Text.Xml.CoreWCF
                 using (XmlDictionaryReader reader = headers.GetReaderAtHeader(i))
                 {
                     reader.MoveToContent();
-                    string isRefParam = reader.GetAttribute(WsAddressing10.IsReferenceParameterAttributeName, WsAddressing10.Namespace);
+                    string? isRefParam = reader.GetAttribute(WsAddressing10.IsReferenceParameterAttributeName, WsAddressing10.Namespace);
                     if (string.Equals(isRefParam, "true", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(isRefParam, "1", StringComparison.Ordinal))
                     {
-                        XmlNode node = ownerDoc.ReadNode(reader);
+                        XmlNode? node = ownerDoc.ReadNode(reader);
                         if (node is XmlElement elem)
                         {
                             result.ReferenceParameters.Add(elem);

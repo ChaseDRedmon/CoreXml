@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Xml;
 
@@ -23,9 +24,9 @@ namespace System.Text.Xml.CoreWCF
         private static readonly XmlDictionaryString s_emptyAtom = s_atomDict.Add(string.Empty);
         private static int s_atomCount;
 
-        private XmlDictionaryWriter _inner;
-        private string _lastNs;
-        private XmlDictionaryString _lastNsAtom;
+        private XmlDictionaryWriter _inner = null!;
+        private string? _lastNs;
+        private XmlDictionaryString? _lastNsAtom;
 
         internal void Reset(XmlDictionaryWriter inner)
         {
@@ -36,12 +37,12 @@ namespace System.Text.Xml.CoreWCF
 
         internal void Detach()
         {
-            _inner = null;
+            _inner = null!;
             _lastNs = null;
             _lastNsAtom = null;
         }
 
-        private static bool TryGetAtom(string value, out XmlDictionaryString atom)
+        private static bool TryGetAtom(string value, [NotNullWhen(true)] out XmlDictionaryString? atom)
         {
             if (value.Length == 0)
             {
@@ -75,14 +76,14 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        private bool TryGetNsAtom(string ns, out XmlDictionaryString atom)
+        private bool TryGetNsAtom(string ns, [NotNullWhen(true)] out XmlDictionaryString? atom)
         {
             if (ns.Length == 0)
             {
                 atom = s_emptyAtom;
                 return true;
             }
-            if (ReferenceEquals(ns, _lastNs))
+            if (ReferenceEquals(ns, _lastNs) && _lastNsAtom is not null)
             {
                 atom = _lastNsAtom;
                 return true;
@@ -98,9 +99,9 @@ namespace System.Text.Xml.CoreWCF
 
         public override CoreXmlWriteState WriteState => _inner is null ? CoreXmlWriteState.Closed : (CoreXmlWriteState)(int)_inner.WriteState;
         public override CoreXmlSpace XmlSpace => (CoreXmlSpace)(int)_inner.XmlSpace;
-        public override Mtom.XmlXopResolver XopResolver => (_inner as Mtom.IXmlXopResolverProvider)?.XopResolver;
+        public override Mtom.XmlXopResolver? XopResolver => (_inner as Mtom.IXmlXopResolverProvider)?.XopResolver;
         public override int MtomThresholdBytes => (_inner as Mtom.IXmlXopResolverProvider)?.MtomThresholdBytes ?? base.MtomThresholdBytes;
-        public override string XmlLang => _inner.XmlLang;
+        public override string? XmlLang => _inner.XmlLang;
 
         // Only the envelope writer controls document boundaries. Raw markup
         // would bypass the SOAP DTD and processing instruction restrictions.
@@ -110,15 +111,15 @@ namespace System.Text.Xml.CoreWCF
         public override void WriteStartDocument() => RejectDocumentMarkup();
         public override void WriteStartDocument(bool standalone) => RejectDocumentMarkup();
         public override void WriteEndDocument() => RejectDocumentMarkup();
-        public override void WriteDocType(string name, string pubid, string sysid, string subset) =>
+        public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) =>
             RejectDocumentMarkup();
 
-        public override void WriteStartElement(string prefix, string localName, string ns)
+        public override void WriteStartElement(string? prefix, string localName, string? ns)
         {
             string effNs = ns ?? string.Empty;
             if (prefix is null &&
-                TryGetAtom(localName, out XmlDictionaryString localAtom) &&
-                TryGetNsAtom(effNs, out XmlDictionaryString nsAtom))
+                TryGetAtom(localName, out XmlDictionaryString? localAtom) &&
+                TryGetNsAtom(effNs, out XmlDictionaryString? nsAtom))
             {
                 _inner.WriteStartElement(null, localAtom, nsAtom);
                 return;
@@ -130,11 +131,11 @@ namespace System.Text.Xml.CoreWCF
 
         public override void WriteFullEndElement() => _inner.WriteFullEndElement();
 
-        public override void WriteStartAttribute(string prefix, string localName, string ns)
+        public override void WriteStartAttribute(string? prefix, string localName, string? ns)
         {
             if (string.IsNullOrEmpty(prefix) && string.IsNullOrEmpty(ns) &&
                 !string.Equals(localName, "xmlns", StringComparison.Ordinal) &&
-                TryGetAtom(localName, out XmlDictionaryString attrAtom))
+                TryGetAtom(localName, out XmlDictionaryString? attrAtom))
             {
                 _inner.WriteStartAttribute(string.Empty, attrAtom, s_emptyAtom);
                 return;
@@ -148,14 +149,14 @@ namespace System.Text.Xml.CoreWCF
         }
 
         public override void WriteEndAttribute() => _inner.WriteEndAttribute();
-        public override void WriteCData(string text) => _inner.WriteCData(text);
-        public override void WriteComment(string text) => _inner.WriteComment(text);
-        public override void WriteProcessingInstruction(string name, string text) =>
+        public override void WriteCData(string? text) => _inner.WriteCData(text);
+        public override void WriteComment(string? text) => _inner.WriteComment(text);
+        public override void WriteProcessingInstruction(string name, string? text) =>
             RejectDocumentMarkup();
         public override void WriteEntityRef(string name) => RejectDocumentMarkup();
         public override void WriteCharEntity(char ch) => _inner.WriteCharEntity(ch);
-        public override void WriteWhitespace(string ws) => _inner.WriteWhitespace(ws);
-        public override void WriteString(string text) => _inner.WriteString(text ?? string.Empty);
+        public override void WriteWhitespace(string? ws) => _inner.WriteWhitespace(ws);
+        public override void WriteString(string? text) => _inner.WriteString(text ?? string.Empty);
         public override void WriteSurrogateCharEntity(char lowChar, char highChar) =>
             _inner.WriteSurrogateCharEntity(lowChar, highChar);
         public override void WriteChars(char[] buffer, int index, int count) =>
@@ -169,13 +170,13 @@ namespace System.Text.Xml.CoreWCF
             _inner.WriteBinHex(buffer, index, count);
         public override void WriteNmToken(string name) => _inner.WriteNmToken(name);
         public override void WriteName(string name) => _inner.WriteName(name);
-        public override void WriteQualifiedName(string localName, string ns) =>
+        public override void WriteQualifiedName(string localName, string? ns) =>
             _inner.WriteQualifiedName(localName, ns);
         public override void Flush() => _inner.Flush();
-        public override string LookupPrefix(string ns) => _inner.LookupPrefix(ns);
+        public override string? LookupPrefix(string ns) => _inner.LookupPrefix(ns);
 
         // Zero-allocation primitive writes directly into XmlDictionaryWriter's UTF-8/binary buffer.
-        public override void WriteValue(string value)
+        public override void WriteValue(string? value)
         {
             if (value is not null)
             {

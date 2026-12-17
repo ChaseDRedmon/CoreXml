@@ -20,8 +20,6 @@ namespace System.Text.Xml.CoreWCF
     /// <see cref="XmlObjectSerializer"/> adapter backed by <see cref="System.Text.Xml"/> for serializing
     /// and deserializing typed SOAP 1.1 <c>&lt;detail&gt;</c> and SOAP 1.2 <c>&lt;Detail&gt;</c> fault payloads.
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF fault serialization is reflection-based unless an XmlSerializerContext is supplied; this package intentionally does not declare IsAotCompatible.")]
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF fault serialization is reflection-based unless an XmlSerializerContext is supplied; this package intentionally does not declare IsAotCompatible.")]
     public sealed class StxXmlObjectSerializer : XmlObjectSerializer
     {
         private const string TrimMessage = "SOAP fault detail serialization may require unreferenced types unless an XmlSerializerContext is supplied.";
@@ -31,9 +29,9 @@ namespace System.Text.Xml.CoreWCF
         private readonly string _rootName;
         private readonly string _rootNamespace;
         private readonly StxXmlSerializer.PartInfo _partInfo;
-        private readonly XmlSerializerContext _serializerContext;
+        private readonly XmlSerializerContext? _serializerContext;
         private readonly bool _useDataContract;
-        private readonly XmlSerializerOptions _serializerOptions;
+        private readonly XmlSerializerOptions? _serializerOptions;
 
         /// <summary>Gets the CLR type serialized by this fault detail serializer.</summary>
         public Type DetailType => _detailType;
@@ -47,13 +45,15 @@ namespace System.Text.Xml.CoreWCF
         /// <summary>
         /// Initializes a new <see cref="StxXmlObjectSerializer"/> for <paramref name="detailType"/>.
         /// </summary>
+        [RequiresUnreferencedCode(TrimMessage)]
+        [RequiresDynamicCode(AotMessage)]
         public StxXmlObjectSerializer(
             Type detailType,
-            string rootName = null,
-            string rootNamespace = null,
-            XmlSerializerContext serializerContext = null,
+            string? rootName = null,
+            string? rootNamespace = null,
+            XmlSerializerContext? serializerContext = null,
             bool useDataContract = false,
-            XmlSerializerOptions serializerOptions = null)
+            XmlSerializerOptions? serializerOptions = null)
         {
             ArgumentNullException.ThrowIfNull(detailType);
             _detailType = detailType;
@@ -80,7 +80,7 @@ namespace System.Text.Xml.CoreWCF
         /// <inheritdoc/>
         [RequiresUnreferencedCode(TrimMessage)]
         [RequiresDynamicCode(AotMessage)]
-        public override void WriteObject(XmlDictionaryWriter writer, object graph)
+        public override void WriteObject(XmlDictionaryWriter writer, object? graph)
         {
             ArgumentNullException.ThrowIfNull(writer);
             StxXmlSerializer.WritePart(
@@ -96,7 +96,7 @@ namespace System.Text.Xml.CoreWCF
         /// <inheritdoc/>
         [RequiresUnreferencedCode(TrimMessage)]
         [RequiresDynamicCode(AotMessage)]
-        public override void WriteStartObject(XmlDictionaryWriter writer, object graph)
+        public override void WriteStartObject(XmlDictionaryWriter writer, object? graph)
         {
             ArgumentNullException.ThrowIfNull(writer);
             writer.WriteStartElement(_rootName, _rootNamespace);
@@ -105,7 +105,7 @@ namespace System.Text.Xml.CoreWCF
         /// <inheritdoc/>
         [RequiresUnreferencedCode(TrimMessage)]
         [RequiresDynamicCode(AotMessage)]
-        public override void WriteObjectContent(XmlDictionaryWriter writer, object graph)
+        public override void WriteObjectContent(XmlDictionaryWriter writer, object? graph)
         {
             ArgumentNullException.ThrowIfNull(writer);
             if (graph == null)
@@ -136,7 +136,7 @@ namespace System.Text.Xml.CoreWCF
         /// <inheritdoc/>
         [RequiresUnreferencedCode(TrimMessage)]
         [RequiresDynamicCode(AotMessage)]
-        public override object ReadObject(XmlDictionaryReader reader, bool verifyObjectName)
+        public override object? ReadObject(XmlDictionaryReader reader, bool verifyObjectName)
         {
             ArgumentNullException.ThrowIfNull(reader);
             reader.MoveToContent();
@@ -159,7 +159,9 @@ namespace System.Text.Xml.CoreWCF
                 _serializerOptions);
         }
 
-        private static XmlSerializerOptions CreateDefaultOptions(bool useDataContract, XmlSerializerContext serializerContext)
+        [RequiresUnreferencedCode(TrimMessage)]
+        [RequiresDynamicCode(AotMessage)]
+        private static XmlSerializerOptions? CreateDefaultOptions(bool useDataContract, XmlSerializerContext? serializerContext)
         {
             if (useDataContract && serializerContext == null)
             {
@@ -170,16 +172,18 @@ namespace System.Text.Xml.CoreWCF
             return null;
         }
 
+        [RequiresUnreferencedCode(TrimMessage)]
+        [RequiresDynamicCode(AotMessage)]
         private static (string Name, string Namespace) ResolveRootNameAndNamespace(
             Type detailType,
-            string explicitName,
-            string explicitNamespace,
+            string? explicitName,
+            string? explicitNamespace,
             bool useDataContract,
-            XmlSerializerContext serializerContext,
-            XmlSerializerOptions serializerOptions)
+            XmlSerializerContext? serializerContext,
+            XmlSerializerOptions? serializerOptions)
         {
-            string name = explicitName;
-            string ns = explicitNamespace;
+            string? name = explicitName;
+            string? ns = explicitNamespace;
 
             if (string.IsNullOrEmpty(name) || ns == null)
             {
@@ -188,7 +192,7 @@ namespace System.Text.Xml.CoreWCF
                 // inspects System.Text.Xml.Serialization attributes.
                 if (!useDataContract && serializerContext == null)
                 {
-                    System.Xml.Serialization.XmlRootAttribute bclRoot = detailType.GetCustomAttribute<System.Xml.Serialization.XmlRootAttribute>();
+                    System.Xml.Serialization.XmlRootAttribute? bclRoot = detailType.GetCustomAttribute<System.Xml.Serialization.XmlRootAttribute>();
                     if (bclRoot != null)
                     {
                         if (string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(bclRoot.ElementName))
@@ -204,7 +208,7 @@ namespace System.Text.Xml.CoreWCF
 
                 if (string.IsNullOrEmpty(name) || ns == null)
                 {
-                    XmlTypeInfo typeInfo = TryResolveTypeInfo(detailType, serializerContext, serializerOptions);
+                    XmlTypeInfo? typeInfo = TryResolveTypeInfo(detailType, serializerContext, serializerOptions);
                     if (typeInfo != null)
                     {
                         if (string.IsNullOrEmpty(name))
@@ -235,22 +239,24 @@ namespace System.Text.Xml.CoreWCF
             return (name, ns ?? string.Empty);
         }
 
-        private static XmlTypeInfo TryResolveTypeInfo(
+        [RequiresUnreferencedCode(TrimMessage)]
+        [RequiresDynamicCode(AotMessage)]
+        private static XmlTypeInfo? TryResolveTypeInfo(
             Type detailType,
-            XmlSerializerContext serializerContext,
-            XmlSerializerOptions serializerOptions)
+            XmlSerializerContext? serializerContext,
+            XmlSerializerOptions? serializerOptions)
         {
             try
             {
                 if (serializerOptions != null)
                 {
-                    return serializerOptions.TryGetTypeInfo(detailType, out XmlTypeInfo info) ? info : null;
+                    return serializerOptions.TryGetTypeInfo(detailType, out XmlTypeInfo? info) ? info : null;
                 }
                 if (serializerContext != null)
                 {
                     return serializerContext.GetTypeInfo(detailType);
                 }
-                return StxXmlSerializer.DefaultPartOptions.TryGetTypeInfo(detailType, out XmlTypeInfo defaultInfo)
+                return StxXmlSerializer.DefaultPartOptions.TryGetTypeInfo(detailType, out XmlTypeInfo? defaultInfo)
                     ? defaultInfo
                     : null;
             }
@@ -265,24 +271,27 @@ namespace System.Text.Xml.CoreWCF
     /// Helper API for creating and reading typed SOAP 1.1 <c>&lt;detail&gt;</c> and SOAP 1.2 <c>&lt;Detail&gt;</c>
     /// fault messages using <see cref="System.Text.Xml"/>.
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF fault serialization is reflection-based unless an XmlSerializerContext is supplied; this package intentionally does not declare IsAotCompatible.")]
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF fault serialization is reflection-based unless an XmlSerializerContext is supplied; this package intentionally does not declare IsAotCompatible.")]
     public static class StxSoapFaultSerializer
     {
+        private const string TrimMessage = "SOAP fault detail serialization may require unreferenced types unless an XmlSerializerContext is supplied.";
+        private const string AotMessage = "SOAP fault detail serialization may require dynamic code unless an XmlSerializerContext is supplied.";
+
         /// <summary>
         /// Creates a CoreWCF <see cref="Message"/> containing a typed SOAP 1.1 or SOAP 1.2 fault serialized via <see cref="System.Text.Xml"/>.
         /// </summary>
+        [RequiresUnreferencedCode(TrimMessage)]
+        [RequiresDynamicCode(AotMessage)]
         public static Message CreateFaultMessage<TDetail>(
             MessageVersion version,
             TDetail detail,
             string reason,
-            FaultCode code = null,
-            string action = null,
-            string detailName = null,
-            string detailNamespace = null,
-            XmlSerializerContext serializerContext = null,
+            FaultCode? code = null,
+            string? action = null,
+            string? detailName = null,
+            string? detailNamespace = null,
+            XmlSerializerContext? serializerContext = null,
             bool useDataContract = false,
-            XmlSerializerOptions serializerOptions = null)
+            XmlSerializerOptions? serializerOptions = null)
         {
             ArgumentNullException.ThrowIfNull(version);
             ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -297,7 +306,7 @@ namespace System.Text.Xml.CoreWCF
                 useDataContract,
                 serializerOptions);
             MessageFault messageFault = MessageFault.CreateFault(effectiveCode, faultReason, detail, serializer, actor: string.Empty, node: string.Empty);
-            string effectiveAction = action ?? (version.Addressing == AddressingVersion.None ? null : WsAddressing10.FaultActionUri);
+            string? effectiveAction = action ?? (version.Addressing == AddressingVersion.None ? null : WsAddressing10.FaultActionUri);
             return Message.CreateMessage(version, messageFault, effectiveAction);
         }
 
@@ -305,14 +314,16 @@ namespace System.Text.Xml.CoreWCF
         /// Attempts to deserialize a typed SOAP 1.1 <c>&lt;detail&gt;</c> or SOAP 1.2 <c>&lt;Detail&gt;</c>
         /// payload from <paramref name="fault"/> using <see cref="System.Text.Xml"/>.
         /// </summary>
+        [RequiresUnreferencedCode(TrimMessage)]
+        [RequiresDynamicCode(AotMessage)]
         public static bool TryReadFaultDetail<TDetail>(
             MessageFault fault,
-            out TDetail detail,
-            string detailName = null,
-            string detailNamespace = null,
-            XmlSerializerContext serializerContext = null,
+            [MaybeNullWhen(false)] out TDetail detail,
+            string? detailName = null,
+            string? detailNamespace = null,
+            XmlSerializerContext? serializerContext = null,
             bool useDataContract = false,
-            XmlSerializerOptions serializerOptions = null)
+            XmlSerializerOptions? serializerOptions = null)
         {
             ArgumentNullException.ThrowIfNull(fault);
             if (!fault.HasDetail)
@@ -337,25 +348,27 @@ namespace System.Text.Xml.CoreWCF
                 return false;
             }
 
-            detail = (TDetail)serializer.ReadObject(reader, verifyObjectName: true);
+            detail = (TDetail)serializer.ReadObject(reader, verifyObjectName: true)!;
             return true;
         }
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF dispatch fault formatting is invoked from the CoreWCF runtime pipeline (not AOT-compatible).")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF dispatch fault formatting is invoked from the CoreWCF runtime pipeline (not AOT-compatible).")]
     internal sealed class StxDispatchFaultFormatter : IDispatchFaultFormatter
     {
-        private readonly IDispatchFaultFormatter _innerFormatter;
+        private readonly IDispatchFaultFormatter? _innerFormatter;
         private readonly Dictionary<Type, (FaultDescription Description, StxXmlObjectSerializer Serializer)> _faultSerializers;
-        private readonly XmlSerializerContext _serializerContext;
+        private readonly XmlSerializerContext? _serializerContext;
         private readonly bool _isDataContract;
-        private readonly XmlSerializerOptions _dataContractOptions;
+        private readonly XmlSerializerOptions? _dataContractOptions;
 
         public StxDispatchFaultFormatter(
             OperationDescription operation,
-            IDispatchFaultFormatter innerFormatter,
-            XmlSerializerContext serializerContext,
+            IDispatchFaultFormatter? innerFormatter,
+            XmlSerializerContext? serializerContext,
             bool isDataContract,
-            XmlSerializerOptions dataContractOptions)
+            XmlSerializerOptions? dataContractOptions)
         {
             ArgumentNullException.ThrowIfNull(operation);
             _innerFormatter = innerFormatter;
@@ -371,9 +384,9 @@ namespace System.Text.Xml.CoreWCF
                 {
                     if (fault?.DetailType != null && !_faultSerializers.ContainsKey(fault.DetailType))
                     {
-                        declaredAttrs.TryGetValue(fault.DetailType, out FaultContractAttribute attr);
-                        string explicitName = !string.IsNullOrEmpty(attr?.Name) ? attr.Name : null;
-                        string explicitNamespace = attr?.Namespace;
+                        declaredAttrs.TryGetValue(fault.DetailType, out FaultContractAttribute? attr);
+                        string? explicitName = !string.IsNullOrEmpty(attr?.Name) ? attr.Name : null;
+                        string? explicitNamespace = attr?.Namespace;
                         var serializer = new StxXmlObjectSerializer(
                             fault.DetailType,
                             explicitName,
@@ -390,10 +403,10 @@ namespace System.Text.Xml.CoreWCF
         private static Dictionary<Type, FaultContractAttribute> CollectFaultContractAttributes(OperationDescription operation)
         {
             var map = new Dictionary<Type, FaultContractAttribute>();
-            MethodInfo[] methods = [operation.SyncMethod, operation.TaskMethod, operation.BeginMethod, operation.EndMethod];
+            MethodInfo?[] methods = [operation.SyncMethod, operation.TaskMethod, operation.BeginMethod, operation.EndMethod];
             for (int i = 0; i < methods.Length; i++)
             {
-                MethodInfo method = methods[i];
+                MethodInfo? method = methods[i];
                 if (method == null)
                 {
                     continue;
@@ -420,7 +433,7 @@ namespace System.Text.Xml.CoreWCF
                 Type detailType = faultType.GetGenericArguments()[0];
                 if (_faultSerializers.TryGetValue(detailType, out var entry))
                 {
-                    object detailValue = faultType.GetProperty("Detail", BindingFlags.Public | BindingFlags.Instance)?.GetValue(faultException);
+                    object? detailValue = faultType.GetProperty("Detail", BindingFlags.Public | BindingFlags.Instance)?.GetValue(faultException);
                     action = !string.IsNullOrEmpty(faultException.Action)
                         ? faultException.Action
                         : entry.Description.Action;
@@ -428,7 +441,7 @@ namespace System.Text.Xml.CoreWCF
                 }
 
                 // Undeclared typed FaultException<T>: still format with STX when FormatFaults is explicitly enabled.
-                object undeclaredDetail = faultType.GetProperty("Detail", BindingFlags.Public | BindingFlags.Instance)?.GetValue(faultException);
+                object? undeclaredDetail = faultType.GetProperty("Detail", BindingFlags.Public | BindingFlags.Instance)?.GetValue(faultException);
                 var fallbackSerializer = new StxXmlObjectSerializer(
                     detailType,
                     rootName: null,

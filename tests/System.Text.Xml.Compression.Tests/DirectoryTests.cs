@@ -339,6 +339,30 @@ public sealed class DirectoryTests
         Assert.True(many <= single, $"64 requests allocated {single} bytes with one key and {many} with 1,024 keys.");
     }
 
+    [Fact]
+    public void Directory_builder_reports_accurate_parameter_names_and_validates_keys_upfront()
+    {
+        var headerEx = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ZstdXmlDirectoryBuilder<string>(ReadOnlySpan<byte>.Empty, "</Directory>"u8));
+        Assert.Equal("header", headerEx.ParamName);
+
+        var footerEx = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ZstdXmlDirectoryBuilder<string>("<Directory>"u8, ReadOnlySpan<byte>.Empty));
+        Assert.Equal("footer", footerEx.ParamName);
+
+        using var builder = new ZstdXmlDirectoryBuilder<string>("<D>"u8, "</D>"u8);
+        var entryEx = Assert.Throws<ArgumentOutOfRangeException>(() => builder.Add("k1", ReadOnlySpan<byte>.Empty));
+        Assert.Equal("utf8Xml", entryEx.ParamName);
+
+        ReadOnlyMemory<byte>[] pageEntries = ["<E/>"u8.ToArray()];
+        Assert.Throws<ArgumentNullException>(() => builder.Add<Entry>(null!, new Entry { Value = "x" }, EntryContext.Default));
+        Assert.Throws<ArgumentNullException>(() => builder.AddPage(null!, pageEntries));
+
+        builder.Add("dup", "<E/>"u8);
+        Assert.Throws<ArgumentException>(() => builder.Add("dup", new Entry { Value = "x" }, EntryContext.Default));
+        Assert.Throws<ArgumentException>(() => builder.AddPage("dup", pageEntries));
+    }
+
     private static ZstdXmlDirectoryBuilder<int> Builder(ZstdXmlDictionary? dictionary = null) =>
         new("<Directory>"u8, "</Directory>"u8, dictionary);
 

@@ -105,6 +105,18 @@ public sealed class TrustLifetimeAndMetadataTests
         Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, ex.FailureKind);
         Assert.Equal("STX_SEC_UNSUPPORTED_PROVIDER_TEST", ex.FailureCode);
         Assert.Equal(XmlSecurityException.GetSafeMessage(XmlSecurityFailureKind.UnsupportedProvider), ex.Message);
+
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha384));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha512));
+
+        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256));
+        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha384));
+        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha512));
+
+        XmlSecurityException ecdsaEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlCryptoProviderCapabilities.EnsureSupported(XmlSignatureAlgorithm.EcdsaSha256));
+        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, ecdsaEx.FailureKind);
     }
 
     [Fact]

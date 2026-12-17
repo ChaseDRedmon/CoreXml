@@ -157,7 +157,7 @@ public sealed class SoapAttachmentSecurityTests
             (SoapAttachmentSecurityModel.SwaComplete, WsSecurityProtectionMode.SignThenEncrypt) => SoapAttachmentSecurityProfile.SwaCompleteSignThenEncryptV1,
             (SoapAttachmentSecurityModel.MtomXopBinaryOptimized, WsSecurityProtectionMode.SignedOnly) => SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
             (SoapAttachmentSecurityModel.MtomXopBinaryOptimized, WsSecurityProtectionMode.SignThenEncrypt) => SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1,
-            _ => throw new ArgumentOutOfRangeException(),
+            _ => throw new ArgumentOutOfRangeException(nameof(model), model, "Unsupported attachment security profile combination."),
         };
 
         byte[] soapEnvelope = BuildTwoDocSoap12Envelope(
@@ -446,14 +446,14 @@ public sealed class SoapAttachmentSecurityTests
                         {
                             ContentId = "doc-1@example.invalid",
                             ContentType = "text/xml",
-                            AdditionalHeaders = new Dictionary<string, string> { ["Content-Disposition"] = "attachment; filename=\"d1.xml\"" },
+                            AdditionalHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Disposition"] = "attachment; filename=\"d1.xml\"" },
                             PayloadBytes = doc1,
                         },
                         new SoapAttachmentInput
                         {
                             ContentId = "doc-2@example.invalid",
                             ContentType = "application/octet-stream",
-                            AdditionalHeaders = new Dictionary<string, string> { ["Content-Disposition"] = "attachment; filename=\"d2.bin\"" },
+                            AdditionalHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Disposition"] = "attachment; filename=\"d2.bin\"" },
                             PayloadBytes = doc2,
                         },
                     ],
@@ -827,7 +827,7 @@ public sealed class SoapAttachmentSecurityTests
 
     private sealed class AlwaysAcceptReplayCache : IXmlReplayCache
     {
-        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
+        public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 
     private sealed class NonSeekableChunkedStream(byte[] data, int maxChunk) : Stream

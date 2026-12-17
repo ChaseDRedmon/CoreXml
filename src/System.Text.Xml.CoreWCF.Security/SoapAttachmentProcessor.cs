@@ -36,6 +36,7 @@ public static partial class SoapAttachmentProcessor
     private static readonly XmlExpandedName MessageIdName = new("MessageID", WsSecuritySoapProtector.WsaNamespace);
     private static readonly XmlExpandedName RelatesToName = new("RelatesTo", WsSecuritySoapProtector.WsaNamespace);
 
+    private static readonly XmlExpandedName[] SecurityElementPath = [EnvelopeName, HeaderName, SecurityName];
     private static readonly XmlTargetSelector SecurityParentSelector =
         XmlTargetSelector.ForElement(SecurityName, [EnvelopeName, HeaderName]);
     private static readonly XmlTargetSelector TimestampTargetSelector =
@@ -66,13 +67,13 @@ public static partial class SoapAttachmentProcessor
         ArgumentNullException.ThrowIfNull(attachments);
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Profile);
-        ArgumentNullException.ThrowIfNull(options.SigningCredentials);
-        ArgumentNullException.ThrowIfNull(options.Limits);
-        ArgumentNullException.ThrowIfNull(options.TimeProvider);
+        ArgumentNullException.ThrowIfNull(options.Profile, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.SigningCredentials, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Limits, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
         if (!destination.CanWrite)
             throw new ArgumentException("Destination stream must be writable.", nameof(destination));
-        options.Limits.Validate();
+        options.Limits.Validate(nameof(options));
 
         if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.EncryptionRecipient is null)
             throw new ArgumentException("EncryptionRecipient is required when ProtectionMode is SignThenEncrypt.", nameof(options));
@@ -331,12 +332,12 @@ public static partial class SoapAttachmentProcessor
         ArgumentNullException.ThrowIfNull(multipartStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentTypeHeader);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Profile);
-        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy);
-        ArgumentNullException.ThrowIfNull(options.ReplayCache);
-        ArgumentNullException.ThrowIfNull(options.TimeProvider);
-        ArgumentNullException.ThrowIfNull(options.Limits);
-        options.Limits.Validate();
+        ArgumentNullException.ThrowIfNull(options.Profile, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.ReplayCache, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Limits, nameof(options));
+        options.Limits.Validate(nameof(options));
 
         if (!multipartStream.CanRead)
             throw new ArgumentException("Multipart stream must be readable.", nameof(multipartStream));
@@ -596,7 +597,7 @@ public static partial class SoapAttachmentProcessor
                 XmlReplayCheckResult replayResult;
                 try
                 {
-                    replayResult = options.ReplayCache.TryAdd(keyHash, replayExp, nowUtc);
+                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExp, nowUtc);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

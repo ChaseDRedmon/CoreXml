@@ -8,7 +8,7 @@ Optional pre-dispatch SOAP 1.2 security companion package for [CoreWCF](https://
 - **Signed & Encrypted SOAP Attachments — SwA Profile 1.1.1 & MTOM/XOP (`#689`):** `SoapAttachmentProcessor` + `UseSystemTextXmlSoapAttachments` middleware supporting SwA content-only, SwA complete (canonicalized protected MIME headers), and binary-optimized MTOM/XOP (`xop:Include href="cid:..."`) with zero Base64 round-trip on the binary path, out-of-order non-seekable multipart streaming, bounded disk spill, full holdback on late failures, and guaranteed cleanup.
 - **Atomic Replay Protection & Privacy-Safe Auditing:** `IXmlReplayCache` / `BoundedMemoryReplayCache` (SHA-256 hashed keys, expiry eviction, fail-closed `503`) and constant SOAP 1.2 faults.
 
-Keeping these features in `System.Text.Xml.CoreWCF.Security` keeps core `System.Text.Xml`, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF` completely free of `Microsoft.IdentityModel.*` and ASP.NET Core security middleware coupling.
+Keeping these features in `System.Text.Xml.CoreWCF.Security` keeps core `System.Text.Xml`, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF` completely free of `Microsoft.IdentityModel.*` and ASP.NET Core security middleware coupling. Because it depends on CoreWCF and `Microsoft.IdentityModel.Tokens.Saml`, this package is **not** NativeAOT-compatible (unlike the AOT-compatible `System.Text.Xml.Cryptography` core package).
 
 ## Registration Order
 

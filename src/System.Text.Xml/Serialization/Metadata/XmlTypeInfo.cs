@@ -411,29 +411,37 @@ public partial class XmlTypeInfo
 {
     /// <summary>Indicates that direct UTF-8 handler metadata supports namespace-free scalar attributes.
     /// Generators use this capability to retain metadata-only binding against earlier Core versions.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectAttributeHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for namespace-free nullable int/bool elements.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectNullableElementHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for optional namespace-free nullable int/bool attributes in flat non-text contracts.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectNullableAttributeHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for a string text member with optional int/bool attributes.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectTextHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for flat ordinary default namespace mappings.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectDefaultNamespaceHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for optional nullable scalar element null omission.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectNullOmissionHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for namespace-free Int64 and Decimal elements,
     /// nullable elements and nonnullable attributes in flat non-text contracts.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectWideNumericHandlers = true;
 
     /// <summary>Indicates direct UTF-8 handler support for namespace-free nonnullable sbyte, byte,
     /// short, ushort, uint and ulong elements and attributes in flat non-text contracts.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public const bool SupportsDirectIntegralWidthHandlers = true;
 
     private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =

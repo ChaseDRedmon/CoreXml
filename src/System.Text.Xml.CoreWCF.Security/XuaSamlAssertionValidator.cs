@@ -248,6 +248,7 @@ public sealed class AuthenticatedXuaContext
     public Saml2SubjectConfirmationMethods ConfirmationMethod { get; }
 
     /// <summary>Gets whether the SOAP <c>Body</c> was cryptographically protected by this validation step (always <see langword="false"/> for XUA assertion-only validation).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public API instance property preserved for contract compatibility.")]
     public bool SoapBodyIsProtected => false;
 
     internal AuthenticatedXuaContext(
@@ -301,9 +302,9 @@ public sealed class XuaSamlAssertionValidator
     public XuaSamlAssertionValidator(XuaSamlValidationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy);
-        ArgumentNullException.ThrowIfNull(options.ReplayCache);
-        ArgumentNullException.ThrowIfNull(options.TimeProvider);
+        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.ReplayCache, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
         if (options.ClockSkew < TimeSpan.Zero || options.ClockSkew > TimeSpan.FromMinutes(15))
             throw new ArgumentOutOfRangeException(nameof(options), "ClockSkew must be between 0 and 15 minutes.");
         if (!Enum.IsDefined(options.VerificationMode))
@@ -484,7 +485,7 @@ public sealed class XuaSamlAssertionValidator
         XmlReplayCheckResult replayResult;
         try
         {
-            replayResult = _options.ReplayCache.TryAdd(keyHash, replayExpiryUtc, nowUtc);
+            replayResult = _options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

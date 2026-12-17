@@ -77,6 +77,37 @@ public static class HttpContentXmlExtensions
         return ReadFromXmlAsAsyncEnumerableCore<T>(content, options, cancellationToken);
     }
 
+    /// <summary>Reads the HTTP content and streams XML items as an <see cref="IAsyncEnumerable{T}"/> using a source-generated <see cref="XmlSerializerContext"/>.</summary>
+    /// <remarks>Decoding is incremental. A later read can fail after earlier items were returned.
+    /// Read to completion to validate the entire document. Disposing early leaves the suffix unchecked.</remarks>
+    public static IAsyncEnumerable<T?> ReadFromXmlAsAsyncEnumerable<T>(
+        this HttpContent content,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(context);
+        return ReadFromXmlAsAsyncEnumerableContextCore<T>(content, context, cancellationToken);
+    }
+
+    private static async IAsyncEnumerable<T?> ReadFromXmlAsAsyncEnumerableContextCore<T>(
+        HttpContent content,
+        XmlSerializerContext context,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        (Encoding? encoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+        await using (stream.ConfigureAwait(false))
+        {
+            using Stream? decoded = kind != XmlTransportCharsetKind.Utf8 ? Decode(stream, encoding!, kind) :
+                encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
+            await foreach (T? item in Serializer.DeserializeAsyncEnumerable<T>(decoded ?? stream, context, cancellationToken: cancellationToken).ConfigureAwait(false))
+            {
+                yield return item;
+            }
+        }
+    }
+
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     private static async IAsyncEnumerable<T?> ReadFromXmlAsAsyncEnumerableCore<T>(

@@ -6,8 +6,6 @@ namespace System.Text.Xml.CoreWCF.Security;
 
 public static partial class SoapAttachmentProcessor
 {
-    private static readonly XmlExpandedName[] SecurityElementPath = [EnvelopeName, HeaderName, SecurityName];
-
     private static async ValueTask<(StagedAttachment Encrypted, byte[] EncryptedDataUtf8)> EncryptStagedAttachmentAsync(
         StagedAttachment plain,
         SoapAttachmentSecurityProfile profile,

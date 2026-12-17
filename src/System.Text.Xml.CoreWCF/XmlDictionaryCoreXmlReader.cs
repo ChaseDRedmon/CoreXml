@@ -21,7 +21,7 @@ namespace System.Text.Xml.CoreWCF
     {
         private static readonly CoreXmlNameTable s_nameTable = new PassthroughNameTable();
 
-        private XmlDictionaryReader _inner;
+        private XmlDictionaryReader _inner = null!;
         private int _baseDepth;
         private bool _eof;
         private bool _readingRootElementBase64;
@@ -40,16 +40,16 @@ namespace System.Text.Xml.CoreWCF
         [InlineArray(AttributeSlots)]
         private struct AttributeValues
         {
-            private string _element;
+            private string? _element;
         }
 
         private AttributeValues _attributes;
         private int _attributeIndex;
         private bool _servedAttribute;
-        private char[] _numberBuffer;
+        private char[]? _numberBuffer;
         private int _maxStringLength;
 
-        internal void Reset(XmlDictionaryReader inner, XmlSerializerOptions options = null)
+        internal void Reset(XmlDictionaryReader inner, XmlSerializerOptions? options = null)
         {
             _inner = inner;
             _baseDepth = inner.Depth;
@@ -67,7 +67,7 @@ namespace System.Text.Xml.CoreWCF
         internal void Detach()
         {
             ClearAttributes();
-            _inner = null;
+            _inner = null!;
             _baseDepth = 0;
             _maxArrayLength = _maxStringLength = _binaryBytes = _maxDepth = 0;
             _remainingText = 0;
@@ -164,7 +164,7 @@ namespace System.Text.Xml.CoreWCF
         public override bool EOF => _eof || _inner.EOF;
         public override CoreXmlReadState ReadState => _failed ? CoreXmlReadState.Error : _eof ? CoreXmlReadState.EndOfFile : (CoreXmlReadState)(int)_inner.ReadState;
         public override CoreXmlNameTable NameTable => s_nameTable;
-        public override Mtom.XmlXopResolver XopResolver => (_inner as Mtom.IXmlXopResolverProvider)?.XopResolver;
+        public override Mtom.XmlXopResolver? XopResolver => (_inner as Mtom.IXmlXopResolverProvider)?.XopResolver;
         public override bool CanReadBinaryContent => !_eof && _inner.CanReadBinaryContent;
         public override bool CanReadValueChunk => !_eof && _inner.CanReadValueChunk;
         public override bool CanResolveEntity => false;
@@ -173,8 +173,8 @@ namespace System.Text.Xml.CoreWCF
         public override int LinePosition => _inner is IXmlLineInfo li && li.HasLineInfo() ? li.LinePosition : 0;
         public override bool HasLineInfo() => _inner is IXmlLineInfo li && li.HasLineInfo();
 
-        public override string GetAttribute(string name) => _eof ? null : _inner.GetAttribute(name);
-        public override string GetAttribute(string name, string namespaceURI) => _eof ? null : _inner.GetAttribute(name, namespaceURI);
+        public override string? GetAttribute(string name) => _eof ? null : _inner.GetAttribute(name);
+        public override string? GetAttribute(string name, string? namespaceURI) => _eof ? null : _inner.GetAttribute(name, namespaceURI);
         public override string GetAttribute(int i) =>
             _eof ? throw new ArgumentOutOfRangeException(nameof(i)) : _inner.GetAttribute(i);
         private bool EndAttributeScan(bool moved)
@@ -184,7 +184,7 @@ namespace System.Text.Xml.CoreWCF
         }
 
         public override bool MoveToAttribute(string name) => !_eof && EndAttributeScan(_inner.MoveToAttribute(name));
-        public override bool MoveToAttribute(string name, string ns) => !_eof && EndAttributeScan(_inner.MoveToAttribute(name, ns));
+        public override bool MoveToAttribute(string name, string? ns) => !_eof && EndAttributeScan(_inner.MoveToAttribute(name, ns));
         public override void MoveToAttribute(int i)
         {
             if (_eof) throw new ArgumentOutOfRangeException(nameof(i));
@@ -310,7 +310,7 @@ namespace System.Text.Xml.CoreWCF
             // chunk need not be the last one, even on a dictionary reader.
             char[] chars = _numberBuffer ??= new char[64];
             int used = 0;
-            StringBuilder spill = null;
+            StringBuilder? spill = null;
             try
             {
                 XmlNodeType node = input.NodeType;
@@ -449,9 +449,9 @@ namespace System.Text.Xml.CoreWCF
 
         public override Task<bool> ReadAsync() => Task.FromResult(Read());
 
-        public override string LookupNamespace(string prefix) => _eof ? null : _inner.LookupNamespace(prefix);
+        public override string? LookupNamespace(string prefix) => _eof ? null : _inner.LookupNamespace(prefix);
 
-        public override string LookupPrefix(string namespaceName) =>
+        public override string? LookupPrefix(string namespaceName) =>
             _eof ? null : (_inner as IXmlNamespaceResolver)?.LookupPrefix(namespaceName);
 
         public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) =>
@@ -474,8 +474,8 @@ namespace System.Text.Xml.CoreWCF
         {
             public override string Add(char[] array, int offset, int length) => new(array, offset, length);
             public override string Add(string array) => array;
-            public override string Get(char[] array, int offset, int length) => null;
-            public override string Get(string array) => null;
+            public override string? Get(char[] array, int offset, int length) => null;
+            public override string? Get(string array) => null;
         }
     }
 }

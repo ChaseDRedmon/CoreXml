@@ -96,7 +96,9 @@ namespace System.Text.Xml.CoreWCF
         public override BindingElement Clone() => new StxMtomMessageEncodingBindingElement(this);
 
         /// <inheritdoc />
-        public override T GetProperty<T>(BindingContext context)
+#pragma warning disable RS0041 // CoreWCF.Channels.BindingElement.GetProperty<T> is compiled without nullable annotations.
+        public override T? GetProperty<T>(BindingContext context) where T : class
+#pragma warning restore RS0041
         {
             ArgumentNullException.ThrowIfNull(context);
             if (typeof(T) == typeof(XmlDictionaryReaderQuotas))
@@ -172,7 +174,7 @@ namespace System.Text.Xml.CoreWCF
             return false;
         }
 
-        public override Message ReadMessage(ArraySegment<byte> buffer, BufferManager bufferManager, string contentType)
+        public override Message ReadMessage(ArraySegment<byte> buffer, BufferManager? bufferManager, string contentType)
         {
             ArgumentNullException.ThrowIfNull(buffer.Array, nameof(buffer));
 
@@ -295,8 +297,8 @@ namespace System.Text.Xml.CoreWCF
 
         private Message CreateMtomMessage(XmlMtomPackageReader package, int maxSizeOfHeaders)
         {
-            Stream rootStream = null;
-            XmlDictionaryReader innerReader = null;
+            Stream? rootStream = null;
+            XmlDictionaryReader? innerReader = null;
             try
             {
                 rootStream = package.CreateRootXmlStream();

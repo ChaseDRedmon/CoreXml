@@ -163,13 +163,16 @@ public sealed class XmlSchemaValidationResult
         ArgumentNullException.ThrowIfNull(diagnostics);
         Diagnostics = diagnostics;
         Truncated = truncated;
-        bool valid = true;
-        for (int i = 0; i < diagnostics.Count; i++)
+        bool valid = !truncated;
+        if (valid)
         {
-            if (diagnostics[i].Severity == XmlSchemaSeverity.Error)
+            for (int i = 0; i < diagnostics.Count; i++)
             {
-                valid = false;
-                break;
+                if (diagnostics[i].Severity == XmlSchemaSeverity.Error)
+                {
+                    valid = false;
+                    break;
+                }
             }
         }
         IsValid = valid;
