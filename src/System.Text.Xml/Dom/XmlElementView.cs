@@ -37,6 +37,15 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
 
     private XmlDocument Document => _document ?? throw new InvalidOperationException("Uninitialized element view.");
 
+    /// <summary>Gets the owning <see cref="XmlDocument"/>.</summary>
+    public XmlDocument OwnerDocument => Document;
+
+    /// <summary>Gets this element's zero-based preorder document-order index within <see cref="OwnerDocument"/>.</summary>
+    public int DocumentOrder => _index;
+
+    /// <summary>Gets the exclusive preorder row index immediately following this element's subtree.</summary>
+    public int SubtreeEndOrder => Document.SubtreeEnd(_index);
+
     /// <summary>Gets the element's local name.</summary>
     public string LocalName => Document.GetLocalName(_index);
 
@@ -104,6 +113,20 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
     {
         XmlDocument doc = Document;
         return new NodeEnumerator(doc, _index, doc.SubtreeEnd(_index) - 1);
+    }
+
+    /// <summary>Enumerates all descendant elements (and optionally this element itself) in document order without heap allocation.</summary>
+    public DescendantEnumerator EnumerateDescendants(bool includeSelf = false)
+    {
+        XmlDocument doc = Document;
+        return new DescendantEnumerator(doc, _index, doc.SubtreeEnd(_index) - 1, filterLocal: null, filterNs: null, includeSelf);
+    }
+
+    /// <summary>Enumerates all active in-scope namespace bindings on this element (including the implicit <c>xml</c> binding).</summary>
+    public NamespaceEnumerator EnumerateNamespaces()
+    {
+        XmlDocument doc = Document;
+        return new NamespaceEnumerator(doc.GetInScopeNamespaces(_index));
     }
 
     /// <summary>Gets decoded descendant text, including retained whitespace and CDATA, in document order.</summary>
@@ -317,6 +340,153 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
         /// <inheritdoc />
         public readonly void Dispose() { }
     }
+
+    /// <summary>Zero-allocation enumerator over descendant elements in preorder document order.</summary>
+    [StructLayout(LayoutKind.Auto)]
+    public struct DescendantEnumerator : IEnumerable<XmlElementView>, IEnumerator<XmlElementView>
+    {
+        private readonly XmlDocument? _document;
+        private readonly int _rootIndex;
+        private readonly int _endIndex;
+        private readonly string? _filterLocal;
+        private readonly string? _filterNs;
+        private readonly bool _includeSelf;
+        private int _cursor;
+        private int _currentIndex;
+
+        internal DescendantEnumerator(XmlDocument document, int rootIndex, int endIndex, string? filterLocal, string? filterNs, bool includeSelf)
+        {
+            _document = document;
+            _rootIndex = rootIndex;
+            _endIndex = endIndex;
+            _filterLocal = filterLocal;
+            _filterNs = filterNs;
+            _includeSelf = includeSelf;
+            _cursor = includeSelf ? rootIndex : rootIndex + 1;
+            _currentIndex = -1;
+        }
+
+        /// <summary>Gets the element at the current position of the enumerator.</summary>
+        public readonly XmlElementView Current =>
+            _document is not null && _currentIndex >= 0 ? new XmlElementView(_document, _currentIndex) : default;
+
+        readonly object IEnumerator.Current => Current;
+
+        /// <summary>Returns a fresh enumerator for foreach iteration.</summary>
+        public readonly DescendantEnumerator GetEnumerator() =>
+            _document is not null
+                ? new DescendantEnumerator(_document, _rootIndex, _endIndex, _filterLocal, _filterNs, _includeSelf)
+                : default;
+
+        readonly IEnumerator<XmlElementView> IEnumerable<XmlElementView>.GetEnumerator() => GetEnumerator();
+        readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        /// <summary>Advances the enumerator to the next matching descendant element.</summary>
+        public bool MoveNext()
+        {
+            if (_document is null) return false;
+            return _document.TryAdvanceDescendant(_endIndex, ref _cursor, _filterLocal, _filterNs, out _currentIndex);
+        }
+
+        /// <summary>Resets the enumerator to its initial position.</summary>
+        public void Reset()
+        {
+            _cursor = _includeSelf ? _rootIndex : _rootIndex + 1;
+            _currentIndex = -1;
+        }
+
+        /// <inheritdoc />
+        public readonly void Dispose() { }
+    }
+
+    /// <summary>Enumerator over an element's active in-scope namespace bindings.</summary>
+    [StructLayout(LayoutKind.Auto)]
+    public struct NamespaceEnumerator : IEnumerable<XmlNamespaceView>, IEnumerator<XmlNamespaceView>
+    {
+        private readonly XmlNamespaceView[]? _items;
+        private int _index;
+
+        internal NamespaceEnumerator(XmlNamespaceView[] items)
+        {
+            _items = items;
+            _index = -1;
+        }
+
+        /// <summary>Gets the namespace binding at the current position of the enumerator.</summary>
+        public readonly XmlNamespaceView Current =>
+            _items is not null && (uint)_index < (uint)_items.Length ? _items[_index] : default;
+
+        readonly object IEnumerator.Current => Current;
+
+        /// <summary>Returns a fresh enumerator for foreach iteration.</summary>
+        public readonly NamespaceEnumerator GetEnumerator() =>
+            _items is not null ? new NamespaceEnumerator(_items) : default;
+
+        readonly IEnumerator<XmlNamespaceView> IEnumerable<XmlNamespaceView>.GetEnumerator() => GetEnumerator();
+        readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        /// <summary>Advances the enumerator to the next namespace binding.</summary>
+        public bool MoveNext()
+        {
+            if (_items is null) return false;
+            int next = _index + 1;
+            if (next < _items.Length)
+            {
+                _index = next;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Resets the enumerator to its initial position.</summary>
+        public void Reset() => _index = -1;
+
+        /// <inheritdoc />
+        public readonly void Dispose() { }
+    }
+}
+
+/// <summary>A non-owning view of an active in-scope namespace binding on an <see cref="XmlElementView"/>.</summary>
+[StructLayout(LayoutKind.Auto)]
+public readonly struct XmlNamespaceView : IEquatable<XmlNamespaceView>
+{
+    private readonly XmlElementView _ownerElement;
+    private readonly string? _prefix;
+    private readonly string? _namespaceUri;
+
+    internal XmlNamespaceView(XmlElementView ownerElement, string prefix, string namespaceUri)
+    {
+        _ownerElement = ownerElement;
+        _prefix = prefix;
+        _namespaceUri = namespaceUri;
+    }
+
+    /// <summary>Gets the element on which this namespace binding is in scope.</summary>
+    public XmlElementView OwnerElement => _ownerElement;
+
+    /// <summary>Gets the namespace prefix (or the empty string for the default namespace).</summary>
+    public string Prefix => _prefix ?? string.Empty;
+
+    /// <summary>Gets the bound namespace URI.</summary>
+    public string NamespaceUri => _namespaceUri ?? string.Empty;
+
+    /// <inheritdoc />
+    public bool Equals(XmlNamespaceView other) =>
+        _ownerElement.Equals(other._ownerElement) &&
+        string.Equals(Prefix, other.Prefix, StringComparison.Ordinal) &&
+        string.Equals(NamespaceUri, other.NamespaceUri, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is XmlNamespaceView other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(_ownerElement, StringComparer.Ordinal.GetHashCode(Prefix), StringComparer.Ordinal.GetHashCode(NamespaceUri));
+
+    /// <summary>Determines whether two namespace views refer to the same binding on the same element.</summary>
+    public static bool operator ==(XmlNamespaceView left, XmlNamespaceView right) => left.Equals(right);
+
+    /// <summary>Determines whether two namespace views refer to different bindings or elements.</summary>
+    public static bool operator !=(XmlNamespaceView left, XmlNamespaceView right) => !left.Equals(right);
 }
 
 /// <summary>A non-owning view of an attribute inside an <see cref="XmlDocument"/>.</summary>
@@ -334,6 +504,15 @@ public readonly struct XmlAttributeView : IEquatable<XmlAttributeView>
 
     private XmlDocument Document => _document ?? throw new InvalidOperationException("Uninitialized attribute view.");
 
+    /// <summary>Gets the owning <see cref="XmlDocument"/>.</summary>
+    public XmlDocument OwnerDocument => Document;
+
+    /// <summary>Gets this attribute's zero-based preorder document-order index within <see cref="OwnerDocument"/>.</summary>
+    public int DocumentOrder => _index;
+
+    /// <summary>Gets the element that owns this attribute.</summary>
+    public XmlElementView OwnerElement => Document.GetOwnerElement(_index);
+
     /// <summary>Gets the attribute's local name.</summary>
     public string LocalName => Document.GetLocalName(_index);
 
@@ -348,6 +527,9 @@ public readonly struct XmlAttributeView : IEquatable<XmlAttributeView>
 
     /// <summary>Compares the attribute's local name against a UTF-8 byte span without allocating.</summary>
     public bool LocalNameEquals(ReadOnlySpan<byte> utf8Text) => Document.LocalNameEqualsUtf8(_index, utf8Text);
+
+    /// <summary>Compares the attribute's local name against a character span without allocating.</summary>
+    public bool LocalNameEquals(ReadOnlySpan<char> text) => Document.LocalNameEqualsChars(_index, text);
 
     /// <summary>Compares the attribute's namespace URI against a UTF-8 byte span without allocating.</summary>
     public bool NamespaceUriEquals(ReadOnlySpan<byte> utf8Text) => Document.NamespaceUriEqualsUtf8(_index, utf8Text);
@@ -392,6 +574,15 @@ public readonly struct XmlNodeView : IEquatable<XmlNodeView>
 
     private XmlDocument Document => _document ?? throw new InvalidOperationException("Uninitialized node view.");
 
+    /// <summary>Gets the owning <see cref="XmlDocument"/>.</summary>
+    public XmlDocument OwnerDocument => Document;
+
+    /// <summary>Gets this node's zero-based preorder document-order index within <see cref="OwnerDocument"/>.</summary>
+    public int DocumentOrder => _index;
+
+    /// <summary>Gets the parent element of this node, or <see langword="null"/> for top-level document nodes.</summary>
+    public XmlElementView? Parent => Document.GetNodeParent(_index);
+
     /// <summary>Gets the kind of XML node represented by this view.</summary>
     public XmlDomNodeKind Kind => Document.GetDomNodeKind(_index);
 
@@ -405,6 +596,9 @@ public readonly struct XmlNodeView : IEquatable<XmlNodeView>
 
     /// <summary>Gets the target name for a processing instruction, or the empty string for other node kinds.</summary>
     public string Target => Kind == XmlDomNodeKind.ProcessingInstruction ? Document.GetFullName(_index) : string.Empty;
+
+    /// <summary>Compares a processing instruction target name against a character span without allocating.</summary>
+    public bool TargetEquals(ReadOnlySpan<char> text) => Document.TargetEqualsChars(_index, text);
 
     /// <summary>Gets the decoded text value for leaf nodes, or <see cref="XmlElementView.GetInnerText"/> for element nodes.</summary>
     public string Value => Kind == XmlDomNodeKind.Element ? Document.InnerText(_index) : Document.GetTokenValue(_index);

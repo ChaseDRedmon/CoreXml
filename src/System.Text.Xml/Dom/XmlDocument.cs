@@ -9,7 +9,7 @@ using System.Text.Xml.Nodes;
 namespace System.Text.Xml.Dom;
 
 /// <summary>Owns one read-only UTF-8 XML document backed by pooled buffers. Dispose after all views are no longer used.</summary>
-/// <remarks>Only the root element subtree is exposed. Concurrent disposal and navigation are not supported.</remarks>
+/// <remarks>Concurrent disposal and navigation are not supported.</remarks>
 public sealed class XmlDocument : IDisposable
 {
     private const int DefaultMaxDocumentBytes = 16 * 1024 * 1024;
@@ -35,7 +35,7 @@ public sealed class XmlDocument : IDisposable
         public int Offset;          // StartElement: '<' offset; Attr/PI: NameSpan offset; Text/CData/Comment/WS: ValueSpan offset
         public int Length;          // StartElement: raw subtree byte length; others: ValueSpan byte length
         public int Aux;             // StartElement: Parent row index; Attr/PI: ValueSpan offset
-        public int Next;            // StartElement: row index immediately past matching EndElement
+        public int Next;            // StartElement: row index immediately past matching EndElement; non-element rows: owner/parent element row index (-1 for document-level)
         public int NameLength;      // StartElement/Attr/PI: NameSpan byte length
         public int NamespaceId;     // Index into _namespaces[] (0="", 1=xml, 2=xmlns, 3+=document URIs)
         public int PrefixAndFlags;  // [0..23]=PrefixByteLength, [24..27]=Flags, [28..31]=(byte)XmlTokenType
@@ -93,6 +93,7 @@ public sealed class XmlDocument : IDisposable
     private string[] _namespaces = s_builtinNamespaces;
     private int _namespaceCount = 3;
     private int _count;
+    private int _rootElementIndex = -1;
     private NameCacheEntry?[]? _nameCache;
 
     private XmlDocument() { }
@@ -348,8 +349,67 @@ public sealed class XmlDocument : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
-            return new XmlElementView(this, 0);
+            return new XmlElementView(this, _rootElementIndex);
         }
+    }
+
+    /// <summary>Gets the total number of internal preorder rows indexed by this document (upper bound for <see cref="XmlElementView.DocumentOrder"/>).</summary>
+    public int RowCount
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+            return _count;
+        }
+    }
+
+    /// <summary>Enumerates top-level document nodes (prolog comments/PIs, <see cref="RootElement"/>, and epilog comments/PIs) in document order.</summary>
+    public XmlElementView.NodeEnumerator EnumerateDocumentNodes()
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+        return new XmlElementView.NodeEnumerator(this, parentIndex: -1, endIndex: _count);
+    }
+
+    /// <summary>Attempts to resolve an <see cref="XmlElementView"/> by its <see cref="XmlElementView.DocumentOrder"/>.</summary>
+    public bool TryGetElementAt(int documentOrder, out XmlElementView element)
+    {
+        Row[] rows = GetLiveRows(out _);
+        if ((uint)documentOrder < (uint)_count && rows[documentOrder].Kind == XmlTokenType.StartElement)
+        {
+            element = new XmlElementView(this, documentOrder);
+            return true;
+        }
+        element = default;
+        return false;
+    }
+
+    /// <summary>Attempts to resolve a non-declaration <see cref="XmlAttributeView"/> by its <see cref="XmlAttributeView.DocumentOrder"/>.</summary>
+    public bool TryGetAttributeAt(int documentOrder, out XmlAttributeView attribute)
+    {
+        Row[] rows = GetLiveRows(out _);
+        if ((uint)documentOrder < (uint)_count &&
+            rows[documentOrder].Kind == XmlTokenType.Attribute &&
+            !rows[documentOrder].IsNamespaceDecl)
+        {
+            attribute = new XmlAttributeView(this, documentOrder);
+            return true;
+        }
+        attribute = default;
+        return false;
+    }
+
+    /// <summary>Attempts to resolve an <see cref="XmlNodeView"/> by its <see cref="XmlNodeView.DocumentOrder"/>.</summary>
+    public bool TryGetNodeAt(int documentOrder, out XmlNodeView node)
+    {
+        Row[] rows = GetLiveRows(out _);
+        if ((uint)documentOrder < (uint)_count &&
+            rows[documentOrder].Kind is XmlTokenType.StartElement or XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.Whitespace)
+        {
+            node = new XmlNodeView(this, documentOrder);
+            return true;
+        }
+        node = default;
+        return false;
     }
 
     /// <summary>Invalidates all views and returns pooled buffers.</summary>
@@ -481,6 +541,12 @@ public sealed class XmlDocument : IDisposable
                         ThrowHelper.ThrowFormatException("Reserved element prefix.");
 
                     int elementIndex = _count;
+                    if (depth == 0)
+                    {
+                        if (_rootElementIndex >= 0)
+                            ThrowHelper.ThrowFormatException("Multiple root elements are not permitted.");
+                        _rootElementIndex = elementIndex;
+                    }
                     AddRow(new Row
                     {
                         Offset = elemStart,
@@ -557,6 +623,7 @@ public sealed class XmlDocument : IDisposable
                                 Offset = attrNameOffset,
                                 Length = attrVal.Length,
                                 Aux = attrValOffset,
+                                Next = elementIndex,
                                 NameLength = attrName.Length,
                                 NamespaceId = XmlnsNamespaceId,
                                 PrefixAndFlags = Row.Pack(XmlTokenType.Attribute, flags, attrPrefixLen)
@@ -571,6 +638,7 @@ public sealed class XmlDocument : IDisposable
                                 Offset = attrNameOffset,
                                 Length = attrVal.Length,
                                 Aux = attrValOffset,
+                                Next = elementIndex,
                                 NameLength = attrName.Length,
                                 NamespaceId = 0,
                                 PrefixAndFlags = Row.Pack(XmlTokenType.Attribute, flags, attrPrefixLen)
@@ -625,7 +693,7 @@ public sealed class XmlDocument : IDisposable
                         bindingCount--;
                     depth--;
                 }
-                else if (parent >= 0)
+                else if (parent >= 0 || reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
                 {
                     XmlTokenType kind = reader.TokenType;
                     ReadOnlySpan<byte> valSpan = reader.ValueSpan;
@@ -639,6 +707,7 @@ public sealed class XmlDocument : IDisposable
                             Offset = Offset(data, targetSpan),
                             Length = valSpan.Length,
                             Aux = valOffset,
+                            Next = parent,
                             NameLength = targetSpan.Length,
                             PrefixAndFlags = Row.Pack(kind, flags, 0)
                         });
@@ -649,13 +718,14 @@ public sealed class XmlDocument : IDisposable
                         {
                             Offset = valOffset,
                             Length = valSpan.Length,
+                            Next = parent,
                             PrefixAndFlags = Row.Pack(kind, flags, 0)
                         });
                     }
                 }
                 more = reader.Read();
             }
-            if (_count == 0 || parent != -1)
+            if (_rootElementIndex < 0 || parent != -1)
                 ThrowHelper.ThrowFormatException("Expected a complete document element.");
         }
         finally
@@ -840,6 +910,107 @@ public sealed class XmlDocument : IDisposable
         Row[] rows = GetLiveRows(out _);
         int parent = rows[index].Aux;
         return parent >= 0 ? new XmlElementView(this, parent) : null;
+    }
+
+    internal XmlElementView GetOwnerElement(int attrIndex)
+    {
+        Row[] rows = GetLiveRows(out _);
+        int owner = rows[attrIndex].Next;
+        return new XmlElementView(this, owner);
+    }
+
+    internal XmlElementView? GetNodeParent(int nodeIndex)
+    {
+        Row[] rows = GetLiveRows(out _);
+        ref readonly Row row = ref rows[nodeIndex];
+        int parent = row.Kind == XmlTokenType.StartElement ? row.Aux : row.Next;
+        return parent >= 0 ? new XmlElementView(this, parent) : null;
+    }
+
+    internal bool TargetEqualsChars(int index, ReadOnlySpan<char> text)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        ref readonly Row row = ref rows[index];
+        if (row.Kind != XmlTokenType.ProcessingInstruction)
+            return false;
+        return Utf8EqualsChars(data.AsSpan(row.Offset, row.NameLength), text);
+    }
+
+    internal bool TryAdvanceDescendant(int endIndex, ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
+        if (targetNsId == -1)
+        {
+            cursor = endIndex;
+            matchedIndex = -1;
+            return false;
+        }
+        int i = cursor;
+        while (i < endIndex)
+        {
+            ref readonly Row row = ref rows[i];
+            if (row.Kind == XmlTokenType.StartElement)
+            {
+                if (filterLocal is null)
+                {
+                    cursor = i + 1;
+                    matchedIndex = i;
+                    return true;
+                }
+                if (row.NamespaceId == targetNsId)
+                {
+                    int pLen = row.PrefixByteLength;
+                    int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
+                    int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+                    if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+                    {
+                        cursor = i + 1;
+                        matchedIndex = i;
+                        return true;
+                    }
+                }
+            }
+            i++;
+        }
+        cursor = endIndex;
+        matchedIndex = -1;
+        return false;
+    }
+
+    internal XmlNamespaceView[] GetInScopeNamespaces(int elementIndex)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<XmlNamespaceView>(8);
+        var owner = new XmlElementView(this, elementIndex);
+
+        for (int ancestor = elementIndex; ancestor >= 0; ancestor = rows[ancestor].Aux)
+        {
+            int end = rows[ancestor].Next;
+            for (int i = ancestor + 1; i < end; i++)
+            {
+                ref readonly Row token = ref rows[i];
+                if (token.Kind != XmlTokenType.Attribute) break;
+                if (!token.IsNamespaceDecl) continue;
+
+                string declPrefix = token.PrefixByteLength == 0
+                    ? string.Empty
+                    : GetCachedName(data, token.Offset + 6, token.NameLength - 6);
+
+                if (seen.Add(declPrefix))
+                {
+                    string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
+                    if (declVal.Length > 0)
+                        result.Add(new XmlNamespaceView(owner, declPrefix, declVal));
+                }
+            }
+        }
+
+        if (seen.Add("xml"))
+            result.Add(new XmlNamespaceView(owner, "xml", s_builtinNamespaces[XmlNamespaceId]));
+
+        return result.ToArray();
     }
 
     internal int RawStartOffset(int index)
