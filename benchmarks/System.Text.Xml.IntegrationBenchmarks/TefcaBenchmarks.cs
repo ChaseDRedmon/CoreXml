@@ -168,7 +168,7 @@ public interface IStxSourceGenTefcaBenchSoap
     BenchIti80SoapResponse Iti80(BenchIti80SoapRequest request);
 }
 
-public sealed class TefcaBenchSoapImpl : INativeTefcaBenchSoap, IStxReflectionTefcaBenchSoap, IStxSourceGenTefcaBenchSoap
+public sealed class TefcaBenchSoapService : INativeTefcaBenchSoap, IStxReflectionTefcaBenchSoap, IStxSourceGenTefcaBenchSoap
 {
     private static readonly BenchIti55SoapResponse s_iti55Resp = new() { Response = TefcaSyntheticFixtures.CreateIti55Response(matchCount: 1) };
     private static readonly BenchIti38SoapResponse s_iti38Resp50 = new() { Response = TefcaSyntheticFixtures.CreateIti38Response(entryCount: 50) };
@@ -410,13 +410,13 @@ internal static class TefcaBenchmarks
                             MaxReceivedMessageSize = 32 * 1024 * 1024,
                             MaxBufferSize = 32 * 1024 * 1024,
                         });
-                    builder.AddService<TefcaBenchSoapImpl>();
+                    builder.AddService<TefcaBenchSoapService>();
                     if (singleMode is null or "native")
-                        builder.AddServiceEndpoint<TefcaBenchSoapImpl, INativeTefcaBenchSoap>(binding, "/tefca/native");
+                        builder.AddServiceEndpoint<TefcaBenchSoapService, INativeTefcaBenchSoap>(binding, "/tefca/native");
                     if (singleMode is null or "stx-reflection")
-                        builder.AddServiceEndpoint<TefcaBenchSoapImpl, IStxReflectionTefcaBenchSoap>(binding, "/tefca/stx-reflection");
+                        builder.AddServiceEndpoint<TefcaBenchSoapService, IStxReflectionTefcaBenchSoap>(binding, "/tefca/stx-reflection");
                     if (singleMode is null or "stx-sourcegen")
-                        builder.AddServiceEndpoint<TefcaBenchSoapImpl, IStxSourceGenTefcaBenchSoap>(binding, "/tefca/stx-sourcegen");
+                        builder.AddServiceEndpoint<TefcaBenchSoapService, IStxSourceGenTefcaBenchSoap>(binding, "/tefca/stx-sourcegen");
                 });
             })
             .Build();

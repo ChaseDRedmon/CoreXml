@@ -236,7 +236,7 @@ internal static class StageBenchmarks
         results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-utf8-preflight", "utf-8", utf8.Length, 10, 100, utf8Hash, () =>
         {
             var r = XmlSecurityPreflight.Analyze(utf8, xuaSelector, XmlSignatureProfile.Saml2EnvelopedRsaSha256V1);
-            if (r.TargetId != "_example_intact") throw new InvalidOperationException("Unexpected target ID.");
+            if (!string.Equals(r.TargetId, "_example_intact", StringComparison.Ordinal)) throw new InvalidOperationException("Unexpected target ID.");
         }));
 
         results.Add(Measure("xua-stages", "xua-saml-envelope", "xmldoc-load", "utf-8", utf8.Length, 10, 60, utf8Hash, () =>
@@ -288,7 +288,7 @@ internal static class StageBenchmarks
         results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-enveloped-verify", "utf-8", utf8.Length, 10, 60, utf8Hash, () =>
         {
             using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(utf8, xuaSelector, xuaTrustPolicy, xuaVerifyOptions);
-            if (verified.TargetId != "_example_intact") throw new InvalidOperationException("Unexpected target ID.");
+            if (!string.Equals(verified.TargetId, "_example_intact", StringComparison.Ordinal)) throw new InvalidOperationException("Unexpected target ID.");
         }));
 
         results.Add(Measure("xua-stages", "xua-saml-envelope", "xmldoc-plus-saml2-single-verify", "utf-8", utf8.Length, 10, 50, utf8Hash, () =>
@@ -323,12 +323,12 @@ internal static class StageBenchmarks
         results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-xua-single-verify", "utf-8", utf8.Length, 35, 60, utf8Hash, () =>
         {
             AuthenticatedXuaContext ctx = xuaSingleValidator.Validate(utf8);
-            if (ctx.AssertionId != "_example_intact") throw new InvalidOperationException("Unexpected assertion ID.");
+            if (!string.Equals(ctx.AssertionId, "_example_intact", StringComparison.Ordinal)) throw new InvalidOperationException("Unexpected assertion ID.");
         }));
         results.Add(Measure("xua-stages", "xua-saml-envelope", "stx-xua-dual-verify", "utf-8", utf8.Length, 35, 60, utf8Hash, () =>
         {
             AuthenticatedXuaContext ctx = xuaDualValidator.Validate(utf8);
-            if (ctx.AssertionId != "_example_intact") throw new InvalidOperationException("Unexpected assertion ID.");
+            if (!string.Equals(ctx.AssertionId, "_example_intact", StringComparison.Ordinal)) throw new InvalidOperationException("Unexpected assertion ID.");
         }));
     }
 
@@ -789,7 +789,7 @@ internal static class StageBenchmarks
 
         // Verify byte-for-byte digest equivalence against platform SignedXml
         byte[] platformEnveloping = CreatePlatformEnvelopingSignature(envPayloadStr, "obj-4k", cert);
-        if (!ExtractDigestValues(stxEnveloping).SequenceEqual(ExtractDigestValues(platformEnveloping)))
+        if (!ExtractDigestValues(stxEnveloping).SequenceEqual(ExtractDigestValues(platformEnveloping), StringComparer.Ordinal))
             throw new InvalidOperationException("Enveloping XML DigestValue mismatch against platform SignedXml.");
 
         results.Add(Measure("streaming-685", "enveloping-xml-4k", "stx-enveloping-sign", "utf-8", stxEnveloping.Length, 35, 40, envHash, () =>
@@ -864,7 +864,7 @@ internal static class StageBenchmarks
 
         byte[] stxMulti = XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).AsTask().GetAwaiter().GetResult();
         byte[] platformMulti = CreatePlatformMultiRefSoapSignature(soapUnsigned, cert);
-        if (!ExtractDigestValues(stxMulti).SequenceEqual(ExtractDigestValues(platformMulti)))
+        if (!ExtractDigestValues(stxMulti).SequenceEqual(ExtractDigestValues(platformMulti), StringComparer.Ordinal))
             throw new InvalidOperationException("Multi-reference SOAP DigestValue mismatch against platform SignedXml.");
 
         string multiHash = Sha256Hex(stxMulti);

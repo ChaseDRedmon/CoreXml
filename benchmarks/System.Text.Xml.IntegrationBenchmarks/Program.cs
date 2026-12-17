@@ -38,7 +38,7 @@ internal static class Program
             return 2;
         }
 
-        if (args.Length != 0 && args[0] == "--fhir-transcode")
+        if (args.Length != 0 && string.Equals(args[0], "--fhir-transcode", StringComparison.Ordinal))
             return await FhirTranscodeBenchmarks.RunAsync(args).ConfigureAwait(false);
 
         bool verifyOnly = false;
@@ -64,7 +64,7 @@ internal static class Program
                 if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --suite."); return 2; }
                 suiteFilter = args[++i];
                 if (suiteFilter is not ("all" or "aspnetcore" or "corewcf" or "tefca" or "carequality" or "fhir" or "healthcare") &&
-                    !(ZstdDirectorySuite.Enabled && suiteFilter == "zstd"))
+                    !(ZstdDirectorySuite.Enabled && string.Equals(suiteFilter, "zstd", StringComparison.Ordinal)))
                 {
                     Console.Error.WriteLine($"Unknown benchmark suite '{suiteFilter}'.");
                     return 2;
@@ -82,7 +82,7 @@ internal static class Program
             }
             else if (string.Equals(arg, "--csv", StringComparison.Ordinal))
             {
-                if (i + 1 >= args.Length || args[i + 1] == WarmupOption)
+                if (i + 1 >= args.Length || string.Equals(args[i + 1], WarmupOption, StringComparison.Ordinal))
                 {
                     Console.Error.WriteLine("Missing value for --csv.");
                     return 2;
@@ -91,7 +91,7 @@ internal static class Program
             }
             else if (string.Equals(arg, "--commit", StringComparison.Ordinal))
             {
-                if (i + 1 >= args.Length || args[i + 1] == WarmupOption)
+                if (i + 1 >= args.Length || string.Equals(args[i + 1], WarmupOption, StringComparison.Ordinal))
                 {
                     Console.Error.WriteLine("Missing value for --commit.");
                     return 2;
@@ -106,16 +106,16 @@ internal static class Program
             }
         }
 
-        if (minWarmupMs != 0 && (!runAll || verifyOnly || suiteFilter == "zstd"))
+        if (minWarmupMs != 0 && (!runAll || verifyOnly || string.Equals(suiteFilter, "zstd", StringComparison.Ordinal)))
         {
             Console.Error.WriteLine("--min-warmup-ms requires a timed HTTP suite with --run-all.");
             return 2;
         }
 
         var sw = Stopwatch.StartNew();
-        if (suiteFilter == "zstd")
+        if (string.Equals(suiteFilter, "zstd", StringComparison.Ordinal))
             return await ZstdDirectorySuite.RunAsync(verifyOnly || !runAll, csvPath, commitSha).ConfigureAwait(false);
-        if (ZstdDirectorySuite.Enabled && suiteFilter == "all" && (verifyOnly || !runAll))
+        if (ZstdDirectorySuite.Enabled && string.Equals(suiteFilter, "all", StringComparison.Ordinal) && (verifyOnly || !runAll))
             await ZstdDirectorySuite.RunAsync(true, null, commitSha).ConfigureAwait(false);
         // Always run correctness preflight before timed measurement.
         if (suiteFilter is "all" or "aspnetcore")

@@ -319,7 +319,8 @@ internal static class AspNetCoreBenchmarks
         var stx = XmlSerializer.Deserialize<E2eFlatDto>(xmlBytes.AsSpan())
             ?? throw new InvalidOperationException($"[{mode}] STX returned null E2eFlatDto.");
         using var ms = new MemoryStream(xmlBytes, writable: false);
-        var bcl = (E2eFlatDto?)s_bclFlatSerializer.Deserialize(ms)
+        using var xr = System.Xml.XmlReader.Create(ms, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        var bcl = (E2eFlatDto?)s_bclFlatSerializer.Deserialize(xr)
             ?? throw new InvalidOperationException($"[{mode}] Native XmlSerializer returned null E2eFlatDto.");
         E2eFixtures.AssertFlatEqual(bcl, stx, $"cross-check/{mode}/flat");
         return stx;
@@ -330,7 +331,8 @@ internal static class AspNetCoreBenchmarks
         var stx = XmlSerializer.Deserialize<E2eOrderDto>(xmlBytes.AsSpan())
             ?? throw new InvalidOperationException($"[{mode}] STX returned null E2eOrderDto.");
         using var ms = new MemoryStream(xmlBytes, writable: false);
-        var bcl = (E2eOrderDto?)s_bclOrderSerializer.Deserialize(ms)
+        using var xr = System.Xml.XmlReader.Create(ms, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        var bcl = (E2eOrderDto?)s_bclOrderSerializer.Deserialize(xr)
             ?? throw new InvalidOperationException($"[{mode}] Native XmlSerializer returned null E2eOrderDto.");
         E2eFixtures.AssertOrderEqual(bcl, stx, $"cross-check/{mode}/order");
         return stx;

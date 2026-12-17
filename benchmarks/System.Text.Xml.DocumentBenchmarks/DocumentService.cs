@@ -109,7 +109,7 @@ public sealed class Documents
     internal string[] ExpectedHashes { get; }
     internal long? ReceivedLength;
     internal MemoryStream? Capture;
-    public int Invocations;
+    internal int Invocations;
     internal Action<byte[]>? Observe;
     internal bool Chunked;
     internal string? ReceivedContentType;
@@ -138,7 +138,8 @@ public sealed class DocumentService(Documents docs) : IStockRepository, IReflect
         for (int i = 0; i < requested.Count; ++i)
         {
             var item = requested[i];
-            Xds.Check(item.DocumentUniqueId == Documents.UniqueId(i) && item.RepositoryUniqueId == Documents.Repository,
+            Xds.Check(string.Equals(item.DocumentUniqueId, Documents.UniqueId(i), StringComparison.Ordinal) &&
+                string.Equals(item.RepositoryUniqueId, Documents.Repository, StringComparison.Ordinal),
                 "Wrong document identifiers.");
             docs.Observe?.Invoke(docs.Content[i]);
             replies.Add(new()
@@ -165,14 +166,17 @@ public sealed class DocumentService(Documents docs) : IStockRepository, IReflect
             var doc = documents[i];
             var entry = metadata.ExtrinsicObjects![i];
             var membership = metadata.Associations![i];
-            Xds.Check(doc.Id == Documents.DocumentId(i) && doc.Id == entry.Id && entry.MimeType == "application/octet-stream" &&
-                membership.SourceObject == metadata.RegistryPackages![0].Id && membership.TargetObject == entry.Id,
+            Xds.Check(string.Equals(doc.Id, Documents.DocumentId(i), StringComparison.Ordinal) &&
+                string.Equals(doc.Id, entry.Id, StringComparison.Ordinal) &&
+                string.Equals(entry.MimeType, "application/octet-stream", StringComparison.Ordinal) &&
+                string.Equals(membership.SourceObject, metadata.RegistryPackages![0].Id, StringComparison.Ordinal) &&
+                string.Equals(membership.TargetObject, entry.Id, StringComparison.Ordinal),
                 "Submission metadata does not match.");
             Xds.Check(doc.Content?.Length == docs.Size, "Wrong document size.");
             docs.Observe?.Invoke(doc.Content!);
             if (docs.VerifyHash)
             {
-                Xds.Check(Convert.ToHexStringLower(SHA256.HashData(doc.Content!)) == docs.ExpectedHashes[i] &&
+                Xds.Check(string.Equals(Convert.ToHexStringLower(SHA256.HashData(doc.Content!)), docs.ExpectedHashes[i], StringComparison.Ordinal) &&
                     doc.Content.AsSpan().SequenceEqual(docs.Content[i]), "Wrong submission bytes.");
             }
         }

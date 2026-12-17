@@ -53,7 +53,8 @@ public sealed class CarequalityBenchmarkController : ControllerBase
     private static CcdaClinicalDocument? DeserializeBclCcda(byte[] rawDoc)
     {
         using var ms = new MemoryStream(rawDoc, writable: false);
-        return (CcdaClinicalDocument?)s_bclCcda.Deserialize(ms);
+        using var xr = System.Xml.XmlReader.Create(ms, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        return (CcdaClinicalDocument?)s_bclCcda.Deserialize(xr);
     }
 }
 
@@ -135,7 +136,7 @@ public interface IStxSourceGenCarequalityBenchSoap
     BenchIti39SoapResponse Iti39(BenchCqIti39SoapRequest request);
 }
 
-public sealed class CarequalityBenchSoapImpl :
+public sealed class CarequalityBenchSoapService :
     INativeCarequalityBenchSoap,
     IStxReflectionCarequalityBenchSoap,
     IStxSourceGenCarequalityBenchSoap
@@ -392,13 +393,13 @@ internal static class CarequalityBenchmarks
                             MaxReceivedMessageSize = 32 * 1024 * 1024,
                             MaxBufferSize = 32 * 1024 * 1024,
                         });
-                    builder.AddService<CarequalityBenchSoapImpl>();
+                    builder.AddService<CarequalityBenchSoapService>();
                     if (singleMode is null or "native")
-                        builder.AddServiceEndpoint<CarequalityBenchSoapImpl, INativeCarequalityBenchSoap>(binding, "/cq/native");
+                        builder.AddServiceEndpoint<CarequalityBenchSoapService, INativeCarequalityBenchSoap>(binding, "/cq/native");
                     if (singleMode is null or "stx-reflection")
-                        builder.AddServiceEndpoint<CarequalityBenchSoapImpl, IStxReflectionCarequalityBenchSoap>(binding, "/cq/stx-reflection");
+                        builder.AddServiceEndpoint<CarequalityBenchSoapService, IStxReflectionCarequalityBenchSoap>(binding, "/cq/stx-reflection");
                     if (singleMode is null or "stx-sourcegen")
-                        builder.AddServiceEndpoint<CarequalityBenchSoapImpl, IStxSourceGenCarequalityBenchSoap>(binding, "/cq/stx-sourcegen");
+                        builder.AddServiceEndpoint<CarequalityBenchSoapService, IStxSourceGenCarequalityBenchSoap>(binding, "/cq/stx-sourcegen");
                 });
             })
             .Build();

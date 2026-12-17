@@ -51,7 +51,7 @@ public interface IStxSourceGenSoapService
     E2eSoapOrderDto EchoOrder(E2eSoapOrderDto order);
 }
 
-public sealed class E2eSoapServiceImpl : INativeSoapService, IStxReflectionSoapService, IStxSourceGenSoapService
+public sealed class E2eSoapService : INativeSoapService, IStxReflectionSoapService, IStxSourceGenSoapService
 {
     public E2eFlatDto EchoFlat(E2eFlatDto dto) => dto;
     public E2eSoapOrderDto EchoOrder(E2eSoapOrderDto order) => order;
@@ -305,18 +305,18 @@ internal static class CoreWcfBenchmarks
 
                 app.UseServiceModel(builder =>
                 {
-                    builder.AddService<E2eSoapServiceImpl>();
+                    builder.AddService<E2eSoapService>();
                     if (singleMode is null || string.Equals(singleMode, "native", StringComparison.Ordinal))
                     {
-                        builder.AddServiceEndpoint<E2eSoapServiceImpl, INativeSoapService>(binding, "/soap/native.svc");
+                        builder.AddServiceEndpoint<E2eSoapService, INativeSoapService>(binding, "/soap/native.svc");
                     }
                     if (singleMode is null || string.Equals(singleMode, "stx-reflection", StringComparison.Ordinal))
                     {
-                        builder.AddServiceEndpoint<E2eSoapServiceImpl, IStxReflectionSoapService>(binding, "/soap/reflection.svc");
+                        builder.AddServiceEndpoint<E2eSoapService, IStxReflectionSoapService>(binding, "/soap/reflection.svc");
                     }
                     if (singleMode is null || string.Equals(singleMode, "stx-sourcegen", StringComparison.Ordinal))
                     {
-                        builder.AddServiceEndpoint<E2eSoapServiceImpl, IStxSourceGenSoapService>(binding, "/soap/sourcegen.svc");
+                        builder.AddServiceEndpoint<E2eSoapService, IStxSourceGenSoapService>(binding, "/soap/sourcegen.svc");
                     }
                 });
             })

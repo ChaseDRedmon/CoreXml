@@ -35,7 +35,7 @@ internal static class DirectoryJsonOptions
 
     private static void UseWireNames(JsonTypeInfo typeInfo)
     {
-        if (typeInfo.Kind != JsonTypeInfoKind.Object || typeInfo.Type.Namespace != typeof(FhirBundle).Namespace) return;
+        if (typeInfo.Kind != JsonTypeInfoKind.Object || !string.Equals(typeInfo.Type.Namespace, typeof(FhirBundle).Namespace, StringComparison.Ordinal)) return;
         foreach (JsonPropertyInfo property in typeInfo.Properties)
         {
             if (property.AttributeProvider is not PropertyInfo source) continue;

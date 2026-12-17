@@ -17,8 +17,8 @@ internal static class Program
                 "reflection-new" or "reflection-instance" or "reflection-interface-new" or
                 "reflection-interface-instance" or "reflection-composed-new" or "reflection-composed-instance",
                 "Expected: jit|aot reflection-new|reflection-instance|reflection-interface-new|reflection-interface-instance|reflection-composed-new|reflection-composed-instance");
-            Require(Environment.Version.ToString() == "10.0.8", "Expected runtime 10.0.8");
-            Require(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+            Require(string.Equals(Environment.Version.ToString(), "10.0.8", StringComparison.Ordinal), "Expected runtime 10.0.8");
+            Require(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
             PreserveDeclaredGraph();
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
             Reflection(args[1]);
@@ -57,7 +57,7 @@ internal static class Program
 
     private static void Contract(XmlTypeInfo? info, Type type, string root, params (string Name, Type Type)[] members)
     {
-        Require(info is not null && info.Type == type && info.RootName.Name == root && info.RootName.Namespace == "",
+        Require(info is not null && info.Type == type && string.Equals(info.RootName.Name, root, StringComparison.Ordinal) && string.Equals(info.RootName.Namespace, "", StringComparison.Ordinal),
             "Reflection root metadata mismatch: " + type);
         Require(info!.Properties.Select(p => (p.Name, p.PropertyType, p.Kind, p.NamespaceUri, p.IsRequired, p.Order, p.Set is not null))
             .SequenceEqual(members.Select(p => (p.Name, p.Type, XmlMemberKind.Element, "", false, 0, true))),
@@ -72,20 +72,20 @@ internal static class Program
         var value = new SmokeEnvelope
         {
             Items = [new() { Value = 11 }, new() { Value = 12 }],
-            Map = new Dictionary<string, SmokeLeaf> { ["key"] = new() { Value = 13 } },
+            Map = new Dictionary<string, SmokeLeaf>(StringComparer.Ordinal) { ["key"] = new() { Value = 13 } },
             Array = [new() { Value = 14 }],
             Value = 15
         };
         const string expected = "<wire><Items><Item><Value>11</Value></Item><Item><Value>12</Value></Item></Items>" +
             "<Map><Entry key=\"key\"><Value><Value>13</Value></Value></Entry></Map>" +
             "<Array><Item><Value>14</Value></Item></Array><Value>15</Value></wire>";
-        Require(Serializer.Serialize(value, options) == expected, "Serialized wire mismatch");
+        Require(string.Equals(Serializer.Serialize(value, options), expected, StringComparison.Ordinal), "Serialized wire mismatch");
         var copy = Serializer.Deserialize<SmokeEnvelope>(expected, options);
         Require(copy is not null, "Null deserialized root");
         Require(copy!.Items.Count == 2 && copy.Items[0].Value == 11 && copy.Items[1].Value == 12, "List mismatch");
         Require(copy.Map.Count == 1 && copy.Map["key"].Value == 13, "Dictionary mismatch");
         Require(copy.Array.Length == 1 && copy.Array[0].Value == 14 && copy.Value == 15, "Array/scalar mismatch");
-        Require(Serializer.Serialize(copy, options) == expected, "Rewritten wire mismatch");
+        Require(string.Equals(Serializer.Serialize(copy, options), expected, StringComparison.Ordinal), "Rewritten wire mismatch");
     }
 
     private static void Require(bool condition, string message)
@@ -98,7 +98,7 @@ internal static class Program
 public sealed class SmokeEnvelope
 {
     public List<SmokeLeaf> Items { get; set; } = [];
-    public Dictionary<string, SmokeLeaf> Map { get; set; } = [];
+    public Dictionary<string, SmokeLeaf> Map { get; set; } = new(StringComparer.Ordinal);
     public SmokeLeaf[] Array { get; set; } = [];
     public int Value { get; set; }
 }
