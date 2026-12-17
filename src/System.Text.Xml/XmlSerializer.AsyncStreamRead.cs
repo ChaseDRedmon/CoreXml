@@ -672,15 +672,21 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static void ProcessStreamingBuffer(ReadOnlySequence<byte> buffer, bool isFinalBlock,
         ref Utf8XmlReaderState state, ref StreamingDeserializer deserializer,
-        out SequencePosition consumed, out SequencePosition examined)
+        out SequencePosition consumed, out SequencePosition examined, bool stopOnRootCompleted = false)
     {
         deserializer.BeginReaderPhase();
         var tokenReader = new Utf8XmlReader(buffer, isFinalBlock, state);
+        bool stoppedEarly = false;
         try
         {
             while (tokenReader.Read())
             {
                 deserializer.ProcessToken(ref tokenReader, in buffer);
+                if (deserializer.HasCompletedItem || (stopOnRootCompleted && deserializer.IsRootCompleted))
+                {
+                    stoppedEarly = true;
+                    break;
+                }
             }
         }
         catch (Exception ex) when (deserializer.InReaderPhase && ex is FormatException or NotSupportedException or InvalidOperationException)
@@ -688,8 +694,8 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowXmlProcessingException(ex.Message, ex);
         }
         consumed = tokenReader.Position;
-        examined = buffer.End;
+        examined = stoppedEarly ? consumed : buffer.End;
         state = tokenReader.CurrentState;
-        deserializer.AccountConsumedAndBuffered(in buffer, consumed, isFinalBlock);
+        deserializer.AccountConsumedAndBuffered(in buffer, consumed, isFinalBlock && !stoppedEarly);
     }
 }

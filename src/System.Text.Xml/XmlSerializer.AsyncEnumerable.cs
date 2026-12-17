@@ -23,14 +23,18 @@ public static partial class XmlSerializer
         cancellationToken.ThrowIfCancellationRequested();
         options = Prepare(options);
         var type = ValidateRootType(typeof(T));
-        if (!Scalar.IsSupported(type) || options.FindConverter(type) is not null ||
-            options.FindConverter(typeof(List<T>)) is not null)
-            throw new NotSupportedException("Asynchronous enumeration supports only built-in scalar items without custom converters.");
         if (options.AllowDtd || options.MaxCharactersInDocument <= 0 || options.MaxCharactersFromEntities <= 0)
             throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
-        XmlTypeInfo? info = null;
-        var root = RootName(typeof(List<T>), options, ref info);
-        return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken);
+        if (options.FindConverter(type) is not null and not Nodes.XmlElementNodeConverter ||
+            options.FindConverter(typeof(List<T>)) is not null)
+            throw new NotSupportedException("Asynchronous reading does not support custom converters.");
+        if (Scalar.IsSupported(type) && !options.PreservesReferences)
+        {
+            XmlTypeInfo? info = null;
+            var root = RootName(typeof(List<T>), options, ref info);
+            return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken);
+        }
+        return StartStreamingSequenceFromStream<T>(xml, XmlAsyncSequenceMode.WrappedDocument, options, itemTypeInfo: null, rootOverride: default, itemName: null, cancellationToken);
     }
 
     private sealed class ScalarAsyncEnumerable<T>(Stream input, XmlSerializerOptions options, Type type,

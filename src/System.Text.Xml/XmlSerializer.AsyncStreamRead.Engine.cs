@@ -85,7 +85,8 @@ public static partial class XmlSerializer
             Dictionary,
             DictionaryEntry,
             CapturedElement,
-            Skip
+            Skip,
+            SequenceRoot
         }
 
         internal readonly struct PendingAttrSlice(int prefixOff, int prefixLen, int localOff, int localLen, int valOff, int valLen, bool isXmlns)
@@ -117,8 +118,12 @@ public static partial class XmlSerializer
             public bool IsOperationRoot;
             public bool PopulateExisting;
             public bool ParentIsUnwrappedItem;
+            public bool IsSequenceBufferedItem;
             public int ParentPropertyIndex;
             public int UnwrappedStart;
+            public int ActiveUnwrappedAsyncPropIndex;
+            public ulong ClosedUnwrappedAsyncMask;
+            public bool[]? ClosedUnwrappedAsyncOverflow;
             public byte[]? CollectionItemNameUtf8;
             public byte[]? CollectionItemNsUtf8;
             public XmlCollectionItemRule[]? CollectionItemRules;
@@ -145,6 +150,16 @@ public static partial class XmlSerializer
         private readonly XmlTypeInfo? _explicitRootInfo;
         private StreamingReadPlan? _explicitRootPlan;
         private readonly XmlSerializerOptions _options;
+        private readonly bool _isWrappedSequence;
+        private readonly bool _useBufferedItemFallback;
+        private readonly Type? _sequenceItemType;
+        private readonly XmlTypeInfo? _sequenceItemInfo;
+        private readonly byte[]? _sequenceItemNameUtf8;
+        private readonly byte[]? _sequenceItemNsUtf8;
+        private readonly string? _defaultElementNs;
+        private readonly byte[]? _defaultElementNsUtf8;
+        private XmlReferenceResolver? _sequenceRefResolver;
+        private StreamingReadPlan? _sequenceItemPlan;
 
         // A read owns its workspace across awaits. Take the spare off the current thread
         // before parsing so a callback or a second in-flight reader cannot borrow it.
@@ -164,11 +179,23 @@ public static partial class XmlSerializer
             internal readonly List<PendingAttrSlice> Attributes = new(8);
 
             internal static ReadWorkspace Rent(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo,
-                XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
+                XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, string? defaultElementNamespace = null,
+                bool useBufferedItemFallback = false)
             {
                 ReadWorkspace result = t_spare ?? new ReadWorkspace();
                 t_spare = null;
-                result.Parser = new StreamingDeserializer(result, rootType, rootName, rootInfo, explicitRootInfo, options);
+                result.Parser = new StreamingDeserializer(result, rootType, rootName, rootInfo, explicitRootInfo, options, defaultElementNamespace, useBufferedItemFallback);
+                return result;
+            }
+
+            internal static ReadWorkspace RentForSequence(XmlExpandedName wrapperName, Type itemType, XmlTypeInfo? itemInfo,
+                XmlTypeInfo? explicitItemInfo, XmlExpandedName itemElementName, bool useBufferedItemFallback,
+                string? defaultElementNamespace, XmlReferenceResolver? refResolver, XmlSerializerOptions options)
+            {
+                ReadWorkspace result = t_spare ?? new ReadWorkspace();
+                t_spare = null;
+                result.Parser = new StreamingDeserializer(result, wrapperName, itemType, itemInfo, explicitItemInfo,
+                    itemElementName, useBufferedItemFallback, defaultElementNamespace, refResolver, options);
                 return result;
             }
 
@@ -215,16 +242,58 @@ public static partial class XmlSerializer
         private bool _rootStarted;
         private bool _rootCompleted;
         private object? _rootResult;
+        private bool _hasCompletedItem;
+        private object? _completedItem;
         private long _charCount;
         private long _namespaceBudget;
         private StreamingBase64Decoder _base64;
 
         internal bool InReaderPhase { get; private set; }
+        internal readonly bool HasCompletedItem => _hasCompletedItem;
+        internal readonly bool IsRootCompleted => _rootCompleted;
 
         internal void BeginReaderPhase() => InReaderPhase = true;
 
+        internal object? TakeCompletedItem()
+        {
+            object? item = _completedItem;
+            _completedItem = null;
+            _hasCompletedItem = false;
+            return item;
+        }
+
+        internal void ResetForNextDocument()
+        {
+            if (_depth > 0)
+            {
+                Array.Clear(_workspace.Frames, 0, _depth);
+                _depth = 0;
+            }
+            _unwrappedStack.Clear();
+            _nsBindings.Clear();
+            _nsScopeWatermarks.Clear();
+            _pendingAttrs.Clear();
+            _textBuffer.Clear();
+            _base64.Reset();
+            _tagScratchLen = 0;
+            _pendingPrefixLen = 0;
+            _pendingLocalLen = 0;
+            _hasPendingStart = false;
+            _hasPendingXmlns = false;
+            _rootStarted = false;
+            _rootCompleted = false;
+            _rootResult = null;
+            _hasCompletedItem = false;
+            _completedItem = null;
+            _charCount = 0;
+            _namespaceBudget = _options.MaxCharactersInDocument;
+            if (!_isWrappedSequence && _useBufferedItemFallback)
+                _sequenceRefResolver = CreateReferenceResolver(_options);
+        }
+
         private StreamingDeserializer(ReadWorkspace workspace, Type rootType, XmlExpandedName rootName,
-            XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
+            XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, string? defaultElementNamespace,
+            bool useBufferedItemFallback)
         {
             _rootType = rootType;
             _rootName = rootName;
@@ -234,6 +303,37 @@ public static partial class XmlSerializer
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;
+            _useBufferedItemFallback = useBufferedItemFallback;
+            _sequenceItemType = useBufferedItemFallback ? rootType : null;
+            _sequenceItemInfo = useBufferedItemFallback ? rootInfo : null;
+            _sequenceRefResolver = useBufferedItemFallback ? CreateReferenceResolver(options) : null;
+            _defaultElementNs = string.IsNullOrEmpty(defaultElementNamespace) ? null : defaultElementNamespace;
+            _defaultElementNsUtf8 = _defaultElementNs is null ? null : Encoding.UTF8.GetBytes(_defaultElementNs);
+            _namespaceBudget = options.MaxCharactersInDocument;
+            _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
+        }
+
+        private StreamingDeserializer(ReadWorkspace workspace, XmlExpandedName wrapperName, Type itemType, XmlTypeInfo? itemInfo,
+            XmlTypeInfo? explicitItemInfo, XmlExpandedName itemElementName, bool useBufferedItemFallback,
+            string? defaultElementNamespace, XmlReferenceResolver? refResolver, XmlSerializerOptions options)
+        {
+            _rootType = itemType;
+            _rootName = wrapperName;
+            _workspace = workspace;
+            _discNsUtf8 = options.UseXsiTypeDiscriminator ? s_xsiUtf8 : options.DiscriminatorNamespaceUtf8 ?? s_discriminatorNsUtf8;
+            _discLocalUtf8 = options.DiscriminatorLocalUtf8 ?? s_discriminatorLocalUtf8;
+            _rootInfo = itemInfo;
+            _explicitRootInfo = explicitItemInfo;
+            _options = options;
+            _isWrappedSequence = true;
+            _useBufferedItemFallback = useBufferedItemFallback;
+            _sequenceItemType = itemType;
+            _sequenceItemInfo = itemInfo;
+            _sequenceItemNameUtf8 = Encoding.UTF8.GetBytes(itemElementName.Name);
+            _sequenceItemNsUtf8 = itemElementName.Namespace.Length == 0 ? [] : Encoding.UTF8.GetBytes(itemElementName.Namespace);
+            _defaultElementNs = string.IsNullOrEmpty(defaultElementNamespace) ? null : defaultElementNamespace;
+            _defaultElementNsUtf8 = _defaultElementNs is null ? null : Encoding.UTF8.GetBytes(_defaultElementNs);
+            _sequenceRefResolver = refResolver;
             _namespaceBudget = options.MaxCharactersInDocument;
             _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
         }
@@ -267,6 +367,7 @@ public static partial class XmlSerializer
             slot = default;
             slot.ParentPropertyIndex = -1;
             slot.WildcardBucketIndex = -1;
+            slot.ActiveUnwrappedAsyncPropIndex = -1;
             return ref slot;
         }
 
@@ -594,6 +695,31 @@ public static partial class XmlSerializer
                     !MatchesRootNamespace(elemNs, _rootName.Namespace))
                     ThrowHelper.ThrowXmlProcessingException($"Expected root '{{{_rootName.Namespace}}}{_rootName.Name}'.");
 
+                if (_isWrappedSequence)
+                {
+                    if (_pendingAttrs.Count > 0)
+                    {
+                        if (TryFindAttributeUtf8("nil"u8, s_xsiUtf8, out ReadOnlySpan<byte> nilUtf8) && ParseBooleanUtf8(nilUtf8))
+                            ThrowHelper.ThrowXmlProcessingException("A collection container cannot be nil.");
+                        ValidateSimpleAttributes(allowKey: false, allowNil: true);
+                    }
+                    ref ReadFrame seqRoot = ref PushFrameSlot();
+                    seqRoot.Kind = FrameKind.SequenceRoot;
+                    return;
+                }
+
+                if (_useBufferedItemFallback)
+                {
+                    var builder = new Nodes.XmlElementNode.Builder(_options.MaxDepth - _depth, _options.MaxCharactersInDocument);
+                    AppendCapturedStart(builder, root: true);
+                    ref ReadFrame captureFrame = ref PushFrameSlot();
+                    captureFrame.Kind = FrameKind.CapturedElement;
+                    captureFrame.TargetType = _rootType;
+                    captureFrame.Instance = builder;
+                    captureFrame.IsSequenceBufferedItem = true;
+                    return;
+                }
+
                 PushElementFrame(_rootType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _rootInfo, elemNs, isOperationRoot: true, parentPropertyIndex: -1,
                     existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
                 return;
@@ -602,6 +728,10 @@ public static partial class XmlSerializer
             int parentIdx = _depth - 1;
             switch (_frames[parentIdx].Kind)
             {
+                case FrameKind.SequenceRoot:
+                    HandleSequenceItemStart(elemLocal, elemNs);
+                    break;
+
                 case FrameKind.CapturedElement:
                     AppendCapturedStart((Nodes.XmlElementNode.Builder)_frames[parentIdx].Instance!, root: false);
                     break;
@@ -630,18 +760,65 @@ public static partial class XmlSerializer
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private void HandleSequenceItemStart(ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
+        {
+            if (!localUtf8.SequenceEqual(_sequenceItemNameUtf8) || !nsUtf8.SequenceEqual(_sequenceItemNsUtf8))
+            {
+                if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                ref ReadFrame skip = ref PushFrameSlot();
+                skip.Kind = FrameKind.Skip;
+                skip.SkipDepth = 1;
+                return;
+            }
+
+            if (_useBufferedItemFallback)
+            {
+                var builder = new Nodes.XmlElementNode.Builder(_options.MaxDepth - _depth, _options.MaxCharactersInDocument);
+                AppendCapturedStart(builder, root: true);
+                ref ReadFrame captureFrame = ref PushFrameSlot();
+                captureFrame.Kind = FrameKind.CapturedElement;
+                captureFrame.TargetType = _sequenceItemType!;
+                captureFrame.Instance = builder;
+                captureFrame.IsSequenceBufferedItem = true;
+                return;
+            }
+
+            PushElementFrame(_sequenceItemType!, cachedPlan: _sequenceItemPlan, parentProps: null, parentPropSlot: -1,
+                _sequenceItemInfo, nsUtf8, isOperationRoot: true, parentPropertyIndex: -1,
+                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+            if (_sequenceItemPlan is null && _depth > 1 && _frames[_depth - 1].Plan is { } builtPlan &&
+                !_frames[_depth - 1].ParticipatingRoot && _explicitRootInfo is null)
+            {
+                _sequenceItemPlan = builtPlan;
+            }
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private void HandleObjectChildStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
         {
             ref ReadFrame parent = ref _frames[parentIdx];
             StreamingReadPlan parentPlan = parent.Plan!;
             XmlTypeInfo parentInfo = parent.TypeInfo!;
 
-            bool found = parentPlan.Utf8Members!.TryGetElement(localUtf8, nsUtf8, out int index, out bool needsFallback);
-            if (needsFallback)
+            bool found = false;
+            int index = -1;
+            bool needsFallback = false;
+            if (_defaultElementNsUtf8 is null || !nsUtf8.IsEmpty)
             {
-                string localStr = Encoding.UTF8.GetString(localUtf8);
-                string nsStr = nsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsUtf8);
-                found = parentInfo.GetCaseInsensitiveLookup().TryGetValue((localStr, nsStr, XmlMemberKind.Element), out index);
+                found = parentPlan.Utf8Members!.TryGetElement(localUtf8, nsUtf8, out index, out needsFallback);
+                if (!found && _defaultElementNsUtf8 is not null && nsUtf8.SequenceEqual(_defaultElementNsUtf8))
+                {
+                    found = parentPlan.Utf8Members!.TryGetElement(localUtf8, ReadOnlySpan<byte>.Empty, out index, out bool defaultFallback);
+                    needsFallback |= defaultFallback;
+                }
+                if (needsFallback && !found)
+                {
+                    string localStr = Encoding.UTF8.GetString(localUtf8);
+                    string nsStr = nsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsUtf8);
+                    found = TryLookupElement(parentInfo.GetCaseInsensitiveLookup(), localStr, nsStr, _defaultElementNs, out index);
+                }
             }
 
             if (found)
@@ -662,6 +839,18 @@ public static partial class XmlSerializer
                     CollectionShape shape = propPlan.UnwrappedShape ?? _options.GetCollection(p.PropertyType);
                     if (shape.ItemType is null || shape.IsDictionary)
                         ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                    if (shape.IsAsyncEnumerable)
+                    {
+                        if (!shape.CanDeserializeAsync)
+                            ThrowHelper.ThrowNotSupportedException($"Deserializing concrete IAsyncEnumerable<T> type '{p.PropertyType}' is not supported; declare the property as IAsyncEnumerable<T> or a collection type.");
+                        if (shape.Create is null)
+                            shape = CollectionShape.ResolveAsyncEnumerableReadShape(shape.ItemType);
+                        if (IsClosedUnwrappedAsync(in parent, index))
+                            ThrowHelper.ThrowNotSupportedException($"Interleaved unwrapped IAsyncEnumerable<T> property '{p.Name}' cannot be streamed concurrently during deserialization; use a collection property or wrap each sequence in its own element.");
+                        if (parent.ActiveUnwrappedAsyncPropIndex >= 0 && parent.ActiveUnwrappedAsyncPropIndex != index)
+                            MarkClosedUnwrappedAsync(ref parent, parent.ActiveUnwrappedAsyncPropIndex, parentInfo.PropertyArray.Length);
+                        parent.ActiveUnwrappedAsyncPropIndex = index;
+                    }
 
                     int builderSlot = -1;
                     for (int i = parent.UnwrappedStart; i < _unwrappedStack.Count; i++)
@@ -691,7 +880,7 @@ public static partial class XmlSerializer
                         MarkSeen(ref parent, index);
 
                     StreamingReadPlan? itemPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.UnwrappedItemPlan) : null;
-                    PushElementFrame(shape.ItemType, itemPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
+                    PushElementFrame(shape.ItemType!, itemPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
                         isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
                         itemNameUtf8: null, itemNsUtf8: null, parentIsUnwrappedItem: true);
                     return;
@@ -730,7 +919,9 @@ public static partial class XmlSerializer
                     return;
                 }
 
-                StreamingReadPlan? childPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
+                StreamingReadPlan? childPlan = p.AsyncReadShape is not null || _explicitRootInfo is null
+                    ? Volatile.Read(ref propPlan.ChildPlan)
+                    : null;
                 PushElementFrame(p.PropertyType, childPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
                     isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
                     itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, memberConverter: p.Converter,
@@ -771,7 +962,9 @@ public static partial class XmlSerializer
             if (parent.CollectionItemRules is null)
             {
                 ReadOnlySpan<byte> expectedItemName = parent.CollectionItemNameUtf8 ?? s_defaultItemUtf8;
-                ReadOnlySpan<byte> expectedItemNs = parent.CollectionItemNsUtf8 is not null ? parent.CollectionItemNsUtf8 : ReadOnlySpan<byte>.Empty;
+                ReadOnlySpan<byte> expectedItemNs = parent.CollectionItemNsUtf8 is not null
+                    ? parent.CollectionItemNsUtf8
+                    : (_defaultElementNsUtf8 is not null ? _defaultElementNsUtf8 : ReadOnlySpan<byte>.Empty);
                 if (!localUtf8.SequenceEqual(expectedItemName) || !nsUtf8.SequenceEqual(expectedItemNs))
                 {
                     if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)

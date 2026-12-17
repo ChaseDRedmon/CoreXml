@@ -35,7 +35,12 @@ public static partial class XmlSerializer
             if (shape.ItemType is not null)
             {
                 if (shape.IsAsyncEnumerable)
-                    ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
+                {
+                    if (!shape.CanDeserializeAsync)
+                        ThrowHelper.ThrowNotSupportedException($"Deserializing concrete IAsyncEnumerable<T> type '{type}' is not supported; declare the property as IAsyncEnumerable<T> or a collection type.");
+                    CollectionShape resolvedAsync = shape.Create is not null ? shape : CollectionShape.ResolveAsyncEnumerableReadShape(shape.ItemType);
+                    return new StreamingReadPlan(StreamingReadPlan.Kind.Collection, type, resolvedAsync, null, null, _options.UnmappedMemberHandling, null);
+                }
                 return new StreamingReadPlan(
                     shape.IsDictionary ? StreamingReadPlan.Kind.Dictionary : StreamingReadPlan.Kind.Collection,
                     type, shape, null, null, _options.UnmappedMemberHandling, null);
@@ -60,16 +65,31 @@ public static partial class XmlSerializer
             for (int i = 0; i < members.Length; i++)
             {
                 XmlPropertyInfo mp = members[i];
-                if (mp.Kind != XmlMemberKind.Element) continue;
+                if (mp.Kind != XmlMemberKind.Element || mp.IgnoreCondition == XmlIgnoreCondition.WhenReading) continue;
                 if (mp.IsUnwrappedCollection)
                 {
-                    var unwrappedShape = _options.GetCollection(mp.PropertyType);
+                    CollectionShape unwrappedShape = mp.AsyncReadShape ?? (mp.AsyncEnumeratorFactory is not null
+                        ? throw new NotSupportedException($"Deserializing concrete IAsyncEnumerable<T> type '{mp.PropertyType}' is not supported; declare the property as IAsyncEnumerable<T> or a collection type.")
+                        : _options.GetCollection(mp.PropertyType));
                     if (unwrappedShape.IsAsyncEnumerable)
-                        ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
+                    {
+                        if (!unwrappedShape.CanDeserializeAsync)
+                            ThrowHelper.ThrowNotSupportedException($"Deserializing concrete IAsyncEnumerable<T> type '{mp.PropertyType}' is not supported; declare the property as IAsyncEnumerable<T> or a collection type.");
+                        if (unwrappedShape.Create is null)
+                            unwrappedShape = CollectionShape.ResolveAsyncEnumerableReadShape(unwrappedShape.ItemType!);
+                    }
                     propPlans[i].UnwrappedShape = unwrappedShape;
                 }
                 else
                 {
+                    if (mp.AsyncReadShape is { } asyncReadShape && _options.FindConverter(mp.PropertyType) is null)
+                    {
+                        propPlans[i].ChildPlan = new StreamingReadPlan(StreamingReadPlan.Kind.Collection, mp.PropertyType, asyncReadShape, null, null, _options.UnmappedMemberHandling, null);
+                    }
+                    else if (mp.AsyncEnumeratorFactory is not null && mp.AsyncReadShape is null)
+                    {
+                        ThrowHelper.ThrowNotSupportedException($"Deserializing concrete IAsyncEnumerable<T> type '{mp.PropertyType}' is not supported; declare the property as IAsyncEnumerable<T> or a collection type.");
+                    }
                     string? cItemName = mp.CollectionItemName ?? (_options.UseCollectionPropertyNameAsItemName ? mp.Name : null);
                     string? cItemNs = mp.CollectionItemNamespace ?? (_options.UseCollectionPropertyNameAsItemName ? mp.NamespaceUri : null);
                     propPlans[i].CollectionItemNameUtf8 = cItemName is null ? null : Encoding.UTF8.GetBytes(cItemName);
@@ -515,6 +535,8 @@ public static partial class XmlSerializer
             }
         }
 
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private void HandleEndElement()
         {
             // Keep the closing element's namespace bindings visible until CompleteFrame finishes
@@ -560,13 +582,22 @@ public static partial class XmlSerializer
             if (_depth == 0)
             {
                 _rootCompleted = true;
-                _rootResult = completedValue;
+                _rootResult = frame.IsSequenceBufferedItem
+                    ? DeserializeCapturedSequenceItem((Nodes.XmlElementNode)completedValue!)
+                    : completedValue;
                 return;
             }
 
             ref ReadFrame parent = ref _frames[_depth - 1];
             switch (parent.Kind)
             {
+                case FrameKind.SequenceRoot:
+                    _completedItem = frame.IsSequenceBufferedItem
+                        ? DeserializeCapturedSequenceItem((Nodes.XmlElementNode)completedValue!)
+                        : completedValue;
+                    _hasCompletedItem = true;
+                    break;
+
                 case FrameKind.Object:
                     if (frame.WildcardBucketIndex >= 0)
                     {
@@ -779,5 +810,112 @@ public static partial class XmlSerializer
 
         private string ExtractFrameText(in ReadFrame frame) =>
             frame.SingleText ?? _textBuffer.Extract(frame.TextStart);
+
+        private static bool IsClosedUnwrappedAsync(in ReadFrame frame, int index) =>
+            index < 64
+                ? (frame.ClosedUnwrappedAsyncMask & (1UL << index)) != 0
+                : frame.ClosedUnwrappedAsyncOverflow is not null && frame.ClosedUnwrappedAsyncOverflow[index - 64];
+
+        private static void MarkClosedUnwrappedAsync(ref ReadFrame frame, int index, int propertyCount)
+        {
+            if (index < 64)
+            {
+                frame.ClosedUnwrappedAsyncMask |= 1UL << index;
+            }
+            else
+            {
+                frame.ClosedUnwrappedAsyncOverflow ??= new bool[propertyCount - 64];
+                frame.ClosedUnwrappedAsyncOverflow[index - 64] = true;
+            }
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private readonly object? DeserializeCapturedSequenceItem(Nodes.XmlElementNode node)
+        {
+            var buffer = new ArrayBufferWriter<byte>();
+            var writerOptions = new XmlWriterOptions
+            {
+                XmlEdition = _options.XmlEdition,
+                MaxDepth = _options.MaxDepth,
+                MaxNameLength = 4096,
+                NamespaceMode = true,
+                LexicalMode = true,
+                MaxDocumentBytes = _options.MaxCharactersInDocument >= int.MaxValue / 4
+                    ? int.MaxValue
+                    : _options.MaxCharactersInDocument * 4L
+            };
+            using (var writer = new Utf8XmlWriter(buffer, writerOptions))
+            {
+                node.WriteTo(writer);
+            }
+
+            ReadOnlySpan<byte> utf8 = buffer.WrittenSpan;
+            CoreXmlReader? itemReader = null;
+            byte[]? rented = null;
+            MemoryStream? ms = null;
+            try
+            {
+                if (IsByteReaderEligible(utf8, _options))
+                {
+                    rented = ArrayPool<byte>.Shared.Rent(utf8.Length);
+                    utf8.CopyTo(rented);
+                    itemReader = new Internal.Reader.XmlByteReader(rented, utf8.Length, _options, normalizeParserFailures: true, validatedUtf8: true);
+                }
+                else
+                {
+                    ms = new MemoryStream(utf8.ToArray(), writable: false);
+                    itemReader = _options.CreateReader(ms);
+                }
+
+                ThrowIfReaderFailed(itemReader);
+                if (itemReader.MoveToContent() != CoreXmlNodeType.Element)
+                    ThrowError(itemReader, "Expected sequence item element.");
+                ThrowIfReaderFailed(itemReader);
+
+                Type targetType = _sequenceItemType!;
+                XmlTypeInfo? targetInfo = _sequenceItemInfo;
+                bool participating = targetInfo?.PolymorphicBase is not null;
+                if (participating &&
+                    (_sequenceRefResolver is null || itemReader.GetAttribute(ReferenceRefLocalName, XmlReferenceHandler.ReferenceNamespace) is null))
+                {
+                    XmlSerializer.RejectAlternativeDiscriminator(itemReader, _options);
+                    string? token = itemReader.GetAttribute(GetDiscriminatorLocalName(_options), GetDiscriminatorNamespace(_options));
+                    string? nil = itemReader.GetAttribute("nil", Xsi);
+                    bool isNil = nil is not null && Scalar.ParseBoolean(nil);
+                    XmlTypeInfo selected = targetInfo!.PolymorphicBase!;
+                    if (token is not null)
+                    {
+                        if (isNil) ThrowError(itemReader, "A nil root cannot carry a discriminator.");
+                        selected = ResolveDiscriminator(itemReader, targetInfo, token, _options);
+                    }
+                    else if (!isNil && selected.Type.IsAbstract)
+                    {
+                        ThrowError(itemReader, "An abstract root requires a discriminator.");
+                    }
+                    ValidatePolymorphicConverter(_options, selected);
+                    targetInfo = selected;
+                    targetType = selected.Type;
+                }
+                else
+                {
+                    participating = false;
+                }
+
+                long? itemBudget = _options.MaxCharactersInDocument;
+                object? item = ReadElement(itemReader, ref itemBudget, targetType, _options, targetInfo, participating,
+                    isOperationRoot: true, defaultElementNamespace: _defaultElementNs,
+                    refResolver: _sequenceRefResolver, allowAsyncEnumerable: true);
+                ThrowIfReaderFailed(itemReader);
+                return item;
+            }
+            finally
+            {
+                itemReader?.Dispose();
+                ms?.Dispose();
+                if (rented is not null)
+                    ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 }
