@@ -42,6 +42,7 @@ public sealed partial class XmlSerializerGenerator
             w.WriteThrowIfNull("writer");
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(writeInteropCheck)
+                .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "writer.XopResolver is not null || " : "")
                 .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
             w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
             w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");

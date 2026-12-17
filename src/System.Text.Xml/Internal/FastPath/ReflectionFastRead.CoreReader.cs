@@ -15,7 +15,7 @@ internal static partial class ReflectionFastRead
         CoreXmlReader reader, Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out object? value)
     {
         value = null;
-        if (options.UsesNestedDiscriminator || options.PreservesReferences)
+        if (options.UsesNestedDiscriminator || options.PreservesReferences || options.XopResolver is not null || reader.XopResolver is not null)
             return false;
         if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
             return false;

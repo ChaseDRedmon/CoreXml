@@ -45,6 +45,7 @@ public sealed partial class XmlSerializerGenerator
             w.WriteThrowIfNull("reader");
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(readInteropCheck)
+                .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "")
                 .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || reader.NodeType != global::System.Text.Xml.CoreXmlNodeType.Element) { value = null; return false; }");
 
             foreach (var m in readModels)

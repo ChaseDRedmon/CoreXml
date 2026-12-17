@@ -12,6 +12,10 @@ public abstract class CoreXmlWriter : IDisposable
     private char[]? _writeNodeBuffer;
 
     public virtual CoreXmlWriterSettings? Settings => null;
+    /// <summary>Optional active MTOM/XOP attachment resolver associated with this writer.</summary>
+    public virtual Mtom.XmlXopResolver? XopResolver => null;
+    /// <summary>Minimum binary payload size in bytes before emitting <c>&lt;xop:Include&gt;</c> when <see cref="XopResolver"/> is set.</summary>
+    public virtual int MtomThresholdBytes => Mtom.XmlXopLimits.DefaultMtomThresholdBytes;
     public abstract CoreXmlWriteState WriteState { get; }
     public virtual CoreXmlSpace XmlSpace => CoreXmlSpace.Default;
     public virtual string? XmlLang => string.Empty;
@@ -37,6 +41,12 @@ public abstract class CoreXmlWriter : IDisposable
     public abstract void WriteRaw(char[] buffer, int index, int count);
     public abstract void WriteRaw(string data);
     public abstract void WriteBase64(byte[] buffer, int index, int count);
+    /// <summary>Streams binary content from <paramref name="source"/> as Base64 chunks without buffering the entire stream.</summary>
+    public virtual void WriteBase64Stream(Stream source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        XmlSerializer.WriteStreamAsBase64Chunks(this, source);
+    }
     public abstract void WriteBinHex(byte[] buffer, int index, int count);
     public abstract void WriteNmToken(string name);
     public abstract void WriteName(string name);
