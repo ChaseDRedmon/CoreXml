@@ -95,32 +95,31 @@ public interface IOrderService
 
 ## Measured performance
 
-On .NET 11.0.1, source generation allocated **60.33% fewer managed bytes per request**
-than native XML across 38 workloads and handled **3.10× as many requests per second**.
-It allocated less in all 38 cases. The one slower case was the ITI-38 SOAP 1.2 query,
-which was sensitive to [warmup duration](docs/PERFORMANCE.md#checking-http-warmup-sensitivity).
+On .NET 11.0.1 (`2fd45ae0`, post-P22 SIMD qualification), source generation allocated **60.34% fewer managed bytes per request**
+than native XML across 38 workloads and handled **3.28× as many requests per second**, winning **38/38** workloads in both throughput and managed allocation.
 
 We ran each workload with native XML, reflection and source generation on a Ryzen 9 5900X
-running Linux x64. Results include the client and Kestrel server in the same process.
-[See the method and run the benchmarks](docs/PERFORMANCE.md#reproducing-the-pipeline-comparison).
+running Linux x64 (AVX2). Results include the client and Kestrel server in the same process.
+[See the full post-P22 evidence report (E2E, DOM, Core, and Cryptography)](docs/evidence/p22/p22-simd-qualification.md) or
+[reproduce the pipeline comparison](docs/PERFORMANCE.md#reproducing-the-pipeline-comparison).
 
 | Runtime | Mode | Fewer B/request | Higher req/s | B/request vs native | Rate vs native |
 | --- | --- | ---: | ---: | ---: | ---: |
-| .NET 11.0.1 | Reflection | 31/38 | 32/38 | 0.547× | 1.914× |
-| .NET 11.0.1 | Source generation | 38/38 | 37/38 | 0.397× | 3.101× |
-| .NET 10.0.8 | Reflection | 31/38 | 34/38 | 0.572× | 1.924× |
-| .NET 10.0.8 | Source generation | 38/38 | 38/38 | 0.422× | 3.266× |
+| .NET 11.0.1 | Reflection | 31/38 | 33/38 | 0.552× | 1.966× |
+| .NET 11.0.1 | Source generation | 38/38 | 38/38 | 0.397× | 3.282× |
+| .NET 10.0.8 | Reflection | 31/38 | 33/38 | 0.575× | 1.865× |
+| .NET 10.0.8 | Source generation | 38/38 | 36/38 | 0.417× | 3.111× |
 
-Counts compare observed medians with the matching native XML control. Ratios are geometric means with equal weight per workload. For example, 0.40× allocation means 60% fewer managed bytes per request.
+Counts compare observed rates and managed allocations with the matching native XML control on commit `2fd45ae0`. Ratios are geometric means with equal weight per workload. For example, 0.40× allocation means 60% fewer managed bytes per request. On `.NET 10.0.8`, the two slower single-trial cases were warmup-sensitive TEFCA SOAP 1.2 queries ([warmup sensitivity notes](docs/PERFORMANCE.md#checking-http-warmup-sensitivity)).
 
-The table below groups the same source generation results by pipeline, including the healthcare cases.
+The table below groups the same post-P22 source generation results by pipeline, including the healthcare cases.
 
 | Pipeline | Cases | .NET 11 B/request | .NET 11 rate | .NET 10 B/request | .NET 10 rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ASP.NET Core MVC | 25 | -69.89% | 4.17× | -67.06% | 4.23× |
-| CoreWCF SOAP 1.1 | 5 | -13.94% | 2.60× | -14.13% | 2.85× |
-| CoreWCF SOAP 1.2 | 7 | -39.97% | 1.33× | -39.67% | 1.57× |
-| FHIR HTTP client | 1 | -55.19% | 1.75× | -51.97% | 1.65× |
+| ASP.NET Core MVC | 25 | -69.94% | 4.38× | -67.53% | 4.33× |
+| CoreWCF SOAP 1.1 | 5 | -14.20% | 3.04× | -14.15% | 2.84× |
+| CoreWCF SOAP 1.2 | 7 | -39.54% | 1.37× | -39.92% | 1.13× |
+| FHIR HTTP client | 1 | -55.55% | 1.64× | -52.83% | 1.59× |
 
 ### Changes on the same workloads
 
@@ -143,11 +142,11 @@ and throughput rose **5.29%**. Relative to #587 the changes were **−2.53% / +1
 Relative to P7/P12, allocation fell **2.04%** and throughput fell **3.58%**.
 [See baseline comparisons and workload counts](docs/PERFORMANCE.md#changes-on-the-original-requests).
 
-### Serializer microbenchmarks
+### Serializer microbenchmarks (baseline `42e0f4a`)
 
 Cells show **mean ns/op / allocated B/op** for a 69-byte document, using
 [BenchmarkDotNet `DefaultJob`](benchmarks/System.Text.Xml.Benchmarks/README.md)
-on the same serializer revision as the pipeline results. These operations isolate
+on the earlier pre-P22 baseline revision (`42e0f4a`). For post-P22 (`2fd45ae0`) DOM (`XmlDomBench`), `LongTextBench`, token, and core serializer probes, see [docs/evidence/p22/p22-simd-qualification.md](docs/evidence/p22/p22-simd-qualification.md). These operations isolate
 the serializer from HTTP and SOAP transport costs.
 
 | Runtime | Operation | Native | Reflection | Source generation |
@@ -161,9 +160,9 @@ the serializer from HTTP and SOAP transport costs.
 | .NET 10.0.8 | Read from `byte[]` | 1,539.0 / 4,368 | 312.1 / 72 | 269.9 / 72 |
 | .NET 10.0.8 | Read from borrowed `Stream` | 1,592.1 / 4,280 | 329.8 / 72 | 285.0 / 72 |
 
-### Kestrel, ASP.NET Core and CoreWCF SOAP
+### Kestrel, ASP.NET Core and CoreWCF SOAP (3-run median baseline `42e0f4a`)
 
-Each cell shows **requests/s / managed B per request** for the updated fixtures, using the median of three runs per metric. The label after × gives client concurrency. SOAP uses SOAP 1.1. SOAP12 uses SOAP 1.2 and WS-Addressing. FHIR `sync-50` includes client deserialization. All healthcare data are synthetic.
+Each cell shows **requests/s / managed B per request** for the updated fixtures on the pre-P22 3-run median baseline (`42e0f4a`; see [docs/evidence/p22/p22-simd-qualification.md](docs/evidence/p22/p22-simd-qualification.md) for the raw post-P22 `2fd45ae0` CSVs underlying the headline summary tables above). The label after × gives client concurrency. SOAP uses SOAP 1.1. SOAP12 uses SOAP 1.2 and WS-Addressing. FHIR `sync-50` includes client deserialization. All healthcare data are synthetic.
 
 These runs use the original warmup counts. The healthcare inputs here include
 [fixture changes](docs/PERFORMANCE.md#changes-on-the-original-requests), so use the
