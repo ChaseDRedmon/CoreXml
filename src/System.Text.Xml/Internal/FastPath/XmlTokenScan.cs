@@ -1,8 +1,5 @@
 using System.Buffers;
-using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
 
 namespace System.Text.Xml.Internal;
 
@@ -81,33 +78,8 @@ internal readonly struct XmlTokenScan
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal int IndexOfNonPlainAscii(ReadOnlySpan<byte> value)
-    {
-        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count)
-            return IndexOfNonPlainAscii512(value);
-        return value.IndexOfAnyExcept(_plain);
-    }
-
-    private int IndexOfNonPlainAscii512(ReadOnlySpan<byte> value)
-    {
-        ref byte first = ref MemoryMarshal.GetReference(value);
-        int last = value.Length - Vector512<byte>.Count;
-        int i = 0;
-        while (true)
-        {
-            var block = Vector512.LoadUnsafe(ref first, (nuint)i);
-            var valid = Vector512.LessThanOrEqual(block - Vector512.Create((byte)0x20), Vector512.Create(_xml11 ? (byte)0x5E : (byte)0x5F));
-            if (!_attribute)
-                valid |= Vector512.LessThanOrEqual(block - Vector512.Create((byte)'\t'), Vector512<byte>.One);
-            var delimiter = Vector512.Equals(block, Vector512.Create(_delimiter));
-            if (_references)
-                delimiter |= Vector512.Equals(block, Vector512.Create((byte)'<')) | Vector512.Equals(block, Vector512.Create((byte)'&'));
-            ulong special = (delimiter | ~valid).ExtractMostSignificantBits();
-            if (special != 0) return i + BitOperations.TrailingZeroCount(special);
-            if (i == last) return -1;
-            i = Math.Min(i + Vector512<byte>.Count, last);
-        }
-    }
+    internal int IndexOfNonPlainAscii(ReadOnlySpan<byte> value) =>
+        value.IndexOfAnyExcept(_plain);
 
     private int SkipUtf8(ReadOnlySpan<byte> value, int index, ref bool escaped)
     {
