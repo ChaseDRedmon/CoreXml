@@ -60,6 +60,8 @@ internal sealed class DtdContentValidator
                 DtdDeclarationRule.DuplicateMixedName => ("NoDuplicateTypes", "A mixed content model repeats an element type."),
                 DtdDeclarationRule.DuplicateEnumerationToken => ("NoDuplicateTokens", "An attribute token list repeats a token."),
                 DtdDeclarationRule.EntityDeclared => ("EntityDeclared", "An entity declaration contains an undeclared entity reference."),
+                DtdDeclarationRule.ProperGroupPeNesting => ("ProperGroupPeNesting", "A content-model parenthesis group does not open and close in the same entity."),
+                DtdDeclarationRule.ProperDeclarationPeNesting => ("ProperDeclarationPeNesting", "A DTD markup declaration does not open and close in the same entity."),
                 _ => ("", "")
             };
             if (rule.Length == 0) { IsComplete = false; return; }

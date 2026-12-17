@@ -32,8 +32,7 @@ internal sealed partial class InternalSubsetReader
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             publicId = await ReadExternalIdLiteralAsync(true, retain, asynchronous, cancellationToken).ConfigureAwait(false);
-            bool separated = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n';
-            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            bool separated = await SkipWhitespaceTrackedAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is '\'' or '"')
             {
                 if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required before notation system identifier.");
@@ -44,6 +43,7 @@ internal sealed partial class InternalSubsetReader
         else _input.Throw(ParserErrorCode.MalformedSubset, "Notation requires SYSTEM or PUBLIC identifier.");
 
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        ObserveDeclarationNesting(origin);
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         if (retain) NotationDeclarations.Add(name, new DtdNotationDefinition(name, publicId, systemId, origin));
     }

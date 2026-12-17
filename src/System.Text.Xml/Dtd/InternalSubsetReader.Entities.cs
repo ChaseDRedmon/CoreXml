@@ -41,8 +41,7 @@ internal sealed partial class InternalSubsetReader
         bool retain = !EntityDeclarations.ContainsKey(key);
         var (publicId, systemId) = await ReadRequiredExternalIdentifierCoreAsync(identifierKind, retain, asynchronous, cancellationToken).ConfigureAwait(false);
         string? notationName = null;
-        bool separated = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n';
-        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        bool separated = await SkipWhitespaceTrackedAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) != '>')
         {
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated external entity declaration.");
@@ -57,6 +56,7 @@ internal sealed partial class InternalSubsetReader
             notationName = await ReadNameTokenAsync(false, NameTokenContext.NDataNotation, asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
+        ObserveDeclarationNesting(origin);
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         // XML §4.6 requires ALL five predefined general entities to be internal, even on duplicates.
         if (!parameter && PredefinedCharacter(name) is not null)

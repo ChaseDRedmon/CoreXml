@@ -60,10 +60,10 @@ internal sealed class ParserFailure(ParserErrorCode code, string message, Source
     internal EntityBoundaryFailureReason? EntityBoundaryReason { get; } = entityBoundaryReason;
 }
 
-internal readonly record struct DeclarationOrigin(SourceLocation Location, bool IsFromParameterEntity)
+internal readonly record struct DeclarationOrigin(SourceLocation Location, bool IsFromParameterEntity, bool IsFromExternalSubset = false)
 {
-    // XML §2.9 includes declarations from INTERNAL parameter entities in this definition.
-    internal bool IsExternalMarkupDeclaration => IsFromParameterEntity;
+    // XML §2.9 includes declarations from external DTD subsets and parameter entities.
+    internal bool IsExternalMarkupDeclaration => IsFromParameterEntity || IsFromExternalSubset;
 }
 
 internal sealed record EntityDefinition(string Name, bool IsParameter, string Text,

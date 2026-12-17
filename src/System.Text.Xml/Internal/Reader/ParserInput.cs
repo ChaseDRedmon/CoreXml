@@ -19,6 +19,8 @@ internal sealed class ParserInput : IDisposable
         internal required SourceLocation Location;
         internal EntityDefinition? Entity;
         internal bool ValidatedXml11Text;
+        internal bool IsExternal;
+        internal bool IsExternalSubset;
     }
 
     private readonly TextReader _source;
@@ -31,6 +33,8 @@ internal sealed class ParserInput : IDisposable
     private Frame? _current;
     private SourceLocation _lastLocation;
     private long _nextEntityId;
+    private int _externalEntityDepth;
+    private bool _inExternalSubset;
     private bool _inCallback;
     private int _asyncRefill;
     private StringBuilder? _capture;
@@ -70,6 +74,10 @@ internal sealed class ParserInput : IDisposable
     internal bool InParameterEntity => _current?.Entity?.IsParameter == true;
     // ponytail: O(entity depth) on missing bindings; cache per-frame ancestry only if profiling warrants it.
     internal bool InParameterEntityExpansion => _activeEntities?.Any(static entity => entity.IsParameter) == true;
+    internal bool InExternalContext => _externalEntityDepth > 0;
+    internal bool InExternalSubset => _inExternalSubset;
+    internal int ExternalEntityDepth => _externalEntityDepth;
+    internal bool IsEntityActive(string name, bool isParameter) => _activeEntities?.Contains((name, isParameter)) == true;
     internal int EntityDepth => _parents?.Count ?? 0;
     internal bool SourceExhausted => _current?.SourceExhausted ?? true;
     internal bool EolNormalized => _current?.EolNormalized ?? false;
@@ -129,7 +137,7 @@ internal sealed class ParserInput : IDisposable
     private ReadOnlySpan<char> BufferedXml10()
     {
         if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
-            _current is not { Entity: null } frame)
+            _current is not { Entity: null, IsExternalSubset: false } frame)
             return default;
         int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
         return limit > 0 ? frame.Buffer.Span.Slice(frame.Position, limit) : default;
@@ -326,8 +334,8 @@ internal sealed class ParserInput : IDisposable
                 }
                 if (frame.Length > 0) return frame.Buffer.Span[0];
             }
-            // Entity exhaustion is observable; only PopEntity may restore the suspended parent.
-            if (!InEntity) State = ParserInputState.EndOfInput;
+            // Entity or external-subset exhaustion is observable; only PopEntity/PopExternalSubset may restore the suspended parent.
+            if (!InEntity && !(_current?.IsExternalSubset == true)) State = ParserInputState.EndOfInput;
             return -1;
         }
         catch
@@ -348,7 +356,7 @@ internal sealed class ParserInput : IDisposable
         try
         {
             var frame = _current!;
-            if (frame.Entity is not null || frame.Position != frame.Length || frame.SourceExhausted)
+            if (frame.Entity is not null || frame.IsExternalSubset || frame.Position != frame.Length || frame.SourceExhausted)
                 ThrowHelper.ThrowInvalidOperationException("Async refill requires an exhausted, nonterminal physical frame.");
             int request = GetPhysicalReadRequest();
             int count;
@@ -451,7 +459,7 @@ internal sealed class ParserInput : IDisposable
         }
     }
 
-    internal void PushEntity(EntityDefinition entity, InternalSubsetReader? provenance = null)
+    internal void PushEntity(EntityDefinition entity, InternalSubsetReader? provenance = null, bool padWithSpaces = false)
     {
         RequireActive();
         ArgumentNullException.ThrowIfNull(entity);
@@ -470,10 +478,11 @@ internal sealed class ParserInput : IDisposable
         if (!Budget.TryCharge(entity.Text.Length, true, out var error))
             Throw(error, error == ParserErrorCode.DocumentLimit ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded.");
 
+        string content = padWithSpaces && entity.IsParameter ? " " + entity.Text + " " : entity.Text;
         // Charge the entire replacement before publishing the frame, even when it is empty.
         var next = new Frame
         {
-            Buffer = entity.Text.AsMemory(), SourceExhausted = true,
+            Buffer = content.AsMemory(), SourceExhausted = true,
             Entity = entity, EolNormalized = true,
             ValidatedXml11Text = Xml11 && provenance?.IsValidatedTextEntity(this, entity) == true,
             Location = new(entity.BaseUri, entity.Line, entity.Column, ++_nextEntityId)
@@ -483,11 +492,78 @@ internal sealed class ParserInput : IDisposable
         _current = next;
     }
 
+    internal void PushExternalEntity(EntityDefinition entity, string decodedText, string resolvedUri, bool padWithSpaces = false)
+    {
+        RequireActive();
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(entity.Name, nameof(entity));
+        ArgumentNullException.ThrowIfNull(decodedText);
+        ArgumentNullException.ThrowIfNull(resolvedUri);
+        if (entity.IsUnparsed) Throw(ParserErrorCode.MalformedSubset, "Unparsed entities cannot be referenced as parsed XML.");
+        if (_activeEntities?.Contains((entity.Name, entity.IsParameter)) == true)
+            Throw(ParserErrorCode.RecursiveEntity, $"Recursive entity '{entity.Name}'.");
+        if (EntityDepth >= _entityDepthLimit)
+            Throw(ParserErrorCode.EntityNestingLimit, "XML entity nesting limit exceeded.");
+        if (_nextEntityId == long.MaxValue)
+            Throw(ParserErrorCode.EntityNestingLimit, "XML entity invocation identifier limit exceeded.");
+        if (!Budget.TryCharge(decodedText.Length, true, out var error))
+            Throw(error, error == ParserErrorCode.DocumentLimit ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded.");
+
+        string content = padWithSpaces && entity.IsParameter ? " " + decodedText + " " : decodedText;
+        var next = new Frame
+        {
+            Buffer = content.AsMemory(), SourceExhausted = true,
+            Entity = entity, EolNormalized = true,
+            IsExternal = true,
+            Location = new(resolvedUri, 1, 1, ++_nextEntityId)
+        };
+        (_parents ??= new()).Push(_current!);
+        (_activeEntities ??= new()).Add((entity.Name, entity.IsParameter));
+        _externalEntityDepth++;
+        _current = next;
+    }
+
+    internal void PushExternalSubset(string decodedText, string resolvedUri)
+    {
+        RequireActive();
+        ArgumentNullException.ThrowIfNull(decodedText);
+        ArgumentNullException.ThrowIfNull(resolvedUri);
+        if (EntityDepth >= _entityDepthLimit)
+            Throw(ParserErrorCode.EntityNestingLimit, "XML entity nesting limit exceeded.");
+        if (_nextEntityId == long.MaxValue)
+            Throw(ParserErrorCode.EntityNestingLimit, "XML entity invocation identifier limit exceeded.");
+        if (!Budget.TryCharge(decodedText.Length, false, out var error))
+            Throw(error, "XML document character limit exceeded.");
+
+        var next = new Frame
+        {
+            Buffer = decodedText.AsMemory(), SourceExhausted = true,
+            Entity = null, EolNormalized = true,
+            IsExternal = true, IsExternalSubset = true,
+            Location = new(resolvedUri, 1, 1, ++_nextEntityId)
+        };
+        (_parents ??= new()).Push(_current!);
+        _externalEntityDepth++;
+        _inExternalSubset = true;
+        _current = next;
+    }
+
+    internal void PopExternalSubset()
+    {
+        RequireActive();
+        if (_current is not { IsExternalSubset: true } || _current.Position != _current.Length)
+            ThrowHelper.ThrowInvalidOperationException("Only a completely consumed external subset may be popped.");
+        _externalEntityDepth--;
+        _inExternalSubset = false;
+        _current = _parents!.Pop();
+    }
+
     internal void PopEntity()
     {
         RequireActive();
         if (!InEntity || _current!.Position != _current.Length)
             ThrowHelper.ThrowInvalidOperationException("Only a completely consumed entity may be popped.");
+        if (_current.IsExternal) _externalEntityDepth--;
         _activeEntities!.Remove((_current.Entity!.Name, _current.Entity.IsParameter));
         _current = _parents!.Pop();
     }
@@ -503,6 +579,38 @@ internal sealed class ParserInput : IDisposable
             callback();
             if (State != ParserInputState.Active)
                 Throw(ParserErrorCode.ReentrantOperation, "Markup callback changed parser input state.");
+        }
+        catch { Fault(); throw; }
+        finally { _inCallback = false; }
+    }
+
+    internal T InvokeCallback<T>(Func<T> callback)
+    {
+        RequireActive();
+        ArgumentNullException.ThrowIfNull(callback);
+        _inCallback = true;
+        try
+        {
+            T result = callback();
+            if (State != ParserInputState.Active)
+                Throw(ParserErrorCode.ReentrantOperation, "Callback changed parser input state.");
+            return result;
+        }
+        catch { Fault(); throw; }
+        finally { _inCallback = false; }
+    }
+
+    internal async ValueTask<T> InvokeCallbackAsync<T>(Func<ValueTask<T>> callback)
+    {
+        RequireActive();
+        ArgumentNullException.ThrowIfNull(callback);
+        _inCallback = true;
+        try
+        {
+            T result = await callback().ConfigureAwait(false);
+            if (State != ParserInputState.Active)
+                Throw(ParserErrorCode.ReentrantOperation, "Async callback changed parser input state.");
+            return result;
         }
         catch { Fault(); throw; }
         finally { _inCallback = false; }
@@ -577,6 +685,8 @@ internal sealed class ParserInput : IDisposable
         _current = null;
         _parents?.Clear();
         _activeEntities?.Clear();
+        _externalEntityDepth = 0;
+        _inExternalSubset = false;
         if (State != ParserInputState.Closed) State = ParserInputState.Error;
     }
 
@@ -596,6 +706,8 @@ internal sealed class ParserInput : IDisposable
         _current = null;
         _parents?.Clear();
         _activeEntities?.Clear();
+        _externalEntityDepth = 0;
+        _inExternalSubset = false;
         State = ParserInputState.Closed;
         ReleaseReadBuffer();
         // Caller owns the TextReader. No Dispose/Close or URI/resolver access here.

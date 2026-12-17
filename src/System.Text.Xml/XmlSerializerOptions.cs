@@ -15,6 +15,9 @@ public sealed class XmlSerializerOptions
     private volatile bool _isReadOnly;
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252, _allowAdditionalEncodings;
     private EncodingProvider? _encodingProvider;
+    private IXmlExternalResourceResolver? _externalDtdResolver;
+    private XmlExternalDtdLimits _externalDtdLimits = XmlExternalDtdLimits.Default;
+    private string _baseUri = "";
     private XmlReferenceHandler? _referenceHandler;
     private Mtom.XmlXopResolver? _xopResolver;
     private int _mtomThresholdBytes = Mtom.XmlXopLimits.DefaultMtomThresholdBytes;
@@ -100,6 +103,9 @@ public sealed class XmlSerializerOptions
         _mtomThresholdBytes = options._mtomThresholdBytes;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
+        _externalDtdResolver = options._externalDtdResolver;
+        _externalDtdLimits = options._externalDtdLimits;
+        _baseUri = options._baseUri;
         _allowLatin1AndWindows1252 = options._allowLatin1AndWindows1252;
         _allowAdditionalEncodings = options._allowAdditionalEncodings;
         _encodingProvider = options._encodingProvider;
@@ -238,6 +244,36 @@ public sealed class XmlSerializerOptions
         }
     }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
+
+    /// <summary>
+    /// Opt-in application resolver for external DTD subsets, external parameter entities, and external parsed general entities.
+    /// Defaults to <see langword="null"/> (all external DTD and entity resources remain prohibited).
+    /// Requires <see cref="AllowDtd"/> to also be <see langword="true"/>; setting a resolver alone does not enable DTD processing.
+    /// </summary>
+    public IXmlExternalResourceResolver? ExternalDtdResolver
+    {
+        get => _externalDtdResolver;
+        set { VerifyMutable(); _externalDtdResolver = value; }
+    }
+
+    /// <summary>
+    /// Safety and resource ceilings enforced when <see cref="AllowDtd"/> is <see langword="true"/> and <see cref="ExternalDtdResolver"/> is configured.
+    /// Defaults to <see cref="XmlExternalDtdLimits.Default"/>.
+    /// </summary>
+    public XmlExternalDtdLimits ExternalDtdLimits
+    {
+        get => _externalDtdLimits;
+        set { VerifyMutable(); ArgumentNullException.ThrowIfNull(value); _externalDtdLimits = value; }
+    }
+
+    /// <summary>
+    /// Optional document base URI supplied to <see cref="ExternalDtdResolver"/> and reported by reader locations (defaults to <c>""</c>).
+    /// </summary>
+    public string BaseUri
+    {
+        get => _baseUri;
+        set { VerifyMutable(); ArgumentNullException.ThrowIfNull(value); _baseUri = value; }
+    }
     /// <summary>Allows ISO-8859-1 (latin1) and Windows-1252 (cp1252) declarations in owned document-byte readers; false by default.</summary>
     /// <remarks>Runtime-only setting, copied and frozen with the other options. Names are case-insensitive.
     /// Does not change decoded-text readers, UTF-8 token readers, writing, DTD admission or resource limits.</remarks>
@@ -787,10 +823,12 @@ public sealed class XmlSerializerOptions
         var candidate = new Internal.Reader.StandardXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            baseUri: BaseUri,
             byteBufferSize: byteBufferSize,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
-            allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider);
+            allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 
@@ -833,8 +871,12 @@ public sealed class XmlSerializerOptions
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            baseUri: BaseUri,
             contentModelDepthLimit: CandidateContentModelDepthLimit,
-            eventObservation: eventObservation, fourthEdition: FourthEdition);
+            eventObservation: eventObservation, fourthEdition: FourthEdition,
+            strictUtf8Utf16: true, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
+            allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits);
 
     // Finite synchronous candidate transport; owned-output selection lives in XmlSerializer.
     internal CoreXmlWriter CreateCandidateWriter(Stream output)

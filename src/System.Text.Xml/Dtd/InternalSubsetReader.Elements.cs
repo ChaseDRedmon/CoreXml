@@ -23,7 +23,7 @@ internal sealed partial class InternalSubsetReader
             var location = _input.Location;
             if (firstBinding) model = new();
             await ExpectAsync('(', asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('('); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '#') { kind = DtdContentKind.Mixed; await ReadMixedContentAsync(model, particles, asynchronous, cancellationToken).ConfigureAwait(false); }
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '#') { kind = DtdContentKind.Mixed; await ReadMixedContentAsync(model, particles, location.EntityId, asynchronous, cancellationToken).ConfigureAwait(false); }
             else { kind = DtdContentKind.Children; await ReadChildrenContentAsync(model, particles, location, asynchronous, cancellationToken).ConfigureAwait(false); }
         }
         else
@@ -34,14 +34,16 @@ internal sealed partial class InternalSubsetReader
             if ((int)kind < 0) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid element content specification.");
             literal = keyword;
         }
-        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        ObserveDeclarationNesting(origin);
+        await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = false;
         if (firstBinding) ElementDeclarations.Add(name, new DtdElementDefinition(name, kind, literal ?? model!.ToString(), origin));
         if (particles is not null)
             _validationEvidence!.Add(new DtdElementContentEvidence(name, kind, particles.AsReadOnly(), origin));
     }
 
-    private async ValueTask ReadMixedContentAsync(StringBuilder? model, List<DtdContentParticle>? particles, bool asynchronous, CancellationToken cancellationToken)
+    private async ValueTask ReadMixedContentAsync(StringBuilder? model, List<DtdContentParticle>? particles, long openEntityId, bool asynchronous, CancellationToken cancellationToken)
     {
         await ExpectAsync('#', asynchronous, cancellationToken).ConfigureAwait(false);
         string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
@@ -64,6 +66,8 @@ internal sealed partial class InternalSubsetReader
             }
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
+        if (_input.Location.EntityId != openEntityId)
+            _validationEvidence?.Observe(DtdDeclarationRule.ProperGroupPeNesting, _input.Location);
         await ExpectAsync(')', asynchronous, cancellationToken).ConfigureAwait(false); model?.Append(')');
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '*') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('*'); }
         else if (hasNames)
@@ -77,7 +81,7 @@ internal sealed partial class InternalSubsetReader
     private async ValueTask ReadChildrenContentAsync(StringBuilder? model, List<DtdContentParticle>? particles, SourceLocation location, bool asynchronous, CancellationToken cancellationToken)
     {
         // Explicit bounded frames avoid CLR-stack recursion, even with hostile nested groups.
-        var groups = new List<char> { '\0' };
+        var groups = new List<(char Separator, long OpenEntityId)> { ('\0', location.EntityId) };
         List<int>? observedGroups = particles is not null ? new() : null;
         int root = AddParticle(particles, -1, DtdParticleKind.Sequence, null, location);
         if (root >= 0) observedGroups!.Add(root);
@@ -93,10 +97,11 @@ internal sealed partial class InternalSubsetReader
                 {
                     if (groups.Count >= _contentModelDepthLimit)
                         _input.Throw(ParserErrorCode.ContentModelNestingLimit, "XML content-model nesting limit exceeded.");
+                    var groupLocation = _input.Location;
                     int parent = _validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 } ? observedGroups[^1] : -1;
-                    int group = AddParticle(particles, parent, DtdParticleKind.Sequence, null, _input.Location);
+                    int group = AddParticle(particles, parent, DtdParticleKind.Sequence, null, groupLocation);
                     if (group >= 0) observedGroups!.Add(group);
-                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('('); groups.Add('\0');
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('('); groups.Add(('\0', groupLocation.EntityId));
                     continue;
                 }
                 var nameLocation = _input.Location;
@@ -112,6 +117,9 @@ internal sealed partial class InternalSubsetReader
             int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch == ')')
             {
+                var closing = groups[^1];
+                if (_input.Location.EntityId != closing.OpenEntityId)
+                    _validationEvidence?.Observe(DtdDeclarationRule.ProperGroupPeNesting, _input.Location);
                 await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append(')'); groups.RemoveAt(groups.Count - 1);
                 var occurrence = await ReadOccurrenceAsync(model, asynchronous, cancellationToken).ConfigureAwait(false);
                 if (_validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 })
@@ -124,9 +132,9 @@ internal sealed partial class InternalSubsetReader
             }
             else if (ch is ',' or '|')
             {
-                if (groups[^1] != '\0' && groups[^1] != ch)
+                if (groups[^1].Separator != '\0' && groups[^1].Separator != ch)
                     _input.Throw(ParserErrorCode.MalformedSubset, "Choice and sequence separators cannot mix within a group.");
-                groups[^1] = (char)ch;
+                groups[^1] = ((char)ch, groups[^1].OpenEntityId);
                 if (_validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 })
                 {
                     int group = observedGroups[^1];

@@ -2205,3 +2205,42 @@ System.Text.Xml.XmlSerializerOptions.AllowAdditionalEncodings.get -> bool
 System.Text.Xml.XmlSerializerOptions.AllowAdditionalEncodings.set -> void
 System.Text.Xml.XmlSerializerOptions.EncodingProvider.get -> System.Text.EncodingProvider?
 System.Text.Xml.XmlSerializerOptions.EncodingProvider.set -> void
+System.Text.Xml.XmlExternalResourceKind
+System.Text.Xml.XmlExternalResourceKind.ExternalDtdSubset = 0 -> System.Text.Xml.XmlExternalResourceKind
+System.Text.Xml.XmlExternalResourceKind.ExternalParameterEntity = 1 -> System.Text.Xml.XmlExternalResourceKind
+System.Text.Xml.XmlExternalResourceKind.ExternalGeneralEntity = 2 -> System.Text.Xml.XmlExternalResourceKind
+System.Text.Xml.XmlExternalResourceRequest
+System.Text.Xml.XmlExternalResourceRequest.BaseUri.get -> string!
+System.Text.Xml.XmlExternalResourceRequest.EntityName.get -> string?
+System.Text.Xml.XmlExternalResourceRequest.Kind.get -> System.Text.Xml.XmlExternalResourceKind
+System.Text.Xml.XmlExternalResourceRequest.PublicId.get -> string?
+System.Text.Xml.XmlExternalResourceRequest.SystemId.get -> string!
+System.Text.Xml.XmlExternalResourceRequest.XmlExternalResourceRequest(System.Text.Xml.XmlExternalResourceKind kind, string? entityName, string? publicId, string! systemId, string! baseUri = "") -> void
+System.Text.Xml.XmlExternalResource
+System.Text.Xml.XmlExternalResource.Dispose() -> void
+System.Text.Xml.XmlExternalResource.ResolvedUri.get -> string!
+static System.Text.Xml.XmlExternalResource.FromBytes(System.ReadOnlyMemory<byte> content, string! resolvedUri = "") -> System.Text.Xml.XmlExternalResource!
+static System.Text.Xml.XmlExternalResource.FromStream(System.IO.Stream! stream, string! resolvedUri = "", bool leaveOpen = false) -> System.Text.Xml.XmlExternalResource!
+static System.Text.Xml.XmlExternalResource.FromString(string! content, string! resolvedUri = "") -> System.Text.Xml.XmlExternalResource!
+System.Text.Xml.IXmlExternalResourceResolver
+System.Text.Xml.IXmlExternalResourceResolver.Resolve(System.Text.Xml.XmlExternalResourceRequest! request) -> System.Text.Xml.XmlExternalResource?
+System.Text.Xml.IXmlExternalResourceResolver.ResolveAsync(System.Text.Xml.XmlExternalResourceRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.XmlExternalResource?>
+System.Text.Xml.XmlExternalDtdLimits
+static System.Text.Xml.XmlExternalDtdLimits.Default.get -> System.Text.Xml.XmlExternalDtdLimits!
+System.Text.Xml.XmlExternalDtdLimits.MaxConditionalSectionDepth.get -> int
+System.Text.Xml.XmlExternalDtdLimits.MaxConditionalSectionDepth.init -> void
+System.Text.Xml.XmlExternalDtdLimits.MaxExternalBytesPerResource.get -> long
+System.Text.Xml.XmlExternalDtdLimits.MaxExternalBytesPerResource.init -> void
+System.Text.Xml.XmlExternalDtdLimits.MaxExternalEntityDepth.get -> int
+System.Text.Xml.XmlExternalDtdLimits.MaxExternalEntityDepth.init -> void
+System.Text.Xml.XmlExternalDtdLimits.MaxExternalResources.get -> int
+System.Text.Xml.XmlExternalDtdLimits.MaxExternalResources.init -> void
+System.Text.Xml.XmlExternalDtdLimits.MaxTotalExternalBytes.get -> long
+System.Text.Xml.XmlExternalDtdLimits.MaxTotalExternalBytes.init -> void
+System.Text.Xml.XmlExternalDtdLimits.XmlExternalDtdLimits() -> void
+System.Text.Xml.XmlSerializerOptions.BaseUri.get -> string!
+System.Text.Xml.XmlSerializerOptions.BaseUri.set -> void
+System.Text.Xml.XmlSerializerOptions.ExternalDtdLimits.get -> System.Text.Xml.XmlExternalDtdLimits!
+System.Text.Xml.XmlSerializerOptions.ExternalDtdLimits.set -> void
+System.Text.Xml.XmlSerializerOptions.ExternalDtdResolver.get -> System.Text.Xml.IXmlExternalResourceResolver?
+System.Text.Xml.XmlSerializerOptions.ExternalDtdResolver.set -> void
