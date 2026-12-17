@@ -4,7 +4,6 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -489,41 +488,52 @@ public static partial class XmlSerializer
             {
                 while (span.Length >= Vector512<byte>.Count)
                 {
-                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector512.Create(span));
                     span = span[Vector512<byte>.Count..];
                 }
+                return chars + CountUtf16AdjustmentScalar(span);
             }
             if (Vector256.IsHardwareAccelerated)
             {
                 while (span.Length >= Vector256<byte>.Count)
                 {
-                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector256.Create(span));
                     span = span[Vector256<byte>.Count..];
                 }
+                return chars + CountUtf16AdjustmentScalar(span);
             }
             if (Vector128.IsHardwareAccelerated)
             {
                 while (span.Length >= Vector128<byte>.Count)
                 {
-                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector128.Create(span));
                     span = span[Vector128<byte>.Count..];
                 }
+                return chars + CountUtf16AdjustmentScalar(span);
             }
             if (Vector64.IsHardwareAccelerated)
             {
                 while (span.Length >= Vector64<byte>.Count)
                 {
-                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector64.LoadUnsafe(ref MemoryMarshal.GetReference(span)));
+                    chars += Internal.XmlCharacterScan.Utf16Adjustment(Vector64.Create(span));
                     span = span[Vector64<byte>.Count..];
                 }
+                return chars + CountUtf16AdjustmentScalar(span);
             }
 
+            return chars + CountUtf16AdjustmentScalar(span);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static long CountUtf16AdjustmentScalar(ReadOnlySpan<byte> span)
+        {
+            long delta = 0;
             foreach (byte value in span)
             {
-                if ((value & 0xC0) == 0x80) chars--;
-                else if (value >= 0xF0) chars++;
+                if ((value & 0xC0) == 0x80) delta--;
+                else if (value >= 0xF0) delta++;
             }
-            return chars;
+            return delta;
         }
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

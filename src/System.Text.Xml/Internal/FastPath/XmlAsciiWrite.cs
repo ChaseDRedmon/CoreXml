@@ -21,62 +21,66 @@ internal static class XmlAsciiWrite
     internal static int ValidateAndNarrowPlainText(ReadOnlySpan<char> source, Span<byte> destination)
     {
         int limit = Math.Min(source.Length, destination.Length);
-        if (limit < 16)
+        if (limit < Vector128<byte>.Count)
             return 0;
 
         ref ushort src = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(source));
         ref byte dst = ref MemoryMarshal.GetReference(destination);
         int i = 0;
 
-        if (Vector512.IsHardwareAccelerated && limit >= 64)
+        if (Vector512.IsHardwareAccelerated)
         {
-            Vector512<ushort> space = Vector512.Create((ushort)0x20);
-            Vector512<ushort> span = Vector512.Create((ushort)0x5F);
-            Vector512<ushort> tab = Vector512.Create((ushort)'\t');
-            Vector512<ushort> amp = Vector512.Create((ushort)'&');
-            Vector512<ushort> lt = Vector512.Create((ushort)'<');
-            Vector512<ushort> gt = Vector512.Create((ushort)'>');
-
-            while (i <= limit - 64)
+            if (limit >= Vector512<byte>.Count)
             {
-                Vector512<ushort> a = Vector512.LoadUnsafe(ref src, (nuint)i);
-                Vector512<ushort> b = Vector512.LoadUnsafe(ref src, (nuint)(i + 32));
-                if ((BadTextMask512(a, space, span, tab, amp, lt, gt) |
-                     BadTextMask512(b, space, span, tab, amp, lt, gt)) != Vector512<ushort>.Zero)
-                {
-                    break;
-                }
+                Vector512<ushort> space = Vector512.Create((ushort)0x20);
+                Vector512<ushort> span = Vector512.Create((ushort)0x5F);
+                Vector512<ushort> tab = Vector512.Create((ushort)'\t');
+                Vector512<ushort> amp = Vector512.Create((ushort)'&');
+                Vector512<ushort> lt = Vector512.Create((ushort)'<');
+                Vector512<ushort> gt = Vector512.Create((ushort)'>');
 
-                Vector512.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
-                i += 64;
+                while (i <= limit - Vector512<byte>.Count)
+                {
+                    Vector512<ushort> a = Vector512.LoadUnsafe(ref src, (nuint)i);
+                    Vector512<ushort> b = Vector512.LoadUnsafe(ref src, (nuint)(i + Vector512<ushort>.Count));
+                    if ((BadTextMask512(a, space, span, tab, amp, lt, gt) |
+                         BadTextMask512(b, space, span, tab, amp, lt, gt)) != Vector512<ushort>.Zero)
+                    {
+                        break;
+                    }
+
+                    Vector512.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                    i += Vector512<byte>.Count;
+                }
             }
         }
-
-        if (Vector256.IsHardwareAccelerated && i <= limit - 32)
+        else if (Vector256.IsHardwareAccelerated)
         {
-            Vector256<ushort> space = Vector256.Create((ushort)0x20);
-            Vector256<ushort> span = Vector256.Create((ushort)0x5F);
-            Vector256<ushort> tab = Vector256.Create((ushort)'\t');
-            Vector256<ushort> amp = Vector256.Create((ushort)'&');
-            Vector256<ushort> lt = Vector256.Create((ushort)'<');
-            Vector256<ushort> gt = Vector256.Create((ushort)'>');
-
-            while (i <= limit - 32)
+            if (limit >= Vector256<byte>.Count)
             {
-                Vector256<ushort> a = Vector256.LoadUnsafe(ref src, (nuint)i);
-                Vector256<ushort> b = Vector256.LoadUnsafe(ref src, (nuint)(i + 16));
-                if ((BadTextMask256(a, space, span, tab, amp, lt, gt) |
-                     BadTextMask256(b, space, span, tab, amp, lt, gt)) != Vector256<ushort>.Zero)
-                {
-                    break;
-                }
+                Vector256<ushort> space = Vector256.Create((ushort)0x20);
+                Vector256<ushort> span = Vector256.Create((ushort)0x5F);
+                Vector256<ushort> tab = Vector256.Create((ushort)'\t');
+                Vector256<ushort> amp = Vector256.Create((ushort)'&');
+                Vector256<ushort> lt = Vector256.Create((ushort)'<');
+                Vector256<ushort> gt = Vector256.Create((ushort)'>');
 
-                Vector256.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
-                i += 32;
+                while (i <= limit - Vector256<byte>.Count)
+                {
+                    Vector256<ushort> a = Vector256.LoadUnsafe(ref src, (nuint)i);
+                    Vector256<ushort> b = Vector256.LoadUnsafe(ref src, (nuint)(i + Vector256<ushort>.Count));
+                    if ((BadTextMask256(a, space, span, tab, amp, lt, gt) |
+                         BadTextMask256(b, space, span, tab, amp, lt, gt)) != Vector256<ushort>.Zero)
+                    {
+                        break;
+                    }
+
+                    Vector256.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                    i += Vector256<byte>.Count;
+                }
             }
         }
-
-        if (Vector128.IsHardwareAccelerated && i <= limit - 8)
+        else if (Vector128.IsHardwareAccelerated)
         {
             Vector128<ushort> space = Vector128.Create((ushort)0x20);
             Vector128<ushort> span = Vector128.Create((ushort)0x5F);
@@ -85,10 +89,10 @@ internal static class XmlAsciiWrite
             Vector128<ushort> lt = Vector128.Create((ushort)'<');
             Vector128<ushort> gt = Vector128.Create((ushort)'>');
 
-            while (i <= limit - 16)
+            while (i <= limit - Vector128<byte>.Count)
             {
                 Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
-                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)(i + 8));
+                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)(i + Vector128<ushort>.Count));
                 if ((BadTextMask128(a, space, span, tab, amp, lt, gt) |
                      BadTextMask128(b, space, span, tab, amp, lt, gt)) != Vector128<ushort>.Zero)
                 {
@@ -96,16 +100,16 @@ internal static class XmlAsciiWrite
                 }
 
                 Vector128.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
-                i += 16;
+                i += Vector128<byte>.Count;
             }
 
-            if (i <= limit - 8)
+            if (i <= limit - Vector128<ushort>.Count)
             {
                 Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
                 if (BadTextMask128(a, space, span, tab, amp, lt, gt) == Vector128<ushort>.Zero)
                 {
                     Vector128.Narrow(a, a).GetLower().StoreUnsafe(ref dst, (nuint)i);
-                    i += 8;
+                    i += Vector128<ushort>.Count;
                 }
             }
         }
@@ -130,62 +134,66 @@ internal static class XmlAsciiWrite
     internal static int ValidateAndNarrowPlainAttribute(ReadOnlySpan<char> source, Span<byte> destination)
     {
         int limit = Math.Min(source.Length, destination.Length);
-        if (limit < 16)
+        if (limit < Vector128<byte>.Count)
             return 0;
 
         ref ushort src = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(source));
         ref byte dst = ref MemoryMarshal.GetReference(destination);
         int i = 0;
 
-        if (Vector512.IsHardwareAccelerated && limit >= 64)
+        if (Vector512.IsHardwareAccelerated)
         {
-            Vector512<ushort> space = Vector512.Create((ushort)0x20);
-            Vector512<ushort> span = Vector512.Create((ushort)0x5F);
-            Vector512<ushort> quot = Vector512.Create((ushort)'"');
-            Vector512<ushort> amp = Vector512.Create((ushort)'&');
-            Vector512<ushort> lt = Vector512.Create((ushort)'<');
-            Vector512<ushort> gt = Vector512.Create((ushort)'>');
-
-            while (i <= limit - 64)
+            if (limit >= Vector512<byte>.Count)
             {
-                Vector512<ushort> a = Vector512.LoadUnsafe(ref src, (nuint)i);
-                Vector512<ushort> b = Vector512.LoadUnsafe(ref src, (nuint)(i + 32));
-                if ((BadAttrMask512(a, space, span, quot, amp, lt, gt) |
-                     BadAttrMask512(b, space, span, quot, amp, lt, gt)) != Vector512<ushort>.Zero)
-                {
-                    break;
-                }
+                Vector512<ushort> space = Vector512.Create((ushort)0x20);
+                Vector512<ushort> span = Vector512.Create((ushort)0x5F);
+                Vector512<ushort> quot = Vector512.Create((ushort)'"');
+                Vector512<ushort> amp = Vector512.Create((ushort)'&');
+                Vector512<ushort> lt = Vector512.Create((ushort)'<');
+                Vector512<ushort> gt = Vector512.Create((ushort)'>');
 
-                Vector512.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
-                i += 64;
+                while (i <= limit - Vector512<byte>.Count)
+                {
+                    Vector512<ushort> a = Vector512.LoadUnsafe(ref src, (nuint)i);
+                    Vector512<ushort> b = Vector512.LoadUnsafe(ref src, (nuint)(i + Vector512<ushort>.Count));
+                    if ((BadAttrMask512(a, space, span, quot, amp, lt, gt) |
+                         BadAttrMask512(b, space, span, quot, amp, lt, gt)) != Vector512<ushort>.Zero)
+                    {
+                        break;
+                    }
+
+                    Vector512.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                    i += Vector512<byte>.Count;
+                }
             }
         }
-
-        if (Vector256.IsHardwareAccelerated && i <= limit - 32)
+        else if (Vector256.IsHardwareAccelerated)
         {
-            Vector256<ushort> space = Vector256.Create((ushort)0x20);
-            Vector256<ushort> span = Vector256.Create((ushort)0x5F);
-            Vector256<ushort> quot = Vector256.Create((ushort)'"');
-            Vector256<ushort> amp = Vector256.Create((ushort)'&');
-            Vector256<ushort> lt = Vector256.Create((ushort)'<');
-            Vector256<ushort> gt = Vector256.Create((ushort)'>');
-
-            while (i <= limit - 32)
+            if (limit >= Vector256<byte>.Count)
             {
-                Vector256<ushort> a = Vector256.LoadUnsafe(ref src, (nuint)i);
-                Vector256<ushort> b = Vector256.LoadUnsafe(ref src, (nuint)(i + 16));
-                if ((BadAttrMask256(a, space, span, quot, amp, lt, gt) |
-                     BadAttrMask256(b, space, span, quot, amp, lt, gt)) != Vector256<ushort>.Zero)
-                {
-                    break;
-                }
+                Vector256<ushort> space = Vector256.Create((ushort)0x20);
+                Vector256<ushort> span = Vector256.Create((ushort)0x5F);
+                Vector256<ushort> quot = Vector256.Create((ushort)'"');
+                Vector256<ushort> amp = Vector256.Create((ushort)'&');
+                Vector256<ushort> lt = Vector256.Create((ushort)'<');
+                Vector256<ushort> gt = Vector256.Create((ushort)'>');
 
-                Vector256.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
-                i += 32;
+                while (i <= limit - Vector256<byte>.Count)
+                {
+                    Vector256<ushort> a = Vector256.LoadUnsafe(ref src, (nuint)i);
+                    Vector256<ushort> b = Vector256.LoadUnsafe(ref src, (nuint)(i + Vector256<ushort>.Count));
+                    if ((BadAttrMask256(a, space, span, quot, amp, lt, gt) |
+                         BadAttrMask256(b, space, span, quot, amp, lt, gt)) != Vector256<ushort>.Zero)
+                    {
+                        break;
+                    }
+
+                    Vector256.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                    i += Vector256<byte>.Count;
+                }
             }
         }
-
-        if (Vector128.IsHardwareAccelerated && i <= limit - 8)
+        else if (Vector128.IsHardwareAccelerated)
         {
             Vector128<ushort> space = Vector128.Create((ushort)0x20);
             Vector128<ushort> span = Vector128.Create((ushort)0x5F);
@@ -194,10 +202,10 @@ internal static class XmlAsciiWrite
             Vector128<ushort> lt = Vector128.Create((ushort)'<');
             Vector128<ushort> gt = Vector128.Create((ushort)'>');
 
-            while (i <= limit - 16)
+            while (i <= limit - Vector128<byte>.Count)
             {
                 Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
-                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)(i + 8));
+                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)(i + Vector128<ushort>.Count));
                 if ((BadAttrMask128(a, space, span, quot, amp, lt, gt) |
                      BadAttrMask128(b, space, span, quot, amp, lt, gt)) != Vector128<ushort>.Zero)
                 {
@@ -205,16 +213,16 @@ internal static class XmlAsciiWrite
                 }
 
                 Vector128.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
-                i += 16;
+                i += Vector128<byte>.Count;
             }
 
-            if (i <= limit - 8)
+            if (i <= limit - Vector128<ushort>.Count)
             {
                 Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
                 if (BadAttrMask128(a, space, span, quot, amp, lt, gt) == Vector128<ushort>.Zero)
                 {
                     Vector128.Narrow(a, a).GetLower().StoreUnsafe(ref dst, (nuint)i);
-                    i += 8;
+                    i += Vector128<ushort>.Count;
                 }
             }
         }
