@@ -156,14 +156,14 @@ internal static class DataContractNaming
         }
 
         if (!type.IsGenericType)
-            return XmlConvert.EncodeLocalName(baseName);
+            return Internal.XmlNameCharacters.EncodeLocalName(baseName);
 
         Type[] args = type.GetGenericArguments();
         var sb = new StringBuilder(baseName.Length + args.Length * 12);
         sb.Append(baseName).Append("Of");
         for (int i = 0; i < args.Length; i++)
             sb.Append(GetGenericArgToken(args[i]));
-        return XmlConvert.EncodeLocalName(sb.ToString());
+        return Internal.XmlNameCharacters.EncodeLocalName(sb.ToString());
     }
 
     [RequiresUnreferencedCode("DataContract generic argument naming inspects argument types.")]
@@ -179,7 +179,7 @@ internal static class DataContractNaming
     private static string ExpandGenericNameTemplate(string template, Type type)
     {
         if (!type.IsGenericType || !template.Contains('{', StringComparison.Ordinal))
-            return XmlConvert.EncodeLocalName(template);
+            return Internal.XmlNameCharacters.EncodeLocalName(template);
 
         Type[] args = type.GetGenericArguments();
         string result = template;
@@ -188,7 +188,7 @@ internal static class DataContractNaming
             string placeholder = string.Create(CultureInfo.InvariantCulture, $"{{{i}}}");
             result = result.Replace(placeholder, GetGenericArgToken(args[i]), StringComparison.Ordinal);
         }
-        return XmlConvert.EncodeLocalName(result);
+        return Internal.XmlNameCharacters.EncodeLocalName(result);
     }
 
     [RequiresUnreferencedCode("Inspecting dictionary interfaces requires unreferenced interface metadata.")]
@@ -278,7 +278,7 @@ internal static class DataContractNaming
         {
             string colNs = cdc.IsNamespaceSetExplicitly ? (cdc.Namespace ?? string.Empty) : GetDefaultClrNamespace(collectionType);
             string itemName = cdc.IsItemNameSetExplicitly && !string.IsNullOrEmpty(cdc.ItemName)
-                ? XmlConvert.EncodeLocalName(cdc.ItemName)
+                ? Internal.XmlNameCharacters.EncodeLocalName(cdc.ItemName)
                 : GetWireName(itemType);
             return (itemName, colNs);
         }
@@ -297,13 +297,13 @@ internal static class DataContractNaming
         {
             string colNs = cdc.IsNamespaceSetExplicitly ? (cdc.Namespace ?? string.Empty) : GetDefaultClrNamespace(dictType);
             string entry = cdc.IsItemNameSetExplicitly && !string.IsNullOrEmpty(cdc.ItemName)
-                ? XmlConvert.EncodeLocalName(cdc.ItemName)
+                ? Internal.XmlNameCharacters.EncodeLocalName(cdc.ItemName)
                 : string.Concat("KeyValueOf", GetGenericArgToken(keyType), GetGenericArgToken(valueType));
             string key = cdc.IsKeyNameSetExplicitly && !string.IsNullOrEmpty(cdc.KeyName)
-                ? XmlConvert.EncodeLocalName(cdc.KeyName)
+                ? Internal.XmlNameCharacters.EncodeLocalName(cdc.KeyName)
                 : "Key";
             string val = cdc.IsValueNameSetExplicitly && !string.IsNullOrEmpty(cdc.ValueName)
-                ? XmlConvert.EncodeLocalName(cdc.ValueName)
+                ? Internal.XmlNameCharacters.EncodeLocalName(cdc.ValueName)
                 : "Value";
             return (entry, key, val, colNs);
         }

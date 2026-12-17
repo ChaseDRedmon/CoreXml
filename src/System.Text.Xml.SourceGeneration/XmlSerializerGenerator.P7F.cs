@@ -42,101 +42,14 @@ public sealed partial class XmlSerializerGenerator
 
     private static string ConvertKnownNamingPolicy(int knownPolicy, string name) => knownPolicy switch
     {
-        1 => ConvertCamelCase(name),
-        2 => ConvertSeparatorCase(name, WordCasing.LowerCase, '_'),
-        3 => ConvertSeparatorCase(name, WordCasing.UpperCase, '_'),
-        4 => ConvertSeparatorCase(name, WordCasing.LowerCase, '-'),
-        5 => ConvertSeparatorCase(name, WordCasing.UpperCase, '-'),
-        6 => ConvertSeparatorCase(name, WordCasing.PascalCase, separator: null),
+        1 => System.Text.Xml.Internal.XmlNamingPolicyHelpers.ConvertCamelCase(name),
+        2 => System.Text.Xml.Internal.XmlNamingPolicyHelpers.ConvertSeparatorCase(name, System.Text.Xml.Internal.XmlNamingWordCasing.LowerCase, '_'),
+        3 => System.Text.Xml.Internal.XmlNamingPolicyHelpers.ConvertSeparatorCase(name, System.Text.Xml.Internal.XmlNamingWordCasing.UpperCase, '_'),
+        4 => System.Text.Xml.Internal.XmlNamingPolicyHelpers.ConvertSeparatorCase(name, System.Text.Xml.Internal.XmlNamingWordCasing.LowerCase, '-'),
+        5 => System.Text.Xml.Internal.XmlNamingPolicyHelpers.ConvertSeparatorCase(name, System.Text.Xml.Internal.XmlNamingWordCasing.UpperCase, '-'),
+        6 => System.Text.Xml.Internal.XmlNamingPolicyHelpers.ConvertSeparatorCase(name, System.Text.Xml.Internal.XmlNamingWordCasing.PascalCase, separator: null),
         _ => name
     };
-
-    private enum WordCasing { LowerCase, UpperCase, PascalCase }
-    private enum SeparatorState { NotStarted, UppercaseLetter, LowercaseLetterOrDigit, SpaceSeparator }
-
-    private static string ConvertCamelCase(string name)
-    {
-        if (name.Length == 0 || !char.IsUpper(name[0])) return name;
-        char[] chars = name.ToCharArray();
-        for (int i = 0; i < chars.Length; i++)
-        {
-            if (i == 1 && !char.IsUpper(chars[i])) break;
-            if (i > 0 && i + 1 < chars.Length && !char.IsUpper(chars[i + 1]))
-            {
-                if (chars[i + 1] == ' ') chars[i] = char.ToLowerInvariant(chars[i]);
-                break;
-            }
-            chars[i] = char.ToLowerInvariant(chars[i]);
-        }
-        return new string(chars);
-    }
-
-    private static string ConvertSeparatorCase(string name, WordCasing wordCasing, char? separator)
-    {
-        var output = new StringBuilder(name.Length);
-        var state = SeparatorState.NotStarted;
-        for (int i = 0; i < name.Length; i++)
-        {
-            char current = name[i];
-            var category = char.GetUnicodeCategory(current);
-            switch (category)
-            {
-                case UnicodeCategory.UppercaseLetter:
-                    bool upperWordStart = false;
-                    switch (state)
-                    {
-                        case SeparatorState.NotStarted:
-                            upperWordStart = true;
-                            break;
-                        case SeparatorState.LowercaseLetterOrDigit:
-                        case SeparatorState.SpaceSeparator:
-                            upperWordStart = true;
-                            if (separator.HasValue) output.Append(separator.Value);
-                            break;
-                        case SeparatorState.UppercaseLetter:
-                            if (i + 1 < name.Length && char.IsLower(name[i + 1]))
-                            {
-                                upperWordStart = true;
-                                if (separator.HasValue) output.Append(separator.Value);
-                            }
-                            break;
-                    }
-                    output.Append(wordCasing switch
-                    {
-                        WordCasing.LowerCase => char.ToLowerInvariant(current),
-                        WordCasing.PascalCase => upperWordStart ? current : char.ToLowerInvariant(current),
-                        _ => current
-                    });
-                    state = SeparatorState.UppercaseLetter;
-                    break;
-                case UnicodeCategory.LowercaseLetter:
-                case UnicodeCategory.DecimalDigitNumber:
-                    bool lowerWordStart = state is SeparatorState.NotStarted or SeparatorState.SpaceSeparator;
-                    if (state == SeparatorState.SpaceSeparator && separator.HasValue) output.Append(separator.Value);
-                    char ch = current;
-                    if (category == UnicodeCategory.LowercaseLetter)
-                    {
-                        ch = wordCasing switch
-                        {
-                            WordCasing.UpperCase => char.ToUpperInvariant(current),
-                            WordCasing.PascalCase => lowerWordStart ? char.ToUpperInvariant(current) : current,
-                            _ => current
-                        };
-                    }
-                    output.Append(ch);
-                    state = SeparatorState.LowercaseLetterOrDigit;
-                    break;
-                case UnicodeCategory.SpaceSeparator:
-                    if (state != SeparatorState.NotStarted) state = SeparatorState.SpaceSeparator;
-                    break;
-                default:
-                    output.Append(current);
-                    state = SeparatorState.NotStarted;
-                    break;
-            }
-        }
-        return output.ToString();
-    }
 
     private static AttributeData? FindDirectAttributeOrSubclass(IAssemblySymbol coreAssembly, ISymbol symbol, string metadataName)
     {
