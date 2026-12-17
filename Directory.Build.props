@@ -23,6 +23,7 @@
     <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Cryptography' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Cryptography.Tests'">true</_EnableSolutionAnalyzers>
     <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.XPath' Or '$(MSBuildProjectName)' == 'System.Text.Xml.XPath.Tests'">true</_EnableSolutionAnalyzers>
     <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Schema' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Schema.Tests'">true</_EnableSolutionAnalyzers>
+    <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml.Schematron' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Schematron.Tests'">true</_EnableSolutionAnalyzers>
     <AnalysisLevel Condition="'$(_EnableSolutionAnalyzers)' == 'true'">latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild Condition="'$(_EnableSolutionAnalyzers)' == 'true'">true</EnforceCodeStyleInBuild>
   </PropertyGroup>

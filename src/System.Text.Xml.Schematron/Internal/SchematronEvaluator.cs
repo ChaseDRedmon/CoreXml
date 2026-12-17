@@ -1,0 +1,310 @@
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+using System.Text.Xml.Dom;
+using System.Text.Xml.XPath;
+
+namespace System.Text.Xml.Schematron.Internal;
+
+internal static class SchematronEvaluator
+{
+    internal static SchematronReport Evaluate(
+        CompiledSchematronSchema schema,
+        XmlDocument document,
+        SchematronValidationOptions options)
+    {
+        options.CancellationToken.ThrowIfCancellationRequested();
+
+        string requestedPhase = string.IsNullOrEmpty(options.Phase) || string.Equals(options.Phase, "#DEFAULT", StringComparison.Ordinal)
+            ? (schema.DefaultPhase ?? "#ALL")
+            : options.Phase;
+
+        CompiledPhase? activePhase = null;
+        if (!string.Equals(requestedPhase, "#ALL", StringComparison.Ordinal))
+        {
+            if (!schema.Phases.TryGetValue(requestedPhase, out activePhase))
+                throw new SchematronException("STX_SCH_UNKNOWN_PHASE", $"Schematron phase '{requestedPhase}' is not defined in this schema.");
+        }
+
+        XmlXPathDocument xpathDoc = XmlXPathDocument.Create(document);
+        XmlXPathNode rootNode = xpathDoc.RootNode;
+        var budget = new XmlXPathExecutionBudget(options.MaxXPathSteps);
+
+        var schemaContext = new XmlXPathContext
+        {
+            Options = options.XPathOptions,
+            Budget = budget,
+            CancellationToken = options.CancellationToken,
+            CurrentNode = rootNode,
+        };
+
+        // 1. Evaluate schema-level <let> variables
+        EvaluateLetsIntoScope(schema.SchemaLets, rootNode, schemaContext);
+
+        // 2. Evaluate phase-level <let> variables
+        XmlXPathContext phaseContext = schemaContext;
+        if (activePhase is { Lets.Length: > 0 })
+        {
+            phaseContext = schemaContext.CreateChildScope(rootNode);
+            EvaluateLetsIntoScope(activePhase.Lets, rootNode, phaseContext);
+        }
+
+        var findings = new List<SchematronFinding>();
+        long rulesEvaluated = 0;
+        long assertionsEvaluated = 0;
+        bool truncated = false;
+
+        int bitsetWords = Math.Max(1, (xpathDoc.NodeCount + 63) / 64);
+        ulong[] firedBits = ArrayPool<ulong>.Shared.Rent(bitsetWords);
+        HashSet<(int Order, string Prefix)>? firedNamespaces = null;
+        try
+        {
+            for (int p = 0; p < schema.Patterns.Length && !truncated; p++)
+            {
+                options.CancellationToken.ThrowIfCancellationRequested();
+                CompiledPattern pattern = schema.Patterns[p];
+                if (activePhase is not null && (pattern.Id is null || !activePhase.ActivePatternIds.Contains(pattern.Id)))
+                    continue;
+
+                // Clear per-pattern fired-node bitset (strict ISO Schematron rule firing precedence)
+                Array.Clear(firedBits, 0, bitsetWords);
+                firedNamespaces?.Clear();
+
+                // 3. Evaluate pattern-level <let> variables
+                XmlXPathContext patternContext = pattern.Lets.Length > 0
+                    ? phaseContext.CreateChildScope(rootNode)
+                    : phaseContext;
+                if (pattern.Lets.Length > 0)
+                    EvaluateLetsIntoScope(pattern.Lets, rootNode, patternContext);
+
+                for (int r = 0; r < pattern.Rules.Length && !truncated; r++)
+                {
+                    options.CancellationToken.ThrowIfCancellationRequested();
+                    CompiledRule rule = pattern.Rules[r];
+
+                    IReadOnlyList<XmlXPathNode> matchedNodes = rule.ContextExpression.EvaluateNodeSet(rootNode, patternContext);
+
+                    for (int n = 0; n < matchedNodes.Count && !truncated; n++)
+                    {
+                        options.CancellationToken.ThrowIfCancellationRequested();
+                        XmlXPathNode node = matchedNodes[n];
+
+                        // First matching rule in this pattern wins for this node!
+                        if (node.Kind == XmlXPathNodeKind.Namespace)
+                        {
+                            firedNamespaces ??= [];
+                            if (!firedNamespaces.Add((node.DocumentOrder, node.Name)))
+                                continue;
+                        }
+                        else
+                        {
+                            int docOrder = node.DocumentOrder;
+                            int wordIdx = docOrder >> 6;
+                            ulong mask = 1UL << (docOrder & 63);
+                            if ((firedBits[wordIdx] & mask) != 0)
+                                continue;
+                            firedBits[wordIdx] |= mask;
+                        }
+
+                        if (rulesEvaluated >= options.MaxEvaluatedRules)
+                        {
+                            truncated = true;
+                            break;
+                        }
+                        rulesEvaluated++;
+
+                        // 4. Evaluate rule-level <let> variables with current() bound to matched node
+                        XmlXPathContext ruleContext = patternContext.CreateChildScope(node);
+                        if (rule.Lets.Length > 0)
+                            EvaluateLetsIntoScope(rule.Lets, node, ruleContext);
+
+                        for (int a = 0; a < rule.Assertions.Length && !truncated; a++)
+                        {
+                            options.CancellationToken.ThrowIfCancellationRequested();
+                            if (assertionsEvaluated >= options.MaxEvaluatedAssertions)
+                            {
+                                truncated = true;
+                                break;
+                            }
+                            assertionsEvaluated++;
+
+                            CompiledAssertion assertion = rule.Assertions[a];
+                            bool passed = assertion.TestExpression.EvaluateBoolean(node, ruleContext);
+                            bool triggered = assertion.IsReport ? passed : !passed;
+                            if (!triggered)
+                                continue;
+
+                            if (findings.Count >= options.MaxFindings)
+                            {
+                                truncated = true;
+                                break;
+                            }
+
+                            string rendered = RenderMessage(assertion, schema.Diagnostics, node, ruleContext);
+                            string location = FormatSvrlLocation(node);
+                            findings.Add(new SchematronFinding(
+                                assertion.IsReport ? SchematronFindingKind.SuccessfulReport : SchematronFindingKind.FailedAssert,
+                                assertion.Severity,
+                                requestedPhase,
+                                pattern.Id,
+                                rule.Id,
+                                rule.ContextText,
+                                assertion.Id,
+                                assertion.Role,
+                                assertion.Flag,
+                                assertion.TestText,
+                                location,
+                                rendered,
+                                assertion.DiagnosticIds,
+                                node.RawUtf8StartOffset));
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: false);
+        }
+
+        return new SchematronReport(
+            requestedPhase,
+            schema.Title,
+            findings,
+            rulesEvaluated,
+            assertionsEvaluated,
+            budget.StepsEvaluated,
+            truncated);
+    }
+
+    private static void EvaluateLetsIntoScope(CompiledLet[] lets, XmlXPathNode contextNode, XmlXPathContext scope)
+    {
+        for (int i = 0; i < lets.Length; i++)
+        {
+            XmlXPathValue val = lets[i].Expression.Evaluate(contextNode, scope);
+            scope.SetVariable(lets[i].Name, val);
+        }
+    }
+
+    private static string RenderMessage(
+        CompiledAssertion assertion,
+        Dictionary<string, CompiledDiagnostic> diagnostics,
+        XmlXPathNode contextNode,
+        XmlXPathContext context)
+    {
+        var sb = new StringBuilder(128);
+        AppendParts(sb, assertion.MessageParts, contextNode, context);
+
+        if (assertion.DiagnosticIds.Length > 0)
+        {
+            for (int i = 0; i < assertion.DiagnosticIds.Length; i++)
+            {
+                if (diagnostics.TryGetValue(assertion.DiagnosticIds[i], out CompiledDiagnostic? diag))
+                {
+                    if (sb.Length > 0)
+                        sb.Append(" | ");
+                    AppendParts(sb, diag.Parts, contextNode, context);
+                }
+            }
+        }
+
+        return NormalizeMessageWhitespace(sb.ToString());
+    }
+
+    private static void AppendParts(StringBuilder sb, CompiledMessagePart[] parts, XmlXPathNode node, XmlXPathContext context)
+    {
+        for (int i = 0; i < parts.Length; i++)
+        {
+            ref readonly CompiledMessagePart part = ref parts[i];
+            switch (part.Kind)
+            {
+                case MessagePartKind.Literal:
+                    sb.Append(part.LiteralText);
+                    break;
+                case MessagePartKind.Name:
+                    sb.Append(part.Expression is null ? node.Name : part.Expression.EvaluateString(node, context));
+                    break;
+                case MessagePartKind.ValueOf:
+                    sb.Append(part.Expression!.EvaluateString(node, context));
+                    break;
+            }
+        }
+    }
+
+    private static string NormalizeMessageWhitespace(string raw)
+    {
+        ReadOnlySpan<char> span = raw.AsSpan().Trim();
+        if (span.IsEmpty) return string.Empty;
+        var sb = new StringBuilder(span.Length);
+        bool prevSpace = false;
+        for (int i = 0; i < span.Length; i++)
+        {
+            char c = span[i];
+            if (char.IsWhiteSpace(c))
+            {
+                if (!prevSpace)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+            }
+            else
+            {
+                sb.Append(c);
+                prevSpace = false;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string FormatSvrlLocation(XmlXPathNode node)
+    {
+        if (node.Kind == XmlXPathNodeKind.Root)
+            return "/";
+
+        var segments = new List<string>(8);
+        XmlXPathNode? cur = node;
+        while (cur is { } n && n.Kind != XmlXPathNodeKind.Root)
+        {
+            switch (n.Kind)
+            {
+                case XmlXPathNodeKind.Element:
+                {
+                    int pos = 1;
+                    XmlXPathNode? sib = n.PreviousSibling;
+                    while (sib is { } s)
+                    {
+                        if (s.Kind == XmlXPathNodeKind.Element &&
+                            string.Equals(s.LocalName, n.LocalName, StringComparison.Ordinal) &&
+                            string.Equals(s.NamespaceUri, n.NamespaceUri, StringComparison.Ordinal))
+                        {
+                            pos++;
+                        }
+                        sib = s.PreviousSibling;
+                    }
+                    string label = n.NamespaceUri.Length == 0
+                        ? string.Create(CultureInfo.InvariantCulture, $"{n.LocalName}[{pos}]")
+                        : string.Create(CultureInfo.InvariantCulture, $"*[local-name()='{n.LocalName}' and namespace-uri()='{n.NamespaceUri}'][{pos}]");
+                    segments.Add(label);
+                    break;
+                }
+                case XmlXPathNodeKind.Attribute:
+                    segments.Add("@" + n.Name);
+                    break;
+                case XmlXPathNodeKind.Text:
+                    segments.Add("text()");
+                    break;
+                case XmlXPathNodeKind.Comment:
+                    segments.Add("comment()");
+                    break;
+                case XmlXPathNodeKind.ProcessingInstruction:
+                    segments.Add($"processing-instruction('{n.LocalName}')");
+                    break;
+            }
+            cur = n.Parent;
+        }
+
+        segments.Reverse();
+        return "/" + string.Join('/', segments);
+    }
+}

@@ -1,0 +1,9 @@
+# System.Text.Xml.Schematron
+
+In-process, bounded, NativeAOT-compatible ISO Schematron (`http://purl.oclc.org/dsdl/schematron`) compiler and validation engine built over `System.Text.Xml.Dom.XmlDocument` and `System.Text.Xml.XPath` with zero XSLT or dynamic code generation.
+
+## Highlights
+
+- Compiles ISO Schematron schemas into immutable, thread-safe `SchematronSchema` instances supporting `<ns>`, `<phase>`, `<pattern>`, `<rule>`, `<assert>`, `<report>`, 4-level `<let>` variables, abstract patterns (`is-a` + `<param>`), abstract rules (`<extends>`), and `<diagnostic>` / `<value-of>` / `<name>` message templates.
+- Enforces strict ISO Schematron rule firing precedence (first matching rule per pattern per node) with O(1) pooled bitset tracking.
+- Secure-by-default compilation (fail-closed on `<include>` unless an explicit `ISchematronIncludeResolver` is supplied; fail-closed on unsupported XPath 2+/XSLT 2+ query bindings) and strict runtime budgets (`MaxFindings`, `MaxEvaluatedRules`, `MaxEvaluatedAssertions`, `MaxXPathSteps`, `CancellationToken`).
