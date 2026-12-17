@@ -5,10 +5,7 @@
 // Edition-specific normative productions, not Unicode-category approximations.
 
 using System.Buffers;
-using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
 
 namespace System.Text.Xml.Internal;
 
@@ -238,8 +235,6 @@ internal static class XmlNameCharacters
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int CountAsciiNameChars(ReadOnlySpan<char> value)
     {
-        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<ushort>.Count)
-            return CountNameBlocks(value);
         int first = value.IndexOfAnyExcept(AsciiNames.Chars);
         return first < 0 ? value.Length : first;
     }
@@ -247,52 +242,8 @@ internal static class XmlNameCharacters
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int CountAsciiNameChars(ReadOnlySpan<byte> value)
     {
-        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count)
-            return CountNameBlocks(value);
         int first = value.IndexOfAnyExcept(AsciiNames.Bytes);
         return first < 0 ? value.Length : first;
-    }
-
-    private static int CountNameBlocks(ReadOnlySpan<char> value)
-    {
-        ref ushort first = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value));
-        int last = value.Length - Vector512<ushort>.Count;
-        int offset = 0;
-        while (true)
-        {
-            var block = Vector512.LoadUnsafe(ref first, (nuint)offset);
-            var lower = block | Vector512.Create((ushort)0x20);
-            var letters = Vector512.LessThanOrEqual(lower - Vector512.Create((ushort)'a'), Vector512.Create((ushort)25));
-            var digits = Vector512.LessThanOrEqual(block - Vector512.Create((ushort)'0'), Vector512.Create((ushort)9));
-            var other = Vector512.LessThanOrEqual(block - Vector512.Create((ushort)'-'), Vector512<ushort>.One) |
-                Vector512.Equals(block, Vector512.Create((ushort)'_'));
-            var special = ~(letters | digits | other);
-            if (special != Vector512<ushort>.Zero)
-                return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
-            if (offset == last) return value.Length;
-            offset = Math.Min(offset + Vector512<ushort>.Count, last);
-        }
-    }
-
-    private static int CountNameBlocks(ReadOnlySpan<byte> value)
-    {
-        ref byte first = ref MemoryMarshal.GetReference(value);
-        int last = value.Length - Vector512<byte>.Count;
-        int offset = 0;
-        while (true)
-        {
-            var block = Vector512.LoadUnsafe(ref first, (nuint)offset);
-            var lower = block | Vector512.Create((byte)0x20);
-            var letters = Vector512.LessThanOrEqual(lower - Vector512.Create((byte)'a'), Vector512.Create((byte)25));
-            var digits = Vector512.LessThanOrEqual(block - Vector512.Create((byte)'0'), Vector512.Create((byte)9));
-            var other = Vector512.LessThanOrEqual(block - Vector512.Create((byte)'-'), Vector512<byte>.One) |
-                Vector512.Equals(block, Vector512.Create((byte)'_'));
-            var special = ~(letters | digits | other);
-            if (special != Vector512<byte>.Zero)
-                return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
-            if (offset == last) return value.Length;
-            offset = Math.Min(offset + Vector512<byte>.Count, last);
-        }
     }
 
     // The name-character checks run per character on the hot read path. The ASCII range (the common

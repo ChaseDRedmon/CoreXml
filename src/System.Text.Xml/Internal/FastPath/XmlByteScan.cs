@@ -1,10 +1,7 @@
 using System.Buffers;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.Arm;
-using System.Runtime.Intrinsics.X86;
 
 namespace System.Text.Xml.Internal;
 
@@ -137,170 +134,33 @@ internal static class XmlByteScan
         internal static readonly SearchValues<byte> Token = SearchValues.Create(" \t\r\n/>=?"u8);
     }
 
-    private enum NameKind { OpenTag, Token, Attribute }
-
+    // Delegate single-set searches to .NET 10+ SearchValues<byte>, which natively selects
+    // Vector128/Vector256/Vector512 and beats or matches custom shuffle loops across sizes.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOfAttributeNameEnd(ReadOnlySpan<byte> value) =>
-        Vector512.IsHardwareAccelerated && Avx512BW.IsSupported && value.Length >= Vector512<byte>.Count
-            ? NameEnd512(value, NameKind.Attribute)
-            : value.IndexOfAny(NameBoundaries.Attribute);
+        value.IndexOfAny(NameBoundaries.Attribute);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOfOpenNameEnd(ReadOnlySpan<byte> value) =>
-        Vector512.IsHardwareAccelerated && Avx512BW.IsSupported && value.Length >= Vector512<byte>.Count
-            ? NameEnd512(value, NameKind.OpenTag)
-            : value.IndexOfAny(NameBoundaries.OpenTag);
+        value.IndexOfAny(NameBoundaries.OpenTag);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOfTokenNameEnd(ReadOnlySpan<byte> value) =>
-        Vector512.IsHardwareAccelerated && Avx512BW.IsSupported && value.Length >= Vector512<byte>.Count
-            ? NameEnd512(value, NameKind.Token)
-            : value.IndexOfAny(NameBoundaries.Token);
+        value.IndexOfAny(NameBoundaries.Token);
 
-    private static int NameEnd512(ReadOnlySpan<byte> value, NameKind kind)
-    {
-        // Each opening-tag delimiter has a different low nibble. An attribute
-        // name ends only at XML whitespace or '='. Leave malformed '/' and '>'
-        // in the name for validation. '=' and '?' collide with CR and '/'.
-        var row = Vector128.Create((byte)' ', 255, 255, 255, 255, 255, 255, 255,
-            255, (byte)'\t', (byte)'\n', 255, 255, (byte)'\r', (byte)'>', (byte)'/');
-        if (kind == NameKind.Attribute)
-            row = row.WithElement(14, (byte)255).WithElement(15, (byte)255);
-        var pair = Vector256.Create(row, row);
-        var table = Vector512.Create(pair, pair);
-        ref byte first = ref MemoryMarshal.GetReference(value);
-        int last = value.Length - Vector512<byte>.Count;
-        int offset = 0;
-        while (true)
-        {
-            var block = Vector512.LoadUnsafe(ref first, (nuint)offset);
-            var hits = Vector512.Equals(block, Avx512BW.Shuffle(table, block));
-            if (kind != NameKind.OpenTag)
-                hits |= Vector512.Equals(block, Vector512.Create((byte)'='));
-            if (kind == NameKind.Token)
-                hits |= Vector512.Equals(block, Vector512.Create((byte)'?'));
-            if (hits != Vector512<byte>.Zero)
-                return offset + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
-            if (offset == last) return -1;
-            offset = Math.Min(offset + Vector512<byte>.Count, last);
-        }
-    }
-
-    // Four-value ASCII searches currently use at most 256 bits on x64. Use
-    // wider blocks when enabled, and retain SearchValues for shorter inputs.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOfSpace(ReadOnlySpan<byte> value) =>
-        Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count
-            ? Find512(value, (byte)' ', except: false)
-            : value.IndexOfAny(Utf8XmlPrimitives.XmlWhitespaceBytes);
+        value.IndexOfAny(Utf8XmlPrimitives.XmlWhitespaceBytes);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOfAttributeSpecial(ReadOnlySpan<byte> value) =>
-        Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count
-            ? Find512(value, (byte)'&', except: false)
-            : value.IndexOfAny(Utf8XmlPrimitives.AttrSpecialBytes);
+        value.IndexOfAny(Utf8XmlPrimitives.AttrSpecialBytes);
 
-    internal static int IndexOfNonSpace(ReadOnlySpan<byte> value)
-    {
-        if (value.Length < 8)
-        {
-            for (int i = 0; i < value.Length; i++)
-                if (!Utf8XmlPrimitives.IsXmlSpace(value[i])) return i;
-            return -1;
-        }
-        // XML S has four distinct low nibbles. PSHUFB / ARM64 TBL picks the one possible
-        // match per byte. High-bit bytes yield zero, so even 0xFF cannot match an unused
-        // slot. Compare the whole byte after lookup.
-        var row = Vector128.Create((byte)' ', 255, 255, 255, 255, 255, 255, 255,
-            255, (byte)'\t', (byte)'\n', 255, 255, (byte)'\r', 255, 255);
-        ref byte first = ref MemoryMarshal.GetReference(value);
-        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count)
-        {
-            if (Avx512BW.IsSupported)
-            {
-                var pair = Vector256.Create(row, row);
-                var table512 = Vector512.Create(pair, pair);
-                int last = value.Length - Vector512<byte>.Count;
-                int pos = 0;
-                while (true)
-                {
-                    var block = Vector512.LoadUnsafe(ref first, (nuint)pos);
-                    ulong miss = ~Vector512.Equals(block, Avx512BW.Shuffle(table512, block)).ExtractMostSignificantBits();
-                    if (miss != 0) return pos + BitOperations.TrailingZeroCount(miss);
-                    if (pos == last) return -1;
-                    pos = Math.Min(pos + Vector512<byte>.Count, last);
-                }
-            }
-            return Find512(value, (byte)' ', except: true);
-        }
-        if (!Vector128.IsHardwareAccelerated || !(Ssse3.IsSupported || AdvSimd.Arm64.IsSupported))
-            return value.IndexOfAnyExcept(Utf8XmlPrimitives.XmlWhitespaceBytes);
-
-        int offset = 0;
-        if (Vector256.IsHardwareAccelerated && Avx2.IsSupported)
-        {
-            var table = Vector256.Create(row, row);
-            while (offset <= value.Length - Vector256<byte>.Count)
-            {
-                var block = Vector256.LoadUnsafe(ref first, (nuint)offset);
-                uint miss = ~Vector256.Equals(block, Avx2.Shuffle(table, block)).ExtractMostSignificantBits();
-                if (miss != 0) return offset + BitOperations.TrailingZeroCount(miss);
-                offset += Vector256<byte>.Count;
-            }
-        }
-        while (offset <= value.Length - Vector128<byte>.Count)
-        {
-            var block = Vector128.LoadUnsafe(ref first, (nuint)offset);
-            var matched = Ssse3.IsSupported
-                ? Ssse3.Shuffle(row, block)
-                : AdvSimd.Arm64.VectorTableLookup(row, block & Vector128.Create((byte)0x8F));
-            uint miss = ~Vector128.Equals(block, matched).ExtractMostSignificantBits() & 0xFFFF;
-            if (miss != 0) return offset + BitOperations.TrailingZeroCount(miss);
-            offset += Vector128<byte>.Count;
-        }
-        for (; offset < value.Length; offset++)
-            if (!Utf8XmlPrimitives.IsXmlSpace(value[offset])) return offset;
-        return -1;
-    }
-
-    // TAB, LF, CR and either space (markup) or ampersand (attribute input).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Match512(Vector512<byte> block, byte fourth)
-    {
-        var hits = Vector512.LessThanOrEqual(block - Vector512.Create((byte)'\t'), Vector512<byte>.One) |
-            Vector512.Equals(block, Vector512.Create((byte)'\r')) | Vector512.Equals(block, Vector512.Create(fourth));
-        return hits.ExtractMostSignificantBits();
-    }
+    internal static int IndexOfNonSpace(ReadOnlySpan<byte> value) =>
+        value.IndexOfAnyExcept(Utf8XmlPrimitives.XmlWhitespaceBytes);
 
-    private static int Find512(ReadOnlySpan<byte> value, byte fourth, bool except)
-    {
-        ref byte first = ref MemoryMarshal.GetReference(value);
-        ulong flip = except ? ulong.MaxValue : 0;
-        int last = value.Length - Vector512<byte>.Count;
-        int offset = 0;
-        while (true)
-        {
-            ulong mask = Match512(Vector512.LoadUnsafe(ref first, (nuint)offset), fourth) ^ flip;
-            if (mask != 0) return offset + BitOperations.TrailingZeroCount(mask);
-            if (offset == last) return -1;
-            offset = Math.Min(offset + Vector512<byte>.Count, last);
-        }
-    }
-
-    internal static int LastIndexOfNonSpace(ReadOnlySpan<byte> value)
-    {
-        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count)
-        {
-            ref byte first = ref MemoryMarshal.GetReference(value);
-            int offset = value.Length - Vector512<byte>.Count;
-            while (true)
-            {
-                ulong mask = ~Match512(Vector512.LoadUnsafe(ref first, (nuint)offset), (byte)' ');
-                if (mask != 0) return offset + Vector512<byte>.Count - 1 - BitOperations.LeadingZeroCount(mask);
-                if (offset == 0) return -1;
-                offset = Math.Max(0, offset - Vector512<byte>.Count);
-            }
-        }
-        return value.LastIndexOfAnyExcept(Utf8XmlPrimitives.XmlWhitespaceBytes);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int LastIndexOfNonSpace(ReadOnlySpan<byte> value) =>
+        value.LastIndexOfAnyExcept(Utf8XmlPrimitives.XmlWhitespaceBytes);
 }

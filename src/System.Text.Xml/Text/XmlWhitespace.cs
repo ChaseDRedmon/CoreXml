@@ -71,18 +71,7 @@ public static class XmlWhitespace
         if (trimmed.IsEmpty)
             return string.Empty;
 
-        bool needsRewrite = false;
-        for (int i = 0; i < trimmed.Length; i++)
-        {
-            char c = trimmed[i];
-            if (c is '\t' or '\n' or '\r' || (c == ' ' && i + 1 < trimmed.Length && trimmed[i + 1] == ' '))
-            {
-                needsRewrite = true;
-                break;
-            }
-        }
-
-        if (!needsRewrite)
+        if (trimmed.IndexOfAny('\t', '\n', '\r') < 0 && trimmed.IndexOf("  ") < 0)
             return trimmed.Length == value.Length ? value : trimmed.ToString();
 
         return CollapseTrimmed(trimmed);
