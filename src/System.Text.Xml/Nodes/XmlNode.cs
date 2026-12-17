@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace System.Text.Xml.Nodes;
 
 /// <summary>
@@ -14,6 +16,14 @@ public abstract class XmlNode
 
     /// <summary>Writes the node to a low-level <see cref="Utf8XmlWriter"/>.</summary>
     public abstract void WriteTo(Utf8XmlWriter writer);
+
+    /// <summary>
+    /// Compares two XML node trees for structural equality (ordinal expanded names ignoring prefixes,
+    /// order-independent ordinary attributes ignoring namespace declarations, coalesced adjacent text nodes,
+    /// and faithful CDATA, comment, and processing instruction values).
+    /// </summary>
+    public static bool DeepEquals(XmlNode? left, XmlNode? right) =>
+        XmlNodeEquality.DeepEquals(left, right);
 
     internal static void ValidateName(string localName, string namespaceUri, string prefix, bool attribute)
     {
@@ -200,6 +210,24 @@ public sealed class XmlAttributeNode
         Value = value;
     }
 
+    /// <summary>Creates an attribute from an <see cref="XmlExpandedName"/> and a typed value formatted with XSD XML scalar rules.</summary>
+    public XmlAttributeNode(XmlExpandedName name, object value, string prefix = "")
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(prefix);
+        string effectivePrefix = prefix.Length == 0 && string.Equals(name.Namespace, XmlNamespace.Xml.NamespaceName, StringComparison.Ordinal)
+            ? "xml"
+            : prefix;
+        string formatted = value is string s ? s : Scalar.Format(value, value.GetType());
+        XmlNode.ValidateName(name.Name, name.Namespace, effectivePrefix, attribute: true);
+        Utf8XmlWriter.ValidateCharacters(formatted);
+        LocalName = name.Name;
+        NamespaceUri = name.Namespace;
+        Prefix = effectivePrefix;
+        Value = formatted;
+    }
+
     internal XmlAttributeNode(string localName, string value, string namespaceUri, string prefix, bool trusted)
     {
         LocalName = localName;
@@ -207,6 +235,9 @@ public sealed class XmlAttributeNode
         Prefix = prefix;
         Value = value;
     }
+
+    /// <summary>Gets the attribute's expanded name (local name and namespace URI).</summary>
+    public XmlExpandedName Name => new(LocalName, NamespaceUri);
 
     /// <summary>The local name without its prefix.</summary>
     public string LocalName { get; }
@@ -217,10 +248,122 @@ public sealed class XmlAttributeNode
     /// <summary>The unescaped value.</summary>
     public string Value { get; }
 
+    /// <summary>Parses <see cref="Value"/> as <typeparamref name="T"/> using XSD/XML scalar lexical rules.</summary>
+    public T GetValue<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>() =>
+        Scalar.Parse<T>(Value);
+
+    /// <summary>Attempts to parse <see cref="Value"/> as <typeparamref name="T"/> using XSD/XML scalar lexical rules.</summary>
+    public bool TryGetValue<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>(
+        [MaybeNullWhen(false)] out T value) =>
+        Scalar.TryParse(Value, out value);
+
     /// <summary>Writes the attribute to an open start tag.</summary>
     public void WriteTo(CoreXmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
         writer.WriteAttributeString(Prefix, LocalName, NamespaceUri, Value);
     }
+
+    /// <summary>Explicitly converts an attribute to its string value, or <see langword="null"/> if the attribute is <see langword="null"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<string>() / Value is provided.")]
+    [return: NotNullIfNotNull(nameof(attribute))]
+    public static explicit operator string?(XmlAttributeNode? attribute) => attribute?.Value;
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="bool"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<bool>() is provided.")]
+    public static explicit operator bool(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<bool>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="bool"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<bool?>() is provided.")]
+    public static explicit operator bool?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<bool>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as an <see cref="int"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<int>() is provided.")]
+    public static explicit operator int(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<int>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="int"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<int?>() is provided.")]
+    public static explicit operator int?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<int>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="uint"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<uint>() is provided.")]
+    public static explicit operator uint(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<uint>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="uint"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<uint?>() is provided.")]
+    public static explicit operator uint?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<uint>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="long"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<long>() is provided.")]
+    public static explicit operator long(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<long>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="long"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<long?>() is provided.")]
+    public static explicit operator long?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<long>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="ulong"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<ulong>() is provided.")]
+    public static explicit operator ulong(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<ulong>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="ulong"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<ulong?>() is provided.")]
+    public static explicit operator ulong?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<ulong>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="float"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<float>() is provided.")]
+    public static explicit operator float(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<float>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="float"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<float?>() is provided.")]
+    public static explicit operator float?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<float>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="double"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<double>() is provided.")]
+    public static explicit operator double(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<double>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="double"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<double?>() is provided.")]
+    public static explicit operator double?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<double>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="decimal"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<decimal>() is provided.")]
+    public static explicit operator decimal(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<decimal>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="decimal"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<decimal?>() is provided.")]
+    public static explicit operator decimal?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<decimal>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="DateTime"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<DateTime>() is provided.")]
+    public static explicit operator DateTime(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<DateTime>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="DateTime"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<DateTime?>() is provided.")]
+    public static explicit operator DateTime?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<DateTime>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="DateTimeOffset"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<DateTimeOffset>() is provided.")]
+    public static explicit operator DateTimeOffset(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<DateTimeOffset>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="DateTimeOffset"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<DateTimeOffset?>() is provided.")]
+    public static explicit operator DateTimeOffset?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<DateTimeOffset>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="TimeSpan"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<TimeSpan>() is provided.")]
+    public static explicit operator TimeSpan(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<TimeSpan>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="TimeSpan"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<TimeSpan?>() is provided.")]
+    public static explicit operator TimeSpan?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<TimeSpan>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="Guid"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<Guid>() is provided.")]
+    public static explicit operator Guid(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<Guid>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="Guid"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<Guid?>() is provided.")]
+    public static explicit operator Guid?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<Guid>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="DateOnly"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<DateOnly>() is provided.")]
+    public static explicit operator DateOnly(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<DateOnly>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="DateOnly"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<DateOnly?>() is provided.")]
+    public static explicit operator DateOnly?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<DateOnly>(attribute.Value);
+
+    /// <summary>Explicitly parses an attribute's value as a <see cref="TimeOnly"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<TimeOnly>() is provided.")]
+    public static explicit operator TimeOnly(XmlAttributeNode attribute) { ArgumentNullException.ThrowIfNull(attribute); return Scalar.Parse<TimeOnly>(attribute.Value); }
+    /// <summary>Explicitly parses an attribute's value as a nullable <see cref="TimeOnly"/>.</summary>
+    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate GetValue<TimeOnly?>() is provided.")]
+    public static explicit operator TimeOnly?(XmlAttributeNode? attribute) => attribute is null ? null : Scalar.Parse<TimeOnly>(attribute.Value);
 }
