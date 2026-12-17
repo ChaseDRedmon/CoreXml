@@ -85,6 +85,23 @@ public sealed class XmlSignatureProfile
         allowMultipleReferences: false);
 
     /// <summary>
+    /// Opt-in enveloped XMLDSig profile using W3C Canonical XML 1.1 (without comments): RSA-SHA256, SHA-256 digest,
+    /// Canonical XML 1.1 without comments, exact transform sequence [EnvelopedSignature, InclusiveC14n11WithoutComments],
+    /// minimum 2048-bit RSA key, single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedRsaSha256C14n11V1 { get; } = new(
+        name: "stx-xmldsig-enveloped-rsa-sha256-c14n11/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.InclusiveC14n11WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>
     /// SAML 2.0 assertion enveloped signature profile: RSA-SHA256, SHA-256 digest,
     /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// exact <c>ID</c> attribute matching, same-document <c>#ID</c> reference only.
