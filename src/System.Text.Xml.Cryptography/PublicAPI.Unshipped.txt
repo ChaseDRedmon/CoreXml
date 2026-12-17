@@ -512,3 +512,24 @@ static System.Text.Xml.Cryptography.XmlEncryption.DecryptDetachedBinary(System.R
 static System.Text.Xml.Cryptography.XmlEncryption.EncryptDetachedBinary(System.ReadOnlySpan<byte> plaintext, string! cipherReferenceUri, string! typeUri, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null) -> System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult!
 static System.Text.Xml.Cryptography.XmlEncryption.ParseDetachedEncryptedDataDescriptors(System.ReadOnlySpan<byte> xmlUtf8, System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>? parentElementPath = null, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor!>!
 static System.Text.Xml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+
+System.Text.Xml.Cryptography.XmlKeyInfoMatchMode
+System.Text.Xml.Cryptography.XmlKeyInfoMatchMode.CertificateThumbprint = 0 -> System.Text.Xml.Cryptography.XmlKeyInfoMatchMode
+System.Text.Xml.Cryptography.XmlKeyInfoMatchMode.PublicKey = 1 -> System.Text.Xml.Cryptography.XmlKeyInfoMatchMode
+System.Text.Xml.Cryptography.XmlKeyInfoMatcher
+static System.Text.Xml.Cryptography.XmlKeyInfoMatcher.MatchesCertificate(System.Text.Xml.Cryptography.XmlParsedKeyInfo! keyInfo, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, System.Text.Xml.Cryptography.XmlKeyInfoMatchMode mode = System.Text.Xml.Cryptography.XmlKeyInfoMatchMode.PublicKey) -> bool
+static System.Text.Xml.Cryptography.XmlKeyInfoMatcher.MatchesSigner(System.Text.Xml.Cryptography.XmlParsedKeyInfo! keyInfo, System.Text.Xml.Cryptography.XmlVerifiedSigner! signer, System.Text.Xml.Cryptography.XmlKeyInfoMatchMode mode = System.Text.Xml.Cryptography.XmlKeyInfoMatchMode.PublicKey) -> bool
+static System.Text.Xml.Cryptography.XmlKeyInfoMatcher.ParseKeyInfo(System.ReadOnlySpan<byte> keyInfoElementUtf8, System.Text.Xml.Cryptography.XmlSecurityLimits? limits = null) -> System.Text.Xml.Cryptography.XmlParsedKeyInfo!
+System.Text.Xml.Cryptography.XmlParsedKeyInfo
+System.Text.Xml.Cryptography.XmlParsedKeyInfo.CertificateThumbprintSha256.get -> string?
+System.Text.Xml.Cryptography.XmlParsedKeyInfo.HasKeyMaterial.get -> bool
+System.Text.Xml.Cryptography.XmlParsedKeyInfo.KeyName.get -> string?
+System.Text.Xml.Cryptography.XmlParsedKeyInfo.RawCertificateDer.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlParsedKeyInfo.SubjectKeyIdentifier.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlParsedKeyInfo.SubjectPublicKeyInfo.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlSignatureProfile.AdditionalIdAttributeRules.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlIdAttributeRule!>!
+System.Text.Xml.Cryptography.XmlSignatureProfile.IsIdAttributeRuleAllowed(System.Text.Xml.Cryptography.XmlIdAttributeRule! rule) -> bool
+System.Text.Xml.Cryptography.XmlSignatureProfile.WithAdditionalIdAttributeRules(System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlIdAttributeRule!>! additionalIdAttributeRules) -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+System.Text.Xml.Cryptography.XmlVerifiedSigner.SubjectKeyIdentifier.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlVerifiedSigner.SubjectPublicKeyInfo.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlVerifiedSigner.XmlVerifiedSigner(string! subject, string! thumbprintSha256, System.DateTimeOffset notBeforeUtc, System.DateTimeOffset notAfterUtc, string? keyId, System.ReadOnlyMemory<byte> subjectPublicKeyInfo, System.ReadOnlyMemory<byte> subjectKeyIdentifier) -> void

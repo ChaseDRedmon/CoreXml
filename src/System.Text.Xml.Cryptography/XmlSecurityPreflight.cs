@@ -117,7 +117,7 @@ public static class XmlSecurityPreflight
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
 
         if (targetSelector.IdAttributeRule is not null && signatureProfile is not null &&
-            !targetSelector.IdAttributeRule.Equals(signatureProfile.IdAttributeRule))
+            !signatureProfile.IsIdAttributeRuleAllowed(targetSelector.IdAttributeRule))
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_RULE_MISMATCH");
         }
@@ -140,6 +140,10 @@ public static class XmlSecurityPreflight
         var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, readerState);
 
         XmlIdAttributeRule? idRule = targetSelector.IdAttributeRule ?? signatureProfile?.IdAttributeRule;
+        IReadOnlyList<XmlIdAttributeRule>? additionalIdRules = signatureProfile is { AdditionalIdAttributeRules.Count: > 0 }
+            ? signatureProfile.AdditionalIdAttributeRules
+            : null;
+        XmlIdAttributeRule? primaryProfileIdRule = signatureProfile?.IdAttributeRule;
 
         byte[]? expectedTargetLocalUtf8 = targetSelector.ElementName is { } tn ? Encoding.UTF8.GetBytes(tn.Name) : null;
         byte[]? expectedTargetNsUtf8 = targetSelector.ElementName is { } tns
@@ -299,7 +303,26 @@ public static class XmlSecurityPreflight
                             if (!nsResolver.TryAddExpandedAttribute(aNsSpan, aLocalSpan))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_ATTRIBUTE");
 
-                            if (idRule is not null && idRule.MatchesUtf8(aLocalSpan, aNsSpan))
+                            bool matchesPrimarySelectorRule = idRule is not null && idRule.MatchesUtf8(aLocalSpan, aNsSpan);
+                            bool matchesAnyProfileRule = matchesPrimarySelectorRule;
+                            if (!matchesAnyProfileRule && primaryProfileIdRule is not null && !ReferenceEquals(primaryProfileIdRule, idRule) &&
+                                primaryProfileIdRule.MatchesUtf8(aLocalSpan, aNsSpan))
+                            {
+                                matchesAnyProfileRule = true;
+                            }
+                            if (!matchesAnyProfileRule && additionalIdRules is not null)
+                            {
+                                for (int r = 0; r < additionalIdRules.Count; r++)
+                                {
+                                    if (additionalIdRules[r].MatchesUtf8(aLocalSpan, aNsSpan))
+                                    {
+                                        matchesAnyProfileRule = true;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            if (matchesAnyProfileRule)
                             {
                                 ChargeWork(2, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
                                 string idVal = Encoding.UTF8.GetString(aValSpan);
@@ -309,7 +332,8 @@ public static class XmlSecurityPreflight
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
                                 if (seenIds.Count > effectiveLimits.MaxIdsInDocument)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_IDS");
-                                matchedIdOnThisElement = idVal;
+                                if (matchesPrimarySelectorRule)
+                                    matchedIdOnThisElement = idVal;
                             }
 
                             if (role != ElementRole.None && aNsSpan.IsEmpty)
@@ -363,7 +387,11 @@ public static class XmlSecurityPreflight
                         elemLocalSpan.SequenceEqual(expectedAncestorsUtf8[depth - 1].Local) &&
                         elemNsSpan.SequenceEqual(expectedAncestorsUtf8[depth - 1].Ns);
 
-                    var frame = new ElementFrame(elemStart, isTarget, matchesAncestorSlot, role);
+                    bool inSignatureKeyInfo = role == ElementRole.DsKeyInfo
+                        ? parentRole == ElementRole.DsSignature
+                        : (parentIdx >= 0 && elementStack[parentIdx].InSignatureKeyInfo);
+
+                    var frame = new ElementFrame(elemStart, isTarget, matchesAncestorSlot, role, inSignatureKeyInfo);
 
                     // Charge conservative canonical expansion estimate for target / SignedInfo subtrees.
                     if (isTarget || role == ElementRole.DsSignedInfo)
@@ -631,11 +659,14 @@ public static class XmlSecurityPreflight
                             break;
 
                         case ElementRole.DsX509Certificate:
-                            byte[] certBytes = DecodeAndChargeBase64(base64Writer!.WrittenSpan, ref decodedBase64Bytes, effectiveLimits, retainBytes: firstCertDer is null)!;
-                            if (firstCertDer is null)
+                        {
+                            bool captureHint = frame.InSignatureKeyInfo && firstCertDer is null;
+                            byte[]? certBytes = DecodeAndChargeBase64(base64Writer!.WrittenSpan, ref decodedBase64Bytes, effectiveLimits, retainBytes: captureHint);
+                            if (captureHint && certBytes is not null)
                                 firstCertDer = certBytes;
                             base64Writer.Reset();
                             break;
+                        }
 
                         case ElementRole.DsSignatureValue:
                         case ElementRole.DsDigestValue:
@@ -645,7 +676,7 @@ public static class XmlSecurityPreflight
                             break;
 
                         case ElementRole.DsKeyName:
-                            if (firstKeyName is null && keyNameText!.Length > 0)
+                            if (frame.InSignatureKeyInfo && firstKeyName is null && keyNameText!.Length > 0)
                                 firstKeyName = keyNameText.ToString();
                             keyNameText!.Clear();
                             break;
@@ -684,7 +715,7 @@ public static class XmlSecurityPreflight
                     bool captureBase64 = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
                         IsBase64LeafRole(activeRole);
                     bool captureKeyName = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
-                        activeRole == ElementRole.DsKeyName && firstKeyName is null;
+                        activeRole == ElementRole.DsKeyName && elementStack[^1].InSignatureKeyInfo && firstKeyName is null;
 
                     if (!reader.ValueIsEscaped)
                     {
@@ -1277,12 +1308,13 @@ public static class XmlSecurityPreflight
     }
 
     [StructLayout(LayoutKind.Auto)]
-    private struct ElementFrame(int startOffset, bool isTarget, bool matchesAncestorSlot, ElementRole role)
+    private struct ElementFrame(int startOffset, bool isTarget, bool matchesAncestorSlot, ElementRole role, bool inSignatureKeyInfo)
     {
         internal readonly int StartOffset = startOffset;
         internal readonly bool IsTarget = isTarget;
         internal readonly bool MatchesAncestorSlot = matchesAncestorSlot;
         internal readonly ElementRole Role = role;
+        internal readonly bool InSignatureKeyInfo = inSignatureKeyInfo;
 
         internal int ChildSignedInfoCount;
         internal int ChildSigValueCount;

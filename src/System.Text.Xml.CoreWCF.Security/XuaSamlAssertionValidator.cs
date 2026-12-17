@@ -1,7 +1,5 @@
 using System.Buffers;
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -28,7 +26,60 @@ public enum XuaVerificationMode
     DualVerify = 2,
 }
 
-/// <summary>Configuration for IHE XUA SAML 2.0 bearer assertion validation before CoreWCF dispatch.</summary>
+/// <summary>Permitted SAML 2.0 <c>SubjectConfirmation/@Method</c> profiles.</summary>
+[Flags]
+public enum Saml2SubjectConfirmationMethods
+{
+    /// <summary>No confirmation method permitted.</summary>
+    None = 0,
+
+    /// <summary>SAML 2.0 Bearer confirmation (<c>urn:oasis:names:tc:SAML:2.0:cm:bearer</c>).</summary>
+    Bearer = 1,
+
+    /// <summary>SAML 2.0 Holder-of-Key confirmation (<c>urn:oasis:names:tc:SAML:2.0:cm:holder-of-key</c>) requiring cryptographic proof of possession.</summary>
+    HolderOfKey = 2,
+
+    /// <summary>SAML 2.0 Sender-Vouches confirmation (<c>urn:oasis:names:tc:SAML:2.0:cm:sender-vouches</c>) requiring attesting SOAP message signature coverage.</summary>
+    SenderVouches = 4,
+}
+
+/// <summary>Permitted proof-of-possession sources for SAML 2.0 Holder-of-Key confirmation.</summary>
+[Flags]
+public enum HolderOfKeyProofSources
+{
+    /// <summary>No proof-of-possession source permitted.</summary>
+    None = 0,
+
+    /// <summary>Matches the verified WS-Security SOAP message signature key against <c>SubjectConfirmationData/ds:KeyInfo</c>.</summary>
+    SoapMessageSignature = 1,
+
+    /// <summary>Matches the verified mutual-TLS client certificate against <c>SubjectConfirmationData/ds:KeyInfo</c>.</summary>
+    TlsClientCertificate = 2,
+}
+
+/// <summary>
+/// Cryptographic proof-of-possession and attesting-entity evidence supplied to <see cref="XuaSamlAssertionValidator"/>
+/// when validating SAML 2.0 Holder-of-Key or Sender-Vouches assertions.
+/// </summary>
+public sealed class XuaProofOfPossession
+{
+    /// <summary>Gets or initializes the verified WS-Security SOAP message signer summary, if the SOAP envelope carried a verified message signature.</summary>
+    public XmlVerifiedSigner? SoapMessageSigner { get; init; }
+
+    /// <summary>Gets or initializes the verified WS-Security SOAP message signing certificate, if available (borrowed; caller retains disposal ownership).</summary>
+    public X509Certificate2? SoapMessageSignerCertificate { get; init; }
+
+    /// <summary>Gets or initializes the verified mutual-TLS client certificate from the transport connection, if present (borrowed; caller retains disposal ownership).</summary>
+    public X509Certificate2? TlsClientCertificate { get; init; }
+
+    /// <summary>Gets or initializes the set of SAML 2.0 assertion <c>ID</c> values directly covered by the verified SOAP message signature.</summary>
+    public IReadOnlyCollection<string>? SignedAssertionIds { get; init; }
+
+    /// <summary>Gets or initializes whether the verified SOAP message signature covered a <c>wsse:SecurityTokenReference</c> bound to the assertion.</summary>
+    public bool HasSignedAssertionReference { get; init; }
+}
+
+/// <summary>Configuration for IHE XUA SAML 2.0 assertion validation before CoreWCF dispatch.</summary>
 public sealed class XuaSamlValidationOptions
 {
     private readonly XmlSecurityLimits _limits = XmlSecurityLimits.Default;
@@ -98,6 +149,28 @@ public sealed class XuaSamlValidationOptions
 
     /// <summary>Gets or initializes whether to run single native XMLDSig verification or dual verification (default: <see cref="XuaVerificationMode.SingleVerify"/>).</summary>
     public XuaVerificationMode VerificationMode { get; init; } = XuaVerificationMode.SingleVerify;
+
+    /// <summary>
+    /// Gets or initializes the permitted SAML 2.0 subject confirmation method(s) (default: <see cref="Saml2SubjectConfirmationMethods.Bearer"/>).
+    /// Opt in to <see cref="Saml2SubjectConfirmationMethods.HolderOfKey"/> and/or <see cref="Saml2SubjectConfirmationMethods.SenderVouches"/> explicitly.
+    /// </summary>
+    public Saml2SubjectConfirmationMethods AllowedSubjectConfirmationMethods { get; init; } = Saml2SubjectConfirmationMethods.Bearer;
+
+    /// <summary>
+    /// Gets or initializes the permitted proof-of-possession sources when validating Holder-of-Key assertions
+    /// (default: <see cref="HolderOfKeyProofSources.SoapMessageSignature"/> | <see cref="HolderOfKeyProofSources.TlsClientCertificate"/>).
+    /// </summary>
+    public HolderOfKeyProofSources AllowedHolderOfKeyProofSources { get; init; } =
+        HolderOfKeyProofSources.SoapMessageSignature | HolderOfKeyProofSources.TlsClientCertificate;
+
+    /// <summary>Gets or initializes the comparison mode for Holder-of-Key <c>ds:KeyInfo</c> verification (default: <see cref="XmlKeyInfoMatchMode.PublicKey"/>).</summary>
+    public XmlKeyInfoMatchMode HolderOfKeyMatchMode { get; init; } = XmlKeyInfoMatchMode.PublicKey;
+
+    /// <summary>
+    /// Gets or initializes an optional separate trust policy applied to the attesting entity's SOAP message signing certificate
+    /// when validating <see cref="Saml2SubjectConfirmationMethods.SenderVouches"/> assertions.
+    /// </summary>
+    public IXmlSignerTrustPolicy? SenderVouchesAttestingEntityTrustPolicy { get; init; }
 
     /// <summary>Gets or initializes an optional admission gate bounding concurrent validation operations.</summary>
     public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
@@ -169,6 +242,9 @@ public sealed class AuthenticatedXuaContext
     /// <summary>Gets the SHA-256 hex digest of the replay key recorded for this assertion.</summary>
     public string ReplayKeyHashSha256 { get; }
 
+    /// <summary>Gets the verified SAML 2.0 subject confirmation method satisfied by this assertion.</summary>
+    public Saml2SubjectConfirmationMethods ConfirmationMethod { get; }
+
     /// <summary>Gets whether the SOAP <c>Body</c> was cryptographically protected by this validation step (always <see langword="false"/> for XUA assertion-only validation).</summary>
     public bool SoapBodyIsProtected => false;
 
@@ -179,7 +255,8 @@ public sealed class AuthenticatedXuaContext
         ClaimsPrincipal principal,
         DateTimeOffset notBeforeUtc,
         DateTimeOffset notOnOrAfterUtc,
-        string replayKeyHashSha256)
+        string replayKeyHashSha256,
+        Saml2SubjectConfirmationMethods confirmationMethod = Saml2SubjectConfirmationMethods.Bearer)
     {
         AssertionId = assertionId;
         Issuer = issuer;
@@ -188,19 +265,23 @@ public sealed class AuthenticatedXuaContext
         NotBeforeUtc = notBeforeUtc;
         NotOnOrAfterUtc = notOnOrAfterUtc;
         ReplayKeyHashSha256 = replayKeyHashSha256;
+        ConfirmationMethod = confirmationMethod;
     }
 }
 
 /// <summary>
-/// Validates signed IHE XUA SAML 2.0 bearer assertions carried in SOAP 1.2 <c>wsse:Security</c> headers
-/// prior to CoreWCF dispatch while preserving original wire whitespace and namespace context.
+/// Validates signed IHE XUA SAML 2.0 assertions (Bearer, Holder-of-Key, and Sender-Vouches) carried in SOAP 1.2
+/// <c>wsse:Security</c> headers prior to CoreWCF dispatch while preserving original wire whitespace and namespace context.
 /// </summary>
 public sealed class XuaSamlAssertionValidator
 {
     internal const string Soap12Namespace = "http://www.w3.org/2003/05/soap-envelope";
     internal const string WsseNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
     internal const string Saml2Namespace = "urn:oasis:names:tc:SAML:2.0:assertion";
+    private const string XmlDsigNamespace = "http://www.w3.org/2000/09/xmldsig#";
     private const string BearerConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:bearer";
+    private const string HolderOfKeyConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key";
+    private const string SenderVouchesConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches";
 
     private static readonly XmlTargetSelector AssertionSelector = XmlTargetSelector.ForIdentifiedElement(
         new XmlExpandedName("Assertion", Saml2Namespace),
@@ -225,6 +306,10 @@ public sealed class XuaSamlAssertionValidator
             throw new ArgumentOutOfRangeException(nameof(options), "ClockSkew must be between 0 and 15 minutes.");
         if (!Enum.IsDefined(options.VerificationMode))
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid VerificationMode.");
+        if (options.AllowedSubjectConfirmationMethods == Saml2SubjectConfirmationMethods.None)
+            throw new ArgumentOutOfRangeException(nameof(options), "At least one SAML 2.0 subject confirmation method must be allowed.");
+        if (!Enum.IsDefined(options.HolderOfKeyMatchMode))
+            throw new ArgumentOutOfRangeException(nameof(options), "Invalid HolderOfKeyMatchMode.");
         if (string.IsNullOrWhiteSpace(options.AuthenticationType))
             throw new ArgumentException("AuthenticationType cannot be null or whitespace.", nameof(options));
 
@@ -233,14 +318,33 @@ public sealed class XuaSamlAssertionValidator
     }
 
     /// <summary>
-    /// Validates a bounded SOAP 1.2 UTF-8 envelope containing an IHE XUA SAML 2.0 bearer assertion.
+    /// Validates a bounded SOAP 1.2 UTF-8 envelope containing an IHE XUA SAML 2.0 assertion.
     /// Fails closed on any structural, cryptographic, trust, SAML policy, or replay violation.
     /// </summary>
     public AuthenticatedXuaContext Validate(ReadOnlySpan<byte> soapEnvelopeUtf8, CancellationToken cancellationToken = default) =>
-        ValidateCore(soapEnvelopeUtf8, out _, out _, cancellationToken);
+        ValidateCore(soapEnvelopeUtf8, proofOfPossession: null, out _, out _, cancellationToken);
+
+    /// <summary>
+    /// Validates a bounded SOAP 1.2 UTF-8 envelope containing an IHE XUA SAML 2.0 assertion using
+    /// caller-supplied <paramref name="proofOfPossession"/> evidence for Holder-of-Key or Sender-Vouches confirmation.
+    /// Fails closed on any structural, cryptographic, trust, proof-of-possession, SAML policy, or replay violation.
+    /// </summary>
+    public AuthenticatedXuaContext Validate(
+        ReadOnlySpan<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        CancellationToken cancellationToken = default) =>
+        ValidateCore(soapEnvelopeUtf8, proofOfPossession, out _, out _, cancellationToken);
 
     internal AuthenticatedXuaContext ValidateCore(
         ReadOnlySpan<byte> soapEnvelopeUtf8,
+        out string failedStage,
+        out string? replayKeyHash,
+        CancellationToken cancellationToken) =>
+        ValidateCore(soapEnvelopeUtf8, proofOfPossession: null, out failedStage, out replayKeyHash, cancellationToken);
+
+    internal AuthenticatedXuaContext ValidateCore(
+        ReadOnlySpan<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
         out string failedStage,
         out string? replayKeyHash,
         CancellationToken cancellationToken)
@@ -258,33 +362,70 @@ public sealed class XuaSamlAssertionValidator
 
         // Stage 1: Strict SOAP 1.2 + WS-Security header structure check (single Header, single Body,
         //          single wsse:Security with mustUnderstand & role, single direct saml:Assertion Version="2.0").
-        ValidateSoap12XuaStructure(soapEnvelopeUtf8, cancellationToken);
+        SoapAssertionSpan assertionSpan = ValidateSoap12XuaStructure(soapEnvelopeUtf8, cancellationToken);
 
-        // Stage 2: Native UTF-8 XMLDSig verification & trust policy enforcement over original wire bytes.
+        // Stage 2: Native UTF-8 XMLDSig verification & trust policy enforcement over original wire bytes
+        //          (or verified Sender-Vouches attesting signature coverage when assertion has no enveloped signature).
         failedStage = "signature";
-        var verifyOptions = new XmlVerificationOptions
+        string expectedId;
+        XmlVerifiedSigner verifiedSigner;
+        byte[] verifiedAssertionBytes;
+        bool assertionHadEnvelopedSignature = assertionSpan.HasEnvelopedSignature;
+
+        if (assertionHadEnvelopedSignature)
         {
-            Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1,
-            Limits = _options.Limits,
-        };
+            var verifyOptions = new XmlVerificationOptions
+            {
+                Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1,
+                Limits = _options.Limits,
+            };
 
-        using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(
-            soapEnvelopeUtf8,
-            AssertionSelector,
-            _options.SignerTrustPolicy,
-            verifyOptions);
+            using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(
+                soapEnvelopeUtf8,
+                AssertionSelector,
+                _options.SignerTrustPolicy,
+                verifyOptions);
 
-        string expectedId = verified.TargetId
-            ?? throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MISSING_ASSERTION_ID");
+            expectedId = verified.TargetId
+                ?? throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MISSING_ASSERTION_ID");
+            verifiedSigner = verified.Signer;
+            verifiedAssertionBytes = verified.ToUtf8Bytes();
+        }
+        else
+        {
+            // Unsigned assertion is ONLY permissible for Sender-Vouches vouched for by a verified SOAP message signature.
+            if (!_options.AllowedSubjectConfirmationMethods.HasFlag(Saml2SubjectConfirmationMethods.SenderVouches))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_ASSERTION_NOT_SIGNED");
+            if (proofOfPossession is null ||
+                (proofOfPossession.SoapMessageSigner is null && proofOfPossession.SoapMessageSignerCertificate is null))
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_SV_MISSING_MESSAGE_SIGNATURE");
+            }
+            if (!HasSenderVouchesAssertionCoverage(proofOfPossession, assertionSpan.AssertionId))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_SV_ASSERTION_NOT_SIGNED");
+
+            expectedId = assertionSpan.AssertionId;
+            verifiedSigner = proofOfPossession.SoapMessageSigner
+                ?? CreateSignerSummary(proofOfPossession.SoapMessageSignerCertificate!);
+            verifiedAssertionBytes = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                soapEnvelopeUtf8,
+                new XmlCanonicalizationOptions
+                {
+                    Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+                    TargetSelector = AssertionSelector,
+                    Limits = _options.Limits,
+                },
+                cancellationToken);
+        }
 
         // Stage 3: SAML 2.0 token policy & claim validation over ONLY the verified assertion bytes.
         failedStage = "token-policy";
         DateTimeOffset nowUtc = _options.TimeProvider.GetUtcNow();
         DateTime nowDateTimeUtc = nowUtc.UtcDateTime;
 
-        byte[] verifiedAssertionBytes = verified.ToUtf8Bytes();
         ClaimsPrincipal principal;
         Saml2SecurityToken samlToken;
+        Saml2SubjectConfirmationMethods matchedConfirmationMethod;
 
         try
         {
@@ -292,38 +433,45 @@ public sealed class XuaSamlAssertionValidator
                 soapEnvelopeUtf8,
                 verifiedAssertionBytes,
                 expectedId,
-                verified.Signer,
+                verifiedSigner,
+                assertionHadEnvelopedSignature,
                 nowDateTimeUtc);
+
+            // Strict binding between XMLDSig-verified ID and SAML 2.0 assertion ID + subject confirmation.
+            if (!string.Equals(samlToken.Id, expectedId, StringComparison.Ordinal))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_ASSERTION_ID_MISMATCH");
+
+            Saml2Assertion assertion = samlToken.Assertion;
+            if (assertion.Conditions is null ||
+                assertion.Conditions.NotBefore is null ||
+                assertion.Conditions.NotOnOrAfter is null ||
+                assertion.Conditions.AudienceRestrictions.Count != 1)
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_CONDITIONS");
+            }
+
+            DateTime issueInstantUtc = NormalizeUtc(assertion.IssueInstant);
+            if (issueInstantUtc > AddSkewClamped(nowDateTimeUtc, _options.ClockSkew))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_FUTURE_ISSUE_INSTANT");
+
+            matchedConfirmationMethod = ValidateSubjectConfirmation(
+                assertion,
+                verifiedAssertionBytes,
+                expectedId,
+                assertionHadEnvelopedSignature,
+                proofOfPossession,
+                nowDateTimeUtc);
+
+            if (principal.Identity?.IsAuthenticated != true)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_UNAUTHENTICATED_PRINCIPAL");
         }
         finally
         {
             CryptographicOperations.ZeroMemory(verifiedAssertionBytes);
         }
 
-        // Strict binding between XMLDSig-verified ID and SAML 2.0 assertion ID + bearer subject confirmation.
-        if (!string.Equals(samlToken.Id, expectedId, StringComparison.Ordinal))
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_ASSERTION_ID_MISMATCH");
-
-        Saml2Assertion assertion = samlToken.Assertion;
-        if (assertion.Conditions is null ||
-            assertion.Conditions.NotBefore is null ||
-            assertion.Conditions.NotOnOrAfter is null ||
-            assertion.Conditions.AudienceRestrictions.Count != 1)
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_CONDITIONS");
-        }
-
-        DateTime issueInstantUtc = NormalizeUtc(assertion.IssueInstant);
-        if (issueInstantUtc > AddSkewClamped(nowDateTimeUtc, _options.ClockSkew))
-            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_FUTURE_ISSUE_INSTANT");
-
-        ValidateBearerSubjectConfirmation(assertion, nowDateTimeUtc);
-
-        if (principal.Identity?.IsAuthenticated != true)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_UNAUTHENTICATED_PRINCIPAL");
-
-        DateTimeOffset notBeforeUtc = new(NormalizeUtc(assertion.Conditions.NotBefore.Value));
-        DateTimeOffset notOnOrAfterUtc = new(NormalizeUtc(assertion.Conditions.NotOnOrAfter.Value));
+        DateTimeOffset notBeforeUtc = new(NormalizeUtc(samlToken.Assertion.Conditions.NotBefore!.Value));
+        DateTimeOffset notOnOrAfterUtc = new(NormalizeUtc(samlToken.Assertion.Conditions.NotOnOrAfter!.Value));
 
         // Stage 4: Atomic, bounded, expiry-aware replay check (fail closed if replayed or cache unavailable).
         failedStage = "replay";
@@ -350,11 +498,12 @@ public sealed class XuaSamlAssertionValidator
         return new AuthenticatedXuaContext(
             expectedId,
             samlToken.Issuer,
-            verified.Signer,
+            verifiedSigner,
             principal,
             notBeforeUtc,
             notOnOrAfterUtc,
-            keyHash);
+            keyHash,
+            matchedConfirmationMethod);
     }
 
     private (ClaimsPrincipal Principal, Saml2SecurityToken Token) ValidateSaml2TokenPolicy(
@@ -362,9 +511,10 @@ public sealed class XuaSamlAssertionValidator
         byte[] verifiedAssertionBytes,
         string expectedId,
         XmlVerifiedSigner verifiedSigner,
+        bool assertionHadEnvelopedSignature,
         DateTime nowUtc)
     {
-        bool dualVerify = _options.VerificationMode == XuaVerificationMode.DualVerify;
+        bool dualVerify = assertionHadEnvelopedSignature && _options.VerificationMode == XuaVerificationMode.DualVerify;
         SecurityKey? dualSigningKey = null;
         if (dualVerify)
         {
@@ -534,17 +684,39 @@ public sealed class XuaSamlAssertionValidator
         return null;
     }
 
-    private void ValidateBearerSubjectConfirmation(Saml2Assertion assertion, DateTime nowUtc)
+    private Saml2SubjectConfirmationMethods ValidateSubjectConfirmation(
+        Saml2Assertion assertion,
+        ReadOnlySpan<byte> verifiedAssertionBytes,
+        string assertionId,
+        bool assertionHadEnvelopedSignature,
+        XuaProofOfPossession? proofOfPossession,
+        DateTime nowUtc)
     {
         if (assertion.Subject is null || assertion.Subject.SubjectConfirmations.Count != 1)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_SUBJECT_CONFIRMATION");
 
         Saml2SubjectConfirmation confirmation = assertion.Subject.SubjectConfirmations.Single();
-        if (confirmation.Method is null ||
-            !string.Equals(confirmation.Method.AbsoluteUri, BearerConfirmationMethod, StringComparison.Ordinal))
+        string? methodUri = confirmation.Method?.AbsoluteUri;
+        Saml2SubjectConfirmationMethods method = methodUri switch
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_NON_BEARER_CONFIRMATION");
+            BearerConfirmationMethod => Saml2SubjectConfirmationMethods.Bearer,
+            HolderOfKeyConfirmationMethod => Saml2SubjectConfirmationMethods.HolderOfKey,
+            SenderVouchesConfirmationMethod => Saml2SubjectConfirmationMethods.SenderVouches,
+            _ => Saml2SubjectConfirmationMethods.None,
+        };
+
+        if (method == Saml2SubjectConfirmationMethods.None ||
+            !_options.AllowedSubjectConfirmationMethods.HasFlag(method))
+        {
+            string code = _options.AllowedSubjectConfirmationMethods == Saml2SubjectConfirmationMethods.Bearer
+                ? "STX_XUA_NON_BEARER_CONFIRMATION"
+                : "STX_XUA_CONFIRMATION_METHOD_NOT_ALLOWED";
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, code);
         }
+
+        // Bearer and Holder-of-Key MUST have an IdP enveloped signature on the assertion itself.
+        if (!assertionHadEnvelopedSignature && method != Saml2SubjectConfirmationMethods.SenderVouches)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_ASSERTION_NOT_SIGNED");
 
         Saml2SubjectConfirmationData? data = confirmation.SubjectConfirmationData;
         if (data?.NotOnOrAfter is DateTime scNotOnOrAfter)
@@ -573,9 +745,221 @@ public sealed class XuaSamlAssertionValidator
             if (!string.Equals(actualInResponseTo, _options.ExpectedInResponseTo, StringComparison.Ordinal))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_INVALID_IN_RESPONSE_TO");
         }
+
+        if (method == Saml2SubjectConfirmationMethods.HolderOfKey)
+        {
+            ValidateHolderOfKeyProof(verifiedAssertionBytes, proofOfPossession);
+        }
+        else if (method == Saml2SubjectConfirmationMethods.SenderVouches)
+        {
+            ValidateSenderVouchesAttestation(assertionId, proofOfPossession);
+        }
+
+        return method;
     }
 
-    private void ValidateSoap12XuaStructure(ReadOnlySpan<byte> utf8, CancellationToken cancellationToken)
+    private void ValidateHolderOfKeyProof(ReadOnlySpan<byte> verifiedAssertionBytes, XuaProofOfPossession? proof)
+    {
+        if (proof is null)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_MISSING_PROOF");
+
+        List<byte[]> keyInfoFragments = ExtractSubjectConfirmationKeyInfos(verifiedAssertionBytes);
+        if (keyInfoFragments.Count == 0)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_HOK_MISSING_KEY_INFO");
+
+        bool allowSoapSig = _options.AllowedHolderOfKeyProofSources.HasFlag(HolderOfKeyProofSources.SoapMessageSignature);
+        bool allowTlsCert = _options.AllowedHolderOfKeyProofSources.HasFlag(HolderOfKeyProofSources.TlsClientCertificate);
+        if (!allowSoapSig && !allowTlsCert)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_NO_PROOF_SOURCE");
+
+        bool hasAnyProofSource =
+            (allowSoapSig && (proof.SoapMessageSignerCertificate is not null || proof.SoapMessageSigner is not null)) ||
+            (allowTlsCert && proof.TlsClientCertificate is not null);
+        if (!hasAnyProofSource)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_MISSING_PROOF");
+
+        XmlKeyInfoMatchMode mode = _options.HolderOfKeyMatchMode;
+        for (int i = 0; i < keyInfoFragments.Count; i++)
+        {
+            XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(keyInfoFragments[i], _options.Limits);
+            if (!parsed.HasKeyMaterial)
+                continue;
+
+            if (allowSoapSig)
+            {
+                if (proof.SoapMessageSignerCertificate is not null &&
+                    XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.SoapMessageSignerCertificate, mode))
+                {
+                    return;
+                }
+                if (proof.SoapMessageSigner is not null &&
+                    XmlKeyInfoMatcher.MatchesSigner(parsed, proof.SoapMessageSigner, mode))
+                {
+                    return;
+                }
+            }
+
+            if (allowTlsCert && proof.TlsClientCertificate is not null &&
+                XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.TlsClientCertificate, mode))
+            {
+                return;
+            }
+        }
+
+        throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_PROOF_MISMATCH");
+    }
+
+    private void ValidateSenderVouchesAttestation(string assertionId, XuaProofOfPossession? proof)
+    {
+        if (proof is null ||
+            (proof.SoapMessageSigner is null && proof.SoapMessageSignerCertificate is null))
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_SV_MISSING_MESSAGE_SIGNATURE");
+        }
+
+        if (!HasSenderVouchesAssertionCoverage(proof, assertionId))
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_SV_ASSERTION_NOT_SIGNED");
+
+        if (_options.SenderVouchesAttestingEntityTrustPolicy is { } attestingPolicy)
+        {
+            if (proof.SoapMessageSignerCertificate is null)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_XUA_SV_ATTESTING_CERT_REQUIRED");
+
+            XmlSignatureAlgorithm attestingAlg = InferSignatureAlgorithm(proof.SoapMessageSignerCertificate);
+            XmlTrustDecision decision = attestingPolicy.EvaluateSigner(
+                proof.SoapMessageSignerCertificate,
+                attestingAlg,
+                minimumRsaKeySizeBits: 2048);
+            if (!decision.IsTrusted)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_XUA_SV_UNTRUSTED_ATTESTING_ENTITY");
+        }
+    }
+
+    private static XmlSignatureAlgorithm InferSignatureAlgorithm(X509Certificate2 certificate)
+    {
+        using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
+        if (ecdsa is not null)
+        {
+            return ecdsa.KeySize switch
+            {
+                384 => XmlSignatureAlgorithm.EcdsaSha384,
+                521 => XmlSignatureAlgorithm.EcdsaSha512,
+                _ => XmlSignatureAlgorithm.EcdsaSha256,
+            };
+        }
+        return XmlSignatureAlgorithm.RsaSha256;
+    }
+
+    private static bool HasSenderVouchesAssertionCoverage(XuaProofOfPossession proof, string assertionId)
+    {
+        if (proof.HasSignedAssertionReference)
+            return true;
+        if (proof.SignedAssertionIds is null)
+            return false;
+        foreach (string signedId in proof.SignedAssertionIds)
+        {
+            if (string.Equals(signedId, assertionId, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private List<byte[]> ExtractSubjectConfirmationKeyInfos(ReadOnlySpan<byte> verifiedAssertionBytes)
+    {
+        var results = new List<byte[]>();
+        using var stream = new MemoryStream(verifiedAssertionBytes.ToArray(), writable: false);
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = _options.Limits.MaxDecodedCharacters,
+        });
+
+        var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
+        doc.Load(reader);
+        XmlElement? root = doc.DocumentElement;
+        if (root is null)
+            return results;
+
+        foreach (XmlNode child in root.ChildNodes)
+        {
+            if (child is not XmlElement subject ||
+                !string.Equals(subject.LocalName, "Subject", StringComparison.Ordinal) ||
+                !string.Equals(subject.NamespaceURI, Saml2Namespace, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (XmlNode scNode in subject.ChildNodes)
+            {
+                if (scNode is not XmlElement sc ||
+                    !string.Equals(sc.LocalName, "SubjectConfirmation", StringComparison.Ordinal) ||
+                    !string.Equals(sc.NamespaceURI, Saml2Namespace, StringComparison.Ordinal) ||
+                    !string.Equals(sc.GetAttribute("Method"), HolderOfKeyConfirmationMethod, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (XmlNode scdNode in sc.ChildNodes)
+                {
+                    if (scdNode is not XmlElement scd ||
+                        !string.Equals(scd.LocalName, "SubjectConfirmationData", StringComparison.Ordinal) ||
+                        !string.Equals(scd.NamespaceURI, Saml2Namespace, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    foreach (XmlNode kiNode in scd.ChildNodes)
+                    {
+                        if (kiNode is XmlElement ki &&
+                            string.Equals(ki.LocalName, "KeyInfo", StringComparison.Ordinal) &&
+                            string.Equals(ki.NamespaceURI, XmlDsigNamespace, StringComparison.Ordinal))
+                        {
+                            results.Add(SerializeElementWithInScopeNamespaces(ki));
+                        }
+                    }
+                }
+            }
+        }
+
+        return results;
+    }
+
+    private static byte[] SerializeElementWithInScopeNamespaces(XmlElement element)
+    {
+        using var ms = new MemoryStream(256);
+        using (var writer = XmlWriter.Create(ms, new XmlWriterSettings { OmitXmlDeclaration = true, Encoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false) }))
+        using (var nodeReader = new XmlNodeReader(element))
+        {
+            writer.WriteNode(nodeReader, defattr: false);
+        }
+        return ms.ToArray();
+    }
+
+    private static XmlVerifiedSigner CreateSignerSummary(X509Certificate2 cert)
+    {
+        byte[] spki = cert.PublicKey.ExportSubjectPublicKeyInfo();
+        byte[] ski = [];
+        foreach (X509Extension ext in cert.Extensions)
+        {
+            if (ext is X509SubjectKeyIdentifierExtension skiExt)
+            {
+                ski = skiExt.SubjectKeyIdentifierBytes.ToArray();
+                break;
+            }
+        }
+
+        return new XmlVerifiedSigner(
+            cert.Subject,
+            cert.GetCertHashString(HashAlgorithmName.SHA256),
+            new DateTimeOffset(cert.NotBefore.ToUniversalTime(), TimeSpan.Zero),
+            new DateTimeOffset(cert.NotAfter.ToUniversalTime(), TimeSpan.Zero),
+            keyId: null,
+            spki,
+            ski);
+    }
+
+    private SoapAssertionSpan ValidateSoap12XuaStructure(ReadOnlySpan<byte> utf8, CancellationToken cancellationToken)
     {
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
@@ -586,7 +970,7 @@ public sealed class XuaSamlAssertionValidator
             SkipWhitespace = false,
         }));
 
-        var stack = new List<(string Local, string Ns)>(16);
+        var stack = new List<(string Local, string Ns, int StartOffset)>(16);
         using var nsResolver = new Utf8XmlNamespaceResolver(_options.Limits.MaxNamespaceBindings);
         var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
 
@@ -595,6 +979,10 @@ public sealed class XuaSamlAssertionValidator
         int securityCount = 0;
         int totalAssertionCount = 0;
         int validDirectAssertionCount = 0;
+        string? assertionId = null;
+        int assertionStart = -1;
+        int assertionEnd = -1;
+        bool hasEnvelopedSignature = false;
         long workUnits = 0;
         long maxWorkUnits = _options.Limits.MaxAggregateWorkUnits;
 
@@ -610,6 +998,7 @@ public sealed class XuaSamlAssertionValidator
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int depth = stack.Count + 1;
+                    int elemStart = checked((int)reader.TokenStartIndex);
                     nsResolver.PushScope();
 
                     string prefix = reader.GetPrefix();
@@ -722,9 +1111,18 @@ public sealed class XuaSamlAssertionValidator
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_ASSERTION_ATTRIBUTES");
 
                         validDirectAssertionCount++;
+                        assertionId = id;
+                        assertionStart = elemStart;
+                    }
+                    else if (depth == 5 &&
+                        string.Equals(ns, XmlDsigNamespace, StringComparison.Ordinal) &&
+                        string.Equals(local, "Signature", StringComparison.Ordinal) &&
+                        IsParent(stack, "Assertion", Saml2Namespace))
+                    {
+                        hasEnvelopedSignature = true;
                     }
 
-                    stack.Add((local, ns));
+                    stack.Add((local, ns, elemStart));
                     continue;
                 }
 
@@ -733,6 +1131,13 @@ public sealed class XuaSamlAssertionValidator
                     int depth = stack.Count;
                     if (depth > 0)
                     {
+                        (string closedLocal, string closedNs, _) = stack[depth - 1];
+                        if (depth == 4 &&
+                            string.Equals(closedLocal, "Assertion", StringComparison.Ordinal) &&
+                            string.Equals(closedNs, Saml2Namespace, StringComparison.Ordinal))
+                        {
+                            assertionEnd = checked((int)reader.BytesConsumed);
+                        }
                         stack.RemoveAt(depth - 1);
                         nsResolver.PopScope();
                     }
@@ -762,11 +1167,16 @@ public sealed class XuaSamlAssertionValidator
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
 
-        if (headerCount != 1 || bodyCount != 1 || securityCount != 1 || totalAssertionCount != 1 || validDirectAssertionCount != 1)
+        if (headerCount != 1 || bodyCount != 1 || securityCount != 1 || totalAssertionCount != 1 || validDirectAssertionCount != 1 ||
+            assertionId is null || assertionStart < 0 || assertionEnd <= assertionStart)
+        {
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_SOAP_STRUCTURE");
+        }
+
+        return new SoapAssertionSpan(assertionId, assertionStart, assertionEnd, hasEnvelopedSignature);
     }
 
-    private static bool IsParent(List<(string Local, string Ns)> stack, string local, string ns) =>
+    private static bool IsParent(List<(string Local, string Ns, int StartOffset)> stack, string local, string ns) =>
         stack.Count > 0 &&
         string.Equals(stack[^1].Local, local, StringComparison.Ordinal) &&
         string.Equals(stack[^1].Ns, ns, StringComparison.Ordinal);
@@ -784,4 +1194,6 @@ public sealed class XuaSamlAssertionValidator
 
     private static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew) =>
         DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+
+    private readonly record struct SoapAssertionSpan(string AssertionId, int StartOffset, int EndOffset, bool HasEnvelopedSignature);
 }

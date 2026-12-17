@@ -77,6 +77,14 @@ namespace System.Text.Xml.CoreWCF
         /// </summary>
         public bool PreserveObjectReferences { get; set; }
 
+        /// <summary>
+        /// When <see langword="true"/>, replaces CoreWCF's dispatch fault formatter so declared typed
+        /// <c>FaultException&lt;TDetail&gt;</c> SOAP 1.1 <c>&lt;detail&gt;</c> and SOAP 1.2 <c>&lt;Detail&gt;</c>
+        /// payloads are serialized with <see cref="System.Text.Xml"/>. Defaults to <see langword="false"/>
+        /// to preserve stock CoreWCF fault formatting behavior unless explicitly enabled.
+        /// </summary>
+        public bool FormatFaults { get; set; }
+
         private static void PruneCollectedLocked()
         {
             for (int i = _appliedOperations.Count - 1; i >= 0; i--)
@@ -159,9 +167,19 @@ namespace System.Text.Xml.CoreWCF
             ValidateOperation(description);
             XmlSerializerContext serializerContext = ResolveSerializerContext();
             var (isRpc, isEncoded, isDataContract) = GetFormat(description);
-            dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
+            var formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext, isDataContract, PreserveObjectReferences);
+            dispatch.Formatter = formatter;
             dispatch.DeserializeRequest = true;
             dispatch.SerializeReply = !description.IsOneWay;
+            if (FormatFaults)
+            {
+                dispatch.FaultFormatter = new StxDispatchFaultFormatter(
+                    description,
+                    dispatch.FaultFormatter,
+                    serializerContext,
+                    isDataContract,
+                    formatter.DataContractOptions);
+            }
             lock (_appliedLock)
             {
                 // Prune on registration too: with no production reader of the observation

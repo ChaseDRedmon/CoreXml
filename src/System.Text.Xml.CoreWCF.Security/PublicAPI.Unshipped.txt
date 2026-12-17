@@ -335,3 +335,134 @@ System.Text.Xml.CoreWCF.Security.VerifiedSoapAttachment.PayloadSha256.get -> Sys
 System.Text.Xml.CoreWCF.Security.VerifiedSoapAttachment.ToArray() -> byte[]!
 System.Text.Xml.CoreWCF.Security.VerifiedSoapAttachment.WasEncrypted.get -> bool
 System.Text.Xml.CoreWCF.Security.VerifiedSoapAttachment.WasSpilledToDisk.get -> bool
+
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedFaultToAddress.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedFromAddress.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedReplyToAddress.get -> string?
+System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext.ConfirmationMethod.get -> System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources
+System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources.None = 0 -> System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources
+System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources.SoapMessageSignature = 1 -> System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources
+System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources.TlsClientCertificate = 2 -> System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources
+System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods.Bearer = 1 -> System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods.HolderOfKey = 2 -> System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods.None = 0 -> System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods.SenderVouches = 4 -> System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignFaultToWhenPresent.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignFromWhenPresent.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignReferenceParametersWhenPresent.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignReplyToWhenPresent.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.SignSamlAssertionWhenPresent.get -> bool
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WithExtendedHeaderProtection(bool signReplyToWhenPresent = false, bool signFaultToWhenPresent = false, bool signFromWhenPresent = false, bool signReferenceParametersWhenPresent = false, bool signSamlAssertionWhenPresent = false) -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+System.Text.Xml.CoreWCF.Security.WsTrustClaimType
+System.Text.Xml.CoreWCF.Security.WsTrustClaimType.IsOptional.get -> bool
+System.Text.Xml.CoreWCF.Security.WsTrustClaimType.Uri.get -> string!
+System.Text.Xml.CoreWCF.Security.WsTrustClaimType.WsTrustClaimType(string! uri, bool isOptional = false) -> void
+System.Text.Xml.CoreWCF.Security.WsTrustConstants
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.BearerKeyType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/Bearer" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.CancelRequestType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/Cancel" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.IdentityClaimsDialect = "http://schemas.xmlsoap.org/ws/2005/05/identity" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.IssueAction = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/RST/Issue" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.IssueFinalResponseAction = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/RSTRC/IssueFinal" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.IssueRequestType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.IssueResponseAction = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/RSTR/Issue" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.PublicKeyKeyType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/PublicKey" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.RenewRequestType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/Renew" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.Saml2AssertionUrnTokenType = "urn:oasis:names:tc:SAML:2.0:assertion" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.Saml2TokenType = "http://docs.oasis-open.org/wss/oasis-wss-saml-token-profile-1.1#SAMLV2.0" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.SymmetricKeyKeyType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/SymmetricKey" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.ValidateRequestType = "http://docs.oasis-open.org/ws-sx/ws-trust/200512/Validate" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.WsPolicyNamespace = "http://schemas.xmlsoap.org/ws/2004/09/policy" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.WsTrust13Namespace = "http://docs.oasis-open.org/ws-sx/ws-trust/200512" -> string!
+const System.Text.Xml.CoreWCF.Security.WsTrustConstants.WsTrust14Namespace = "http://docs.oasis-open.org/ws-sx/ws-trust/200802" -> string!
+System.Text.Xml.CoreWCF.Security.WsTrustLifetime
+System.Text.Xml.CoreWCF.Security.WsTrustLifetime.CreatedUtc.get -> System.DateTimeOffset?
+System.Text.Xml.CoreWCF.Security.WsTrustLifetime.CreatedUtc.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustLifetime.ExpiresUtc.get -> System.DateTimeOffset?
+System.Text.Xml.CoreWCF.Security.WsTrustLifetime.ExpiresUtc.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustLifetime.WsTrustLifetime(System.DateTimeOffset? createdUtc = null, System.DateTimeOffset? expiresUtc = null) -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.ActAsRawXmlUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.ActAsRawXmlUtf8.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.AppliesTo.get -> System.Text.Xml.CoreWCF.WsAddressingEndpointReference?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.AppliesTo.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Claims.get -> System.Collections.Generic.IList<System.Text.Xml.CoreWCF.Security.WsTrustClaimType!>!
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.ClaimsDialect.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.ClaimsDialect.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Context.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Context.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.KeySize.get -> int?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.KeySize.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.KeyType.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.KeyType.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Lifetime.get -> System.Text.Xml.CoreWCF.Security.WsTrustLifetime?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Lifetime.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.RequestType.get -> string!
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.RequestType.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.TokenType.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.TokenType.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.UseKeyCertificateDer.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.UseKeyCertificateDer.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.UseKeyRawXmlUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.UseKeyRawXmlUtf8.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Version.get -> System.Text.Xml.CoreWCF.Security.WsTrustVersion
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.Version.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken.WsTrustRequestSecurityToken() -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.AppliesTo.get -> System.Text.Xml.CoreWCF.WsAddressingEndpointReference?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.AppliesTo.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.Context.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.Context.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.KeySize.get -> int?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.KeySize.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.Lifetime.get -> System.Text.Xml.CoreWCF.Security.WsTrustLifetime?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.Lifetime.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.RequestedAttachedReferenceId.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.RequestedAttachedReferenceId.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.RequestedSecurityTokenUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.RequestedSecurityTokenUtf8.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.RequestedUnattachedReferenceId.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.RequestedUnattachedReferenceId.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.TokenType.get -> string?
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.TokenType.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.Version.get -> System.Text.Xml.CoreWCF.Security.WsTrustVersion
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.Version.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse.WsTrustRequestSecurityTokenResponse() -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection.Responses.get -> System.Collections.Generic.IList<System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse!>!
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection.Version.get -> System.Text.Xml.CoreWCF.Security.WsTrustVersion
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection.Version.set -> void
+System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection.WsTrustRequestSecurityTokenResponseCollection() -> void
+System.Text.Xml.CoreWCF.Security.WsTrustSerializer
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.DeserializeRst(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlSecurityLimits? limits = null) -> System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken!
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.DeserializeRstr(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlSecurityLimits? limits = null) -> System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse!
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.DeserializeRstrCollection(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlSecurityLimits? limits = null) -> System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection!
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.ExtractIssuedSaml2AssertionUtf8(System.ReadOnlySpan<byte> rstrOrRstrcUtf8, System.Text.Xml.Cryptography.XmlSecurityLimits? limits = null) -> byte[]!
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.SerializeRst(System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityToken! request) -> byte[]!
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.SerializeRstr(System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse! response) -> byte[]!
+static System.Text.Xml.CoreWCF.Security.WsTrustSerializer.SerializeRstrCollection(System.Text.Xml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection! collection) -> byte[]!
+System.Text.Xml.CoreWCF.Security.WsTrustVersion
+System.Text.Xml.CoreWCF.Security.WsTrustVersion.WsTrust13 = 0 -> System.Text.Xml.CoreWCF.Security.WsTrustVersion
+System.Text.Xml.CoreWCF.Security.WsTrustVersion.WsTrust14 = 1 -> System.Text.Xml.CoreWCF.Security.WsTrustVersion
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.HasSignedAssertionReference.get -> bool
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.HasSignedAssertionReference.init -> void
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.SignedAssertionIds.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.SignedAssertionIds.init -> void
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.SoapMessageSigner.get -> System.Text.Xml.Cryptography.XmlVerifiedSigner?
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.SoapMessageSigner.init -> void
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.SoapMessageSignerCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.SoapMessageSignerCertificate.init -> void
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.TlsClientCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.TlsClientCertificate.init -> void
+System.Text.Xml.CoreWCF.Security.XuaProofOfPossession.XuaProofOfPossession() -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlAssertionValidator.Validate(System.ReadOnlySpan<byte> soapEnvelopeUtf8, System.Text.Xml.CoreWCF.Security.XuaProofOfPossession? proofOfPossession, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext!
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AllowedHolderOfKeyProofSources.get -> System.Text.Xml.CoreWCF.Security.HolderOfKeyProofSources
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AllowedHolderOfKeyProofSources.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AllowedSubjectConfirmationMethods.get -> System.Text.Xml.CoreWCF.Security.Saml2SubjectConfirmationMethods
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AllowedSubjectConfirmationMethods.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.HolderOfKeyMatchMode.get -> System.Text.Xml.Cryptography.XmlKeyInfoMatchMode
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.HolderOfKeyMatchMode.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesAttestingEntityTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesAttestingEntityTrustPolicy.init -> void

@@ -325,7 +325,7 @@ namespace System.Text.Xml.CoreWCF
 
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
-        private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
+        internal static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
         {
             if (value == null)
             {

@@ -22,6 +22,12 @@ public sealed class XmlVerifiedSigner
     /// <summary>Gets the certificate validity end timestamp in UTC.</summary>
     public DateTimeOffset NotAfterUtc { get; }
 
+    /// <summary>Gets the ASN.1 DER-encoded SubjectPublicKeyInfo (SPKI) bytes of the verified signer's public key, if available.</summary>
+    public ReadOnlyMemory<byte> SubjectPublicKeyInfo { get; }
+
+    /// <summary>Gets the X.509 Subject Key Identifier (SKI) extension bytes of the verified signer's certificate, if present.</summary>
+    public ReadOnlyMemory<byte> SubjectKeyIdentifier { get; }
+
     /// <summary>Initializes a new <see cref="XmlVerifiedSigner"/> summary.</summary>
     public XmlVerifiedSigner(
         string subject,
@@ -29,6 +35,19 @@ public sealed class XmlVerifiedSigner
         DateTimeOffset notBeforeUtc,
         DateTimeOffset notAfterUtc,
         string? keyId = null)
+        : this(subject, thumbprintSha256, notBeforeUtc, notAfterUtc, keyId, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="XmlVerifiedSigner"/> summary with public key and Subject Key Identifier metadata.</summary>
+    public XmlVerifiedSigner(
+        string subject,
+        string thumbprintSha256,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notAfterUtc,
+        string? keyId,
+        ReadOnlyMemory<byte> subjectPublicKeyInfo,
+        ReadOnlyMemory<byte> subjectKeyIdentifier)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentException.ThrowIfNullOrWhiteSpace(thumbprintSha256);
@@ -37,15 +56,33 @@ public sealed class XmlVerifiedSigner
         NotBeforeUtc = notBeforeUtc;
         NotAfterUtc = notAfterUtc;
         KeyId = keyId;
+        SubjectPublicKeyInfo = subjectPublicKeyInfo.IsEmpty ? ReadOnlyMemory<byte>.Empty : subjectPublicKeyInfo.ToArray();
+        SubjectKeyIdentifier = subjectKeyIdentifier.IsEmpty ? ReadOnlyMemory<byte>.Empty : subjectKeyIdentifier.ToArray();
     }
 
-    internal static XmlVerifiedSigner FromCertificate(X509Certificate2 certificate, string? keyId = null) =>
-        new(
+    internal static XmlVerifiedSigner FromCertificate(X509Certificate2 certificate, string? keyId = null)
+    {
+        byte[] spki = certificate.PublicKey.ExportSubjectPublicKeyInfo();
+        byte[] ski = ExtractSubjectKeyIdentifier(certificate);
+        return new(
             certificate.Subject,
             certificate.GetCertHashString(HashAlgorithmName.SHA256),
             new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero),
             new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero),
-            keyId);
+            keyId,
+            spki,
+            ski);
+    }
+
+    internal static byte[] ExtractSubjectKeyIdentifier(X509Certificate2 certificate)
+    {
+        foreach (X509Extension extension in certificate.Extensions)
+        {
+            if (extension is X509SubjectKeyIdentifierExtension skiExt)
+                return skiExt.SubjectKeyIdentifierBytes.ToArray();
+        }
+        return [];
+    }
 }
 
 /// <summary>
