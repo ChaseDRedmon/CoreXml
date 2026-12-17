@@ -126,8 +126,8 @@ For detailed tables, methodology, transport tuning, and reproduction scripts, se
 | [System.Text.Xml.Schema](src/System.Text.Xml.Schema/README.md) | `net10.0`, `net11.0` | Bounded W3C XSD 1.0 & 1.1 schema compiler and streaming document validator |
 | [System.Text.Xml.Schematron](src/System.Text.Xml.Schematron/README.md) | `net10.0`, `net11.0` | ISO Schematron rule compiler and validator built on `System.Text.Xml.XPath` |
 | [System.Text.Xml.Compression](src/System.Text.Xml.Compression/README.md) | `net11.0` | Zstandard `PipeReader`/`PipeWriter` framing, HTTP dictionary negotiation, and reusable precompressed directory frames |
-| [System.Text.Xml.Json](src/System.Text.Xml.Json/README.md) | `net10.0` | Bounded streaming XML↔JSON transcoder (convention, schema, and FHIR R4 directory profiles) |
-| [System.Text.Xml.Json.AspNetCore](src/System.Text.Xml.Json.AspNetCore/README.md) | `net10.0` | Streaming ASP.NET Core HTTP bridge for FHIR R4 XML↔JSON directory messages |
+| [System.Text.Xml.Json](src/System.Text.Xml.Json/README.md) | `net10.0`, `net11.0` | Bounded streaming XML↔JSON transcoder (convention, schema, and FHIR R4 directory profiles) |
+| [System.Text.Xml.Json.AspNetCore](src/System.Text.Xml.Json.AspNetCore/README.md) | `net10.0`, `net11.0` | Streaming ASP.NET Core HTTP bridge for FHIR R4 XML↔JSON directory messages |
 
 ## Documentation
 
