@@ -280,13 +280,43 @@ public static partial class XmlSerializer
     private static bool HasNonUtf8Signature(ReadOnlySpan<byte> span) =>
         span[0] is 0 or 0xFE or 0xFF or 0x4C || (span.Length >= 2 && span[1] == 0);
 
+    /// <summary>
+    /// Asynchronously deserializes from a <see cref="PipeReader"/> whose transport metadata explicitly declared UTF-8
+    /// (such as HTTP <c>charset=utf-8</c>), so an XML declaration alone cannot override the transport codec while an
+    /// authoritative UTF-16 BOM still applies.
+    /// </summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static ValueTask<object?> DeserializeUtf8TransportAsync(PipeReader reader, Type returnType, XmlSerializerOptions options,
-        XmlSerializerContext? context, CancellationToken cancellationToken)
+    public static ValueTask<object?> DeserializeUtf8TransportAsync(
+        PipeReader utf8Xml,
+        Type returnType,
+        XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(returnType);
         ValidateRootType(returnType);
-        return StartStreamingFromPipeAsync(reader, returnType, Prepare(context?.Options ?? options), rootInfo: null, context,
+        return StartStreamingFromPipeAsync(utf8Xml, returnType, Prepare(options), rootInfo: null, context: null,
+            cancellationToken, utf8Transport: true);
+    }
+
+    /// <summary>
+    /// Asynchronously deserializes from a <see cref="PipeReader"/> with an explicit UTF-8 transport charset using
+    /// the source-generated <paramref name="context"/>.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static ValueTask<object?> DeserializeUtf8TransportAsync(
+        PipeReader utf8Xml,
+        Type returnType,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(context);
+        ValidateRootType(returnType);
+        return StartStreamingFromPipeAsync(utf8Xml, returnType, Prepare(context.Options), rootInfo: null, context,
             cancellationToken, utf8Transport: true);
     }
 

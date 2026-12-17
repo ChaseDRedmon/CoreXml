@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Xml.Internal;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
@@ -102,7 +101,7 @@ internal static class ProblemXml
 
     private static async ValueTask ExtensionAsync(Utf8XmlStreamWriter writer, string name, object? value, CancellationToken token)
     {
-        if (!XmlNameCharacters.IsNCName(name))
+        if (!XmlName.IsValidNCName(name))
             throw new NotSupportedException("Problem extension keys must be XML local names.");
         await writer.StartElementAsync(name, token).ConfigureAwait(false);
         switch (value)

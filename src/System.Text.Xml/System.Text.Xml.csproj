@@ -33,9 +33,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
-    <InternalsVisibleTo Include="System.Text.Xml.AspNetCore" />
-    <InternalsVisibleTo Include="System.Text.Xml.Json" />
-    <InternalsVisibleTo Include="System.Net.Http.Xml" />
     <InternalsVisibleTo Include="XmlConformance" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Remove="DOTNET-LICENSE.txt" />

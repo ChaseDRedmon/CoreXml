@@ -49,7 +49,7 @@ public static class XmlEnvelopedSignature
         if (xmlBytes.Length > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-        DetectedXmlEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
+        XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
         byte[]? rentedUtf8 = null;
         int rentedLen = 0;
         string? originalDeclaredEncoding = null;
@@ -145,8 +145,8 @@ public static class XmlEnvelopedSignature
                 credentials);
 
             byte[] signedUtf8 = SpliceSignatureIntoUtf8(utf8, targetLoc, signatureElementUtf8);
-            if (detectedEncoding == DetectedXmlEncoding.Utf8 ||
-                (detectedEncoding == DetectedXmlEncoding.Utf8WithBom &&
+            if (detectedEncoding == XmlDetectedEncoding.Utf8 ||
+                (detectedEncoding == XmlDetectedEncoding.Utf8WithBom &&
                  signedUtf8.Length >= 3 && signedUtf8[0] == 0xEF && signedUtf8[1] == 0xBB && signedUtf8[2] == 0xBF))
             {
                 return signedUtf8;
@@ -287,7 +287,7 @@ public static class XmlEnvelopedSignature
         if (xmlBytes.Length > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-        DetectedXmlEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
+        XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
         byte[]? rentedUtf8 = null;
         int rentedLen = 0;
 

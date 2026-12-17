@@ -949,10 +949,13 @@ public sealed class Utf8XmlWriter : IDisposable
         TextValidatedAscii(buf[..written]);
     }
 
-    // A single unqualified attribute can travel in the closing suffix when
-    // the caller knows there will be child content and no more attributes.
-    // No namespace declaration, prefix or retained value is involved.
-    internal void FinishStartAttributeUtf8(XmlEncodedText name, ReadOnlySpan<byte> value)
+    /// <summary>
+    /// Writes a final unqualified UTF-8 attribute onto the currently open start tag and immediately
+    /// closes the start tag for child content in a single fused operation.
+    /// </summary>
+    /// <param name="name">The pre-encoded unqualified attribute name.</param>
+    /// <param name="value">The UTF-8 attribute value to validate, escape, and write.</param>
+    public void FinishStartAttributeUtf8(XmlEncodedText name, ReadOnlySpan<byte> value)
     {
         EnsureActive();
         try
@@ -983,29 +986,36 @@ public sealed class Utf8XmlWriter : IDisposable
         catch { _faulted = true; throw; }
     }
 
-    // Write a complete child that inherits the default namespace and contains
-    // only an unqualified value attribute. Nothing needs to retain the input
-    // past this call, even in namespace mode.
-    internal void WriteValueElement(XmlEncodedText name, ReadOnlySpan<byte> value)
+    /// <summary>
+    /// Writes an empty unprefixed child element carrying a single unqualified UTF-8 attribute
+    /// (for example <c>&lt;code value="abc"/&gt;</c>) in a single fused operation.
+    /// </summary>
+    /// <param name="elementName">The pre-encoded unprefixed element name.</param>
+    /// <param name="attributeName">The pre-encoded unqualified attribute name (must not be <c>xmlns</c>).</param>
+    /// <param name="value">The UTF-8 attribute value to validate, escape, and write.</param>
+    public void WriteAttributeElement(XmlEncodedText elementName, XmlEncodedText attributeName, ReadOnlySpan<byte> value)
     {
         EnsureActive();
         try
         {
+            ReadOnlySpan<byte> attrLocal = attributeName.EncodedUtf8Bytes;
             if (_elements.Count == 0 || _flatChildLayout is not null || _namespaceScope is null ||
-                _maxAttributes == 0 || _maxNameLength < 5 || name.Utf16Length > _maxNameLength ||
-                !name.IsValidNcName(_fourthEdition))
+                _maxAttributes == 0 || elementName.Utf16Length > _maxNameLength ||
+                attributeName.Utf16Length > _maxNameLength ||
+                !elementName.IsValidNcName(_fourthEdition) ||
+                !attributeName.IsValidNcName(_fourthEdition) ||
+                attrLocal.SequenceEqual("xmlns"u8))
             {
-                StartElement(name);
-                AttributeUtf8("value", value);
+                StartElement(elementName);
+                AttributeUtf8(attributeName.Value, value);
                 EndElement();
                 return;
             }
             if (_elements.Count == _maxDepth) ThrowHelper.ThrowElementDepthQuotaExceeded();
-            ReadOnlySpan<byte> local = name.EncodedUtf8Bytes;
-            ReadOnlySpan<byte> mark = " value=\""u8;
+            ReadOnlySpan<byte> local = elementName.EncodedUtf8Bytes;
             ReadOnlySpan<byte> close = _spaceBeforeEmptyClose ? "\" />"u8 : "\"/>"u8;
             long escaped = ValidateAndMeasureUtf8Attribute(value);
-            long length = 1L + local.Length + mark.Length + escaped + close.Length;
+            long length = 1L + local.Length + 1L + attrLocal.Length + 2L + escaped + close.Length;
             CloseStart();
             if (length > _maxDocumentBytes - _bytesWritten || length > _maxPendingTagBytes)
                 ThrowHelper.ThrowInvalidOperationException("Attribute element byte quota exceeded.");
@@ -1014,7 +1024,9 @@ public sealed class Utf8XmlWriter : IDisposable
             {
                 WriteRawAscii("<"u8);
                 WriteUtf8Direct(local);
-                WriteRawAscii(mark);
+                WriteRawAscii(" "u8);
+                WriteUtf8Direct(attrLocal);
+                WriteRawAscii("=\""u8);
                 WriteEscapedUtf8(value, attribute: true);
                 WriteRawAscii(close);
                 _bracketSuffix = 0;
@@ -1029,8 +1041,12 @@ public sealed class Utf8XmlWriter : IDisposable
                 destination[0] = (byte)'<';
                 local.CopyTo(destination[1..]);
                 destination = destination[(1 + local.Length)..];
-                mark.CopyTo(destination);
-                destination = destination[mark.Length..];
+                destination[0] = (byte)' ';
+                attrLocal.CopyTo(destination[1..]);
+                destination = destination[(1 + attrLocal.Length)..];
+                destination[0] = (byte)'=';
+                destination[1] = (byte)'"';
+                destination = destination[2..];
                 if (escaped != value.Length)
                 {
                     int index;
@@ -1054,15 +1070,22 @@ public sealed class Utf8XmlWriter : IDisposable
         catch { _faulted = true; throw; }
     }
 
-    // A known unprefixed child with the inherited default namespace needs no
-    // temporary namespace or element stack entry. Preserve normal sink and quota checks.
-    internal void WriteScalarElement(ScalarElement element, ReadOnlySpan<byte> value)
+    /// <summary>
+    /// Writes an unprefixed scalar element with the pre-encoded start and end tags from <paramref name="element"/>
+    /// and escaped UTF-8 text content <paramref name="value"/> in a single fused operation.
+    /// </summary>
+    /// <param name="element">The pre-encoded unprefixed element tag.</param>
+    /// <param name="value">The UTF-8 text content to validate, escape, and write inside the element.</param>
+    public void WriteScalarElement(XmlScalarElement element, ReadOnlySpan<byte> value)
     {
+        ArgumentNullException.ThrowIfNull(element);
         EnsureActive();
         try
         {
+            ReadOnlySpan<byte> start = element.StartTagUtf8;
+            ReadOnlySpan<byte> end = element.EndTagUtf8;
             if (_elements.Count == 0 || _flatChildLayout is not null || _fourthEdition ||
-                element.Name.Utf16Length > _maxNameLength || element.Start.Length + 1 > _maxPendingTagBytes)
+                element.Name.Utf16Length > _maxNameLength || start.Length + 1 > _maxPendingTagBytes)
             {
                 StartElement(element.Name);
                 TextUtf8(value);
@@ -1073,15 +1096,15 @@ public sealed class Utf8XmlWriter : IDisposable
             int special = value.IndexOfAnyExcept(s_plainAttributeAscii);
             if (special >= 0) ValidateUtf8XmlCharacters(value[special..]);
             CloseStart();
-            long length = (long)element.Start.Length + value.Length + element.End.Length;
+            long length = (long)start.Length + value.Length + end.Length;
             if (length > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             int escape = special < 0 ? -1 : value.IndexOfAny(s_textEscapeBytes);
             if (length > 1024 || (escape >= 0 && value[(escape + 1)..].ContainsAny(s_textEscapeBytes)))
             {
-                WriteUtf8Direct(element.Start);
+                WriteUtf8Direct(start);
                 WriteEscapedUtf8(value, attribute: false);
-                WriteUtf8Direct(element.End);
+                WriteUtf8Direct(end);
                 return;
             }
 
@@ -1102,8 +1125,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 Span<byte> destination = _sink.GetSpan((int)length);
                 if (destination.Length < length)
                     ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
-                element.Start.CopyTo(destination);
-                Span<byte> text = destination[element.Start.Length..];
+                start.CopyTo(destination);
+                Span<byte> text = destination[start.Length..];
                 if (escape < 0) value.CopyTo(text);
                 else
                 {
@@ -1111,7 +1134,7 @@ public sealed class Utf8XmlWriter : IDisposable
                     entity.CopyTo(text[escape..]);
                     value[(escape + 1)..].CopyTo(text[(escape + entity.Length)..]);
                 }
-                element.End.CopyTo(destination[((int)length - element.End.Length)..]);
+                end.CopyTo(destination[((int)length - end.Length)..]);
                 _sink.Advance((int)length);
                 _bytesWritten += length;
                 _bracketSuffix = 0;

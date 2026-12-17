@@ -1,10 +1,13 @@
 using System.Buffers;
 
-namespace System.Text.Xml.Internal.Writer;
+namespace System.Text.Xml;
 
-// One UTF-8 producer, one borrowed output stream. Finish commits pending codec
-// state only after the serializer succeeds. Dispose never emits more bytes.
-internal sealed class XmlTranscodingWriteStream : Stream
+/// <summary>
+/// Bounded streaming UTF-8-to-target-<see cref="Encoding"/> write adapter for <see cref="XmlSerializer"/>.
+/// Call <see cref="Finish"/> or <see cref="FinishAsync"/> after serialization completes to commit any trailing
+/// codec state; <see cref="Stream.Dispose()"/> releases pooled buffers without emitting additional bytes or closing the destination stream.
+/// </summary>
+public sealed class XmlTranscodingWriteStream : Stream
 {
     private const int Block = 4096;
     private const int MaxWrite = 16 * 1024;
@@ -24,29 +27,47 @@ internal sealed class XmlTranscodingWriteStream : Stream
     private int _offset;
     private int _remaining;
 
-    internal XmlTranscodingWriteStream(Stream destination, Encoding encoding, bool preamble,
-        bool synchronous, CancellationToken cancellationToken)
+    /// <summary>Initializes a new <see cref="XmlTranscodingWriteStream"/> writing transcoded XML to <paramref name="destination"/>.</summary>
+    public XmlTranscodingWriteStream(
+        Stream destination,
+        Encoding encoding,
+        bool emitPreamble = false,
+        bool synchronous = false,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(encoding);
         _destination = destination;
         _encoding = encoding;
         _ascii = encoding.CodePage is 20127 or 28591 or 1252;
-        _preamble = preamble;
+        _preamble = emitPreamble;
         _synchronous = synchronous;
         _token = cancellationToken;
     }
 
+    /// <inheritdoc />
     public override bool CanWrite => !_closed;
+    /// <inheritdoc />
     public override bool CanRead => false;
+    /// <inheritdoc />
     public override bool CanSeek => false;
+    /// <inheritdoc />
     public override long Length => throw new NotSupportedException();
+    /// <inheritdoc />
     public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    /// <inheritdoc />
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    /// <inheritdoc />
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    /// <inheritdoc />
     public override void SetLength(long value) => throw new NotSupportedException();
 
     // The serializer can request intermediate flushes while a UTF-8 sequence
     // is split. Do not finalize the codecs or flush the caller's transport.
+    /// <inheritdoc />
     public override void Flush() => Check();
+
+    /// <inheritdoc />
     public override Task FlushAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -60,11 +81,18 @@ internal sealed class XmlTranscodingWriteStream : Stream
         _token.ThrowIfCancellationRequested();
     }
 
-    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+    /// <inheritdoc />
+    public override void Write(byte[] buffer, int offset, int count)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        Write(buffer.AsSpan(offset, count));
+    }
 
+    /// <inheritdoc />
     public override void Write(ReadOnlySpan<byte> buffer) => WriteCore(buffer, finish: false);
 
-    internal void Finish()
+    /// <summary>Synchronously flushes any pending transcoder state (such as trailing shift sequences) to the destination stream.</summary>
+    public void Finish()
     {
         WriteCore(default, finish: true);
         _closed = true;
@@ -93,9 +121,14 @@ internal sealed class XmlTranscodingWriteStream : Stream
         } while (!done);
     }
 
-    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    /// <inheritdoc />
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
 
+    /// <inheritdoc />
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
         if (!_synchronous) return WriteCoreAsync(buffer, false, cancellationToken);
@@ -106,9 +139,22 @@ internal sealed class XmlTranscodingWriteStream : Stream
         return default;
     }
 
-    internal async ValueTask FinishAsync()
+    /// <summary>Asynchronously flushes any pending transcoder state (such as trailing shift sequences) to the destination stream.</summary>
+    public ValueTask FinishAsync(CancellationToken cancellationToken = default)
     {
-        await WriteCoreAsync(default, true, _token).ConfigureAwait(false);
+        CancellationToken effective = cancellationToken.CanBeCanceled ? cancellationToken : _token;
+        if (_synchronous)
+        {
+            effective.ThrowIfCancellationRequested();
+            Finish();
+            return default;
+        }
+        return FinishCoreAsync(effective);
+    }
+
+    private async ValueTask FinishCoreAsync(CancellationToken cancellationToken)
+    {
+        await WriteCoreAsync(default, true, cancellationToken).ConfigureAwait(false);
         _closed = true;
     }
 
@@ -174,6 +220,7 @@ internal sealed class XmlTranscodingWriteStream : Stream
         return written;
     }
 
+    /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         _closed = true;

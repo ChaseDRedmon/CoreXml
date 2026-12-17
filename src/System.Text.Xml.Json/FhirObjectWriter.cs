@@ -10,6 +10,7 @@ namespace System.Text.Xml.Json;
 /// </summary>
 internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOptions options)
 {
+    private static readonly XmlEncodedText s_valueAttribute = XmlEncodedText.EncodeName("value");
     internal void Resource(ReadOnlySpan<byte> bytes, bool root, bool followedByEntries)
     {
         ReadOnlySpan<byte> members = Payload(bytes, JsonTokenType.StartObject);
@@ -159,7 +160,7 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
             FhirSchema.CheckValue(field.Kind, literal);
             if (info.IsEmpty)
             {
-                output.WriteValueElement(field.XmlName, literal);
+                output.WriteAttributeElement(field.XmlName, s_valueAttribute, literal);
                 return;
             }
             output.StartElement(field.XmlName);
