@@ -50,7 +50,7 @@ public sealed class Service : IStock, IReflection, IGenerated
     {
         ++_trial.ServiceCalls;
         var endpoint = OperationContext.Current.EndpointDispatcher;
-        _trial.Formatter = endpoint.DispatchRuntime.Operations.Single(o => o.Action == action)
+        _trial.Formatter = endpoint.DispatchRuntime.Operations.Single(o => string.Equals(o.Action, action, StringComparison.Ordinal))
             .Formatter.GetType().FullName;
     }
 
@@ -103,7 +103,7 @@ internal static class Host
             TransferMode = TransferMode.Streamed,
             MaxBufferSize = Case.Buffer,
             MaxReceivedMessageSize = spec.ReceiveLimit(server: true),
-            MessageEncoding = spec.Shape == "mtom" ? WSMessageEncoding.Mtom : WSMessageEncoding.Text,
+            MessageEncoding = string.Equals(spec.Shape, "mtom", StringComparison.Ordinal) ? WSMessageEncoding.Mtom : WSMessageEncoding.Text,
         };
         trial.TransferMode = binding.TransferMode.ToString();
         trial.Encoder = binding.MessageEncoding.ToString();
@@ -133,7 +133,7 @@ internal static class Host
             });
             try
             {
-                if (measured && trial.Spec.Experiment == "wire")
+                if (measured && string.Equals(trial.Spec.Experiment, "wire", StringComparison.Ordinal))
                     await WireTap.CaptureAsync(trial.Spec, http, next);
                 else await next(http);
             }

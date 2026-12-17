@@ -80,7 +80,7 @@ internal static class Metadata
         static XElement One(XElement parent, string name) => parent.Elements(Ns + name).Single();
         static void Value(XElement parent, string name, string expected)
         {
-            if (One(parent, name).Attribute("value")?.Value != expected)
+            if (!string.Equals(One(parent, name).Attribute("value")?.Value, expected, StringComparison.Ordinal))
                 throw new InvalidDataException($"Incorrect {name}.");
         }
 

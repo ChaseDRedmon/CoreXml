@@ -1,3 +1,5 @@
+namespace Literal;
+
 // CoreWCF may finish the HTTP response before the middleware regains control.
 // Forward each write immediately. The host owns both streams.
 internal sealed class RecordingStream(Stream transport, MemoryStream copy) : Stream

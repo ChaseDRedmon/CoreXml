@@ -66,7 +66,7 @@ internal static class FhirTranscodeBenchmarks
                 string operation = fromXml ? "xml-to-json" : "json-to-xml";
                 byte[] input = fromXml ? xml : json;
                 byte[] expected = fromXml ? json : xml;
-                var wire = new Dictionary<string, byte[]>();
+                var wire = new Dictionary<string, byte[]>(StringComparer.Ordinal);
                 foreach (string mode in new[] { "inline", "poco" })
                 {
                     using HttpResponseMessage response = await PostAsync(client, mode, input, fromXml).ConfigureAwait(false);
@@ -108,7 +108,7 @@ internal static class FhirTranscodeBenchmarks
         var output = context.Response.BodyWriter;
         var token = context.RequestAborted;
         FhirDirectoryXmlContext generated = FhirDirectoryXmlContext.Default;
-        if (context.Request.ContentType == Xml)
+        if (string.Equals(context.Request.ContentType, Xml, StringComparison.Ordinal))
         {
             context.Response.ContentType = Json + "; charset=utf-8; fhirVersion=4.0";
             var bundle = await XmlSerializer.DeserializeAsync<FhirBundle>(input, generated, token).ConfigureAwait(false);
@@ -134,7 +134,7 @@ internal static class FhirTranscodeBenchmarks
         string target = fromXml ? Json : Xml;
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(target));
         HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != target)
+        if (!response.IsSuccessStatusCode || !string.Equals(response.Content.Headers.ContentType?.MediaType, target, StringComparison.Ordinal))
         {
             response.Dispose();
             throw new InvalidDataException($"Unexpected conversion status or media type for {mode}.");

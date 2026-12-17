@@ -3,7 +3,9 @@ using System.ServiceModel;
 using Wire;
 
 if (args is not [string remote, string operation] || !Uri.TryCreate(remote, UriKind.Absolute, out var url)
-    || url.Scheme != "http" || url.Host != "127.0.0.1" || url.AbsolutePath != "/delivery")
+    || !string.Equals(url.Scheme, "http", StringComparison.Ordinal)
+    || !string.Equals(url.Host, "127.0.0.1", StringComparison.Ordinal)
+    || !string.Equals(url.AbsolutePath, "/delivery", StringComparison.Ordinal))
     throw new ArgumentException("Expected a loopback address and test case.");
 
 const string FaultAction = "urn:example:dispatch/Problem";
@@ -20,10 +22,10 @@ var client = new DispatchClient(new BasicHttpBinding
 }, new EndpointAddress(url));
 try
 {
-    bool derived = operation == "derived";
+    bool derived = string.Equals(operation, "derived", StringComparison.Ordinal);
     Ticket value = new()
     {
-        number = operation == "fault" ? -1 : 17, optional = null, nillable = null, empty = "",
+        number = string.Equals(operation, "fault", StringComparison.Ordinal) ? -1 : 17, optional = null, nillable = null, empty = "",
         item = derived ? new Counted { name = "P & Q", count = 3 } : null,
     };
     Ticket received = operation switch
@@ -32,15 +34,15 @@ try
         "bare" => (await client.ReviewAsync(new BareRequest(value))).Reviewed,
         _ => throw new ArgumentException("Unknown test case."),
     };
-    if (operation == "fault" || received is not { number: 17, optional: null, nillable: null, empty: "" } ||
+    if (string.Equals(operation, "fault", StringComparison.Ordinal) || received is not { number: 17, optional: null, nillable: null, empty: "" } ||
         (derived ? received.item is not Counted { name: "P & Q", count: 3 } : received.item is not null))
         throw new InvalidDataException("Unexpected response.");
     Console.WriteLine(operation + " OK");
     await client.CloseAsync();
 }
-catch (FaultException<Problem> error) when (operation == "fault" && error.Detail.code == "BAD_NUMBER")
+catch (FaultException<Problem> error) when (string.Equals(operation, "fault", StringComparison.Ordinal) && string.Equals(error.Detail.code, "BAD_NUMBER", StringComparison.Ordinal))
 {
-    if (!string.IsNullOrEmpty(error.Action) && error.Action != FaultAction)
+    if (!string.IsNullOrEmpty(error.Action) && !string.Equals(error.Action, FaultAction, StringComparison.Ordinal))
         throw new InvalidOperationException("Unexpected received fault action.");
     Console.WriteLine($"fault OK BAD_NUMBER configured={contract.Action} received={error.Action ?? "(absent)"}");
 }

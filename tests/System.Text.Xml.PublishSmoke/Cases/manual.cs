@@ -3,9 +3,9 @@ using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
 using Serializer = System.Text.Xml.XmlSerializer;
 
-Check(args.Length == 2 && args[1] == "manual" && args[0] is ("jit" or "aot"), "Expected: jit|aot manual");
+Check(args.Length == 2 && string.Equals(args[1], "manual", StringComparison.Ordinal) && args[0] is ("jit" or "aot"), "Expected: jit|aot manual");
 Check(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
-Check(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+Check(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
 Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
 
 var options = new XmlSerializerOptions { TypeInfoResolver = new RejectLookup() };
@@ -14,10 +14,10 @@ var root = new XmlTypeInfo<Record>("record", static () => new Record(), [
     new("name", typeof(string), static o => ((Record)o).Name, static (o, v) => ((Record)o).Name = (string)v!)]);
 const string expected = "<record id=\"7\"><name>Ada</name></record>";
 var xml = Serializer.Serialize(new Record { Id = 7, Name = "Ada" }, options, root);
-Check(xml == expected, "manual wire: " + xml);
+Check(string.Equals(xml, expected, StringComparison.Ordinal), "manual wire: " + xml);
 var copy = Serializer.Deserialize(expected, options, root)!;
-Check(copy.Id == 7 && copy.Name == "Ada", "manual readback");
-Check(Serializer.Serialize(copy, options, root) == expected, "manual rewrite");
+Check(copy.Id == 7 && string.Equals(copy.Name, "Ada", StringComparison.Ordinal), "manual readback");
+Check(string.Equals(Serializer.Serialize(copy, options, root), expected, StringComparison.Ordinal), "manual rewrite");
 Console.WriteLine("PASS manual");
 static void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException(message); }
 public sealed class RejectLookup : IXmlTypeInfoResolver

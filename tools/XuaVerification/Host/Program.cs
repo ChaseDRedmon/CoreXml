@@ -22,7 +22,7 @@ var hashes = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAll
 foreach (string file in cases.Select(name => name + ".xml").Append("trusted.pem").Append("unknown.pem"))
 {
     string hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(path, file))));
-    if (hashes[file] != hash) throw new InvalidDataException("Fixture mismatch");
+    if (!string.Equals(hashes[file], hash, StringComparison.Ordinal)) throw new InvalidDataException("Fixture mismatch");
 }
 
 using var certificate = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(path, "trusted.pem")));
@@ -124,8 +124,8 @@ try
         string id = "urn:uuid:" + Guid.NewGuid().ToString("D");
         string context = extra ? """ xmlns:alternate="urn:example:outer" xmlns="urn:example:unused" """ : "";
         string security = $"""<w:Security xmlns:w="{CarequalityNamespaces.Wsse}" env:mustUnderstand="1">{assertion}</w:Security>""";
-        if (name == "missing") security = "";
-        if (name == "double") security += security;
+        if (string.Equals(name, "missing", StringComparison.Ordinal)) security = "";
+        if (string.Equals(name, "double", StringComparison.Ordinal)) security += security;
         string envelope = $"""
             <env:Envelope xmlns:env="{soap}" xmlns:a="{address}"{context}>
               <env:Header>
@@ -148,17 +148,17 @@ try
         using var response = await client.SendAsync(request);
         int calls = Volatile.Read(ref observations.Calls) - before;
         string stage = response.Headers.GetValues("X-Fixture-Stage").Single();
-        bool accepted = name == "intact";
+        bool accepted = string.Equals(name, "intact", StringComparison.Ordinal);
         Console.WriteLine($"{mode} {extra} {name} {stage} {(int)response.StatusCode} {calls} {observations.Last ?? "-"}");
-        if (calls != (accepted ? 1 : 0) || stage != expected ||
+        if (calls != (accepted ? 1 : 0) || !string.Equals(stage, expected, StringComparison.Ordinal) ||
             response.StatusCode != (accepted ? HttpStatusCode.OK : HttpStatusCode.Unauthorized))
             throw new InvalidDataException("Unexpected security or dispatch result.");
         if (!accepted) continue;
         var result = XElement.Parse(await response.Content.ReadAsStringAsync());
-        if (observations.Last != "_example_intact" ||
-            result.Element(soap + "Header")?.Element(address + "Action")?.Value != Names.Reply ||
-            result.Element(soap + "Header")?.Element(address + "RelatesTo")?.Value != id ||
-            result.Element(soap + "Body")?.Element(XName.Get("Receipt", Names.Application))?.Value != observations.Last)
+        if (!string.Equals(observations.Last, "_example_intact", StringComparison.Ordinal) ||
+            !string.Equals(result.Element(soap + "Header")?.Element(address + "Action")?.Value, Names.Reply, StringComparison.Ordinal) ||
+            !string.Equals(result.Element(soap + "Header")?.Element(address + "RelatesTo")?.Value, id, StringComparison.Ordinal) ||
+            !string.Equals(result.Element(soap + "Body")?.Element(XName.Get("Receipt", Names.Application))?.Value, observations.Last, StringComparison.Ordinal))
             throw new InvalidDataException("Wrong protected operation receipt.");
     }
 }

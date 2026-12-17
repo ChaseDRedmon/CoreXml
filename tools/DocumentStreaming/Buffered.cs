@@ -33,7 +33,7 @@ internal static class Buffered
                 ++trial.ServiceCalls;
                 var endpoint = OperationContext.Current.EndpointDispatcher;
                 string action = spec.Upload ? Xds.Put : Xds.Get;
-                trial.Formatter = endpoint.DispatchRuntime.Operations.Single(o => o.Action == action)
+                trial.Formatter = endpoint.DispatchRuntime.Operations.Single(o => string.Equals(o.Action, action, StringComparison.Ordinal))
                     .Formatter.GetType().FullName;
                 if (spec.Upload)
                 {
@@ -89,12 +89,12 @@ internal static class Buffered
             }
             // The independent wire preflight checks Content-ID, XOP and hash.
             MediaTypeHeaderValue contentType = response.Content.Headers.ContentType!;
-            string boundary = contentType.Parameters.Single(p => p.Name == "boundary").Value!.Trim('"');
+            string boundary = contentType.Parameters.Single(p => string.Equals(p.Name, "boundary", StringComparison.Ordinal)).Value!.Trim('"');
             var reader = new MultipartReader(boundary, body) { BodyLengthLimit = Case.Limit };
             var root = await reader.ReadNextSectionAsync(token) ?? throw new InvalidDataException("No root.");
             await root.Body.CopyToAsync(Stream.Null, token);
             var binary = await reader.ReadNextSectionAsync(token);
-            if (binary?.ContentType != "application/octet-stream") throw new InvalidDataException("No document.");
+            if (binary is null || !string.Equals(binary.ContentType, "application/octet-stream", StringComparison.Ordinal)) throw new InvalidDataException("No document.");
             await trial.ReadAsync(binary.Body, token);
             if (await reader.ReadNextSectionAsync(token) != null) throw new InvalidDataException("Unexpected part.");
         }

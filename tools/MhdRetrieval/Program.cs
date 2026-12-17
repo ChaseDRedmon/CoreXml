@@ -37,7 +37,7 @@ async Task RunAsync(bool generated, bool literal, Document doc, string scenario)
     var server = new Responder(docs, fixtures, scenario);
     await using var app = await server.StartAsync(token);
     string origin = app.Urls.Single();
-    Document[] order = scenario == "empty" ? [] : literal ? docs : [.. docs.Reverse()];
+    Document[] order = string.Equals(scenario, "empty", StringComparison.Ordinal) ? [] : literal ? docs : [.. docs.Reverse()];
     byte[] metadata = literal ? Metadata.Literal(origin) : await Metadata.EmitAsync(origin, order, generated);
     Metadata.Inspect(metadata, origin, order);
     string mode = generated ? "generated" : "reflection";
@@ -52,7 +52,7 @@ async Task RunAsync(bool generated, bool literal, Document doc, string scenario)
         MaxResponseDrainSize = 0,
     }) { BaseAddress = new Uri(origin) };
     Attachment? found = await FindAsync(client, generated, doc, order.Length, token);
-    Require(server.Searches == 1 && (found is null) == (scenario == "empty"), "Search count or result mismatch.");
+    Require(server.Searches == 1 && (found is null) == string.Equals(scenario, "empty", StringComparison.Ordinal), "Search count or result mismatch.");
     object? retrieval = found is null ? null : await GetAsync(client, server, found, doc, scenario, token);
     Require(server.Retrievals == (found is null ? 0 : 1), "Unexpected retrieval count.");
     await app.StopAsync(token);

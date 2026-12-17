@@ -56,7 +56,7 @@ public static class Program
     {
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] == "--target" && i + 1 < args.Length)
+            if (string.Equals(args[i], "--target", StringComparison.Ordinal) && i + 1 < args.Length)
                 return args[i + 1];
             if (args[i].StartsWith("--target=", StringComparison.Ordinal))
                 return args[i]["--target=".Length..];

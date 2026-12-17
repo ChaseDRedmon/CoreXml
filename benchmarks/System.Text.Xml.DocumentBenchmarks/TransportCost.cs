@@ -16,10 +16,10 @@ internal static class TransportCost
         if (args is ["--case", var mode, "mtom" or "text", "iti41" or "iti43", "65536" or "1048576"] &&
             Program.Modes.Contains(mode, StringComparer.Ordinal))
         {
-            await ExerciseAsync(client, 0, mode, args[2] == "mtom", args[3] == "iti41", int.Parse(args[4], CultureInfo.InvariantCulture));
+            await ExerciseAsync(client, 0, mode, string.Equals(args[2], "mtom", StringComparison.Ordinal), string.Equals(args[3], "iti41", StringComparison.Ordinal), int.Parse(args[4], CultureInfo.InvariantCulture));
             return 0;
         }
-        if (args[0] != "--measure") return 2;
+        if (!string.Equals(args[0], "--measure", StringComparison.Ordinal)) return 2;
 
         int trial = int.Parse(args[1], CultureInfo.InvariantCulture);
         for (int i = 0; i < Program.Modes.Length; i++)

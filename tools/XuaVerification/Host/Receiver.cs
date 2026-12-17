@@ -33,29 +33,29 @@ internal sealed class Receiver(X509Certificate2 trusted)
         var document = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
         document.Load(source);
         var envelope = document.DocumentElement!;
-        Require(envelope.LocalName == "Envelope" && envelope.NamespaceURI == Soap);
+        Require(string.Equals(envelope.LocalName, "Envelope", StringComparison.Ordinal) && string.Equals(envelope.NamespaceURI, Soap, StringComparison.Ordinal));
         XmlElement header = Only(document, envelope, "Header", Soap);
         _ = Only(document, envelope, "Body", Soap);
         var security = Only(document, header, "Security", CarequalityNamespaces.Wsse);
-        Require(security.GetAttribute("mustUnderstand", Soap) == "1" && !security.HasAttribute("role", Soap));
+        Require(string.Equals(security.GetAttribute("mustUnderstand", Soap), "1", StringComparison.Ordinal) && !security.HasAttribute("role", Soap));
         var assertion = Only(document, security, "Assertion", Saml);
         var signature = Only(document, assertion, "Signature", Ds);
         string id = assertion.GetAttribute("ID");
-        Require(id.Length > 1 && assertion.GetAttribute("Version") == "2.0");
+        Require(id.Length > 1 && string.Equals(assertion.GetAttribute("Version"), "2.0", StringComparison.Ordinal));
         XmlConvert.VerifyNCName(id);
         // Bind the unique same-document reference to this exact header assertion.
         var signed = new SignedXml(document) { Resolver = XmlResolver.ThrowingResolver };
         Require(ReferenceEquals(signed.GetIdElement(document, id), assertion));
         var info = Only(document, signature, "SignedInfo", Ds);
         var reference = Only(document, info, "Reference", Ds);
-        Require(reference.GetAttribute("URI") == "#" + id);
-        Require(Only(document, info, "CanonicalizationMethod", Ds).GetAttribute("Algorithm") == SignedXml.XmlDsigExcC14NTransformUrl);
-        Require(Only(document, info, "SignatureMethod", Ds).GetAttribute("Algorithm") == SignedXml.XmlDsigRSASHA256Url);
-        Require(Only(document, reference, "DigestMethod", Ds).GetAttribute("Algorithm") == SignedXml.XmlDsigSHA256Url);
+        Require(string.Equals(reference.GetAttribute("URI"), "#" + id, StringComparison.Ordinal));
+        Require(string.Equals(Only(document, info, "CanonicalizationMethod", Ds).GetAttribute("Algorithm"), SignedXml.XmlDsigExcC14NTransformUrl, StringComparison.Ordinal));
+        Require(string.Equals(Only(document, info, "SignatureMethod", Ds).GetAttribute("Algorithm"), SignedXml.XmlDsigRSASHA256Url, StringComparison.Ordinal));
+        Require(string.Equals(Only(document, reference, "DigestMethod", Ds).GetAttribute("Algorithm"), SignedXml.XmlDsigSHA256Url, StringComparison.Ordinal));
         var transforms = Only(document, reference, "Transforms", Ds).ChildNodes.OfType<XmlElement>().ToArray();
-        Require(transforms.Length == 2 && transforms.All(t => t.NamespaceURI == Ds && t.LocalName == "Transform" && !t.HasChildNodes));
-        Require(transforms[0].GetAttribute("Algorithm") == SignedXml.XmlDsigEnvelopedSignatureTransformUrl &&
-            transforms[1].GetAttribute("Algorithm") == SignedXml.XmlDsigExcC14NTransformUrl);
+        Require(transforms.Length == 2 && transforms.All(t => string.Equals(t.NamespaceURI, Ds, StringComparison.Ordinal) && string.Equals(t.LocalName, "Transform", StringComparison.Ordinal) && !t.HasChildNodes));
+        Require(string.Equals(transforms[0].GetAttribute("Algorithm"), SignedXml.XmlDsigEnvelopedSignatureTransformUrl, StringComparison.Ordinal) &&
+            string.Equals(transforms[1].GetAttribute("Algorithm"), SignedXml.XmlDsigExcC14NTransformUrl, StringComparison.Ordinal));
         var key = Only(document, signature, "KeyInfo", Ds);
         var data = Only(document, key, "X509Data", Ds);
         var declared = Only(document, data, "X509Certificate", Ds);
@@ -94,11 +94,11 @@ internal sealed class Receiver(X509Certificate2 trusted)
         using var tokenReader = new XmlNodeReader(assertion);
         tokenReader.MoveToContent();
         var claims = handler.ValidateToken(tokenReader, policy, out var validated);
-        Require(validated is Saml2SecurityToken token && token.Id == id && token.Issuer == Issuer &&
+        Require(validated is Saml2SecurityToken token && string.Equals(token.Id, id, StringComparison.Ordinal) && string.Equals(token.Issuer, Issuer, StringComparison.Ordinal) &&
             token.Assertion.Conditions?.AudienceRestrictions.Count == 1 &&
             token.Assertion.Conditions.NotBefore == token.Assertion.IssueInstant &&
             token.Assertion.Subject?.SubjectConfirmations.Count == 1 &&
-            token.Assertion.Subject.SubjectConfirmations.Single().Method.AbsoluteUri == "urn:oasis:names:tc:SAML:2.0:cm:bearer" &&
+            string.Equals(token.Assertion.Subject.SubjectConfirmations.Single().Method.AbsoluteUri, "urn:oasis:names:tc:SAML:2.0:cm:bearer", StringComparison.Ordinal) &&
             claims.Identity?.IsAuthenticated == true);
         return new Verified(id, claims);
     }
