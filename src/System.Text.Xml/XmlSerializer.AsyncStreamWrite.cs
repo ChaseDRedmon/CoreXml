@@ -348,7 +348,9 @@ public static partial class XmlSerializer
                 resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
             }
         }
-        bool trackRef = refResolver is not null && value is not null && resolvedConverter is null && ShouldTrackReference(actualType);
+        bool trackRef = refResolver is not null && value is not null &&
+                        (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter) &&
+                        ShouldTrackReference(actualType, rootInfo, options);
         string? assignedRefId = null;
         bool refAlreadyExists = false;
         if (trackRef)
@@ -384,16 +386,16 @@ public static partial class XmlSerializer
             WriteHoistedNamespaces(writer, ns, startPrefix, optionsNs, null, instanceNs, omitStartEndElement: false);
         if (refAlreadyExists)
         {
-            WriteReferenceAttribute(writer, ReferenceRefLocalName, assignedRefId!, optionsNs, null, instanceNs);
+            WriteReferenceAttribute(writer, options, isRef: true, assignedRefId!, optionsNs, null, instanceNs);
             writer.WriteEndElement();
             if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
         if (assignedRefId is not null)
-            WriteReferenceAttribute(writer, ReferenceIdLocalName, assignedRefId, optionsNs, null, instanceNs);
+            WriteReferenceAttribute(writer, options, isRef: false, assignedRefId, optionsNs, null, instanceNs);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
-            WriteDiscriminator(writer, options, discriminator);
+            WritePolymorphicDiscriminator(writer, options, discriminator, rootInfo?.RootName.Namespace ?? string.Empty, ns, optionsNs, null, instanceNs);
         }
         if (value is null)
         {
@@ -415,7 +417,16 @@ public static partial class XmlSerializer
         }
         else if (resolvedConverter is not null)
         {
-            resolvedConverter.WriteCore(writer, value, options);
+            var prevCtx = s_converterWriteContext;
+            s_converterWriteContext = new ConverterWriteContext(active, depth, refResolver);
+            try
+            {
+                resolvedConverter.WriteCore(writer, value, options);
+            }
+            finally
+            {
+                s_converterWriteContext = prevCtx;
+            }
         }
         else if (isScalar)
         {
@@ -540,6 +551,13 @@ public static partial class XmlSerializer
                     {
                         string itemElementName = collectionItemName ?? "Item";
                         string itemElementNamespace = collectionItemNamespace ?? "";
+                        if (collectionItemName is null && collectionItemRules is null &&
+                            options.TypeInfoResolver is IDataContractMetadataProvider dcProvider &&
+                            dcProvider.TryGetCollectionItemInfo(type, shape.ItemType, out string dcItemName, out string dcItemNs))
+                        {
+                            itemElementName = dcItemName;
+                            itemElementNamespace = dcItemNs;
+                        }
                         int nextNestingLevel = collectionNestingLevel + 1;
                         if (!shape.ItemType.IsValueType && value is object[] array)
                         {

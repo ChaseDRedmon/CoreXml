@@ -20,27 +20,57 @@ namespace System.Text.Xml.CoreWCF
     internal sealed class StxOperationFormatter : OperationFormatter
     {
         private readonly XmlSerializerContext _serializerContext;
+        private readonly bool _isDataContract;
+        private readonly XmlSerializerOptions _dataContractOptions;
         private readonly StxXmlSerializer _requestBodySerializer;
         private readonly StxXmlSerializer _replyBodySerializer;
         private readonly StxXmlSerializer _requestHeaderSerializer;
         private readonly StxXmlSerializer _replyHeaderSerializer;
 
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         public StxOperationFormatter(
             OperationDescription description,
             bool isRpc,
             bool isEncoded,
-            XmlSerializerContext serializerContext = null)
+            XmlSerializerContext serializerContext = null,
+            bool isDataContract = false,
+            bool preserveObjectReferences = false)
             : base(description, isRpc, isEncoded)
         {
             _serializerContext = serializerContext;
-            _requestBodySerializer = CreateBodySerializer(RequestDescription, serializerContext);
-            _requestHeaderSerializer = CreateHeaderSerializer(RequestDescription, OperationName, serializerContext);
+            _isDataContract = isDataContract;
+            if (isDataContract && serializerContext == null)
+            {
+                var dcOpts = new XmlDataContractOptions
+                {
+                    PreserveObjectReferences = preserveObjectReferences
+                };
+                if (description.KnownTypes != null)
+                {
+                    foreach (Type knownType in description.KnownTypes)
+                    {
+                        dcOpts.KnownTypes.Add(knownType);
+                    }
+                }
+                XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions(dcOpts);
+                opts.MakeReadOnly();
+                _dataContractOptions = opts;
+            }
+            else if (isDataContract && serializerContext != null && preserveObjectReferences)
+            {
+                _dataContractOptions = StxXmlSerializer.CreateContextPartOptionsWithReferenceHandler(
+                    serializerContext,
+                    XmlReferenceHandler.PreserveDataContract);
+            }
+            _requestBodySerializer = CreateBodySerializer(RequestDescription, serializerContext, isDataContract, _dataContractOptions);
+            _requestHeaderSerializer = CreateHeaderSerializer(RequestDescription, OperationName, serializerContext, isDataContract, _dataContractOptions);
             _replyBodySerializer = null;
             _replyHeaderSerializer = null;
             if (ReplyDescription != null)
             {
-                _replyBodySerializer = CreateBodySerializer(ReplyDescription, serializerContext);
-                _replyHeaderSerializer = CreateHeaderSerializer(ReplyDescription, OperationName, serializerContext);
+                _replyBodySerializer = CreateBodySerializer(ReplyDescription, serializerContext, isDataContract, _dataContractOptions);
+                _replyHeaderSerializer = CreateHeaderSerializer(ReplyDescription, OperationName, serializerContext, isDataContract, _dataContractOptions);
             }
         }
 
@@ -102,7 +132,7 @@ namespace System.Text.Xml.CoreWCF
                 try
                 {
                     using XmlDictionaryReader reader = headers.GetReaderAtHeader(index);
-                    parameters[part.Index] = StxXmlSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest);
+                    parameters[part.Index] = StxXmlSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest, _isDataContract, _dataContractOptions);
                 }
                 catch (Exception ex) when ((part.MustUnderstand || part.Relay || part.Actor.Length != 0) &&
                     (IsInputFailure(ex) || ex is InvalidOperationException))
@@ -128,7 +158,7 @@ namespace System.Text.Xml.CoreWCF
             return header.Multiple && header.Type == typeof(XmlElement);
         }
 
-        private static StxXmlSerializer CreateBodySerializer(MessageDescription message, XmlSerializerContext serializerContext)
+        private static StxXmlSerializer CreateBodySerializer(MessageDescription message, XmlSerializerContext serializerContext, bool isDataContract, XmlSerializerOptions dataContractOptions)
         {
             MessagePartDescriptionCollection bodyParts = message.Body.Parts;
             MessagePartDescription returnValue = message.Body.ReturnValue;
@@ -152,10 +182,10 @@ namespace System.Text.Xml.CoreWCF
 
             string rootName = message.Body.WrapperName;
             string rootNamespace = message.Body.WrapperNamespace;
-            return new StxXmlSerializer(rootName, rootNamespace, hasReturnValue, bodyPartInfos.ToArray(), Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage, serializerContext);
+            return new StxXmlSerializer(rootName, rootNamespace, hasReturnValue, bodyPartInfos.ToArray(), Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage, serializerContext, isDataContract, dataContractOptions);
         }
 
-        private static StxXmlSerializer CreateHeaderSerializer(MessageDescription message, string operationName, XmlSerializerContext serializerContext)
+        private static StxXmlSerializer CreateHeaderSerializer(MessageDescription message, string operationName, XmlSerializerContext serializerContext, bool isDataContract, XmlSerializerOptions dataContractOptions)
         {
             var headerPartInfos = new List<StxXmlSerializer.PartInfo>();
             foreach (MessageHeaderDescription header in message.Headers)
@@ -167,7 +197,7 @@ namespace System.Text.Xml.CoreWCF
                 headerPartInfos.Add(new StxXmlSerializer.PartInfo(header.Name, header.Type, header.Index, header.Namespace, header.Namespace,
                     header.Actor, header.MustUnderstand, header.Relay));
             }
-            return new StxXmlSerializer(operationName, string.Empty, false, Array.Empty<StxXmlSerializer.PartInfo>(), headerPartInfos.ToArray(), false, serializerContext);
+            return new StxXmlSerializer(operationName, string.Empty, false, Array.Empty<StxXmlSerializer.PartInfo>(), headerPartInfos.ToArray(), false, serializerContext, isDataContract, dataContractOptions);
         }
     }
 }

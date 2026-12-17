@@ -77,7 +77,9 @@ public static partial class XmlSerializer
                 resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
             }
         }
-        bool trackRef = refResolver is not null && value is not null && resolvedConverter is null && ShouldTrackReference(actualType);
+        bool trackRef = refResolver is not null && value is not null &&
+                        (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter) &&
+                        ShouldTrackReference(actualType, rootInfo, options);
         string? assignedRefId = null;
         bool refAlreadyExists = false;
         if (trackRef)
@@ -114,15 +116,15 @@ public static partial class XmlSerializer
             WriteHoistedNamespaces(writer, ns, startPrefix, optionsNs, overrideNs, instanceNs, omitStartEndElement);
         if (refAlreadyExists)
         {
-            WriteReferenceAttribute(writer, ReferenceRefLocalName, assignedRefId!, optionsNs, overrideNs, instanceNs);
+            WriteReferenceAttribute(writer, options, isRef: true, assignedRefId!, optionsNs, overrideNs, instanceNs);
             if (!omitStartEndElement) writer.WriteEndElement();
             return;
         }
         if (assignedRefId is not null)
-            WriteReferenceAttribute(writer, ReferenceIdLocalName, assignedRefId, optionsNs, overrideNs, instanceNs);
+            WriteReferenceAttribute(writer, options, isRef: false, assignedRefId, optionsNs, overrideNs, instanceNs);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
-            WriteDiscriminator(writer, options, discriminator);
+            WritePolymorphicDiscriminator(writer, options, discriminator, rootInfo?.RootName.Namespace ?? string.Empty, ns, optionsNs, overrideNs, instanceNs);
         }
         if (value is null)
         {
@@ -134,7 +136,35 @@ public static partial class XmlSerializer
         }
         if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
         bool layoutContent = false, wroteChild = false;
-        if (resolvedConverter is not null) resolvedConverter.WriteCore(writer, value, options);
+        if (resolvedConverter is not null)
+        {
+            bool addedConverterToActive = false;
+            if (resolvedConverter is IDataContractReferenceAwareConverter)
+            {
+                bool convCycle = active is not null && active.Contains(value);
+                if (convCycle)
+                {
+                    if (!options.EffectiveIgnoreReferenceCycles)
+                        ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+                    writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                    if (!omitStartEndElement) writer.WriteEndElement();
+                    return;
+                }
+                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                addedConverterToActive = active.Add(value);
+            }
+            var prevCtx = s_converterWriteContext;
+            s_converterWriteContext = new ConverterWriteContext(active, depth, refResolver);
+            try
+            {
+                resolvedConverter.WriteCore(writer, value, options);
+            }
+            finally
+            {
+                s_converterWriteContext = prevCtx;
+                if (addedConverterToActive) active!.Remove(value);
+            }
+        }
         else if (isScalar)
         {
             // Stock-aligned empty-content spelling (#392, oracle runs 1-3 in /var/tmp/stx-bcl-emptyelem-oracle01):
@@ -243,6 +273,13 @@ public static partial class XmlSerializer
                         {
                             string itemElementName = collectionItemName ?? "Item";
                             string itemElementNamespace = collectionItemNamespace ?? "";
+                            if (collectionItemName is null &&
+                                options.TypeInfoResolver is IDataContractMetadataProvider dcProvider &&
+                                dcProvider.TryGetCollectionItemInfo(type, shape.ItemType, out string dcItemName, out string dcItemNs))
+                            {
+                                itemElementName = dcItemName;
+                                itemElementNamespace = dcItemNs;
+                            }
                             if (!shape.ItemType.IsValueType && value is object[] array)
                             {
                                 for (int i = 0; i < array.Length; i++)
@@ -591,6 +628,78 @@ public static partial class XmlSerializer
         info.OnSerialized?.Invoke(value);
     }
 
+    private static void WritePolymorphicDiscriminator(
+        CoreXmlWriter writer,
+        XmlSerializerOptions options,
+        string discriminator,
+        string derivedNamespace,
+        string elementNamespace,
+        XmlSerializerNamespaces? optionsNs = null,
+        XmlSerializerNamespaces? overrideNs = null,
+        List<KeyValuePair<string, string>>? instanceNs = null)
+    {
+        if (!options.UseXsiTypeDiscriminator)
+        {
+            WriteDiscriminator(writer, options, discriminator);
+            return;
+        }
+
+        if (derivedNamespace.Length > 0)
+        {
+            string? prefix = writer.LookupPrefix(derivedNamespace);
+            if (prefix is not null)
+            {
+                if (prefix.Length == 0)
+                    WriteDiscriminator(writer, options, discriminator);
+                else
+                    writer.WriteAttributeString("xsi", "type", Xsi, string.Concat(prefix, ":", discriminator));
+                return;
+            }
+
+            if (!string.Equals(derivedNamespace, elementNamespace, StringComparison.Ordinal))
+            {
+                string allocated = AllocateDiscriminatorPrefix(optionsNs, overrideNs, instanceNs);
+                writer.WriteAttributeString("xmlns", allocated, Xmlns, derivedNamespace);
+                writer.WriteAttributeString("xsi", "type", Xsi, string.Concat(allocated, ":", discriminator));
+                return;
+            }
+        }
+
+        WriteDiscriminator(writer, options, discriminator);
+    }
+
+    private static string AllocateDiscriminatorPrefix(
+        XmlSerializerNamespaces? optionsNs,
+        XmlSerializerNamespaces? overrideNs,
+        List<KeyValuePair<string, string>>? instanceNs)
+    {
+        for (int i = 1; ; i++)
+        {
+            string candidate = i == 1 ? "d2p1" : string.Create(CultureInfo.InvariantCulture, $"d2p{i}");
+            if (!IsPrefixHoisted(candidate, optionsNs, overrideNs, instanceNs))
+                return candidate;
+        }
+    }
+
+    private static bool IsPrefixHoisted(
+        string prefix,
+        XmlSerializerNamespaces? optionsNs,
+        XmlSerializerNamespaces? overrideNs,
+        List<KeyValuePair<string, string>>? instanceNs)
+    {
+        if (optionsNs is not null && optionsNs.TryGetNamespace(prefix, out _)) return true;
+        if (overrideNs is not null && overrideNs.TryGetNamespace(prefix, out _)) return true;
+        if (instanceNs is not null)
+        {
+            for (int i = 0; i < instanceNs.Count; i++)
+            {
+                if (string.Equals(instanceNs[i].Key, prefix, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     private static void WriteScalarElementContent(CoreXmlWriter writer, object value, Type actualType, XmlSerializerOptions options)
     {
         if (value is string s)
@@ -883,5 +992,22 @@ public static partial class XmlSerializer
             return converter.IsDefaultValue(member);
         }
         return Scalar.IsDefault(member, property.PropertyType);
+    }
+
+    [ThreadStatic]
+    private static ConverterWriteContext s_converterWriteContext;
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct ConverterWriteContext(HashSet<object>? active, int depth, XmlReferenceResolver? refResolver)
+    {
+        public readonly HashSet<object>? Active = active;
+        public readonly int Depth = depth;
+        public readonly XmlReferenceResolver? RefResolver = refResolver;
+    }
+
+    internal static void WriteNestedElement(CoreXmlWriter writer, string name, string ns, object? value, Type type, XmlSerializerOptions options)
+    {
+        ConverterWriteContext ctx = s_converterWriteContext;
+        WriteElementCore(writer, name, ns, value, type, options, active: ctx.Active, depth: ctx.Depth + 1, rootInfo: null, layoutBefore: false, refResolver: ctx.RefResolver);
     }
 }

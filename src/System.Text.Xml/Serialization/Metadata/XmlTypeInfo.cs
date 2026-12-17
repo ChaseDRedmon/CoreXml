@@ -37,8 +37,11 @@ public sealed class XmlPropertyInfo
             throw new ArgumentException("Namespace declarations are not object members.", nameof(name));
         if (kind == XmlMemberKind.Attribute && string.Equals(name, "nil", StringComparison.Ordinal) && string.Equals(namespaceUri, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))
             throw new ArgumentException("The xsi:nil attribute is reserved for null values.", nameof(name));
-        if (kind == XmlMemberKind.Attribute && (string.Equals(name, "id", StringComparison.Ordinal) || string.Equals(name, "ref", StringComparison.Ordinal)) &&
-            string.Equals(namespaceUri, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal))
+        if (kind == XmlMemberKind.Attribute &&
+            (((string.Equals(name, "id", StringComparison.Ordinal) || string.Equals(name, "ref", StringComparison.Ordinal)) &&
+              string.Equals(namespaceUri, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal)) ||
+             ((string.Equals(name, "Id", StringComparison.Ordinal) || string.Equals(name, "Ref", StringComparison.Ordinal)) &&
+              string.Equals(namespaceUri, XmlReferenceHandler.DataContractReferenceNamespace, StringComparison.Ordinal))))
             throw new ArgumentException("Reference id and ref attributes are reserved for reference preservation.", nameof(name));
         Name = name;
         PropertyType = propertyType;
@@ -552,6 +555,20 @@ public partial class XmlTypeInfo
         return new XmlTypeInfo(this, converter: converter, extensionData: ExtensionData);
     }
 
+    /// <summary>Gets a value indicating whether this type opts into reference-identity preservation (for example <c>[DataContract(IsReference = true)]</c>).</summary>
+    public bool IsReference { get; }
+
+    /// <summary>Returns an immutable copy configured with per-type reference-identity preservation.</summary>
+    public XmlTypeInfo WithIsReference(bool isReference) => new(this, isReference: isReference);
+
+    private protected XmlTypeInfo(XmlTypeInfo source, bool isReference)
+        : this(source)
+    {
+        IsReference = isReference;
+        if (isReference)
+            SerializeHandler = null;
+    }
+
     /// <summary>Returns an immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
     public XmlTypeInfo WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set)
     {
@@ -613,6 +630,7 @@ public partial class XmlTypeInfo
         Wildcards = source.Wildcards;
         NamespaceDeclarations = source.NamespaceDeclarations;
         MixedContent = source.MixedContent;
+        IsReference = source.IsReference;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
@@ -659,6 +677,7 @@ public partial class XmlTypeInfo
         ExtensionData = definition.ExtensionData;
         NamespaceDeclarations = definition.NamespaceDeclarations;
         MixedContent = definition.MixedContent;
+        IsReference = definition.IsReference;
     }
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
@@ -1285,6 +1304,9 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
 
     /// <summary>Returns a strongly typed immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
     public new XmlTypeInfo<T> WithConverter(XmlConverter converter) => new(base.WithConverter(converter));
+
+    /// <summary>Returns a strongly typed immutable copy configured with per-type reference-identity preservation.</summary>
+    public new XmlTypeInfo<T> WithIsReference(bool isReference) => new(base.WithIsReference(isReference));
 
     /// <summary>Returns a strongly typed immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
     public new XmlTypeInfo<T> WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set) =>

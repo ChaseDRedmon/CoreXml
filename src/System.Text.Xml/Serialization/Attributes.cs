@@ -140,6 +140,10 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool PreserveInitOnlyPropertyDefaults { get; set; }
     /// <summary>Applies <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members on deserialization; defaults to false.</summary>
     public bool ApplyDefaultValuesOnRead { get; set; }
+    /// <summary>Enables WCF <see cref="System.Runtime.Serialization.DataContractAttribute"/> / <see cref="System.Runtime.Serialization.DataMemberAttribute"/> contract discovery and wire format in the generated context; defaults to false.</summary>
+    public bool UseDataContractAttributes { get; set; }
+    /// <summary>When <see cref="UseDataContractAttributes"/> is enabled, preserves references for all reference types using <c>z:Id</c>/<c>z:Ref</c>; defaults to false (preserving only <c>[DataContract(IsReference = true)]</c> types).</summary>
+    public bool PreserveObjectReferences { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

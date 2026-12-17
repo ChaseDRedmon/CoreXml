@@ -877,7 +877,7 @@ public static partial class XmlSerializer
                 XmlTypeInfo? targetInfo = _sequenceItemInfo;
                 bool participating = targetInfo?.PolymorphicBase is not null;
                 if (participating &&
-                    (_sequenceRefResolver is null || itemReader.GetAttribute(ReferenceRefLocalName, XmlReferenceHandler.ReferenceNamespace) is null))
+                    (_sequenceRefResolver is null || itemReader.GetAttribute(GetReferenceRefLocalName(_options), GetReferenceNamespace(_options)) is null))
                 {
                     XmlSerializer.RejectAlternativeDiscriminator(itemReader, _options);
                     string? token = itemReader.GetAttribute(GetDiscriminatorLocalName(_options), GetDiscriminatorNamespace(_options));
