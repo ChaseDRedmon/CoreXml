@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Xml.CoreWCF;
 using System.Text.Xml.Cryptography;
+using System.Text.Xml.Dom;
 using System.Xml;
+using StxXmlDocument = System.Text.Xml.Dom.XmlDocument;
 
 namespace System.Text.Xml.CoreWCF.Security;
 
@@ -30,7 +32,7 @@ public static class WsTrustSerializer
             throw new ArgumentOutOfRangeException(nameof(request), "Invalid WsTrustVersion.");
 
         var buffer = new ArrayBufferWriter<byte>(512);
-        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true))
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true, lexicalMode: true))
         {
             writer.StartElement("wst:RequestSecurityToken");
             writer.Attribute("xmlns:wst", WsTrustConstants.WsTrust13Namespace);
@@ -136,69 +138,63 @@ public static class WsTrustSerializer
         // Bounded Utf8XmlReader preflight (enforces DTD prohibition, MaxDepth, MaxAttributes, MaxWorkUnits, and captures raw ActAs slice).
         byte[]? rawActAsSlice = PreflightRstAndExtractActAsUtf8(utf8Xml, effectiveLimits);
 
-        XmlDocument doc = LoadBoundedDocument(utf8Xml, effectiveLimits);
-        XmlElement? root = doc.DocumentElement;
-        if (root is null ||
-            !string.Equals(root.LocalName, "RequestSecurityToken", StringComparison.Ordinal) ||
-            !IsWsTrustNamespace(root.NamespaceURI))
+        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(utf8Xml, effectiveLimits);
+        XmlElementView root = doc.RootElement;
+        if (!root.LocalNameEquals("RequestSecurityToken"u8) ||
+            !IsWsTrustNamespace(root.NamespaceUri))
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RST_ROOT");
         }
 
         var result = new WsTrustRequestSecurityToken
         {
-            Version = string.Equals(root.NamespaceURI, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal)
+            Version = root.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace)
                 ? WsTrustVersion.WsTrust14
                 : WsTrustVersion.WsTrust13,
-            Context = root.HasAttribute("Context") ? root.GetAttribute("Context") : null,
+            Context = root.GetAttribute("Context"),
         };
 
         string? requestType = null;
-        foreach (XmlNode node in root.ChildNodes)
+        foreach (XmlElementView child in root.EnumerateElements())
         {
-            if (node is not XmlElement child)
-                continue;
-
-            if (string.Equals(child.NamespaceURI, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal) &&
-                string.Equals(child.LocalName, "ActAs", StringComparison.Ordinal))
+            if (child.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace) &&
+                child.LocalNameEquals("ActAs"u8))
             {
                 result.Version = WsTrustVersion.WsTrust14;
                 if (rawActAsSlice is not null)
                 {
                     result.ActAsRawXmlUtf8 = rawActAsSlice;
                 }
-                else
+                else if (TryFindFirstChildElement(child, out XmlElementView innerElem))
                 {
-                    XmlElement? innerElem = FindFirstChildElement(child);
-                    if (innerElem is not null)
-                        result.ActAsRawXmlUtf8 = SerializeElementWithInScopeNamespaces(innerElem);
+                    result.ActAsRawXmlUtf8 = WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(innerElem, effectiveLimits);
                 }
                 continue;
             }
 
-            if (string.Equals(child.NamespaceURI, WsTrustConstants.WsPolicyNamespace, StringComparison.Ordinal) &&
-                string.Equals(child.LocalName, "AppliesTo", StringComparison.Ordinal))
+            if (child.NamespaceUriEquals(WsTrustConstants.WsPolicyNamespace) &&
+                child.LocalNameEquals("AppliesTo"u8))
             {
-                result.AppliesTo = ParseAppliesTo(child);
+                result.AppliesTo = ParseAppliesTo(child, effectiveLimits);
                 continue;
             }
 
-            if (!IsWsTrustNamespace(child.NamespaceURI))
+            if (!IsWsTrustNamespace(child.NamespaceUri))
                 continue;
 
             switch (child.LocalName)
             {
                 case "RequestType":
-                    requestType = child.InnerText.Trim();
+                    requestType = child.GetInnerText().Trim();
                     break;
                 case "TokenType":
-                    result.TokenType = child.InnerText.Trim();
+                    result.TokenType = child.GetInnerText().Trim();
                     break;
                 case "KeyType":
-                    result.KeyType = child.InnerText.Trim();
+                    result.KeyType = child.GetInnerText().Trim();
                     break;
                 case "KeySize":
-                    if (!int.TryParse(child.InnerText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ks) || ks <= 0)
+                    if (!int.TryParse(child.GetInnerText().Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ks) || ks <= 0)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_KEY_SIZE");
                     result.KeySize = ks;
                     break;
@@ -228,7 +224,7 @@ public static class WsTrustSerializer
             throw new ArgumentOutOfRangeException(nameof(response), "Invalid WsTrustVersion.");
 
         var buffer = new ArrayBufferWriter<byte>(1024);
-        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true))
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true, lexicalMode: true))
         {
             WriteRstrElement(writer, response, declareNamespace: true);
             writer.Complete();
@@ -246,7 +242,7 @@ public static class WsTrustSerializer
             throw new ArgumentException("At least one RequestSecurityTokenResponse is required.", nameof(collection));
 
         var buffer = new ArrayBufferWriter<byte>(1024);
-        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true))
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true, lexicalMode: true))
         {
             writer.StartElement("wst:RequestSecurityTokenResponseCollection");
             writer.Attribute("xmlns:wst", WsTrustConstants.WsTrust13Namespace);
@@ -269,17 +265,16 @@ public static class WsTrustSerializer
         ValidateInputBounds(utf8Xml, effectiveLimits);
 
         List<byte[]?> perRstrTokens = ExtractRequestedSecurityTokenSlicesUtf8(utf8Xml, effectiveLimits, isCollection: false);
-        XmlDocument doc = LoadBoundedDocument(utf8Xml, effectiveLimits);
-        XmlElement? root = doc.DocumentElement;
-        if (root is null ||
-            !string.Equals(root.LocalName, "RequestSecurityTokenResponse", StringComparison.Ordinal) ||
-            !IsWsTrustNamespace(root.NamespaceURI))
+        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(utf8Xml, effectiveLimits);
+        XmlElementView root = doc.RootElement;
+        if (!root.LocalNameEquals("RequestSecurityTokenResponse"u8) ||
+            !IsWsTrustNamespace(root.NamespaceUri))
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTR_ROOT");
         }
 
         byte[] tokenBytes = perRstrTokens.Count == 1 && perRstrTokens[0] is not null ? perRstrTokens[0]! : [];
-        return ParseRstrElement(root, tokenBytes);
+        return ParseRstrElement(root, tokenBytes, effectiveLimits);
     }
 
     /// <summary>Deserializes a bounded WS-Trust 1.3/1.4 <c>RequestSecurityTokenResponseCollection</c> (RSTRC), preserving exact token bytes.</summary>
@@ -289,34 +284,32 @@ public static class WsTrustSerializer
         ValidateInputBounds(utf8Xml, effectiveLimits);
 
         List<byte[]?> perRstrTokens = ExtractRequestedSecurityTokenSlicesUtf8(utf8Xml, effectiveLimits, isCollection: true);
-        XmlDocument doc = LoadBoundedDocument(utf8Xml, effectiveLimits);
-        XmlElement? root = doc.DocumentElement;
-        if (root is null ||
-            !string.Equals(root.LocalName, "RequestSecurityTokenResponseCollection", StringComparison.Ordinal) ||
-            !IsWsTrustNamespace(root.NamespaceURI))
+        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(utf8Xml, effectiveLimits);
+        XmlElementView root = doc.RootElement;
+        if (!root.LocalNameEquals("RequestSecurityTokenResponseCollection"u8) ||
+            !IsWsTrustNamespace(root.NamespaceUri))
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTRC_ROOT");
         }
 
         var collection = new WsTrustRequestSecurityTokenResponseCollection
         {
-            Version = string.Equals(root.NamespaceURI, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal)
+            Version = root.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace)
                 ? WsTrustVersion.WsTrust14
                 : WsTrustVersion.WsTrust13,
         };
 
         int rstrIdx = 0;
-        foreach (XmlNode node in root.ChildNodes)
+        foreach (XmlElementView elem in root.EnumerateElements())
         {
-            if (node is XmlElement elem &&
-                IsWsTrustNamespace(elem.NamespaceURI) &&
-                string.Equals(elem.LocalName, "RequestSecurityTokenResponse", StringComparison.Ordinal))
+            if (IsWsTrustNamespace(elem.NamespaceUri) &&
+                elem.LocalNameEquals("RequestSecurityTokenResponse"u8))
             {
                 byte[] tokenBytes = rstrIdx < perRstrTokens.Count && perRstrTokens[rstrIdx] is not null
                     ? perRstrTokens[rstrIdx]!
                     : [];
                 rstrIdx++;
-                collection.Responses.Add(ParseRstrElement(elem, tokenBytes));
+                collection.Responses.Add(ParseRstrElement(elem, tokenBytes, effectiveLimits));
             }
         }
 
@@ -488,14 +481,7 @@ public static class WsTrustSerializer
     {
         writer.StartElement("wsp:AppliesTo");
         writer.Attribute("xmlns:wsp", WsTrustConstants.WsPolicyNamespace);
-
-        using var ms = new MemoryStream(256);
-        using (XmlDictionaryWriter eprWriter = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
-        {
-            epr.WriteTo(eprWriter, WsAddressing10.EndpointReferenceElementName, WsAddressing10.Namespace);
-            eprWriter.Flush();
-        }
-        writer.WriteRawUtf8(ms.GetBuffer().AsSpan(0, (int)ms.Length));
+        epr.WriteTo(writer, WsAddressing10.EndpointReferenceElementName, WsAddressing10.Namespace);
         writer.EndElement();
     }
 
@@ -531,42 +517,39 @@ public static class WsTrustSerializer
         writer.EndElement();
     }
 
-    private static WsTrustRequestSecurityTokenResponse ParseRstrElement(XmlElement rstr, byte[] rawTokenUtf8)
+    private static WsTrustRequestSecurityTokenResponse ParseRstrElement(XmlElementView rstr, byte[] rawTokenUtf8, XmlSecurityLimits limits)
     {
         var result = new WsTrustRequestSecurityTokenResponse
         {
-            Version = string.Equals(rstr.NamespaceURI, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal)
+            Version = rstr.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace)
                 ? WsTrustVersion.WsTrust14
                 : WsTrustVersion.WsTrust13,
-            Context = rstr.HasAttribute("Context") ? rstr.GetAttribute("Context") : null,
+            Context = rstr.GetAttribute("Context"),
             RequestedSecurityTokenUtf8 = rawTokenUtf8.Length > 0 ? rawTokenUtf8 : ReadOnlyMemory<byte>.Empty,
         };
 
-        foreach (XmlNode node in rstr.ChildNodes)
+        foreach (XmlElementView child in rstr.EnumerateElements())
         {
-            if (node is not XmlElement child)
-                continue;
-
-            if (string.Equals(child.NamespaceURI, WsTrustConstants.WsPolicyNamespace, StringComparison.Ordinal) &&
-                string.Equals(child.LocalName, "AppliesTo", StringComparison.Ordinal))
+            if (child.NamespaceUriEquals(WsTrustConstants.WsPolicyNamespace) &&
+                child.LocalNameEquals("AppliesTo"u8))
             {
-                result.AppliesTo = ParseAppliesTo(child);
+                result.AppliesTo = ParseAppliesTo(child, limits);
                 continue;
             }
 
-            if (!IsWsTrustNamespace(child.NamespaceURI))
+            if (!IsWsTrustNamespace(child.NamespaceUri))
                 continue;
 
             switch (child.LocalName)
             {
                 case "TokenType":
-                    result.TokenType = child.InnerText.Trim();
+                    result.TokenType = child.GetInnerText().Trim();
                     break;
                 case "Lifetime":
                     result.Lifetime = ParseLifetime(child);
                     break;
                 case "KeySize":
-                    if (!int.TryParse(child.InnerText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ks) || ks <= 0)
+                    if (!int.TryParse(child.GetInnerText().Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ks) || ks <= 0)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_KEY_SIZE");
                     result.KeySize = ks;
                     break;
@@ -582,39 +565,81 @@ public static class WsTrustSerializer
         return result;
     }
 
-    private static WsAddressingEndpointReference ParseAppliesTo(XmlElement appliesTo)
+    private static WsAddressingEndpointReference ParseAppliesTo(XmlElementView appliesTo, XmlSecurityLimits limits)
     {
-        foreach (XmlNode node in appliesTo.ChildNodes)
+        foreach (XmlElementView eprElem in appliesTo.EnumerateElements())
         {
-            if (node is XmlElement eprElem &&
-                string.Equals(eprElem.NamespaceURI, WsAddressing10.Namespace, StringComparison.Ordinal) &&
-                string.Equals(eprElem.LocalName, WsAddressing10.EndpointReferenceElementName, StringComparison.Ordinal))
+            if (eprElem.NamespaceUriEquals(WsAddressing10.Namespace) &&
+                eprElem.LocalNameEquals(WsAddressing10.EndpointReferenceElementName))
             {
-                using var nodeReader = new XmlNodeReader(eprElem);
-                using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateDictionaryReader(nodeReader);
+                string? address = null;
+                bool requiresFullReader = false;
+                foreach (XmlElementView child in eprElem.EnumerateElements())
+                {
+                    if (!child.NamespaceUriEquals(WsAddressing10.Namespace))
+                        continue;
+
+                    if (child.LocalNameEquals(WsAddressing10.AddressElementName))
+                    {
+                        if (TryFindFirstChildElement(child, out _))
+                        {
+                            requiresFullReader = true;
+                            break;
+                        }
+                        address = child.GetInnerText().Trim();
+                    }
+                    else if (child.LocalNameEquals(WsAddressing10.ReferenceParametersElementName) ||
+                             child.LocalNameEquals(WsAddressing10.MetadataElementName))
+                    {
+                        requiresFullReader = true;
+                        break;
+                    }
+                }
+
+                if (!requiresFullReader)
+                {
+                    if (string.IsNullOrWhiteSpace(address))
+                        throw new FormatException("WS-Addressing 1.0 endpoint reference is missing required wsa:Address.");
+                    return new WsAddressingEndpointReference(address);
+                }
+
+                byte[] eprBytes = WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(eprElem, limits);
+                var quotas = new XmlDictionaryReaderQuotas
+                {
+                    MaxDepth = limits.MaxDepth,
+                    MaxStringContentLength = limits.MaxDecodedCharacters,
+                    MaxBytesPerRead = limits.MaxInputBytes,
+                };
+                using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(
+                    eprBytes,
+                    0,
+                    eprBytes.Length,
+                    Encoding.UTF8,
+                    quotas,
+                    onClose: null);
                 return WsAddressingEndpointReference.ReadFrom(dictReader);
             }
         }
         throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_APPLIES_TO");
     }
 
-    private static WsTrustLifetime ParseLifetime(XmlElement lifetimeElem)
+    private static WsTrustLifetime ParseLifetime(XmlElementView lifetimeElem)
     {
         DateTimeOffset? created = null;
         DateTimeOffset? expires = null;
-        foreach (XmlNode node in lifetimeElem.ChildNodes)
+        foreach (XmlElementView child in lifetimeElem.EnumerateElements())
         {
-            if (node is not XmlElement child || !string.Equals(child.NamespaceURI, WsuNamespace, StringComparison.Ordinal))
+            if (!child.NamespaceUriEquals(WsuNamespace))
                 continue;
-            if (string.Equals(child.LocalName, "Created", StringComparison.Ordinal))
+            if (child.LocalNameEquals("Created"u8))
             {
-                if (!DateTimeOffset.TryParse(child.InnerText.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dt))
+                if (!DateTimeOffset.TryParse(child.GetInnerText().Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dt))
                     throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_LIFETIME");
                 created = dt;
             }
-            else if (string.Equals(child.LocalName, "Expires", StringComparison.Ordinal))
+            else if (child.LocalNameEquals("Expires"u8))
             {
-                if (!DateTimeOffset.TryParse(child.InnerText.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dt))
+                if (!DateTimeOffset.TryParse(child.GetInnerText().Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dt))
                     throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_LIFETIME");
                 expires = dt;
             }
@@ -622,15 +647,14 @@ public static class WsTrustSerializer
         return new WsTrustLifetime(created, expires);
     }
 
-    private static void ParseUseKey(XmlElement useKeyElem, WsTrustRequestSecurityToken target, XmlSecurityLimits limits)
+    private static void ParseUseKey(XmlElementView useKeyElem, WsTrustRequestSecurityToken target, XmlSecurityLimits limits)
     {
-        XmlElement? firstChild = FindFirstChildElement(useKeyElem);
-        if (firstChild is null)
+        if (!TryFindFirstChildElement(useKeyElem, out XmlElementView firstChild))
             return;
 
-        byte[] raw = SerializeElementWithInScopeNamespaces(firstChild);
-        if (string.Equals(firstChild.NamespaceURI, XmlDsigNamespace, StringComparison.Ordinal) &&
-            string.Equals(firstChild.LocalName, "KeyInfo", StringComparison.Ordinal))
+        byte[] raw = WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(firstChild, limits);
+        if (firstChild.NamespaceUriEquals(XmlDsigNamespace) &&
+            firstChild.LocalNameEquals("KeyInfo"u8))
         {
             XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(raw, limits);
             if (!parsed.RawCertificateDer.IsEmpty)
@@ -643,15 +667,14 @@ public static class WsTrustSerializer
         target.UseKeyRawXmlUtf8 = raw;
     }
 
-    private static void ParseClaims(XmlElement claimsElem, WsTrustRequestSecurityToken target)
+    private static void ParseClaims(XmlElementView claimsElem, WsTrustRequestSecurityToken target)
     {
-        target.ClaimsDialect = claimsElem.HasAttribute("Dialect") ? claimsElem.GetAttribute("Dialect") : null;
-        foreach (XmlNode node in claimsElem.ChildNodes)
+        target.ClaimsDialect = claimsElem.GetAttribute("Dialect");
+        foreach (XmlElementView claimElem in claimsElem.EnumerateElements())
         {
-            if (node is XmlElement claimElem &&
-                string.Equals(claimElem.LocalName, "ClaimType", StringComparison.Ordinal))
+            if (claimElem.LocalNameEquals("ClaimType"u8))
             {
-                string uri = claimElem.GetAttribute("Uri");
+                string? uri = claimElem.GetAttribute("Uri");
                 if (string.IsNullOrWhiteSpace(uri))
                     throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_CLAIM");
                 bool isOptional = string.Equals(claimElem.GetAttribute("Optional"), "true", StringComparison.OrdinalIgnoreCase);
@@ -660,23 +683,22 @@ public static class WsTrustSerializer
         }
     }
 
-    private static string? ParseTokenReferenceId(XmlElement refContainer)
+    private static string? ParseTokenReferenceId(XmlElementView refContainer)
     {
-        foreach (XmlNode node in refContainer.ChildNodes)
+        foreach (XmlElementView str in refContainer.EnumerateElements())
         {
-            if (node is XmlElement str &&
-                string.Equals(str.NamespaceURI, WsseNamespace, StringComparison.Ordinal) &&
-                string.Equals(str.LocalName, "SecurityTokenReference", StringComparison.Ordinal))
+            if (str.NamespaceUriEquals(WsseNamespace) &&
+                str.LocalNameEquals("SecurityTokenReference"u8))
             {
-                foreach (XmlNode child in str.ChildNodes)
+                foreach (XmlElementView elem in str.EnumerateElements())
                 {
-                    if (child is XmlElement elem && string.Equals(elem.NamespaceURI, WsseNamespace, StringComparison.Ordinal))
+                    if (elem.NamespaceUriEquals(WsseNamespace))
                     {
-                        if (string.Equals(elem.LocalName, "KeyIdentifier", StringComparison.Ordinal))
-                            return elem.InnerText.Trim();
-                        if (string.Equals(elem.LocalName, "Reference", StringComparison.Ordinal))
+                        if (elem.LocalNameEquals("KeyIdentifier"u8))
+                            return elem.GetInnerText().Trim();
+                        if (elem.LocalNameEquals("Reference"u8))
                         {
-                            string uri = elem.GetAttribute("URI");
+                            string uri = elem.GetAttribute("URI") ?? string.Empty;
                             return uri.StartsWith('#') ? uri[1..] : uri;
                         }
                     }
@@ -926,38 +948,6 @@ public static class WsTrustSerializer
             IsWsTrustNamespace(stack[1].Ns);
     }
 
-    private static byte[] SerializeElementWithInScopeNamespaces(XmlElement element)
-    {
-        using var ms = new MemoryStream(256);
-        using (var writer = XmlWriter.Create(ms, new XmlWriterSettings { OmitXmlDeclaration = true, Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false) }))
-        using (var nodeReader = new XmlNodeReader(element))
-        {
-            writer.WriteNode(nodeReader, defattr: false);
-        }
-        return ms.ToArray();
-    }
-
-    private static XmlDocument LoadBoundedDocument(ReadOnlySpan<byte> utf8Xml, XmlSecurityLimits limits)
-    {
-        try
-        {
-            using var ms = new MemoryStream(utf8Xml.ToArray(), writable: false);
-            using var reader = XmlReader.Create(ms, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit,
-                XmlResolver = null,
-                MaxCharactersInDocument = limits.MaxDecodedCharacters,
-            });
-            var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
-            doc.Load(reader);
-            return doc;
-        }
-        catch (XmlException ex)
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
-        }
-    }
-
     private static void ValidateInputBounds(ReadOnlySpan<byte> utf8Xml, XmlSecurityLimits limits)
     {
         if (utf8Xml.IsEmpty)
@@ -970,13 +960,14 @@ public static class WsTrustSerializer
         string.Equals(ns, WsTrustConstants.WsTrust13Namespace, StringComparison.Ordinal) ||
         string.Equals(ns, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal);
 
-    private static XmlElement? FindFirstChildElement(XmlElement parent)
+    private static bool TryFindFirstChildElement(XmlElementView parent, out XmlElementView firstChild)
     {
-        foreach (XmlNode node in parent.ChildNodes)
+        foreach (XmlElementView elem in parent.EnumerateElements())
         {
-            if (node is XmlElement elem)
-                return elem;
+            firstChild = elem;
+            return true;
         }
-        return null;
+        firstChild = default;
+        return false;
     }
 }

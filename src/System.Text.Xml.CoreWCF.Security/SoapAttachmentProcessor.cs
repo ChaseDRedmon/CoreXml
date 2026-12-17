@@ -540,7 +540,7 @@ public static partial class SoapAttachmentProcessor
                 VerifiedXmlReference tsRef = FindRef(bundle, "#" + hdrs.TimestampId);
                 VerifiedXmlReference bodyRef = FindRef(bundle, "#" + hdrs.BodyId);
 
-                (DateTimeOffset createdUtc, DateTimeOffset expiresUtc) = ParseTimestampFromSelection(
+                (DateTimeOffset createdUtc, DateTimeOffset expiresUtc) = WsSecurityXmlHelpers.ParseAndValidateTimestamp(
                     tsRef.XmlSelection!,
                     options.Profile.SoapProfile.MaxTimestampLifetime,
                     options.ClockSkew,
@@ -548,16 +548,16 @@ public static partial class SoapAttachmentProcessor
                     options.Limits.XmlLimits);
 
                 string? verifiedAction = hdrs.ActionId is not null
-                    ? ReadLeafText(FindRef(bundle, "#" + hdrs.ActionId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_ACTION")
+                    ? WsSecurityXmlHelpers.ReadVerifiedLeafElementText(FindRef(bundle, "#" + hdrs.ActionId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_ACTION")
                     : null;
                 string? verifiedTo = hdrs.ToId is not null
-                    ? ReadLeafText(FindRef(bundle, "#" + hdrs.ToId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_TO")
+                    ? WsSecurityXmlHelpers.ReadVerifiedLeafElementText(FindRef(bundle, "#" + hdrs.ToId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_TO")
                     : null;
                 string? verifiedMsgId = hdrs.MessageIdId is not null
-                    ? ReadLeafText(FindRef(bundle, "#" + hdrs.MessageIdId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_MESSAGE_ID")
+                    ? WsSecurityXmlHelpers.ReadVerifiedLeafElementText(FindRef(bundle, "#" + hdrs.MessageIdId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_MESSAGE_ID")
                     : null;
                 string? verifiedRelatesTo = hdrs.RelatesToId is not null
-                    ? ReadLeafText(FindRef(bundle, "#" + hdrs.RelatesToId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_RELATES_TO")
+                    ? WsSecurityXmlHelpers.ReadVerifiedLeafElementText(FindRef(bundle, "#" + hdrs.RelatesToId).XmlSelection!, options.Limits.XmlLimits, "STX_WSSEC_INVALID_RELATES_TO")
                     : null;
 
                 if (options.AllowedActions.Count > 0 && (verifiedAction is null || !ContainsOrdinal(options.AllowedActions, verifiedAction)))

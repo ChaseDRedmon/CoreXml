@@ -245,12 +245,12 @@ public sealed class XmlXPathDocument
                 {
                     if (_sourceDocument.TryGetAttributeAt(_nodes[a].SourceRowIndex, out XmlAttributeView attr))
                     {
-                        bool isIdAttr =
-                            (attr.LocalNameEquals("id") && attr.NamespaceUriEquals(XmlNamespaceContext.XmlNamespaceUri)) ||
+                        bool isXmlId = attr.LocalNameEquals("id") && attr.NamespaceUriEquals(XmlNamespaceContext.XmlNamespaceUri);
+                        bool isIdAttr = isXmlId ||
                             (attr.NamespaceUri.Length == 0 && (attr.LocalNameEquals("Id") || attr.LocalNameEquals("ID") || attr.LocalNameEquals("id")));
                         if (isIdAttr)
                         {
-                            string val = attr.Value;
+                            string val = isXmlId ? XmlId.Normalize(attr.Value) : attr.Value;
                             if (val.Length > 0)
                                 built.TryAdd(val, i);
                         }

@@ -291,6 +291,33 @@ public static partial class XmlSerializer
         WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options);
     }
 
+    /// <summary>Writes UTF-8 without a BOM directly to <paramref name="utf8Xml"/>. Errors may leave partial output.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, typeof(T), options, rootInfo: null, utf8Xml, int.MaxValue))
+            return;
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options);
+    }
+
+    /// <summary>Writes UTF-8 without a BOM using the declared root type directly to <paramref name="utf8Xml"/>.</summary>
+    /// <remarks>Null options use the shared defaults. Errors may leave partial output and do not roll back caller effects.</remarks>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        _ = ValidateRootType(inputType);
+        options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, inputType, options, rootInfo: null, utf8Xml, int.MaxValue))
+            return;
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options);
+    }
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) => (T?)Deserialize(xml, typeof(T), options);
@@ -615,6 +642,33 @@ public static partial class XmlSerializer
             utf8Xml.Flush();
             return;
         }
+        Serialize(utf8Xml, value, inputType, context.Options);
+    }
+
+    /// <summary>Writes UTF-8 without a BOM directly to <paramref name="utf8Xml"/> using the context's options. Failure may leave partial output.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.TrySerialize(typeof(T), value, utf8Xml))
+            return;
+        Serialize(utf8Xml, value, context.Options);
+    }
+
+    /// <summary>Writes UTF-8 without a BOM using the declared type directly to <paramref name="utf8Xml"/> using the context's actual options.</summary>
+    /// <remarks>Failure may initialize the context, leave partial output or retain model effects; no rollback or output bound is implied.</remarks>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(inputType);
+        if (context.TrySerialize(inputType, value, utf8Xml))
+            return;
         Serialize(utf8Xml, value, inputType, context.Options);
     }
 

@@ -327,9 +327,9 @@ public static class XmlSecurityPreflight
                             if (matchesAnyProfileRule)
                             {
                                 ChargeWork(2, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
-                                string idVal = Encoding.UTF8.GetString(aValSpan);
-                                if (!IsValidNcName(idVal.AsSpan()))
+                                if (!XmlName.IsValidNCName(aValSpan))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID");
+                                string idVal = Encoding.UTF8.GetString(aValSpan);
                                 if (!seenIds!.Add(idVal))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
                                 if (seenIds.Count > effectiveLimits.MaxIdsInDocument)
@@ -1007,7 +1007,7 @@ public static class XmlSecurityPreflight
 
         if (uri[0] == '#')
         {
-            if (uri.Length < 2 || !IsValidNcName(uri.AsSpan(1)))
+            if (uri.Length < 2 || !XmlName.IsValidNCName(uri.AsSpan(1)))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
 
             if (profile is not null && !profile.AllowSameDocumentIdReference)
@@ -1158,40 +1158,6 @@ public static class XmlSecurityPreflight
     private static long EstimateNamespaceAttrBytes(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> uri) =>
         (prefix.IsEmpty ? 6L : 7L + prefix.Length) +
         XmlPreflightSimd.CountCanonicalAttributeValueBytes(uri) + 3L;
-
-    // XML 1.0 Fifth Edition NCName (NameStartChar without ':' followed by NameChar without ':').
-    private static bool IsValidNcName(ReadOnlySpan<char> name)
-    {
-        if (name.IsEmpty) return false;
-        for (int i = 0; i < name.Length; i++)
-        {
-            int scalar = name[i];
-            bool start = i == 0;
-            if (char.IsHighSurrogate(name[i]))
-            {
-                if (i + 1 >= name.Length || !char.IsLowSurrogate(name[i + 1])) return false;
-                scalar = char.ConvertToUtf32(name[i], name[++i]);
-            }
-            else if (char.IsLowSurrogate(name[i]))
-            {
-                return false;
-            }
-            if (scalar == ':') return false;
-            if (start ? !IsNcNameStartScalar(scalar) : !IsNcNameCharScalar(scalar)) return false;
-        }
-        return true;
-
-        static bool IsNcNameStartScalar(int c) =>
-            c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'
-            or (>= 0xC0 and <= 0xD6) or (>= 0xD8 and <= 0xF6) or (>= 0xF8 and <= 0x2FF)
-            or (>= 0x370 and <= 0x37D) or (>= 0x37F and <= 0x1FFF) or (>= 0x200C and <= 0x200D)
-            or (>= 0x2070 and <= 0x218F) or (>= 0x2C00 and <= 0x2FEF) or (>= 0x3001 and <= 0xD7FF)
-            or (>= 0xF900 and <= 0xFDCF) or (>= 0xFDF0 and <= 0xFFFD) or (>= 0x10000 and <= 0xEFFFF);
-
-        static bool IsNcNameCharScalar(int c) =>
-            IsNcNameStartScalar(c) ||
-            c is '-' or '.' or (>= '0' and <= '9') or 0xB7 or (>= 0x300 and <= 0x36F) or (>= 0x203F and <= 0x2040);
-    }
 
     private enum ElementRole
     {

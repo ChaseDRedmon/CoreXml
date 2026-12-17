@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text.Xml.Serialization.Metadata;
-using System.Xml;
 
 namespace System.Text.Xml.Serialization;
 
@@ -288,8 +287,8 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                     throw new InvalidOperationException($"DataMember property '{declaring.Name}.{prop.Name}' must have a getter.");
 
                 string wireName = dm?.IsNameSetExplicitly == true && !string.IsNullOrEmpty(dm.Name)
-                    ? XmlConvert.EncodeLocalName(dm.Name)
-                    : XmlConvert.EncodeLocalName(prop.Name);
+                    ? Internal.XmlNameCharacters.EncodeLocalName(dm.Name)
+                    : Internal.XmlNameCharacters.EncodeLocalName(prop.Name);
                 int dcOrder = dm?.Order ?? -1;
                 bool emitDefault = dm?.EmitDefaultValue ?? true;
                 bool isRequired = dm?.IsRequired ?? false;
@@ -327,8 +326,8 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                 }
 
                 string wireName = dm?.IsNameSetExplicitly == true && !string.IsNullOrEmpty(dm.Name)
-                    ? XmlConvert.EncodeLocalName(dm.Name)
-                    : XmlConvert.EncodeLocalName(field.Name);
+                    ? Internal.XmlNameCharacters.EncodeLocalName(dm.Name)
+                    : Internal.XmlNameCharacters.EncodeLocalName(field.Name);
                 int dcOrder = dm?.Order ?? -1;
                 bool emitDefault = dm?.EmitDefaultValue ?? true;
                 bool isRequired = dm?.IsRequired ?? false;

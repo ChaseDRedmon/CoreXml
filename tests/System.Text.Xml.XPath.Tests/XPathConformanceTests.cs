@@ -269,4 +269,19 @@ public sealed class XPathConformanceTests
             Assert.Equal(3, matched.Count);
         });
     }
+
+    [Fact]
+    public void IdFunction_NormalizesXmlIdWhitespacePerW3cSpec()
+    {
+        const string xml = "<root><a xml:id=\"  foo  \">first</a><b xml:id=\"\tbar\n\">second</b><c xml:id=\"baz\">third</c></root>";
+        using XmlDocument doc = XmlDocument.Parse(xml);
+
+        Assert.Equal("first", doc.EvaluateXPath("string(id('foo'))").AsString());
+        Assert.Equal("second", doc.EvaluateXPath("string(id('bar'))").AsString());
+
+        IReadOnlyList<XmlXPathNode> both = doc.SelectNodes("id('  foo   bar  ')");
+        Assert.Equal(2, both.Count);
+        Assert.Equal("a", both[0].LocalName);
+        Assert.Equal("b", both[1].LocalName);
+    }
 }

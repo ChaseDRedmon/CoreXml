@@ -73,7 +73,9 @@ System.Text.Xml.CoreWCF.WsAddressingEndpointReference.Metadata.get -> System.Col
 static System.Text.Xml.CoreWCF.WsAddressingEndpointReference.None.get -> System.Text.Xml.CoreWCF.WsAddressingEndpointReference
 static System.Text.Xml.CoreWCF.WsAddressingEndpointReference.ReadFrom(System.Xml.XmlDictionaryReader reader) -> System.Text.Xml.CoreWCF.WsAddressingEndpointReference
 System.Text.Xml.CoreWCF.WsAddressingEndpointReference.ReferenceParameters.get -> System.Collections.Generic.IReadOnlyList<System.Xml.XmlElement>
+System.Text.Xml.CoreWCF.WsAddressingEndpointReference.WriteContentsTo(System.Text.Xml.Utf8XmlWriter writer) -> void
 System.Text.Xml.CoreWCF.WsAddressingEndpointReference.WriteContentsTo(System.Xml.XmlDictionaryWriter writer) -> void
+System.Text.Xml.CoreWCF.WsAddressingEndpointReference.WriteTo(System.Text.Xml.Utf8XmlWriter writer, string localName = "EndpointReference", string namespaceUri = "http://www.w3.org/2005/08/addressing") -> void
 System.Text.Xml.CoreWCF.WsAddressingEndpointReference.WriteTo(System.Xml.XmlDictionaryWriter writer, string localName = "EndpointReference", string namespaceUri = "http://www.w3.org/2005/08/addressing") -> void
 System.Text.Xml.CoreWCF.WsAddressingEndpointReference.WsAddressingEndpointReference(string address, System.Collections.Generic.IEnumerable<System.Xml.XmlElement> referenceParameters = null, System.Collections.Generic.IEnumerable<System.Xml.XmlElement> metadata = null) -> void
 System.Text.Xml.CoreWCF.WsAddressingHeaders
