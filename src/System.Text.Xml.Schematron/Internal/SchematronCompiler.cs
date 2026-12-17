@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Xml.Dom;
 using System.Text.Xml.XPath;
@@ -127,10 +128,11 @@ internal static class SchematronCompiler
         for (int i = 0; i < raw.Phases.Count; i++)
         {
             RawPhase rp = raw.Phases[i];
-            if (compiledPhases.ContainsKey(rp.Id))
+            ref CompiledPhase? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(compiledPhases, rp.Id, out bool exists);
+            if (exists)
                 throw new SchematronException("STX_SCH_DUPLICATE_PHASE", $"Duplicate Schematron phase id '{rp.Id}'.");
             phaseNames[i] = rp.Id;
-            compiledPhases[rp.Id] = new CompiledPhase
+            slot = new CompiledPhase
             {
                 Id = rp.Id,
                 ActivePatternIds = rp.ActivePatterns,

@@ -28,7 +28,8 @@ public sealed record XmlExpandedName
             int close = expandedName.AsSpan().LastIndexOf('}');
             if (close < 1 || close == expandedName.Length - 1)
                 throw new ArgumentException($"Invalid expanded XML name '{expandedName}'. Expected '{{namespace}}localName'.", nameof(expandedName));
-            return new XmlExpandedName(expandedName[(close + 1)..], expandedName.Substring(1, close - 1));
+            ReadOnlySpan<char> span = expandedName.AsSpan();
+            return new XmlExpandedName(span[(close + 1)..].ToString(), close == 1 ? string.Empty : span.Slice(1, close - 1).ToString());
         }
         return new XmlExpandedName(expandedName, string.Empty);
     }

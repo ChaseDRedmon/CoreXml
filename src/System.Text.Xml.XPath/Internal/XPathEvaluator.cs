@@ -925,7 +925,7 @@ internal struct XPathEvaluator
                 string s = args[0].AsString();
                 string needle = args[1].AsString();
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
-                return XmlXPathValue.FromString(idx < 0 ? string.Empty : s.Substring(0, idx));
+                return XmlXPathValue.FromString(idx <= 0 ? string.Empty : s[..idx]);
             }
 
             case "substring-after":
@@ -934,7 +934,10 @@ internal struct XPathEvaluator
                 string s = args[0].AsString();
                 string needle = args[1].AsString();
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
-                return XmlXPathValue.FromString(idx < 0 ? string.Empty : s.Substring(idx + needle.Length));
+                if (idx < 0)
+                    return XmlXPathValue.FromString(string.Empty);
+                int after = idx + needle.Length;
+                return XmlXPathValue.FromString(after == 0 ? s : after >= s.Length ? string.Empty : s[after..]);
             }
 
             case "substring":
@@ -1059,7 +1062,7 @@ internal struct XPathEvaluator
             int start = i;
             while (i < span.Length && !XmlXPathValue.IsXmlWhitespace(span[i]))
                 i++;
-            string token = text.Substring(start, i - start);
+            ReadOnlySpan<char> token = span.Slice(start, i - start);
             ChargeSteps(1);
             if (_document.TryFindElementById(token, out int elemOrder))
             {
