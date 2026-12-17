@@ -1,0 +1,323 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Xml.Cryptography;
+
+namespace System.Text.Xml.CoreWCF.Security;
+
+public static partial class SoapAttachmentProcessor
+{
+    private static readonly XmlExpandedName[] SecurityElementPath = [EnvelopeName, HeaderName, SecurityName];
+
+    private static async ValueTask<(StagedAttachment Encrypted, byte[] EncryptedDataUtf8)> EncryptStagedAttachmentAsync(
+        StagedAttachment plain,
+        SoapAttachmentSecurityProfile profile,
+        string swaTypeUri,
+        XmlEncryptionRecipient recipient,
+        SoapAttachmentLimits limits,
+        long currentRetainedMem,
+        long currentDiskStaging,
+        long currentAggregateEncoded,
+        CancellationToken cancellationToken)
+    {
+        byte[]? plaintextBytes = null;
+        try
+        {
+            byte[] headerPrefix = profile.Model == SoapAttachmentSecurityModel.SwaComplete
+                ? BuildCanonicalProtectedHeadersUtf8(plain.Headers, profile.ProtectedMimeHeaders)
+                : [];
+
+            int plainTotalLen = checked((int)(headerPrefix.Length + plain.Length));
+            plaintextBytes = new byte[plainTotalLen];
+            if (headerPrefix.Length > 0)
+                headerPrefix.CopyTo(plaintextBytes, 0);
+
+            using (Stream src = plain.OpenReadStream())
+            {
+                int offset = headerPrefix.Length;
+                while (offset < plainTotalLen)
+                {
+                    int n = await src.ReadAsync(plaintextBytes.AsMemory(offset, plainTotalLen - offset), cancellationToken).ConfigureAwait(false);
+                    if (n == 0) break;
+                    offset += n;
+                }
+                if (offset != plainTotalLen)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_TRUNCATED_PART");
+            }
+
+            var encOptions = new XmlEncryptionOptions
+            {
+                Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+                Limits = CreateAttachmentCryptoLimits(limits),
+            };
+
+            using DetachedEncryptedBinaryResult encrypted = XmlEncryption.EncryptDetachedBinary(
+                plaintextBytes,
+                "cid:" + plain.ContentId,
+                swaTypeUri,
+                recipient,
+                encOptions);
+
+            var encHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Content-Type"] = "application/octet-stream",
+                ["Content-ID"] = $"<{plain.ContentId}>",
+            };
+
+            long cipherOverhead = (long)limits.MaxHeaderBytesPerPart + GcmNonceBytes + GcmTagBytes;
+            StagedAttachment stagedCipher = await StageFromMemoryAsync(
+                plain.ContentId,
+                "application/octet-stream",
+                SoapAttachmentTransferEncoding.Binary,
+                encHeaders,
+                encrypted.CipherPayload,
+                limits,
+                currentRetainedMem,
+                currentDiskStaging,
+                currentAggregateEncoded,
+                cancellationToken,
+                extraPartOverheadBytes: cipherOverhead).ConfigureAwait(false);
+
+            return (stagedCipher, encrypted.ToEncryptedDataXmlUtf8Bytes());
+        }
+        finally
+        {
+            if (plaintextBytes is not null)
+                CryptographicOperations.ZeroMemory(plaintextBytes);
+        }
+    }
+
+    private static async ValueTask<StagedAttachment> DecryptStagedAttachmentAsync(
+        StagedAttachment cipherPart,
+        AttachmentEncryptionDescriptor descriptor,
+        SoapAttachmentSecurityProfile profile,
+        IXmlDecryptionKeyResolver keyResolver,
+        SoapAttachmentLimits limits,
+        long currentRetainedMem,
+        long currentDiskStaging,
+        CancellationToken cancellationToken)
+    {
+        if (cipherPart.Length < GcmNonceBytes + GcmTagBytes)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
+
+        byte[]? cipherBytes = null;
+        try
+        {
+            int cipherLen = checked((int)cipherPart.Length);
+            cipherBytes = new byte[cipherLen];
+            using (Stream src = cipherPart.OpenReadStream())
+            {
+                int off = 0;
+                while (off < cipherLen)
+                {
+                    int n = await src.ReadAsync(cipherBytes.AsMemory(off, cipherLen - off), cancellationToken).ConfigureAwait(false);
+                    if (n == 0) break;
+                    off += n;
+                }
+                if (off != cipherLen)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
+            }
+
+            var decOptions = new XmlDecryptionOptions
+            {
+                Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+                Limits = CreateAttachmentCryptoLimits(limits),
+            };
+
+            using DetachedDecryptedBinaryResult decrypted = XmlEncryption.DecryptDetachedBinary(
+                cipherBytes,
+                descriptor.CryptoDescriptor,
+                keyResolver,
+                decOptions);
+
+            ReadOnlySpan<byte> plainSpan = decrypted.Plaintext.Span;
+            if (profile.Model == SoapAttachmentSecurityModel.SwaComplete)
+            {
+                var restoredHeaders = new Dictionary<string, string>(cipherPart.Headers, StringComparer.OrdinalIgnoreCase);
+                int contentOffset;
+                if (plainSpan.StartsWith("\r\n"u8))
+                {
+                    // Empty canonical protected header block (when no protected headers were present).
+                    contentOffset = 2;
+                }
+                else
+                {
+                    int splitIdx = plainSpan.IndexOf("\r\n\r\n"u8);
+                    if (splitIdx < 0 || splitIdx > limits.MaxHeaderBytesPerPart)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
+
+                    string headerBlock = Encoding.UTF8.GetString(plainSpan[..splitIdx]);
+                    string[] lines = headerBlock.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                    if (lines.Length > limits.MaxHeadersPerPart)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_HEADERS");
+
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        int colon = lines[i].IndexOf(':');
+                        if (colon <= 0)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
+                        string hName = lines[i][..colon].Trim();
+                        string hVal = lines[i][(colon + 1)..].Trim();
+                        restoredHeaders[hName] = hVal;
+                    }
+                    contentOffset = splitIdx + 4;
+                }
+
+                string restoredCt = restoredHeaders.TryGetValue("Content-Type", out string? ct) ? ct : "application/octet-stream";
+                return await StageFromMemoryAsync(
+                    cipherPart.ContentId,
+                    restoredCt,
+                    SoapAttachmentTransferEncoding.Binary,
+                    restoredHeaders,
+                    decrypted.Plaintext[contentOffset..],
+                    limits,
+                    currentRetainedMem,
+                    currentDiskStaging,
+                    currentAggregateDecoded: 0,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return await StageFromMemoryAsync(
+                cipherPart.ContentId,
+                cipherPart.ContentType,
+                SoapAttachmentTransferEncoding.Binary,
+                new Dictionary<string, string>(cipherPart.Headers, StringComparer.OrdinalIgnoreCase),
+                decrypted.Plaintext,
+                limits,
+                currentRetainedMem,
+                currentDiskStaging,
+                currentAggregateDecoded: 0,
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (cipherBytes is not null)
+                CryptographicOperations.ZeroMemory(cipherBytes);
+        }
+    }
+
+    private static List<AttachmentEncryptionDescriptor> InspectAttachmentEncryptionDescriptors(
+        ReadOnlySpan<byte> soapUtf8,
+        XmlSecurityLimits limits,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<DetachedEncryptedDataDescriptor> rawDescriptors = XmlEncryption.ParseDetachedEncryptedDataDescriptors(
+            soapUtf8,
+            SecurityElementPath,
+            new XmlDecryptionOptions
+            {
+                Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+                Limits = limits,
+            },
+            cancellationToken);
+
+        var descriptors = new List<AttachmentEncryptionDescriptor>(rawDescriptors.Count);
+        for (int i = 0; i < rawDescriptors.Count; i++)
+        {
+            DetachedEncryptedDataDescriptor raw = rawDescriptors[i];
+            if (!raw.CipherReferenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_ATT_EXTERNAL_CIPHER_REF");
+
+            string cid = NormalizeContentIdToken(raw.CipherReferenceUri);
+            if (cid.Length == 0)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_CONTENT_ID");
+
+            descriptors.Add(new AttachmentEncryptionDescriptor(
+                cid,
+                raw.TypeUri ?? string.Empty,
+                raw,
+                raw.StartOffset,
+                raw.EndOffset));
+        }
+
+        return descriptors;
+    }
+
+    private static byte[] EncryptSoapBodyWithSecurityIsolated(
+        ReadOnlySpan<byte> soapWithSecurity,
+        XmlEncryptionRecipient recipient,
+        WsSecuritySoapProfile soapProfile,
+        XmlSecurityLimits limits,
+        CancellationToken cancellationToken)
+    {
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, cancellationToken);
+        byte[] savedSec = soapWithSecurity.Slice(summary.SecurityStart, summary.SecurityEnd - summary.SecurityStart).ToArray();
+        byte[] withoutSec = RemoveRange(soapWithSecurity, summary.SecurityStart, summary.SecurityEnd);
+        byte[]? encryptedWithoutSec = null;
+        try
+        {
+            encryptedWithoutSec = XmlEncryption.Encrypt(
+                withoutSec,
+                BodyTargetSelector,
+                XmlEncryptionMode.Content,
+                recipient,
+                new XmlEncryptionOptions { Limits = limits },
+                encryptedDataId: "_stx_body_enc_" + Guid.NewGuid().ToString("N"),
+                cancellationToken: cancellationToken);
+            return InsertRange(encryptedWithoutSec, summary.SecurityStart, savedSec);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(savedSec);
+            CryptographicOperations.ZeroMemory(withoutSec);
+            if (encryptedWithoutSec is not null) CryptographicOperations.ZeroMemory(encryptedWithoutSec);
+        }
+    }
+
+    private static byte[] DecryptSoapBodyWithSecurityIsolated(
+        ReadOnlySpan<byte> soapWithEncryptedBody,
+        IXmlDecryptionKeyResolver keyResolver,
+        WsSecuritySoapProfile soapProfile,
+        XmlSecurityLimits limits,
+        CancellationToken cancellationToken)
+    {
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithEncryptedBody, soapProfile, limits, cancellationToken);
+        if (summary.TotalEncryptedDataCount == 0)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_ENCRYPTION_REQUIRED");
+        if (summary.TotalEncryptedDataCount != 1 ||
+            summary.BodyEncryptedDataCount != 1 ||
+            summary.BodyDirectChildCount != 1 ||
+            summary.BodyHasNonWhitespaceText ||
+            !string.Equals(summary.BodyEncryptedDataType, "http://www.w3.org/2001/04/xmlenc#Content", StringComparison.Ordinal))
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_UNSUPPORTED_PROTECTION_ORDER");
+        }
+
+        byte[] savedSec = soapWithEncryptedBody.Slice(summary.SecurityStart, summary.SecurityEnd - summary.SecurityStart).ToArray();
+        byte[] withoutSec = RemoveRange(soapWithEncryptedBody, summary.SecurityStart, summary.SecurityEnd);
+        byte[]? decryptedWithoutSec = null;
+        try
+        {
+            using DecryptedXmlResult decBody = XmlEncryption.Decrypt(
+                withoutSec,
+                BodyTargetSelector,
+                keyResolver,
+                new XmlDecryptionOptions { Limits = limits },
+                cancellationToken);
+            decryptedWithoutSec = decBody.ToReconstructedDocumentUtf8Bytes();
+            byte[] restored = InsertRange(decryptedWithoutSec, summary.SecurityStart, savedSec);
+
+            // Confirm zero residual encryption after body decryption.
+            SoapHeaderSummary postSummary = InspectSoapForAttachmentVerify(restored, soapProfile, limits, cancellationToken);
+            if (postSummary.TotalEncryptedDataCount > 0 || postSummary.TotalEncryptedKeyCount > 0)
+            {
+                CryptographicOperations.ZeroMemory(restored);
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_RESIDUAL_ENCRYPTION");
+            }
+            return restored;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(savedSec);
+            CryptographicOperations.ZeroMemory(withoutSec);
+            if (decryptedWithoutSec is not null) CryptographicOperations.ZeroMemory(decryptedWithoutSec);
+        }
+    }
+
+
+    private sealed record AttachmentEncryptionDescriptor(
+        string ContentId,
+        string TypeUri,
+        DetachedEncryptedDataDescriptor CryptoDescriptor,
+        int StartOffset,
+        int EndOffset);
+}

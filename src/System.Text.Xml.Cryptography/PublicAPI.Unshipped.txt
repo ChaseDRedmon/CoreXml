@@ -466,3 +466,30 @@ System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.OwnsKey.get -> bool
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.PrivateKey.get -> System.Security.Cryptography.RSA!
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey() -> void
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey(string! keyId, System.Security.Cryptography.RSA! privateKey, bool ownsKey = false) -> void
+
+System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult
+System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult.Dispose() -> void
+System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult.Length.get -> int
+System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult.Plaintext.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult.ToArray() -> byte[]!
+System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult
+System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult.CipherPayload.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult.Dispose() -> void
+System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult.EncryptedDataXmlUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult.ToCipherPayloadBytes() -> byte[]!
+System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult.ToEncryptedDataXmlUtf8Bytes() -> byte[]!
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.CertificateDer.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.CipherReferenceUri.get -> string!
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.ContentEncryptionAlgorithm.get -> System.Text.Xml.Cryptography.XmlContentEncryptionAlgorithm
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.EndOffset.get -> int
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.KeyName.get -> string?
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.StartOffset.get -> int
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.TypeUri.get -> string?
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.WrappedKey.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlEncryptionProfile.AllowDetachedCipherReference.get -> bool
+System.Text.Xml.Cryptography.XmlEncryptionProfile.XmlEncryptionProfile(string! name, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlContentEncryptionAlgorithm>! allowedContentEncryptionAlgorithms, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm>! allowedKeyManagementAlgorithms, int minimumRsaKeySizeBits, bool allowElementReplacement, bool allowContentReplacement, bool allowDetachedCipherReference) -> void
+static System.Text.Xml.Cryptography.XmlEncryption.DecryptDetachedBinary(System.ReadOnlySpan<byte> cipherPayload, System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor! descriptor, System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null) -> System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult!
+static System.Text.Xml.Cryptography.XmlEncryption.EncryptDetachedBinary(System.ReadOnlySpan<byte> plaintext, string! cipherReferenceUri, string! typeUri, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Cryptography.XmlEncryptionOptions? options = null) -> System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult!
+static System.Text.Xml.Cryptography.XmlEncryption.ParseDetachedEncryptedDataDescriptors(System.ReadOnlySpan<byte> xmlUtf8, System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>? parentElementPath = null, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor!>!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!

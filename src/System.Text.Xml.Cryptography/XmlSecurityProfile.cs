@@ -307,7 +307,8 @@ public sealed class XmlEncryptionProfile
 {
     /// <summary>
     /// Initial bounded XML Encryption 1.1 profile: AES-256-GCM content encryption with
-    /// RSA-OAEP (SHA-256 digest and MGF1-SHA256) key transport; element and content modes permitted.
+    /// RSA-OAEP (SHA-256 digest and MGF1-SHA256) key transport; element and content modes permitted;
+    /// detached <c>&lt;xenc:CipherReference&gt;</c> explicitly disabled.
     /// </summary>
     public static XmlEncryptionProfile Aes256GcmRsaOaepSha256V1 { get; } = new(
         name: "stx-xmlenc11-aes256-gcm-rsa-oaep-sha256/v1",
@@ -316,6 +317,20 @@ public sealed class XmlEncryptionProfile
         minimumRsaKeySizeBits: 2048,
         allowElementReplacement: true,
         allowContentReplacement: true);
+
+    /// <summary>
+    /// Opt-in detached binary XML Encryption 1.1 profile: raw binary AES-256-GCM (<c>IV[12] || CT || TAG[16]</c>)
+    /// with RSA-OAEP (SHA-256 + MGF1-SHA256) key transport and explicit <c>&lt;xenc:CipherReference&gt;</c> descriptors
+    /// (for SOAP SwA/MTOM attachment encryption). Disabled in <see cref="Aes256GcmRsaOaepSha256V1"/>.
+    /// </summary>
+    public static XmlEncryptionProfile DetachedAes256GcmRsaOaepSha256V1 { get; } = new(
+        name: "stx-xmlenc11-detached-aes256-gcm-rsa-oaep-sha256/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+        minimumRsaKeySizeBits: 2048,
+        allowElementReplacement: false,
+        allowContentReplacement: false,
+        allowDetachedCipherReference: true);
 
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
@@ -335,6 +350,12 @@ public sealed class XmlEncryptionProfile
     /// <summary>Gets whether element content replacement (<c>#Content</c>) is permitted.</summary>
     public bool AllowContentReplacement { get; }
 
+    /// <summary>
+    /// Gets whether opt-in detached binary encryption with <c>&lt;xenc:CipherReference&gt;</c> descriptors is permitted.
+    /// Defaults to <see langword="false"/> to keep general XML Encryption fail-closed against external cipher references.
+    /// </summary>
+    public bool AllowDetachedCipherReference { get; }
+
     private readonly ImmutableArray<XmlContentEncryptionAlgorithm> _allowedContentEncryptionAlgorithms;
     private readonly ImmutableArray<XmlKeyManagementAlgorithm> _allowedKeyManagementAlgorithms;
 
@@ -346,6 +367,26 @@ public sealed class XmlEncryptionProfile
         int minimumRsaKeySizeBits = 2048,
         bool allowElementReplacement = true,
         bool allowContentReplacement = true)
+        : this(
+            name,
+            allowedContentEncryptionAlgorithms,
+            allowedKeyManagementAlgorithms,
+            minimumRsaKeySizeBits,
+            allowElementReplacement,
+            allowContentReplacement,
+            allowDetachedCipherReference: false)
+    {
+    }
+
+    /// <summary>Initializes an immutable, versioned XML Encryption 1.1 profile with explicit detached <c>&lt;xenc:CipherReference&gt;</c> opt-in.</summary>
+    public XmlEncryptionProfile(
+        string name,
+        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
+        IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
+        int minimumRsaKeySizeBits,
+        bool allowElementReplacement,
+        bool allowContentReplacement,
+        bool allowDetachedCipherReference)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedContentEncryptionAlgorithms);
@@ -353,8 +394,8 @@ public sealed class XmlEncryptionProfile
 
         if (minimumRsaKeySizeBits < 2048)
             throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
-        if (!allowElementReplacement && !allowContentReplacement)
-            throw new ArgumentException("At least one encryption replacement mode must be permitted.", nameof(allowElementReplacement));
+        if (!allowElementReplacement && !allowContentReplacement && !allowDetachedCipherReference)
+            throw new ArgumentException("At least one encryption mode (element, content, or detached CipherReference) must be permitted.", nameof(allowElementReplacement));
 
         _allowedContentEncryptionAlgorithms = XmlSignatureProfile.SnapshotEnums(allowedContentEncryptionAlgorithms, nameof(allowedContentEncryptionAlgorithms), allowEmpty: false);
         _allowedKeyManagementAlgorithms = XmlSignatureProfile.SnapshotEnums(allowedKeyManagementAlgorithms, nameof(allowedKeyManagementAlgorithms), allowEmpty: false);
@@ -363,6 +404,7 @@ public sealed class XmlEncryptionProfile
         MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
         AllowElementReplacement = allowElementReplacement;
         AllowContentReplacement = allowContentReplacement;
+        AllowDetachedCipherReference = allowDetachedCipherReference;
     }
 
     /// <summary>Returns <see langword="true"/> if the content encryption URI is permitted by this profile.</summary>

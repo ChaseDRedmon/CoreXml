@@ -16,7 +16,7 @@ namespace System.Text.Xml.Cryptography;
 /// for element replacement (<c>#Element</c>), element content replacement (<c>#Content</c>), and root elements.
 /// Zero dependency on <c>System.Security.Cryptography.Xml</c>.
 /// </summary>
-public static class XmlEncryption
+public static partial class XmlEncryption
 {
     private const string XmlEncElementType = "http://www.w3.org/2001/04/xmlenc#Element";
     private const string XmlEncContentType = "http://www.w3.org/2001/04/xmlenc#Content";
