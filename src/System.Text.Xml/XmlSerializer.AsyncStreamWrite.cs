@@ -174,7 +174,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes)
+        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
         {
             if (rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext streamingContext &&
@@ -249,7 +249,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes)
+        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {
@@ -313,11 +313,13 @@ public static partial class XmlSerializer
         int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator, bool participatingRoot,
         string? collectionItemName, string? collectionItemNamespace, CancellationToken cancellationToken,
         XmlConverter? memberConverter = null, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null,
-        XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
+        XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0, XmlReferenceResolver? refResolver = null)
     {
         if (depth >= options.MaxDepth)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
+        if (depth == 0 && refResolver is null && options.PreservesReferences)
+            refResolver = CreateReferenceResolver(options);
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         bool hasConverters = options.Converters.Count != 0;
         var resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
@@ -346,14 +348,31 @@ public static partial class XmlSerializer
                 resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
             }
         }
-        bool suppressDiscriminatorForCycle = discriminator is not null
-            && value is not null
-            && active is not null
-            && active.Contains(value)
-            && resolvedConverter is null
-            && !isScalar;
+        bool trackRef = refResolver is not null && value is not null && resolvedConverter is null && ShouldTrackReference(actualType);
+        string? assignedRefId = null;
+        bool refAlreadyExists = false;
+        if (trackRef)
+        {
+            if (!actualType.IsInstanceOfType(value))
+                ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
+            var preShape = options.GetCollection(type);
+            if (preShape.IsConcurrentQueue && value!.GetType() != type)
+                ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+            if (preShape.IsConcurrentStack && value!.GetType() != type)
+                ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
+            if (preShape.ItemType is null && value!.GetType() != actualType && !IsPolymorphicUnionRuntime(actualType, rootInfo, options))
+                Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
+            assignedRefId = GetValidatedReferenceId(refResolver!, value!, out refAlreadyExists);
+        }
+        bool suppressDiscriminatorForCycle = (discriminator is not null && refAlreadyExists)
+            || (discriminator is not null
+                && value is not null
+                && active is not null
+                && active.Contains(value)
+                && resolvedConverter is null
+                && !isScalar);
         XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
-        List<KeyValuePair<string, string>>? instanceNs = ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
+        List<KeyValuePair<string, string>>? instanceNs = refAlreadyExists ? null : ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
         bool hasHoistedNamespaces = optionsNs is not null || instanceNs is not null;
         string? startPrefix = hasHoistedNamespaces ? SelectStartElementPrefix(ns, optionsNs, null, instanceNs) : null;
         if (layoutBefore) WriteLayout(writer, depth, options);
@@ -363,6 +382,15 @@ public static partial class XmlSerializer
             writer.WriteStartElement(startPrefix, name, ns);
         if (hasHoistedNamespaces)
             WriteHoistedNamespaces(writer, ns, startPrefix, optionsNs, null, instanceNs, omitStartEndElement: false);
+        if (refAlreadyExists)
+        {
+            WriteReferenceAttribute(writer, ReferenceRefLocalName, assignedRefId!, optionsNs, null, instanceNs);
+            writer.WriteEndElement();
+            if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        if (assignedRefId is not null)
+            WriteReferenceAttribute(writer, ReferenceIdLocalName, assignedRefId, optionsNs, null, instanceNs);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
             WriteDiscriminator(writer, options, discriminator);
@@ -397,7 +425,7 @@ public static partial class XmlSerializer
         else
         {
             bool cycle = active is not null && active.Contains(value);
-            if (cycle && !options.IgnoreReferenceCycles) ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+            if (cycle && !options.EffectiveIgnoreReferenceCycles) ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
             bool addedToActive = false;
             try
             {
@@ -480,7 +508,7 @@ public static partial class XmlSerializer
                                 if (sink.IsCompleted) return;
                                 cancellationToken.ThrowIfCancellationRequested();
                                 await WriteDictionaryEntryStreamingAsync(writer, sink, item.Key, dictKeyType, item.Value, shape.ItemType!,
-                                    options, active, depth, rootInfo, layoutContent, keyPolicy, keys, cancellationToken).ConfigureAwait(false);
+                                    options, active, depth, rootInfo, layoutContent, keyPolicy, keys, cancellationToken, refResolver).ConfigureAwait(false);
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
                                 if (sink.ShouldFlush)
@@ -497,7 +525,7 @@ public static partial class XmlSerializer
                                 if (sink.IsCompleted) return;
                                 cancellationToken.ThrowIfCancellationRequested();
                                 await WriteDictionaryEntryStreamingAsync(writer, sink, item.Key, dictKeyType, item.Value, shape.ItemType!,
-                                    options, active, depth, rootInfo, layoutContent, keyPolicy, keys, cancellationToken).ConfigureAwait(false);
+                                    options, active, depth, rootInfo, layoutContent, keyPolicy, keys, cancellationToken, refResolver).ConfigureAwait(false);
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
                                 if (sink.ShouldFlush)
@@ -522,7 +550,7 @@ public static partial class XmlSerializer
                                 if (collectionItemRules is null)
                                 {
                                     await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, array[i],
-                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                 }
                                 else
                                 {
@@ -531,7 +559,7 @@ public static partial class XmlSerializer
                                     if (skipNull) continue;
                                     await WriteElementStreamingAsync(writer, sink, elemName, elemNs, array[i],
                                         elemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken,
-                                        collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel).ConfigureAwait(false);
+                                        collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel, refResolver: refResolver).ConfigureAwait(false);
                                 }
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
@@ -556,7 +584,7 @@ public static partial class XmlSerializer
                                     if (collectionItemRules is null)
                                     {
                                         await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, asyncEnum.Current,
-                                            shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                            shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                     }
                                     else
                                     {
@@ -565,7 +593,7 @@ public static partial class XmlSerializer
                                         if (skipNull) continue;
                                         await WriteElementStreamingAsync(writer, sink, elemName, elemNs, asyncEnum.Current,
                                             elemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken,
-                                            collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel).ConfigureAwait(false);
+                                            collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel, refResolver: refResolver).ConfigureAwait(false);
                                     }
                                     if (sink.IsCompleted) return;
                                     wroteChild = true;
@@ -587,7 +615,7 @@ public static partial class XmlSerializer
                                 if (collectionItemRules is null)
                                 {
                                     await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, item,
-                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                 }
                                 else
                                 {
@@ -596,7 +624,7 @@ public static partial class XmlSerializer
                                     if (skipNull) continue;
                                     await WriteElementStreamingAsync(writer, sink, elemName, elemNs, item,
                                         elemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken,
-                                        collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel).ConfigureAwait(false);
+                                        collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel, refResolver: refResolver).ConfigureAwait(false);
                                 }
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
@@ -619,7 +647,7 @@ public static partial class XmlSerializer
                             active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                             addedToActive = active.Add(value);
                         }
-                        await WriteUnionStreamingAsync(writer, sink, value, info, options, active, depth, cancellationToken).ConfigureAwait(false);
+                        await WriteUnionStreamingAsync(writer, sink, value, info, options, active, depth, cancellationToken, refResolver).ConfigureAwait(false);
                         if (sink.IsCompleted) return;
                     }
                     else
@@ -712,7 +740,7 @@ public static partial class XmlSerializer
                                 bool addedMember = false;
                                 if (active is not null && active.Contains(member))
                                 {
-                                    if (options.IgnoreReferenceCycles) continue;
+                                    if (options.EffectiveIgnoreReferenceCycles) continue;
                                     ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                                 }
                                 active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -734,7 +762,7 @@ public static partial class XmlSerializer
                                         }
                                         XmlChoiceBranch branch = choice.ResolveWriteBranch(item, idVal, options);
                                         await WriteElementStreamingAsync(writer, sink, branch.Name, branch.NamespaceUri, item,
-                                            branch.Type, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                            branch.Type, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                         if (sink.IsCompleted) return;
                                         wroteChild = true;
                                         idx++;
@@ -759,7 +787,7 @@ public static partial class XmlSerializer
                                 object? idVal = choice.Identifier?.Get(value);
                                 XmlChoiceBranch branch = choice.ResolveWriteBranch(member, idVal, options);
                                 await WriteElementStreamingAsync(writer, sink, branch.Name, branch.NamespaceUri, member,
-                                    branch.Type, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                    branch.Type, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
                                 if (sink.ShouldFlush)
@@ -807,7 +835,7 @@ public static partial class XmlSerializer
                             {
                                 if (active is not null && active.Contains(member))
                                 {
-                                    if (options.IgnoreReferenceCycles) continue;
+                                    if (options.EffectiveIgnoreReferenceCycles) continue;
                                     ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                                 }
                                 active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -822,7 +850,7 @@ public static partial class XmlSerializer
                                         if (sink.IsCompleted) return;
                                         cancellationToken.ThrowIfCancellationRequested();
                                         await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, unwrappedArray[u],
-                                            unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                            unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                         if (sink.IsCompleted) return;
                                         wroteChild = true;
                                         if (sink.ShouldFlush)
@@ -844,7 +872,7 @@ public static partial class XmlSerializer
                                             if (sink.IsCompleted) return;
                                             cancellationToken.ThrowIfCancellationRequested();
                                             await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, asyncEnum.Current,
-                                                unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                                unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                             if (sink.IsCompleted) return;
                                             wroteChild = true;
                                             await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
@@ -863,7 +891,7 @@ public static partial class XmlSerializer
                                         if (sink.IsCompleted) return;
                                         cancellationToken.ThrowIfCancellationRequested();
                                         await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, item,
-                                            unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                            unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                                         if (sink.IsCompleted) return;
                                         wroteChild = true;
                                         if (sink.ShouldFlush)
@@ -883,7 +911,7 @@ public static partial class XmlSerializer
                             string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                             await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, member, p.PropertyType,
                                 options, active, depth + 1, rootInfo, layoutContent, null, false, itemName, itemNs, cancellationToken, p.Converter, p.AsyncEnumeratorFactory,
-                                p.CollectionItemRules, 0).ConfigureAwait(false);
+                                p.CollectionItemRules, 0, refResolver).ConfigureAwait(false);
                             if (sink.IsCompleted) return;
                             wroteChild = true;
                             if (sink.ShouldFlush)
@@ -951,7 +979,7 @@ public static partial class XmlSerializer
     private static async ValueTask WriteDictionaryEntryStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
         object rawKey, Type keyType, object? entryValue, Type valueType, XmlSerializerOptions options, HashSet<object>? active,
         int depth, XmlTypeInfo? rootInfo, bool layoutContent, XmlNamingPolicy? keyPolicy, HashSet<string>? keys,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, XmlReferenceResolver? refResolver = null)
     {
         if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
         if (Scalar.IsQualifiedName(keyType))
@@ -986,7 +1014,7 @@ public static partial class XmlSerializer
             writer.WriteAttributeString("key", attrKey);
         }
         await WriteElementStreamingAsync(writer, sink, "Value", "", entryValue, valueType, options, active,
-            depth + 2, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+            depth + 2, rootInfo, layoutContent, null, false, null, null, cancellationToken, refResolver: refResolver).ConfigureAwait(false);
         if (sink.IsCompleted) return;
         if (layoutContent) WriteLayout(writer, depth + 1, options);
         writer.WriteEndElement();

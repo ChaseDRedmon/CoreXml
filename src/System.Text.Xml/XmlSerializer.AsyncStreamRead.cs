@@ -167,7 +167,7 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
-        if (resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
+        if (options.PreservesReferences || resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
             return await DeserializeUnionFromStreamAsync(xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, cancellationToken).ConfigureAwait(false);
         var source = xml is XmlUtf8TransportStream transport ? transport.Input : xml;
         if (Internal.Platform.StreamCompat.IsDirectMemoryReadStream(source) &&
@@ -327,7 +327,7 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
-        if (resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
+        if (options.PreservesReferences || resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
             return DeserializeUnionFromPipeAsync(utf8Xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, utf8Transport, cancellationToken);
         return DeserializeFromPipeCoreAsync(utf8Xml, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken,
             utf8Transport ? ByteDeclarationMode.Utf8Document : ByteDeclarationMode.None);

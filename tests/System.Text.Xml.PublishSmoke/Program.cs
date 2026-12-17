@@ -41,6 +41,9 @@ internal static class Program
                 case "generated-p18-3":
                     GeneratedChoice();
                     break;
+                case "generated-p18-4":
+                    GeneratedReferencePreserve();
+                    break;
                 case "missing-contract":
                     MissingContract();
                     break;
@@ -190,6 +193,26 @@ internal static class Program
         Require(back!.Heterogeneous is ["note", 42, P18SmokeChoiceLeaf { Code: "Q2" }], "Heterogeneous choice round-trip mismatch");
         Require(back.Endpoint == "user@example.com" && back.EndpointKind == P18SmokeEndpointKind.Email, "ChoiceIdentifier scalar round-trip mismatch");
         Require(back.Tags is ["first", "second"] && back.TagKinds is [P18SmokeTagKind.Primary, P18SmokeTagKind.Secondary], "ChoiceIdentifier array round-trip mismatch");
+    }
+
+    private static void GeneratedReferencePreserve()
+    {
+        var opts = new XmlSerializerOptions
+        {
+            ReferenceHandler = XmlReferenceHandler.Preserve,
+            UseXsiTypeDiscriminator = true
+        };
+        var ctx = new P18Part4SmokeContext(opts);
+        var shared = new P18SmokeRefCircle { Label = "C", Radius = 9 };
+        var nodeA = new P18SmokeRefNode { Name = "A", Shape = shared };
+        var nodeB = new P18SmokeRefNode { Name = "B", Shape = shared, Next = nodeA };
+        nodeA.Next = nodeB;
+
+        string xml = Serializer.Serialize(nodeA, ctx);
+        Require(xml.Contains("z:id=\"1\"", StringComparison.Ordinal) && xml.Contains("z:ref=\"1\"", StringComparison.Ordinal), "Reference cycle wire mismatch: " + xml);
+        var back = Serializer.Deserialize<P18SmokeRefNode>(xml, ctx);
+        Require(back is not null && back.Next is not null && ReferenceEquals(back, back.Next.Next), "Cycle identity round-trip mismatch");
+        Require(back!.Shape is P18SmokeRefCircle { Radius: 9 } && ReferenceEquals(back.Shape, back.Next!.Shape), "Polymorphic DAG identity mismatch");
     }
 
     private static void MissingContract()
@@ -344,3 +367,19 @@ public sealed class P18Part3SmokeDoc
 
 [XmlSerializable(typeof(P18Part3SmokeDoc))]
 public partial class P18Part3SmokeContext : XmlSerializerContext;
+
+[XmlPolymorphic]
+[XmlDerivedType(typeof(P18SmokeRefCircle), "Circle")]
+public abstract class P18SmokeRefShape { public string? Label { get; set; } }
+public sealed class P18SmokeRefCircle : P18SmokeRefShape { public int Radius { get; set; } }
+
+[XmlRoot("RefNode")]
+public sealed class P18SmokeRefNode
+{
+    public string? Name { get; set; }
+    public P18SmokeRefShape? Shape { get; set; }
+    public P18SmokeRefNode? Next { get; set; }
+}
+
+[XmlSerializable(typeof(P18SmokeRefNode))]
+public partial class P18Part4SmokeContext : XmlSerializerContext;

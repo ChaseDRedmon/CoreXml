@@ -14,6 +14,7 @@ public sealed class XmlSerializerOptions
     private readonly Lock _gate = new();
     private volatile bool _isReadOnly;
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
+    private XmlReferenceHandler? _referenceHandler;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults, _applyDefaultValuesOnRead;
@@ -91,6 +92,7 @@ public sealed class XmlSerializerOptions
         _newLine = options._newLine;
         _ignoreNullValues = options._ignoreNullValues;
         _ignoreReferenceCycles = options._ignoreReferenceCycles;
+        _referenceHandler = options._referenceHandler;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _allowLatin1AndWindows1252 = options._allowLatin1AndWindows1252;
@@ -175,7 +177,33 @@ public sealed class XmlSerializerOptions
     /// Copied by the options copy constructor and immutable after freezing. Does not preserve identity or change reads.
     /// A nonnull cycle remains present under null omission and is validated as nonnull on write;
     /// reading its nil may fail a nonnullable input contract. Converters remain opaque and take precedence.</remarks>
-    public bool IgnoreReferenceCycles { get => _ignoreReferenceCycles; set { VerifyMutable(); _ignoreReferenceCycles = value; } }
+    public bool IgnoreReferenceCycles
+    {
+        get => _ignoreReferenceCycles;
+        set
+        {
+            VerifyMutable();
+            if (value && _referenceHandler is not null)
+                throw new InvalidOperationException("IgnoreReferenceCycles cannot be combined with ReferenceHandler.");
+            _ignoreReferenceCycles = value;
+        }
+    }
+
+    /// <summary>Configures object identity preservation (<see cref="XmlReferenceHandler.Preserve"/>) or cycle handling (<see cref="XmlReferenceHandler.IgnoreCycles"/>).</summary>
+    public XmlReferenceHandler? ReferenceHandler
+    {
+        get => _referenceHandler;
+        set
+        {
+            VerifyMutable();
+            if (value is not null && _ignoreReferenceCycles)
+                throw new InvalidOperationException("ReferenceHandler cannot be combined with IgnoreReferenceCycles.");
+            _referenceHandler = value;
+        }
+    }
+
+    internal bool PreservesReferences => _referenceHandler?.HandlingMode == XmlReferenceHandlingMode.Preserve;
+    internal bool EffectiveIgnoreReferenceCycles => _ignoreReferenceCycles || _referenceHandler?.HandlingMode == XmlReferenceHandlingMode.IgnoreCycles;
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
     /// <summary>Allows ISO-8859-1 (latin1) and Windows-1252 (cp1252) declarations in owned document-byte readers; false by default.</summary>
     /// <remarks>Runtime-only setting, copied and frozen with the other options. Names are case-insensitive.

@@ -170,6 +170,7 @@ internal static partial class ReflectionFastWrite
             value.GetType() != type ||
             options.Converters.Count != 0 ||
             options.IgnoreReferenceCycles ||
+            options.ReferenceHandler is not null ||
             options.UseXsiTypeDiscriminator ||
             options.UseCollectionPropertyNameAsItemName ||
             options.RespectNullableAnnotations ||

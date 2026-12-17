@@ -1670,3 +1670,20 @@ static System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.CreateScal
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ChoiceBranches.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Serialization.Metadata.XmlChoiceBranch!>?
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ChoiceIdentifier.get -> System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo?
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithChoice(System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlChoiceBranch!>! branches, System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo? choiceIdentifier = null) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+
+System.Text.Xml.XmlSerializerOptions.ReferenceHandler.get -> System.Text.Xml.Serialization.XmlReferenceHandler?
+System.Text.Xml.XmlSerializerOptions.ReferenceHandler.set -> void
+System.Text.Xml.Serialization.XmlReferenceHandler
+System.Text.Xml.Serialization.XmlReferenceHandler.XmlReferenceHandler() -> void
+abstract System.Text.Xml.Serialization.XmlReferenceHandler.CreateResolver() -> System.Text.Xml.Serialization.XmlReferenceResolver!
+const System.Text.Xml.Serialization.XmlReferenceHandler.ReferenceNamespace = "urn:system-text-xml:references:v1" -> string!
+static System.Text.Xml.Serialization.XmlReferenceHandler.IgnoreCycles.get -> System.Text.Xml.Serialization.XmlReferenceHandler!
+static System.Text.Xml.Serialization.XmlReferenceHandler.Preserve.get -> System.Text.Xml.Serialization.XmlReferenceHandler!
+System.Text.Xml.Serialization.XmlReferenceHandler<T>
+System.Text.Xml.Serialization.XmlReferenceHandler<T>.XmlReferenceHandler() -> void
+override System.Text.Xml.Serialization.XmlReferenceHandler<T>.CreateResolver() -> System.Text.Xml.Serialization.XmlReferenceResolver!
+System.Text.Xml.Serialization.XmlReferenceResolver
+System.Text.Xml.Serialization.XmlReferenceResolver.XmlReferenceResolver() -> void
+abstract System.Text.Xml.Serialization.XmlReferenceResolver.AddReference(string! referenceId, object! value) -> void
+abstract System.Text.Xml.Serialization.XmlReferenceResolver.GetReference(object! value, out bool alreadyExists) -> string!
+abstract System.Text.Xml.Serialization.XmlReferenceResolver.ResolveReference(string! referenceId) -> object!

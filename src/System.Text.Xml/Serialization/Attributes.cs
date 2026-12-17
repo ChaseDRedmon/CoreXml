@@ -406,7 +406,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0)
+        if (Options.PreservesReferences || (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0))
         {
             value = null;
             return false;

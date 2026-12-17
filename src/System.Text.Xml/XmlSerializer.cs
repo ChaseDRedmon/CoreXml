@@ -179,7 +179,7 @@ public static partial class XmlSerializer
         // Options are the actual frozen operation options, not defaults inferred from a context or handler.
         if (options.Converters.Count == 0 && !options.HasNamespacePrefixes && !options.IgnoreNullValues &&
             (!options.WriteIndented || rootInfo?.SerializeHandler is not null || options.TypeInfoResolver is XmlSerializerContext) &&
-            options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles &&
+            options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles && options.ReferenceHandler is null &&
             options.MaxDepth >= 2 && value is not null && value.GetType() == type &&
             !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
         {
