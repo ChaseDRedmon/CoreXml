@@ -132,13 +132,16 @@ public sealed partial class XmlSerializerGenerator
         bool canGuardXsiType = CanEmitXsiTypeDiscriminatorOptionGuard(coreAssembly);
         bool canGuardTypeDisc = CanEmitTypeDiscriminatorAttributeOptionGuard(coreAssembly);
         bool canGuardNamespaces = CanEmitNamespacesOptionGuard(coreAssembly);
+        bool canGuardRefHandler = CanEmitReferenceHandlerOptionGuard(coreAssembly);
         bool readXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, readModels);
         bool writeXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, writeModels);
         string readInteropCheck =
+            (canGuardRefHandler ? "Options.ReferenceHandler is not null || " : "") +
             (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, readModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
             (canGuardXsiType && readXsiSensitive ? "Options.UseXsiTypeDiscriminator || " : "") +
             (canGuardTypeDisc && readXsiSensitive ? "Options.TypeDiscriminatorAttribute is not null || " : "");
         string writeInteropCheck =
+            (canGuardRefHandler ? "Options.ReferenceHandler is not null || " : "") +
             (canGuardNamespaces ? "Options.Namespaces is { Count: > 0 } || " : "") +
             (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, writeModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
             (canGuardXsiType && writeXsiSensitive ? "Options.UseXsiTypeDiscriminator || " : "") +
