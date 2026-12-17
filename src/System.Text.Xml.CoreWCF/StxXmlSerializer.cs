@@ -2,17 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Xml;
 using CoreWCF;
 using CoreWCF.Channels;
 using System.Text.Xml.Serialization;
-using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml.CoreWCF
 {
@@ -26,9 +22,10 @@ namespace System.Text.Xml.CoreWCF
     // Header: the caller writes the <root> element; each header is serialized as a
     // child carrying its own namespace.
     //
-    // Root element names are controlled through the public XmlTypeInfo resolver
-    // (WithAddedModifier) or explicit collection XmlTypeInfo because the public
-    // System.Text.Xml surface resolves scalar/collection root names before TypeInfoResolver.
+    // Per-part root element QNames, inherited contract namespaces, and contents-only
+    // headers delegate directly to System.Text.Xml's XmlRootOverride API across scalars,
+    // collections, and complex contracts, while eligible source-generated XmlSerializerContext
+    // contracts also retain the direct TrySerialize/TryDeserialize CoreXml fast path.
     internal sealed partial class StxXmlSerializer
     {
         internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
@@ -38,11 +35,10 @@ namespace System.Text.Xml.CoreWCF
         private static int s_coreWriterPoolCount;
         private static readonly ConcurrentQueue<XmlDictionaryCoreXmlReader> s_coreReaderPool = new();
         private static int s_coreReaderPoolCount;
-        private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
-        private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
-        private static readonly string[] s_timeOnlyFormats = ["HH:mm:ss", "HH:mm:ss.FFFFFFF"];
-        private static readonly XmlSerializerOptions s_plainReflectionOptions = CreatePlainReflectionOptions();
+        private static readonly XmlSerializerOptions s_partOptions = CreatePartOptions();
+        private static readonly ConcurrentDictionary<XmlSerializerContext, XmlSerializerOptions> _contextPartOptionsCache = new();
+        private static readonly ConcurrentDictionary<(Type, string, XmlSerializerContext), PartFastPlan> _fastPlanCache = new();
 
         private readonly string _rootName;
         private readonly string _rootNamespace;
@@ -54,22 +50,22 @@ namespace System.Text.Xml.CoreWCF
 
         private enum PartFastMode : byte
         {
-            RebuildOptions = 0,
+            UseRootOverride = 0,
             ExactNamespaceMatch = 1,
             EmptyToContractNamespace = 2
         }
 
         private sealed class PartFastPlan
         {
+            internal static readonly PartFastPlan UseRootOverride = new(PartFastMode.UseRootOverride, null);
+
             public PartFastMode Mode { get; }
             public string NativeRootName { get; }
-            public XmlSerializerOptions RebuildOptions { get; }
 
-            public PartFastPlan(PartFastMode mode, string nativeRootName, XmlSerializerOptions rebuildOptions)
+            public PartFastPlan(PartFastMode mode, string nativeRootName)
             {
                 Mode = mode;
                 NativeRootName = nativeRootName;
-                RebuildOptions = rebuildOptions;
             }
         }
 
@@ -158,11 +154,11 @@ namespace System.Text.Xml.CoreWCF
             int index = hasReturnValue ? 1 : 0;
             if (hasReturnValue)
             {
-                WritePart(writer, returnValue, _bodyParts[0], _serializerContext);
+                WritePart(writer, returnValue, _bodyParts[0], _serializerContext, contentsOnly: false);
             }
             for (int i = index; i < _bodyParts.Length; i++)
             {
-                WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i], _serializerContext);
+                WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i], _serializerContext, contentsOnly: false);
             }
             if (_rootName != null)
             {
@@ -252,7 +248,7 @@ namespace System.Text.Xml.CoreWCF
 
             for (int i = 0; i < _headerParts.Length; i++)
             {
-                WritePart(writer, headerValues[i], _headerParts[i], _serializerContext);
+                WritePart(writer, headerValues[i], _headerParts[i], _serializerContext, contentsOnly: false);
             }
         }
 
@@ -311,94 +307,80 @@ namespace System.Text.Xml.CoreWCF
             return results;
         }
 
-        private static void WriteScalarContent(XmlDictionaryWriter writer, object value, Type type)
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Value types always have an implicit default value; CoreWCF operations are reflection-based.")]
+        internal static object DefaultValue(Type type)
         {
-            Type declared = Nullable.GetUnderlyingType(type) ?? type;
-            if (declared == typeof(byte[]) && value is byte[] bytes)
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             {
-                if (bytes.Length != 0) writer.WriteBase64(bytes, 0, bytes.Length);
+                return Activator.CreateInstance(type);
             }
-            else if (declared == typeof(Memory<byte>) && value is Memory<byte> memory)
-            {
-                WriteBinary(writer, memory);
-            }
-            else if (declared == typeof(ReadOnlyMemory<byte>) && value is ReadOnlyMemory<byte> readOnly)
-            {
-                WriteBinary(writer, readOnly);
-            }
-            else
-            {
-                string text = FormatScalar(value, type);
-                if (text.Length != 0) writer.WriteString(text);
-            }
-            // A custom memory manager may own unmanaged storage behind the span.
-            GC.KeepAlive(value);
+            return null;
         }
 
-        private static void WriteBinary(XmlDictionaryWriter writer, ReadOnlyMemory<byte> memory)
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly)
         {
-            if (memory.IsEmpty) return;
-            if (MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment))
-            {
-                writer.WriteBase64(segment.Array, segment.Offset, segment.Count);
-                return;
-            }
-
-            // WriteBase64 needs an array. Keep intermediate blocks aligned to whole Base64 triples.
-            const int BlockSize = 3 * 4096;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(memory.Length, BlockSize));
-            try
-            {
-                ReadOnlySpan<byte> remaining = memory.Span;
-                while (!remaining.IsEmpty)
-                {
-                    int count = Math.Min(BlockSize, remaining.Length);
-                    remaining[..count].CopyTo(buffer);
-                    writer.WriteBase64(buffer, 0, count);
-                    remaining = remaining[count..];
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            }
-        }
-
-        private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext)
-        {
-            if (IsScalarType(part.Type))
-            {
-                writer.WriteStartElement(part.Name, part.SerializeNamespace);
-                if (value == null)
-                {
-                    if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
-                    {
-                        CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
-                    }
-                    // Explicit nil is the adapter contract. Stock can omit reference parts.
-                    writer.WriteAttributeString("nil", XsiNamespace, "true");
-                }
-                else
-                {
-                    WriteScalarContent(writer, value, part.Type);
-                }
-                writer.WriteEndElement();
-                return;
-            }
-
             if (value == null)
             {
                 if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
                 {
                     CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
                 }
-                writer.WriteStartElement(part.Name, part.SerializeNamespace);
+                if (!contentsOnly)
+                {
+                    writer.WriteStartElement(part.Name, part.SerializeNamespace);
+                }
+                // Explicit nil is the adapter contract. Stock can omit reference parts.
                 writer.WriteAttributeString("nil", XsiNamespace, "true");
-                writer.WriteEndElement();
+                if (!contentsOnly)
+                {
+                    writer.WriteEndElement();
+                }
                 return;
             }
 
-            WriteNonScalarPart(writer, value, part, serializerContext, contentsOnly: false);
+            if (serializerContext is not null)
+            {
+                PartFastPlan plan = GetContextFastPlan(part.Type, part.SerializeNamespace, serializerContext);
+                if (plan.Mode != PartFastMode.UseRootOverride)
+                {
+                    string promoteNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
+                    XmlDictionaryCoreXmlWriter fastWriter = RentCoreWriter(writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                    bool handled;
+                    try
+                    {
+                        handled = serializerContext.TrySerialize(part.Type, value, fastWriter);
+                    }
+                    finally
+                    {
+                        ReturnCoreWriter(fastWriter);
+                    }
+                    if (handled)
+                    {
+                        return;
+                    }
+                }
+            }
+
+            string targetNs = part.SerializeNamespace ?? string.Empty;
+            var rootOverride = new XmlRootOverride(
+                rootName: part.Name,
+                rootNamespace: targetNs,
+                defaultElementNamespace: targetNs,
+                omitRootElement: contentsOnly);
+            XmlSerializerOptions options = serializerContext is not null
+                ? GetContextPartOptions(serializerContext)
+                : s_partOptions;
+            XmlDictionaryCoreXmlWriter coreWriter = RentCoreWriter(writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly: false);
+            try
+            {
+                XmlSerializer.Serialize(coreWriter, value, part.Type, rootOverride, options);
+            }
+            finally
+            {
+                ReturnCoreWriter(coreWriter);
+            }
         }
 
         private static XmlDictionaryCoreXmlWriter RentCoreWriter(
@@ -470,107 +452,49 @@ namespace System.Text.Xml.CoreWCF
             Interlocked.Decrement(ref s_coreReaderPoolCount);
         }
 
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
-        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
-        private static void WriteNonScalarPart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly)
-        {
-            if (IsCollectionType(part.Type))
-            {
-                var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
-                var collectionOptions = serializerContext is not null
-                    ? GetContextCollectionOptions(serializerContext)
-                    : s_collectionPartOptions;
-                XmlDictionaryCoreXmlWriter colWriter = RentCoreWriter(writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
-                try
-                {
-                    XmlSerializer.Serialize(colWriter, value, collectionOptions, typeInfo);
-                }
-                finally
-                {
-                    ReturnCoreWriter(colWriter);
-                }
-                return;
-            }
-
-            PartFastPlan plan = GetPartFastPlan(part.Type, part.Name, part.SerializeNamespace, serializerContext);
-            if (plan.Mode != PartFastMode.RebuildOptions)
-            {
-                string promoteNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
-                XmlDictionaryCoreXmlWriter fastWriter = RentCoreWriter(writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
-                try
-                {
-                    if (serializerContext is not null)
-                    {
-                        if (!serializerContext.TrySerialize(part.Type, value, fastWriter))
-                        {
-                            XmlSerializer.Serialize(fastWriter, value, part.Type, serializerContext);
-                        }
-                    }
-                    else
-                    {
-                        XmlSerializer.Serialize(fastWriter, value, part.Type, s_plainReflectionOptions);
-                    }
-                }
-                finally
-                {
-                    ReturnCoreWriter(fastWriter);
-                }
-                return;
-            }
-
-            XmlDictionaryCoreXmlWriter rebuildWriter = RentCoreWriter(writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
-            try
-            {
-                XmlSerializer.Serialize(rebuildWriter, value, part.Type, plan.RebuildOptions);
-            }
-            finally
-            {
-                ReturnCoreWriter(rebuildWriter);
-            }
-        }
-
-        // Caches frozen options per part (type, name, namespace, context) so contract
-        // resolution and property reconstruction are not repeated on every message.
-        private static readonly XmlSerializerOptions s_collectionPartOptions = CreateCollectionPartOptions();
-        private static readonly ConcurrentDictionary<XmlSerializerContext, XmlSerializerOptions> _contextCollectionOptionsCache = new();
-        private static readonly ConcurrentDictionary<(Type, string, string, XmlSerializerContext), XmlSerializerOptions> _optionsCache = new();
-        private static readonly ConcurrentDictionary<(Type, string, string, XmlSerializerContext), PartFastPlan> _fastPlanCache = new();
-        private static readonly ConcurrentDictionary<(Type, string, string), XmlTypeInfo> _collectionTypeInfoCache = new();
-        private static readonly ConcurrentDictionary<Type, EnumContract> _enumContracts = new();
-
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection fallback options; this package intentionally does not declare IsAotCompatible.")]
-        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection fallback options; this package intentionally does not declare IsAotCompatible.")]
-        private static XmlSerializerOptions CreatePlainReflectionOptions()
-        {
-            var options = new XmlSerializerOptions();
-            options.MakeReadOnly(populateMissingResolver: true);
-            return options;
-        }
-
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection collection options; this package intentionally does not declare IsAotCompatible.")]
-        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection collection options; this package intentionally does not declare IsAotCompatible.")]
-        private static XmlSerializerOptions CreateCollectionPartOptions()
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection part options; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection part options; this package intentionally does not declare IsAotCompatible.")]
+        private static XmlSerializerOptions CreatePartOptions()
         {
             var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
             options.MakeReadOnly(populateMissingResolver: true);
             return options;
         }
 
-        private static void ApplyReadLimits(XmlSerializerOptions target, XmlSerializerContext context)
+        internal static XmlSerializerOptions GetContextPartOptions(XmlSerializerContext context)
         {
-            if (context is null) return;
-            XmlSerializerOptions source = context.Options;
-            target.MaxDepth = source.MaxDepth;
-            target.MaxCharactersInDocument = source.MaxCharactersInDocument;
-            target.MaxCharactersFromEntities = source.MaxCharactersFromEntities;
-        }
-
-        internal static XmlSerializerOptions GetContextCollectionOptions(XmlSerializerContext context)
-        {
-            return _contextCollectionOptionsCache.GetOrAdd(context, static ctx =>
+            return _contextPartOptionsCache.GetOrAdd(context, static ctx =>
             {
-                var options = new XmlSerializerOptions { TypeInfoResolver = ctx, UseXsiTypeDiscriminator = true };
-                ApplyReadLimits(options, ctx);
+                XmlSerializerOptions source = ctx.Options;
+                var options = new XmlSerializerOptions
+                {
+                    TypeInfoResolver = ctx,
+                    UseXsiTypeDiscriminator = true,
+                    DefaultIgnoreCondition = source.DefaultIgnoreCondition,
+                    IgnoreNullValues = source.IgnoreNullValues,
+                    MaxDepth = source.MaxDepth,
+                    MaxCharactersInDocument = source.MaxCharactersInDocument,
+                    MaxCharactersFromEntities = source.MaxCharactersFromEntities,
+                    PropertyNameCaseInsensitive = source.PropertyNameCaseInsensitive,
+                    UnmappedMemberHandling = source.UnmappedMemberHandling,
+                    RespectNullableAnnotations = source.RespectNullableAnnotations,
+                    RespectRequiredConstructorParameters = source.RespectRequiredConstructorParameters,
+                    IgnoreReferenceCycles = source.IgnoreReferenceCycles,
+                    UseCollectionPropertyNameAsItemName = source.UseCollectionPropertyNameAsItemName,
+                    DictionaryKeyPolicy = source.DictionaryKeyPolicy,
+                    PropertyNamingPolicy = source.PropertyNamingPolicy,
+                    PreserveInitOnlyPropertyDefaults = source.PreserveInitOnlyPropertyDefaults,
+                    InferClosedTypePolymorphism = source.InferClosedTypePolymorphism,
+                    XmlEdition = source.XmlEdition,
+                };
+                foreach (XmlConverter converter in source.Converters)
+                {
+                    options.Converters.Add(converter);
+                }
+                foreach (XmlUnionTypeClassifierFactory classifier in source.UnionClassifiers)
+                {
+                    options.UnionClassifiers.Add(classifier);
+                }
                 options.MakeReadOnly();
                 return options;
             });
@@ -594,7 +518,6 @@ namespace System.Text.Xml.CoreWCF
             }
 
             public override string Name => _part.Name;
-
             public override string Namespace => _part.SerializeNamespace;
             public override string Actor => _part.Actor;
             public override bool MustUnderstand => _part.MustUnderstand;
@@ -602,17 +525,7 @@ namespace System.Text.Xml.CoreWCF
 
             protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
             {
-                if (_value == null)
-                {
-                    writer.WriteAttributeString("nil", XsiNamespace, "true");
-                    return;
-                }
-                if (IsScalarType(_part.Type))
-                {
-                    WriteScalarContent(writer, _value, _part.Type);
-                    return;
-                }
-                WriteNonScalarPart(writer, _value, _part, _serializerContext, contentsOnly: true);
+                WritePart(writer, _value, _part, _serializerContext, contentsOnly: true);
             }
         }
     }

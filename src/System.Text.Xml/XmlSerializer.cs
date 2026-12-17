@@ -868,12 +868,12 @@ public static partial class XmlSerializer
     }
 
     // Owns the facade-created writer when disposeWriter is true, never caller-owned CoreXmlWriter instances.
-    private static void WriteRoot(CoreXmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null, bool disposeWriter = true)
+    private static void WriteRoot(CoreXmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null, bool disposeWriter = true, XmlRootOverride rootOverride = default)
     {
         try
         {
             ValidateRootContract(options, rootInfo);
-            var name = RootName(type, options, ref rootInfo);
+            var name = ResolveRootName(type, options, ref rootInfo, rootOverride);
             VerifySelectedEditionName(name.Name, options);
             string? token = null;
             bool participating = rootInfo?.PolymorphicBase is not null;
@@ -890,7 +890,8 @@ public static partial class XmlSerializer
                 type = selected.Type;
                 rootInfo = selected;
             }
-            WriteElement(writer, name.Name, name.Namespace, value, type, options, null, 0, rootInfo, false, token, participating);
+            WriteElementCore(writer, name.Name, name.Namespace, value, type, options, null, 0, rootInfo, false, token, participating,
+                defaultElementNamespace: rootOverride.DefaultElementNamespace, omitStartEndElement: rootOverride.OmitRootElement);
         }
         catch
         {
@@ -975,6 +976,7 @@ public static partial class XmlSerializer
 
     private static void WriteElement(CoreXmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
-        string? collectionItemName = null, string? collectionItemNamespace = null) =>
-        WriteElementCore(writer, name, ns, value, type, options, active, depth, rootInfo, layoutBefore, discriminator, participatingRoot, collectionItemName, collectionItemNamespace);
+        string? collectionItemName = null, string? collectionItemNamespace = null, string? defaultElementNamespace = null) =>
+        WriteElementCore(writer, name, ns, value, type, options, active, depth, rootInfo, layoutBefore, discriminator, participatingRoot, collectionItemName, collectionItemNamespace,
+            defaultElementNamespace: defaultElementNamespace);
 }

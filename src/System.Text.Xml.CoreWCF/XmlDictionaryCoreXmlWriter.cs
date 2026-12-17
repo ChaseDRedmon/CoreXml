@@ -145,7 +145,8 @@ namespace System.Text.Xml.CoreWCF
                     ?? (string.IsNullOrEmpty(ns) && _defaultEmptyElementNamespace is not null
                         ? _defaultEmptyElementNamespace
                         : (ns ?? string.Empty));
-                WriteElementStartInternal(string.Empty, outName, outNs);
+                string outPrefix = _rootNameOverride is not null || _rootNamespaceOverride is not null ? string.Empty : prefix;
+                WriteElementStartInternal(outPrefix, outName, outNs);
                 return;
             }
 

@@ -426,7 +426,7 @@ public sealed partial class XmlElementNode : XmlNode
         }
     }
 
-    internal XmlElementNode WriteStart(CoreXmlWriter writer, string name, string ns, int depth, XmlSerializerOptions options)
+    internal XmlElementNode WriteStart(CoreXmlWriter writer, string name, string ns, int depth, XmlSerializerOptions options, bool writeStartElement = true)
     {
         if (!string.Equals(_localName, name, options.PropertyNameCaseInsensitive
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
@@ -435,7 +435,8 @@ public sealed partial class XmlElementNode : XmlNode
         int remainingDepth = options.MaxDepth - depth;
         if (GetSubtreeDepth(remainingDepth) > remainingDepth)
             ThrowHelper.ThrowXmlProcessingException("The captured element exceeds the XML depth limit.");
-        writer.WriteStartElement(_prefix, _localName, _namespaceUri);
+        if (writeStartElement)
+            writer.WriteStartElement(_prefix, _localName, _namespaceUri);
         return this;
     }
 

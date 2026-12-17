@@ -52,17 +52,13 @@ public sealed class SoapInputTests
     {
         var source = new XmlSerializerOptions { MaxDepth = 7, MaxCharactersInDocument = 65, MaxCharactersFromEntities = 11 };
         var context = new InputContractContext(source);
-        var rebuilt = StxXmlSerializer.CreatePartOptions("Changed", typeof(InputEnvelope), "urn:dest", context);
-        var collection = StxXmlSerializer.GetContextCollectionOptions(context);
-        Assert.Same(collection, StxXmlSerializer.GetContextCollectionOptions(context));
-        Assert.NotSame(collection, StxXmlSerializer.GetContextCollectionOptions(new InputContractContext(new XmlSerializerOptions())));
-        foreach (var options in new[] { rebuilt, collection })
-        {
-            Assert.Equal(7, options.MaxDepth);
-            Assert.Equal(65, options.MaxCharactersInDocument);
-            Assert.Equal(11, options.MaxCharactersFromEntities);
-            Assert.True(options.IsReadOnly);
-        }
+        var partOptions = StxXmlSerializer.GetContextPartOptions(context);
+        Assert.Same(partOptions, StxXmlSerializer.GetContextPartOptions(context));
+        Assert.NotSame(partOptions, StxXmlSerializer.GetContextPartOptions(new InputContractContext(new XmlSerializerOptions())));
+        Assert.Equal(7, partOptions.MaxDepth);
+        Assert.Equal(65, partOptions.MaxCharactersInDocument);
+        Assert.Equal(11, partOptions.MaxCharactersFromEntities);
+        Assert.True(partOptions.IsReadOnly);
     }
 
     [Fact]

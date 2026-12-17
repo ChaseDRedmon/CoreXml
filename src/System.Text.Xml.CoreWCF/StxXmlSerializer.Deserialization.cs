@@ -24,32 +24,18 @@ namespace System.Text.Xml.CoreWCF
                 reader.MoveToContent();
             }
 
-            // Only the adapter's own nil and scalar conversions signal invalid
-            // input with InvalidOperationException. Service constructors, setters
-            // and converter bugs must retain their normal dispatcher semantics.
-            bool nil = IsNilElement(reader);
-            if (nil || IsScalarType(type))
+            // Preserve stock BCL XmlSerializer nil semantics: nil into a non-nullable value
+            // type throws InvalidOperationException (wrapped as XmlException on SOAP requests).
+            if (IsNilElement(reader))
             {
                 try
                 {
-                    if (nil)
+                    if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
                     {
-                        object nilValue = NilValue(type);
-                        reader.Skip();
-                        return nilValue;
+                        CoreWcfThrowHelper.ThrowNullCannotRepresent(type);
                     }
-
-                    // XmlDictionaryReader's whole-value overload observes
-                    // MaxArrayLength and avoids a Base64 string for binary parts.
-                    if (type == typeof(byte[])) return reader.ReadElementContentAsBase64();
-                    if (type == typeof(Memory<byte>) || type == typeof(Memory<byte>?))
-                        return new Memory<byte>(reader.ReadElementContentAsBase64());
-                    if (type == typeof(ReadOnlyMemory<byte>) || type == typeof(ReadOnlyMemory<byte>?))
-                        return new ReadOnlyMemory<byte>(reader.ReadElementContentAsBase64());
-                    string text = reader.ReadElementContentAsString();
-                    if (serializerContext is not null && text.Length > serializerContext.Options.MaxCharactersInDocument)
-                        CoreWcfThrowHelper.ThrowXmlException("The SOAP value exceeds the character limit.");
-                    return ConvertScalar(text, type);
+                    reader.Skip();
+                    return null;
                 }
                 catch (InvalidOperationException ex) when (isRequest)
                 {
@@ -57,78 +43,62 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            if (IsCollectionType(type))
+            if (serializerContext is not null)
             {
-                var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
-                var collectionOptions = serializerContext is not null
-                    ? GetContextCollectionOptions(serializerContext)
-                    : s_collectionPartOptions;
-                XmlDictionaryCoreXmlReader colReader = RentCoreReader(reader, serializerContext, rootNameOverride: null, stripContractNamespace: null);
-                try
+                PartFastPlan plan = GetContextFastPlan(type, deserializeNamespace, serializerContext);
+                if (plan.Mode != PartFastMode.UseRootOverride)
                 {
-                    return XmlSerializer.Deserialize(colReader, collectionOptions, typeInfo);
-                }
-                finally
-                {
-                    ReturnCoreReader(colReader);
-                }
-            }
-
-            PartFastPlan plan = GetPartFastPlan(type, name, deserializeNamespace, serializerContext);
-            if (plan.Mode == PartFastMode.EmptyToContractNamespace)
-            {
-                XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, serializerContext, plan.NativeRootName, stripContractNamespace: deserializeNamespace ?? string.Empty);
-                try
-                {
-                    if (serializerContext is not null)
+                    string rootNameOverride = plan.Mode == PartFastMode.EmptyToContractNamespace
+                        ? plan.NativeRootName
+                        : (string.Equals(reader.LocalName, plan.NativeRootName, StringComparison.Ordinal) ? null : plan.NativeRootName);
+                    string stripContractNs = plan.Mode == PartFastMode.EmptyToContractNamespace
+                        ? (deserializeNamespace ?? string.Empty)
+                        : null;
+                    XmlDictionaryCoreXmlReader fastReader = RentCoreReader(reader, serializerContext, rootNameOverride, stripContractNs);
+                    bool handled;
+                    object fastResult;
+                    try
                     {
-                        if (serializerContext.TryDeserialize(type, coreReader, out object fastResult))
-                        {
-                            return fastResult;
-                        }
-                        return XmlSerializer.Deserialize(coreReader, type, serializerContext);
+                        handled = serializerContext.TryDeserialize(type, fastReader, out fastResult);
                     }
-                    return XmlSerializer.Deserialize(coreReader, type, s_plainReflectionOptions);
-                }
-                finally
-                {
-                    ReturnCoreReader(coreReader);
-                }
-            }
-
-            if (plan.Mode == PartFastMode.ExactNamespaceMatch)
-            {
-                string rootNameOverride = string.Equals(reader.LocalName, plan.NativeRootName, StringComparison.Ordinal)
-                    ? null
-                    : plan.NativeRootName;
-                XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, serializerContext, rootNameOverride, stripContractNamespace: null);
-                try
-                {
-                    if (serializerContext is not null)
+                    finally
                     {
-                        if (serializerContext.TryDeserialize(type, coreReader, out object fastResult))
-                        {
-                            return fastResult;
-                        }
-                        return XmlSerializer.Deserialize(coreReader, type, serializerContext);
+                        ReturnCoreReader(fastReader);
                     }
-                    return XmlSerializer.Deserialize(coreReader, type, s_plainReflectionOptions);
-                }
-                finally
-                {
-                    ReturnCoreReader(coreReader);
+                    if (handled)
+                    {
+                        return fastResult;
+                    }
                 }
             }
 
-            XmlDictionaryCoreXmlReader rebuildReader = RentCoreReader(reader, serializerContext, rootNameOverride: null, stripContractNamespace: null);
+            var rootOverride = new XmlRootOverride(
+                rootName: name,
+                rootNamespace: deserializeNamespace ?? string.Empty,
+                defaultElementNamespace: deserializeNamespace ?? string.Empty);
+            XmlSerializerOptions options = serializerContext is not null
+                ? GetContextPartOptions(serializerContext)
+                : s_partOptions;
+            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, serializerContext, rootNameOverride: null, stripContractNamespace: null);
             try
             {
-                return XmlSerializer.Deserialize(rebuildReader, type, plan.RebuildOptions);
+                return XmlSerializer.Deserialize(coreReader, type, rootOverride, options);
             }
             finally
             {
-                ReturnCoreReader(rebuildReader);
+                ReturnCoreReader(coreReader);
             }
+        }
+
+        private static bool IsNilElement(XmlDictionaryReader reader)
+        {
+            string value = reader.GetAttribute("nil", XsiNamespace);
+            if (value == null)
+            {
+                return false;
+            }
+            ReadOnlySpan<char> trimmed = value.AsSpan().Trim();
+            return trimmed is "true" or "1";
         }
     }
 }

@@ -36,15 +36,18 @@ public sealed class RebuiltConverterTests
     public void Namespace_rebuild_keeps_the_converter_on_only_the_configured_member(bool generated)
     {
         XNamespace ns = "urn:example:part";
-        var options = StxXmlSerializer.CreatePartOptions("entry", typeof(ConvertedPart), ns.NamespaceName,
-            generated ? ConvertedPartContext.Default : null);
+        var rootOverride = new XmlRootOverride("entry", ns.NamespaceName, ns.NamespaceName);
         var input = new ConvertedPart { Message = "A & B", Other = "unchanged" };
-        string xml = XmlSerializer.Serialize(input, options);
+        string xml = generated
+            ? XmlSerializer.Serialize(input, rootOverride, ConvertedPartContext.Default)
+            : XmlSerializer.Serialize(input, rootOverride);
         XElement root = XElement.Parse(xml);
         Assert.Equal(ns + "entry", root.Name);
         Assert.Equal("marker-A & B", root.Element(ns + "message")?.Value);
         Assert.Equal(input.Other, root.Element(ns + "other")?.Value);
-        var result = XmlSerializer.Deserialize<ConvertedPart>(xml, options);
+        var result = generated
+            ? XmlSerializer.Deserialize<ConvertedPart>(xml, rootOverride, ConvertedPartContext.Default)
+            : XmlSerializer.Deserialize<ConvertedPart>(xml, rootOverride);
         Assert.Equal(input.Message, result.Message);
         Assert.Equal(input.Other, result.Other);
     }
