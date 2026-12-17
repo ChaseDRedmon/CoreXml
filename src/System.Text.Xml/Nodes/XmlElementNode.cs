@@ -21,6 +21,7 @@ public sealed partial class XmlElementNode : XmlNode
     private readonly string _namespaceUri;
     private readonly string _prefix;
     private XmlElementNode? _parent;
+    internal XmlDocumentNode? _document;
     // Inline single-item optimization: null (0), XmlNode / XmlAttributeNode (1), or List<T> (2+).
     private object? _children;
     private object? _attributes;

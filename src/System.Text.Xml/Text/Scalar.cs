@@ -615,4 +615,124 @@ internal static class Scalar
             ? new XmlExpandedName(local, string.Empty)
             : new System.Xml.XmlQualifiedName(local, string.Empty);
     }
+
+    internal static T Parse<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (typeof(T) == typeof(string))
+            return Unsafe.As<string, T>(ref text);
+        if (typeof(T) == typeof(bool))
+        {
+            bool v = ParseBoolean(text);
+            return Unsafe.As<bool, T>(ref v);
+        }
+        if (typeof(T) == typeof(int))
+        {
+            int v = int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<int, T>(ref v);
+        }
+        if (typeof(T) == typeof(long))
+        {
+            long v = long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<long, T>(ref v);
+        }
+        if (typeof(T) == typeof(double))
+        {
+            double v = ParseDouble(text);
+            return Unsafe.As<double, T>(ref v);
+        }
+        if (typeof(T) == typeof(decimal))
+        {
+            decimal v = decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<decimal, T>(ref v);
+        }
+        if (typeof(T) == typeof(float))
+        {
+            float v = ParseSingle(text);
+            return Unsafe.As<float, T>(ref v);
+        }
+        if (typeof(T) == typeof(uint))
+        {
+            uint v = uint.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<uint, T>(ref v);
+        }
+        if (typeof(T) == typeof(ulong))
+        {
+            ulong v = ulong.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<ulong, T>(ref v);
+        }
+        if (typeof(T) == typeof(short))
+        {
+            short v = short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<short, T>(ref v);
+        }
+        if (typeof(T) == typeof(ushort))
+        {
+            ushort v = ushort.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<ushort, T>(ref v);
+        }
+        if (typeof(T) == typeof(byte))
+        {
+            byte v = byte.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<byte, T>(ref v);
+        }
+        if (typeof(T) == typeof(sbyte))
+        {
+            sbyte v = sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return Unsafe.As<sbyte, T>(ref v);
+        }
+        if (typeof(T) == typeof(DateTime))
+        {
+            DateTime v = ScalarCalendar.ParseDateTime(text);
+            return Unsafe.As<DateTime, T>(ref v);
+        }
+        if (typeof(T) == typeof(DateTimeOffset))
+        {
+            DateTimeOffset v = ScalarCalendar.ParseDateTimeOffset(text);
+            return Unsafe.As<DateTimeOffset, T>(ref v);
+        }
+        if (typeof(T) == typeof(TimeSpan))
+        {
+            TimeSpan v = ScalarDuration.Parse(text);
+            return Unsafe.As<TimeSpan, T>(ref v);
+        }
+        if (typeof(T) == typeof(Guid))
+        {
+            Guid v = new(text);
+            return Unsafe.As<Guid, T>(ref v);
+        }
+        if (typeof(T) == typeof(DateOnly))
+        {
+            DateOnly v = DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return Unsafe.As<DateOnly, T>(ref v);
+        }
+        if (typeof(T) == typeof(TimeOnly))
+        {
+            TimeOnly v = ScalarCalendar.ParseTimeOnly(text);
+            return Unsafe.As<TimeOnly, T>(ref v);
+        }
+
+        Type targetType = typeof(T);
+        Type? underlying = Nullable.GetUnderlyingType(targetType);
+        if (underlying is not null && text.AsSpan().Trim(" \t\r\n").IsEmpty)
+            return default!;
+
+        return (T)Parse(text, underlying ?? targetType);
+    }
+
+    internal static bool TryParse<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>(
+        string text,
+        [MaybeNullWhen(false)] out T value)
+    {
+        try
+        {
+            value = Parse<T>(text);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException or InvalidOperationException or XmlProcessingException)
+        {
+            value = default;
+            return false;
+        }
+    }
 }
