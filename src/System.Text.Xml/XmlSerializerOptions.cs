@@ -13,7 +13,8 @@ public sealed class XmlSerializerOptions
 {
     private readonly Lock _gate = new();
     private volatile bool _isReadOnly;
-    private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
+    private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252, _allowAdditionalEncodings;
+    private EncodingProvider? _encodingProvider;
     private XmlReferenceHandler? _referenceHandler;
     private Mtom.XmlXopResolver? _xopResolver;
     private int _mtomThresholdBytes = Mtom.XmlXopLimits.DefaultMtomThresholdBytes;
@@ -100,6 +101,8 @@ public sealed class XmlSerializerOptions
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _allowLatin1AndWindows1252 = options._allowLatin1AndWindows1252;
+        _allowAdditionalEncodings = options._allowAdditionalEncodings;
+        _encodingProvider = options._encodingProvider;
         _xmlEdition = options._xmlEdition;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
@@ -239,6 +242,22 @@ public sealed class XmlSerializerOptions
     /// <remarks>Runtime-only setting, copied and frozen with the other options. Names are case-insensitive.
     /// Does not change decoded-text readers, UTF-8 token readers, writing, DTD admission or resource limits.</remarks>
     public bool AllowLatin1AndWindows1252 { get => _allowLatin1AndWindows1252; set { VerifyMutable(); _allowLatin1AndWindows1252 = value; } }
+
+    /// <summary>
+    /// Opts into additional XML character encodings beyond UTF-8/UTF-16 (including UTF-32, US-ASCII, ISO-8859-1, Windows-1252,
+    /// and regional or custom encodings resolved through <see cref="EncodingProvider"/> or globally registered .NET providers).
+    /// Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool AllowAdditionalEncodings { get => _allowAdditionalEncodings; set { VerifyMutable(); _allowAdditionalEncodings = value; } }
+
+    /// <summary>
+    /// Optional per-options <see cref="System.Text.EncodingProvider"/> queried before globally registered .NET providers when
+    /// decoding non-UTF-8/UTF-16 XML declarations (such as Shift_JIS, EUC-JP, ISO-2022-JP, ISO-8859-2, or custom codecs).
+    /// Setting a non-null provider opts into additional encoding resolution without requiring global registration.
+    /// </summary>
+    public EncodingProvider? EncodingProvider { get => _encodingProvider; set { VerifyMutable(); _encodingProvider = value; } }
+
+    internal bool EffectiveAllowAdditionalEncodings => _allowAdditionalEncodings || _encodingProvider is not null;
     /// <summary>Selects the XML 1.0 recommendation edition for owned processing; Fifth by default.</summary>
     /// <remarks>Namespaces 1.0 Third Edition uses the selected XML name repertoire. This is not a declaration-version or native backend switch.</remarks>
     public Xml10Edition XmlEdition
@@ -770,7 +789,8 @@ public sealed class XmlSerializerOptions
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             byteBufferSize: byteBufferSize,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
-            eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252);
+            eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
+            allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 

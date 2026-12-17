@@ -2196,3 +2196,12 @@ static System.Text.Xml.Mtom.XmlMtomSerializer.Serialize<T>(System.IO.Stream! des
 static System.Text.Xml.Mtom.XmlMtomSerializer.Serialize<T>(System.IO.Stream! destination, T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml") -> string!
 static System.Text.Xml.Mtom.XmlMtomSerializer.SerializeAsync<T>(System.IO.Stream! destination, T value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
 static System.Text.Xml.Mtom.XmlMtomSerializer.SerializeAsync<T>(System.IO.Stream! destination, T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
+
+System.Text.Xml.XmlDetectedEncoding.Utf32BigEndian = 9 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf32LittleEndian = 8 -> System.Text.Xml.XmlDetectedEncoding
+static System.Text.Xml.XmlEncoding.IsUtf32(System.Text.Xml.XmlDetectedEncoding encoding) -> bool
+static System.Text.Xml.XmlEncoding.ResolveXmlEncoding(string! encodingName, System.Text.EncodingProvider? encodingProvider = null) -> System.Text.Encoding?
+System.Text.Xml.XmlSerializerOptions.AllowAdditionalEncodings.get -> bool
+System.Text.Xml.XmlSerializerOptions.AllowAdditionalEncodings.set -> void
+System.Text.Xml.XmlSerializerOptions.EncodingProvider.get -> System.Text.EncodingProvider?
+System.Text.Xml.XmlSerializerOptions.EncodingProvider.set -> void

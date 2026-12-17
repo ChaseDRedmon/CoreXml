@@ -65,6 +65,8 @@ internal sealed class XmlTranscodingReadStream : Stream
             case 65001: return s_utf8;
             case 1200: return Utf16Le;
             case 1201: return Utf16Be;
+            case 12000: return XmlEncoding.StrictUtf32LeNoBom;
+            case 12001: return XmlEncoding.StrictUtf32BeNoBom;
             case 1252: return Windows1252;
             case 28591: return Encoding.Latin1; // Every byte is defined.
             case 20127: return CodePage.StrictAscii;
