@@ -107,7 +107,7 @@ namespace System.Text.Xml.CoreWCF.Tests
                     Role = new XmlQualifiedName("Physician", RimNs)
                 };
                 var headerWriter = new XmlDictionaryCoreXmlWriter();
-                headerWriter.Reset(dictWriter, null, null, null, contentsOnly: false);
+                headerWriter.Reset(dictWriter);
                 XmlSerializer.Serialize(headerWriter, header, new XmlRootOverride("SecurityContext", Hl7Ns, Hl7Ns), partOptions);
                 headerWriter.Detach();
 
@@ -115,7 +115,7 @@ namespace System.Text.Xml.CoreWCF.Tests
                 dictWriter.WriteStartElement("soap", "Body", "http://www.w3.org/2003/05/soap-envelope");
 
                 var bodyWriter = new XmlDictionaryCoreXmlWriter();
-                bodyWriter.Reset(dictWriter, null, null, null, contentsOnly: false);
+                bodyWriter.Reset(dictWriter);
                 XmlSerializer.Serialize(bodyWriter, query, rootOverride, partOptions);
                 bodyWriter.Detach();
 
@@ -140,7 +140,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             dictReader.ReadStartElement("Header", "http://www.w3.org/2003/05/soap-envelope");
 
             var headerReader = new XmlDictionaryCoreXmlReader();
-            headerReader.Reset(dictReader, null, null, partOptions);
+            headerReader.Reset(dictReader, partOptions);
             var parsedHeader = XmlSerializer.Deserialize<SoapHoistedHeader>(headerReader, new XmlRootOverride("SecurityContext", Hl7Ns, Hl7Ns), partOptions);
             headerReader.Detach();
             Assert.NotNull(parsedHeader);
@@ -153,7 +153,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             dictReader.ReadStartElement("Body", "http://www.w3.org/2003/05/soap-envelope");
 
             var bodyReader = new XmlDictionaryCoreXmlReader();
-            bodyReader.Reset(dictReader, null, null, partOptions);
+            bodyReader.Reset(dictReader, partOptions);
             var parsedQuery = XmlSerializer.Deserialize<SoapHoistedQuery>(bodyReader, rootOverride, partOptions);
             bodyReader.Detach();
             Assert.NotNull(parsedQuery);
@@ -181,7 +181,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using (XmlDictionaryWriter dictWriter = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
             {
                 var coreWriter = new XmlDictionaryCoreXmlWriter();
-                coreWriter.Reset(dictWriter, null, null, null, contentsOnly: false);
+                coreWriter.Reset(dictWriter);
                 XmlSerializer.Serialize(coreWriter, payload, rootOverride, options);
                 coreWriter.Detach();
                 dictWriter.Flush();
@@ -191,7 +191,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
             dictReader.MoveToContent();
             var coreReader = new XmlDictionaryCoreXmlReader();
-            coreReader.Reset(dictReader, null, null, options);
+            coreReader.Reset(dictReader, options);
             var roundTripped = XmlSerializer.Deserialize<SoapMultiUnhoistedQName>(coreReader, rootOverride, options);
             coreReader.Detach();
 

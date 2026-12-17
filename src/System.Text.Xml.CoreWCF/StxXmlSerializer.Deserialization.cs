@@ -43,42 +43,13 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            if (serializerContext is not null && !isDataContract)
-            {
-                PartFastPlan plan = GetContextFastPlan(type, deserializeNamespace, serializerContext);
-                if (plan.Mode != PartFastMode.UseRootOverride)
-                {
-                    string rootNameOverride = plan.Mode == PartFastMode.EmptyToContractNamespace
-                        ? plan.NativeRootName
-                        : (string.Equals(reader.LocalName, plan.NativeRootName, StringComparison.Ordinal) ? null : plan.NativeRootName);
-                    string stripContractNs = plan.Mode == PartFastMode.EmptyToContractNamespace
-                        ? (deserializeNamespace ?? string.Empty)
-                        : null;
-                    XmlDictionaryCoreXmlReader fastReader = RentCoreReader(reader, serializerContext, rootNameOverride, stripContractNs);
-                    bool handled;
-                    object fastResult;
-                    try
-                    {
-                        handled = serializerContext.TryDeserialize(type, fastReader, out fastResult);
-                    }
-                    finally
-                    {
-                        ReturnCoreReader(fastReader);
-                    }
-                    if (handled)
-                    {
-                        return fastResult;
-                    }
-                }
-            }
-
             var rootOverride = new XmlRootOverride(
                 rootName: name,
                 rootNamespace: deserializeNamespace ?? string.Empty,
                 defaultElementNamespace: isDataContract ? null : (deserializeNamespace ?? string.Empty));
             XmlSerializerOptions options = dataContractOptions
                 ?? (serializerContext is not null ? GetContextPartOptions(serializerContext) : s_partOptions);
-            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, serializerContext, rootNameOverride: null, stripContractNamespace: null);
+            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, dataContractOptions ?? serializerContext?.Options);
             try
             {
                 return XmlSerializer.Deserialize(coreReader, type, rootOverride, options);

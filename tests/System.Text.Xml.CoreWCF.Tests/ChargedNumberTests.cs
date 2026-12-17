@@ -70,7 +70,7 @@ public sealed class ChargedNumberTests
             void Check<T>(Func<string, T> convert, Func<T> read)
             {
                 using var source = Part(value, transport);
-                reader.Reset(source, null, null, new XmlSerializerOptions { MaxCharactersInDocument = Math.Max(1, text.Length) });
+                reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = Math.Max(1, text.Length) });
                 T expected = default, actual = default;
                 Exception expectedError = Record.Exception(() => { expected = convert(text); });
                 Exception actualError = Record.Exception(() => { actual = read(); });
@@ -100,7 +100,7 @@ public sealed class ChargedNumberTests
     {
         using var raw = Part(text, "text");
         var reader = new XmlDictionaryCoreXmlReader();
-        reader.Reset(raw, null, null, new XmlSerializerOptions { MaxCharactersInDocument = max });
+        reader.Reset(raw, new XmlSerializerOptions { MaxCharactersInDocument = max });
         Assert.Throws<XmlException>(() => reader.ReadElementContentAsInt());
         Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Null(reader.GetAttribute("secret"));
@@ -120,7 +120,7 @@ public sealed class ChargedNumberTests
             using var input = XmlDictionaryReader.CreateTextReader(payload,
                 new XmlDictionaryReaderQuotas { MaxStringContentLength = binding });
             input.MoveToContent();
-            reader.Reset(input, null, null, new XmlSerializerOptions { MaxCharactersInDocument = document });
+            reader.Reset(input, new XmlSerializerOptions { MaxCharactersInDocument = document });
             if (binding == size && document == size)
             {
                 Assert.Equal(5m, reader.ReadElementContentAsDecimal());
@@ -144,7 +144,7 @@ public sealed class ChargedNumberTests
             new XmlDictionaryReaderQuotas { MaxBytesPerRead = 32, MaxStringContentLength = 319 });
         input.MoveToContent();
         var reader = new XmlDictionaryCoreXmlReader();
-        reader.Reset(input, null, null, new XmlSerializerOptions { MaxCharactersInDocument = limit });
+        reader.Reset(input, new XmlSerializerOptions { MaxCharactersInDocument = limit });
         if (limit == 319)
         {
             Assert.Equal(23L, reader.ReadElementContentAsLong());
@@ -166,7 +166,7 @@ public sealed class ChargedNumberTests
         {
             using var input = XmlDictionaryReader.CreateTextReader(Encoding.UTF8.GetBytes(xml), XmlDictionaryReaderQuotas.Max);
             input.MoveToContent();
-            reader.Reset(input, null, null, new XmlSerializerOptions { MaxCharactersInDocument = limit });
+            reader.Reset(input, new XmlSerializerOptions { MaxCharactersInDocument = limit });
             Assert.True(reader.Read());
             Assert.Equal(1, reader.ReadElementContentAsInt());
             Assert.Equal(2L, reader.ReadElementContentAsLong());
@@ -203,7 +203,7 @@ public sealed class ChargedNumberTests
         using var input = XmlDictionaryReader.CreateBinaryReader(stream.ToArray(), XmlDictionaryReaderQuotas.Max);
         input.MoveToContent();
         var reader = new XmlDictionaryCoreXmlReader();
-        reader.Reset(input, null, null, new XmlSerializerOptions());
+        reader.Reset(input, new XmlSerializerOptions());
         Assert.True(reader.Read());
         Assert.Equal(-42, reader.ReadElementContentAsInt());
         Assert.Equal(long.MaxValue, reader.ReadElementContentAsLong());
@@ -218,7 +218,7 @@ public sealed class ChargedNumberTests
     {
         using var input = Part(value, "text");
         var reader = new XmlDictionaryCoreXmlReader();
-        reader.Reset(input, null, null, new XmlSerializerOptions());
+        reader.Reset(input, new XmlSerializerOptions());
         Assert.Throws<XmlException>(() => reader.ReadElementContentAsLong());
     }
 }

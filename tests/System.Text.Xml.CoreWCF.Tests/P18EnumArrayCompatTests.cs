@@ -78,7 +78,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using (XmlDictionaryWriter dictWriter = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
             {
                 var coreWriter = new XmlDictionaryCoreXmlWriter();
-                coreWriter.Reset(dictWriter, null, null, null, contentsOnly: false);
+                coreWriter.Reset(dictWriter);
                 XmlSerializer.Serialize(coreWriter, payload, rootOverride, partOptions);
                 coreWriter.Detach();
                 dictWriter.Flush();
@@ -93,7 +93,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
             dictReader.MoveToContent();
             var coreReader = new XmlDictionaryCoreXmlReader();
-            coreReader.Reset(dictReader, null, null, partOptions);
+            coreReader.Reset(dictReader, partOptions);
             var back = XmlSerializer.Deserialize<SoapOrderPayload>(coreReader, rootOverride, partOptions);
             coreReader.Detach();
 
@@ -112,7 +112,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using XmlDictionaryReader dictReader2 = XmlDictionaryReader.CreateTextReader(ms2, XmlDictionaryReaderQuotas.Max);
             dictReader2.MoveToContent();
             var coreReader2 = new XmlDictionaryCoreXmlReader();
-            coreReader2.Reset(dictReader2, null, null, partOptions);
+            coreReader2.Reset(dictReader2, partOptions);
             var hydrated = XmlSerializer.Deserialize<SoapOrderPayload>(coreReader2, rootOverride, partOptions);
             coreReader2.Detach();
             Assert.NotNull(hydrated);

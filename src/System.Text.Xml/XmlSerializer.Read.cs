@@ -250,7 +250,7 @@ public static partial class XmlSerializer
         return null!;
     }
 
-    private static bool MatchesExpandedDiscriminator(CoreXmlReader reader, string token, XmlExpandedName target)
+    internal static bool MatchesExpandedDiscriminator(CoreXmlReader reader, string token, XmlExpandedName target)
     {
         if (token.Length == 0) return false;
         string local = token;
