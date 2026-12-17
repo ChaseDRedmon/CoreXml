@@ -59,7 +59,7 @@ public static partial class XmlEncryption
         if (xmlBytes.Length > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-        DetectedXmlEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
+        XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
         byte[]? rentedUtf8 = null;
         int rentedLen = 0;
 
@@ -334,7 +334,7 @@ public static partial class XmlEncryption
         if (xmlBytes.Length > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-        DetectedXmlEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
+        XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
         byte[]? rentedUtf8 = null;
         int rentedLen = 0;
 

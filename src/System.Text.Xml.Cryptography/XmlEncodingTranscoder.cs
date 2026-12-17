@@ -4,69 +4,19 @@ using System.Text;
 
 namespace System.Text.Xml.Cryptography;
 
-internal enum DetectedXmlEncoding
-{
-    Utf8 = 0,
-    Utf8WithBom = 1,
-    Utf16LittleEndian = 2,
-    Utf16LittleEndianWithBom = 3,
-    Utf16BigEndian = 4,
-    Utf16BigEndianWithBom = 5,
-}
-
 internal static class XmlEncodingTranscoder
 {
-    private static readonly UTF8Encoding StrictUtf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    private static readonly UTF8Encoding StrictUtf8WithBom = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
-    private static readonly UnicodeEncoding StrictUtf16LeNoBom = new(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
-    private static readonly UnicodeEncoding StrictUtf16LeWithBom = new(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
-    private static readonly UnicodeEncoding StrictUtf16BeNoBom = new(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true);
-    private static readonly UnicodeEncoding StrictUtf16BeWithBom = new(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
-
-    internal static DetectedXmlEncoding DetectEncoding(ReadOnlySpan<byte> xmlBytes)
+    internal static XmlDetectedEncoding DetectEncoding(ReadOnlySpan<byte> xmlBytes)
     {
-        if (xmlBytes.Length >= 3 && xmlBytes[0] == 0xEF && xmlBytes[1] == 0xBB && xmlBytes[2] == 0xBF)
-            return DetectedXmlEncoding.Utf8WithBom;
-
-        if (xmlBytes.Length >= 2)
-        {
-            // Reject UTF-32 BOMs explicitly instead of misclassifying as UTF-16 LE with NUL.
-            if (xmlBytes.Length >= 4 &&
-                ((xmlBytes[0] == 0xFF && xmlBytes[1] == 0xFE && xmlBytes[2] == 0x00 && xmlBytes[3] == 0x00) ||
-                 (xmlBytes[0] == 0x00 && xmlBytes[1] == 0x00 && xmlBytes[2] == 0xFE && xmlBytes[3] == 0xFF)))
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNSUPPORTED_ENCODING");
-            }
-
-            if (xmlBytes[0] == 0xFF && xmlBytes[1] == 0xFE)
-                return DetectedXmlEncoding.Utf16LittleEndianWithBom;
-            if (xmlBytes[0] == 0xFE && xmlBytes[1] == 0xFF)
-                return DetectedXmlEncoding.Utf16BigEndianWithBom;
-            if (xmlBytes[0] == 0x3C && xmlBytes[1] == 0x00)
-                return DetectedXmlEncoding.Utf16LittleEndian;
-            if (xmlBytes[0] == 0x00 && xmlBytes[1] == 0x3C)
-                return DetectedXmlEncoding.Utf16BigEndian;
-        }
-
-        return DetectedXmlEncoding.Utf8;
+        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(xmlBytes);
+        if (detected is XmlDetectedEncoding.Utf32LittleEndianWithBom or XmlDetectedEncoding.Utf32BigEndianWithBom)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNSUPPORTED_ENCODING");
+        return detected;
     }
 
-    internal static Encoding GetOutputEncoding(DetectedXmlEncoding detected) => detected switch
-    {
-        DetectedXmlEncoding.Utf8 => StrictUtf8NoBom,
-        DetectedXmlEncoding.Utf8WithBom => StrictUtf8WithBom,
-        DetectedXmlEncoding.Utf16LittleEndian => StrictUtf16LeNoBom,
-        DetectedXmlEncoding.Utf16LittleEndianWithBom => StrictUtf16LeWithBom,
-        DetectedXmlEncoding.Utf16BigEndian => StrictUtf16BeNoBom,
-        DetectedXmlEncoding.Utf16BigEndianWithBom => StrictUtf16BeWithBom,
-        _ => StrictUtf8NoBom,
-    };
+    internal static Encoding GetOutputEncoding(XmlDetectedEncoding detected) => XmlEncoding.GetStrictEncoding(detected);
 
-    internal static bool IsUtf16(DetectedXmlEncoding detected) => detected is
-        DetectedXmlEncoding.Utf16LittleEndian or
-        DetectedXmlEncoding.Utf16LittleEndianWithBom or
-        DetectedXmlEncoding.Utf16BigEndian or
-        DetectedXmlEncoding.Utf16BigEndianWithBom;
+    internal static bool IsUtf16(XmlDetectedEncoding detected) => XmlEncoding.IsUtf16(detected);
 
     /// <summary>
     /// Converts bounded UTF-16 XML bytes into a temporary UTF-8 buffer strictly for UTF-8 preflight scanning,
@@ -74,18 +24,19 @@ internal static class XmlEncodingTranscoder
     /// </summary>
     internal static byte[] TranscodeUtf16ToPreflightUtf8(
         ReadOnlySpan<byte> xmlBytes,
-        DetectedXmlEncoding detected,
+        XmlDetectedEncoding detected,
         XmlSecurityLimits limits,
         out int length,
         out string? originalDeclaredEncoding)
     {
-        int bomOffset = detected is DetectedXmlEncoding.Utf16LittleEndianWithBom or DetectedXmlEncoding.Utf16BigEndianWithBom ? 2 : 0;
+        int bomOffset = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom ? 2 : 0;
         ReadOnlySpan<byte> payload = xmlBytes[bomOffset..];
         if ((payload.Length & 1) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_UTF16");
 
-        bool bigEndian = detected is DetectedXmlEncoding.Utf16BigEndian or DetectedXmlEncoding.Utf16BigEndianWithBom;
-        Encoding decoder = bigEndian ? StrictUtf16BeNoBom : StrictUtf16LeNoBom;
+        bool bigEndian = detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom;
+        Encoding decoder = XmlEncoding.GetStrictEncoding(bigEndian ? XmlDetectedEncoding.Utf16BigEndian : XmlDetectedEncoding.Utf16LittleEndian);
+        Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
 
         string decoded;
         try
@@ -102,14 +53,14 @@ internal static class XmlEncodingTranscoder
         }
 
         string normalized = NormalizeXmlDeclEncodingForUtf8Preflight(decoded, out originalDeclaredEncoding);
-        int utf8ByteCount = StrictUtf8NoBom.GetByteCount(normalized);
+        int utf8ByteCount = strictUtf8.GetByteCount(normalized);
         if (utf8ByteCount > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(utf8ByteCount);
         try
         {
-            length = StrictUtf8NoBom.GetBytes(normalized, rented);
+            length = strictUtf8.GetBytes(normalized, rented);
             return rented;
         }
         catch
@@ -122,13 +73,13 @@ internal static class XmlEncodingTranscoder
 
     internal static byte[] EncodeSignedUtf8ToDetectedEncoding(
         ReadOnlySpan<byte> signedUtf8,
-        DetectedXmlEncoding detected,
+        XmlDetectedEncoding detected,
         string? originalDeclaredEncoding)
     {
-        if (detected == DetectedXmlEncoding.Utf8)
+        if (detected == XmlDetectedEncoding.Utf8)
             return signedUtf8.ToArray();
 
-        if (detected == DetectedXmlEncoding.Utf8WithBom)
+        if (detected == XmlDetectedEncoding.Utf8WithBom)
         {
             // Utf8XmlReader leaves BOM in input; avoid duplicating if already present.
             if (signedUtf8.Length >= 3 && signedUtf8[0] == 0xEF && signedUtf8[1] == 0xBB && signedUtf8[2] == 0xBF)
@@ -141,7 +92,7 @@ internal static class XmlEncodingTranscoder
             return withBom;
         }
 
-        string text = StrictUtf8NoBom.GetString(signedUtf8);
+        string text = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetString(signedUtf8);
         if (!string.IsNullOrEmpty(originalDeclaredEncoding))
             text = RestoreXmlDeclEncoding(text, originalDeclaredEncoding);
 

@@ -1,7 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization;
-using System.Text.Xml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Formatters;
 
@@ -65,7 +63,9 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         ArgumentNullException.ThrowIfNull(context);
         if (ProblemXml.CanWrite(context)) return true;
         if (context.Object is not null && context.ObjectType is not null && context.Object.GetType() != context.ObjectType
-            && !CanWriteRuntimeTypeMismatch(context.ObjectType, context.Object.GetType()))
+            && !(_context is not null
+                ? XmlSerializer.CanSerialize(context.ObjectType, context.Object.GetType(), _context)
+                : XmlSerializer.CanSerialize(context.ObjectType, context.Object.GetType(), _options)))
         {
             return false;
         }
@@ -73,117 +73,13 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         return base.CanWriteResult(context);
     }
 
-    [RequiresUnreferencedCode("Asynchronous XML contract discovery may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML contract discovery may require runtime code generation.")]
-    private bool CanWriteRuntimeTypeMismatch(Type declaredType, Type runtimeType)
-    {
-        if (!SystemTextXmlValidation.IsValidRootType(declaredType))
-        {
-            return false;
-        }
-
-        if (Nullable.GetUnderlyingType(declaredType) == runtimeType)
-        {
-            return true;
-        }
-
-        _options.MakeReadOnly();
-        if (SystemTextXmlValidation.HasConverter(_options, declaredType))
-        {
-            return true;
-        }
-
-        if (SystemTextXmlValidation.InspectCollection(declaredType, out _) == CollectionStatus.Supported)
-        {
-            return !SystemTextXmlValidation.IsConcurrentQueueOrStack(declaredType);
-        }
-
-        try
-        {
-            if (_options.TryGetTypeInfo(declaredType, out XmlTypeInfo? info) && info?.DerivedTypes is { Count: > 0 } derived)
-            {
-                foreach (KeyValuePair<string, XmlTypeInfo> entry in derived)
-                {
-                    if (entry.Value.Type == runtimeType)
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)
-        {
-            return false;
-        }
-
-        return false;
-    }
-
     /// <inheritdoc />
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
-    protected override bool CanWriteType(Type? type) => CanWriteTypeCore(type);
-
-    [RequiresUnreferencedCode("Asynchronous XML contract discovery may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML contract discovery may require runtime code generation.")]
-    private bool CanWriteTypeCore(Type? type)
-    {
-        if (type is null || !SystemTextXmlValidation.IsValidRootType(type))
-        {
-            return false;
-        }
-
-        _options.MakeReadOnly();
-        if (SystemTextXmlValidation.HasConverter(_options, type))
-        {
-            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
-        }
-
-        if (SystemTextXmlValidation.IsSupportedScalar(type))
-        {
-            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
-        }
-
-        CollectionStatus collection = SystemTextXmlValidation.InspectCollection(type, out Type? itemType);
-        if (collection == CollectionStatus.Supported)
-        {
-            if (itemType == typeof(object) && !SystemTextXmlValidation.HasConverter(_options, typeof(object)))
-            {
-                return false;
-            }
-
-            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
-        }
-        if (collection == CollectionStatus.Unsupported)
-        {
-            return false;
-        }
-
-        XmlTypeInfo? info;
-        try
-        {
-            if (!_options.TryGetTypeInfo(type, out info) || info is null)
-            {
-                return false;
-            }
-        }
-        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)
-        {
-            return false;
-        }
-
-        if (!SystemTextXmlValidation.IsEditionValidTypeInfo(info, _options))
-        {
-            return false;
-        }
-
-        if (SystemTextXmlValidation.HasUnconvertibleObjectMember(info, _options))
-        {
-            return false;
-        }
-
-        return true;
-    }
+    protected override bool CanWriteType(Type? type) =>
+        _context is not null
+            ? XmlSerializer.CanSerialize(type, _context)
+            : XmlSerializer.CanSerialize(type, _options);
 
     /// <inheritdoc />
     public override async Task WriteResponseBodyAsync(OutputFormatterWriteContext context, Encoding selectedEncoding)
@@ -224,13 +120,13 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
             1201 => XmlFormatterEncoding.GenericBig,
             _ => selectedEncoding
         };
-        using var output = new XmlTranscodingWriteStream(httpContext.Response.Body, target, utf16 && !explicitEndian,
+        using var output = XmlEncoding.CreateTranscodingWriteStream(httpContext.Response.Body, target, emitPreamble: utf16 && !explicitEndian,
             synchronous: false, token);
         if (problem)
             await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
         else
             await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
-        await output.FinishAsync().ConfigureAwait(false);
+        await output.FinishAsync(token).ConfigureAwait(false);
         await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 

@@ -26,8 +26,8 @@ internal sealed class Field(string localName, string ns, string jsonName, WireKi
     internal string? QualifiedAttribute { get; set; }
     internal string? Declaration { get; set; }
     internal Shape? Shape { get; set; }
-    internal ScalarElement? Simple { get; set; }
-    internal ScalarElement? RepeatedObject { get; set; }
+    internal XmlScalarElement? Simple { get; set; }
+    internal XmlScalarElement? RepeatedObject { get; set; }
 
     internal void CheckName(string local, string ns)
     {
@@ -150,7 +150,7 @@ internal sealed class Schema
             string itemNs = unwrapped ? ns : property?.CollectionItemNamespace ?? (_useMemberName && property is not null ? ns : "");
             Field item = Build(itemType, itemName, itemNs, key, null, null);
             if (item.Kind == WireKind.Object && itemNs.Length == 0 && itemName.Length <= 4096)
-                item.RepeatedObject = new ScalarElement(itemName);
+                item.RepeatedObject = new XmlScalarElement(itemName);
             return new Field(name, ns, key, WireKind.Array, nullable)
             {
                 Unwrapped = unwrapped,
@@ -163,7 +163,7 @@ internal sealed class Schema
         if (kind != WireKind.Object)
         {
             if (property is { Kind: XmlMemberKind.Element } && ns.Length == 0 && name.Length <= 4096)
-                field.Simple = new ScalarElement(name);
+                field.Simple = new XmlScalarElement(name);
             return field;
         }
         if (_shapes.TryGetValue(actual, out Shape? cached))

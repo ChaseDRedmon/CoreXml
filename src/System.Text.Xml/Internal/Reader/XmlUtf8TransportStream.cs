@@ -7,13 +7,20 @@ namespace System.Text.Xml.Internal.Reader;
 internal sealed class XmlUtf8TransportStream : Stream
 {
     private static XmlUtf8TransportStream? s_spare;
+    private readonly bool _poolOnDispose;
     private Stream? _input;
 
-    private XmlUtf8TransportStream() { }
+    private XmlUtf8TransportStream(bool poolOnDispose) => _poolOnDispose = poolOnDispose;
+
+    internal XmlUtf8TransportStream(Stream input)
+    {
+        _poolOnDispose = false;
+        _input = input;
+    }
 
     internal static XmlUtf8TransportStream Borrow(Stream input)
     {
-        var adapter = Interlocked.Exchange(ref s_spare, null) ?? new XmlUtf8TransportStream();
+        var adapter = Interlocked.Exchange(ref s_spare, null) ?? new XmlUtf8TransportStream(poolOnDispose: true);
         adapter._input = input;
         return adapter;
     }
@@ -42,7 +49,8 @@ internal sealed class XmlUtf8TransportStream : Stream
         if (disposing && _input is not null)
         {
             _input = null;
-            Interlocked.CompareExchange(ref s_spare, this, null);
+            if (_poolOnDispose)
+                Interlocked.CompareExchange(ref s_spare, this, null);
         }
     }
 }
