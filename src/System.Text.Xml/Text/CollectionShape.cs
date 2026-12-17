@@ -17,6 +17,7 @@ internal sealed class CollectionShape
     internal bool IsConcurrentQueue { get; private init; }
     internal bool IsConcurrentStack { get; private init; }
     internal bool IsAsyncEnumerable { get; private init; }
+    internal bool CanDeserializeAsync { get; private init; }
     internal Func<object>? Create { get; private init; }
     internal Action<object, object?>? Add { get; private init; }
     internal Func<object, object>? Complete { get; private init; }
@@ -162,8 +163,62 @@ internal sealed class CollectionShape
             throw new NotSupportedException("Non-generic enumerables are not supported.");
         var asyncEnumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>));
         if (asyncEnumerable is not null)
-            return new() { ItemType = asyncEnumerable.GetGenericArguments()[0], IsAsyncEnumerable = true };
+        {
+            var itemType = asyncEnumerable.GetGenericArguments()[0];
+            bool canDeserializeAsync = type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>);
+            return new() { ItemType = itemType, IsAsyncEnumerable = true, CanDeserializeAsync = canDeserializeAsync };
+        }
         return None;
+    }
+
+    private static readonly ConcurrentDictionary<Type, CollectionShape> s_asyncReadShapes = new();
+
+    [RequiresUnreferencedCode("Async enumerable reflection deserialization constructs closed generic list builders.")]
+    [RequiresDynamicCode("Async enumerable reflection deserialization constructs closed generic list builders.")]
+    internal static CollectionShape ResolveAsyncEnumerableReadShape(Type itemType) =>
+        s_asyncReadShapes.GetOrAdd(itemType, static t =>
+        {
+            var factory = typeof(CollectionShape).GetMethod(nameof(CreateAsyncEnumerableReadShape), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(t);
+            return (CollectionShape)factory.Invoke(null, null)!;
+        });
+
+    internal static CollectionShape CreateAsyncEnumerableReadShape<TItem>() => new()
+    {
+        ItemType = typeof(TItem),
+        IsAsyncEnumerable = true,
+        CanDeserializeAsync = true,
+        Create = static () => new List<TItem>(),
+        Add = static (builder, item) => ((List<TItem>)builder).Add((TItem)item!),
+        Complete = static builder => new MaterializedAsyncEnumerable<TItem>((List<TItem>)builder)
+    };
+
+    private sealed class MaterializedAsyncEnumerable<TItem>(List<TItem> items) : IAsyncEnumerable<TItem>
+    {
+        public IAsyncEnumerator<TItem> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new Enumerator(items, cancellationToken);
+
+        private sealed class Enumerator(List<TItem> items, CancellationToken cancellationToken) : IAsyncEnumerator<TItem>
+        {
+            private int _index = -1;
+
+            public TItem Current => items[_index];
+
+            public ValueTask<bool> MoveNextAsync()
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return ValueTask.FromCanceled<bool>(cancellationToken);
+                int next = _index + 1;
+                if (next < items.Count)
+                {
+                    _index = next;
+                    return new ValueTask<bool>(true);
+                }
+                return new ValueTask<bool>(false);
+            }
+
+            public ValueTask DisposeAsync() => default;
+        }
     }
 
     private static readonly ConcurrentDictionary<Type, Func<object, CancellationToken, IAsyncEnumerator<object?>>> s_asyncEnumeratorFactories = new();

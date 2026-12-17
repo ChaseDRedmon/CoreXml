@@ -359,13 +359,35 @@ namespace System.Text.Xml.Tests
             Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(MakeEnvelope(), P7GSequenceContext.Default));
             Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(YieldItems([1, 2])));
 
-            // Deserialization of IAsyncEnumerable<T> is explicitly rejected
+            // Sync deserialization and root IAsyncEnumerable<T> remain rejected; async nested IAsyncEnumerable<T> pull reads succeed (P18.5)
             Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<NestedAsyncEnvelope>(genXml));
             Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<IAsyncEnumerable<int>>("<List><Item>1</Item></List>"));
             await Assert.ThrowsAsync<NotSupportedException>(async () =>
-                await XmlSerializer.DeserializeAsync<NestedAsyncEnvelope>(new MemoryStream(Encoding.UTF8.GetBytes(genXml))));
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
                 await XmlSerializer.DeserializeAsync<IAsyncEnumerable<int>>(new MemoryStream("<List><Item>1</Item></List>"u8.ToArray())));
+
+            byte[] genBytes = Encoding.UTF8.GetBytes(genXml);
+            NestedAsyncEnvelope? reflBack = await XmlSerializer.DeserializeAsync<NestedAsyncEnvelope>(new MemoryStream(genBytes));
+            Assert.NotNull(reflBack);
+            Assert.Equal("b-42", reflBack!.BatchId);
+            List<SequenceItem> reflEntries = [];
+            await foreach (SequenceItem e in reflBack.Entries!) reflEntries.Add(e);
+            Assert.Equal(2, reflEntries.Count);
+            Assert.Equal((1, "one"), (reflEntries[0].Id, reflEntries[0].Label));
+            Assert.Equal((2, "two"), (reflEntries[1].Id, reflEntries[1].Label));
+            List<int> reflNums = [];
+            await foreach (int n in reflBack.Numbers!) reflNums.Add(n);
+            Assert.Equal([7, 8, 9], reflNums);
+
+            NestedAsyncEnvelope? genBack = await XmlSerializer.DeserializeAsync<NestedAsyncEnvelope>(new MemoryStream(genBytes), P7GSequenceContext.Default);
+            Assert.NotNull(genBack);
+            Assert.Equal("b-42", genBack!.BatchId);
+            List<SequenceItem> genEntries = [];
+            await foreach (SequenceItem e in genBack.Entries!) genEntries.Add(e);
+            Assert.Equal(2, genEntries.Count);
+            Assert.Equal((2, "two"), (genEntries[1].Id, genEntries[1].Label));
+            List<int> genNums = [];
+            await foreach (int n in genBack.Numbers!) genNums.Add(n);
+            Assert.Equal([7, 8, 9], genNums);
         }
 
         [Fact]

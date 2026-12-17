@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -43,6 +45,9 @@ internal static class Program
                     break;
                 case "generated-p18-4":
                     GeneratedReferencePreserve();
+                    break;
+                case "generated-p18-5":
+                    GeneratedAsyncSequenceRead().GetAwaiter().GetResult();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -232,6 +237,65 @@ internal static class Program
             new("Value", typeof(int), static o => ((SmokeEnvelope)o).Value, static (o, v) => ((SmokeEnvelope)o).Value = (int)v!)
         ]);
 
+    private static async Task GeneratedAsyncSequenceRead()
+    {
+        var context = P18Part5SmokeContext.Default;
+        var items = new[]
+        {
+            new P18SmokeSeqRecord { Id = 1, Code = "alpha" },
+            new P18SmokeSeqRecord { Id = 2, Code = "beta" }
+        };
+
+        // 1. WrappedDocument over Stream
+        using (var ms = new MemoryStream())
+        {
+            await Serializer.SerializeAsyncEnumerable(ms, ToAsync(items), context, XmlAsyncSequenceMode.WrappedDocument);
+            ms.Position = 0;
+            var read = new List<P18SmokeSeqRecord>();
+            await foreach (P18SmokeSeqRecord? rec in Serializer.DeserializeAsyncEnumerable<P18SmokeSeqRecord>(ms, context, XmlAsyncSequenceMode.WrappedDocument))
+            {
+                Require(rec is not null, "P18.5 AOT wrapped item null");
+                read.Add(rec!);
+            }
+            Require(read.Count == 2 && read[0].Id == 1 && read[1].Code == "beta", "P18.5 AOT wrapped Stream mismatch");
+        }
+
+        // 2. FramedDocuments over PipeReader
+        var pipe = new Pipe();
+        await Serializer.SerializeAsyncEnumerable(pipe.Writer, ToAsync(items), context, XmlAsyncSequenceMode.FramedDocuments);
+        await pipe.Writer.CompleteAsync();
+        var framed = new List<P18SmokeSeqRecord>();
+        await foreach (P18SmokeSeqRecord? rec in Serializer.DeserializeAsyncEnumerable<P18SmokeSeqRecord>(pipe.Reader, context, XmlAsyncSequenceMode.FramedDocuments))
+        {
+            Require(rec is not null, "P18.5 AOT framed item null");
+            framed.Add(rec!);
+        }
+        await pipe.Reader.CompleteAsync();
+        Require(framed.Count == 2 && framed[0].Code == "alpha" && framed[1].Id == 2, "P18.5 AOT framed PipeReader mismatch");
+
+        // 3. Nested IAsyncEnumerable<T> pull read (reference + value-type items)
+        const string nestedXml = "<P18SmokeSeqBatch><Title>batch-1</Title><Records><Rec id=\"10\"><Code>x</Code></Rec><Rec id=\"20\"><Code>y</Code></Rec></Records><Tag>a</Tag><Tag>b</Tag><Numbers><Item>7</Item><Item>9</Item></Numbers></P18SmokeSeqBatch>";
+        using var nestedStream = new MemoryStream(Encoding.UTF8.GetBytes(nestedXml));
+        P18SmokeSeqBatch? batch = await Serializer.DeserializeAsync<P18SmokeSeqBatch>(nestedStream, context);
+        Require(batch is not null && batch.Title == "batch-1", "P18.5 AOT nested batch mismatch");
+        var batchRecords = new List<P18SmokeSeqRecord>();
+        await foreach (P18SmokeSeqRecord rec in batch!.Records!) batchRecords.Add(rec);
+        var batchTags = new List<string>();
+        await foreach (string tag in batch.Tags!) batchTags.Add(tag);
+        var batchNums = new List<int>();
+        await foreach (int n in batch.Numbers!) batchNums.Add(n);
+        Require(batchRecords.Count == 2 && batchRecords[1].Id == 20 && batchTags.SequenceEqual(["a", "b"]) && batchNums.SequenceEqual([7, 9]), "P18.5 AOT nested async properties mismatch");
+
+        static async IAsyncEnumerable<T> ToAsync<T>(IEnumerable<T> source)
+        {
+            foreach (T item in source)
+            {
+                await Task.Yield();
+                yield return item;
+            }
+        }
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -383,3 +447,30 @@ public sealed class P18SmokeRefNode
 
 [XmlSerializable(typeof(P18SmokeRefNode))]
 public partial class P18Part4SmokeContext : XmlSerializerContext;
+
+[XmlRoot("SeqRec")]
+public sealed class P18SmokeSeqRecord
+{
+    [XmlAttribute("id")]
+    public int Id { get; set; }
+    public string? Code { get; set; }
+}
+
+[XmlRoot("P18SmokeSeqBatch")]
+public sealed class P18SmokeSeqBatch
+{
+    public string? Title { get; set; }
+
+    [XmlArray("Records")]
+    [XmlArrayItem("Rec")]
+    public IAsyncEnumerable<P18SmokeSeqRecord>? Records { get; set; }
+
+    [XmlElement("Tag", IsUnwrapped = true)]
+    public IAsyncEnumerable<string>? Tags { get; set; }
+
+    public IAsyncEnumerable<int>? Numbers { get; set; }
+}
+
+[XmlSerializable(typeof(P18SmokeSeqRecord))]
+[XmlSerializable(typeof(P18SmokeSeqBatch))]
+public partial class P18Part5SmokeContext : XmlSerializerContext;

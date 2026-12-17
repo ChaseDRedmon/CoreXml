@@ -144,7 +144,8 @@ public sealed class XmlPropertyInfo
         Func<object, bool>? defaultValueTest = null,
         bool? isCollectionNullable = null,
         XmlCollectionItemRule[]? collectionItemRules = null,
-        XmlChoiceInfo? choiceInfo = null)
+        XmlChoiceInfo? choiceInfo = null,
+        CollectionShape? asyncReadShape = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -174,6 +175,7 @@ public sealed class XmlPropertyInfo
         IsUnwrappedCollection = isUnwrappedCollection;
         Converter = converter;
         AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
+        AsyncReadShape = asyncReadShape ?? source.AsyncReadShape;
     }
 
     /// <summary>Returns an immutable copy configured with an explicit default value used by <see cref="XmlIgnoreCondition.WhenWritingDefault"/> and <see cref="XmlSerializerOptions.ApplyDefaultValuesOnRead"/>.</summary>
@@ -330,8 +332,12 @@ public sealed class XmlPropertyInfo
             throw new NotSupportedException("Async enumerable binding requires an element member.");
         if (!typeof(IAsyncEnumerable<TItem>).IsAssignableFrom(PropertyType))
             throw new InvalidOperationException($"Property type '{PropertyType}' does not implement IAsyncEnumerable<{typeof(TItem)}>.");
+        CollectionShape? readShape = PropertyType == typeof(IAsyncEnumerable<TItem>)
+            ? CollectionShape.CreateAsyncEnumerableReadShape<TItem>()
+            : null;
         return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter,
-            static (source, ct) => CollectionShape.CreateBoxedAsyncEnumerator<TItem>(source, ct));
+            static (source, ct) => CollectionShape.CreateBoxedAsyncEnumerator<TItem>(source, ct),
+            asyncReadShape: readShape);
     }
 
     public string? CollectionItemName { get; }
@@ -340,6 +346,7 @@ public sealed class XmlPropertyInfo
     /// <summary>Optional member-level converter; takes precedence over <see cref="XmlSerializerOptions.Converters"/> and type-level <see cref="XmlConverterAttribute"/>.</summary>
     public XmlConverter? Converter { get; }
     internal Func<object, CancellationToken, IAsyncEnumerator<object?>>? AsyncEnumeratorFactory { get; }
+    internal CollectionShape? AsyncReadShape { get; }
 
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
