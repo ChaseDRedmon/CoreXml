@@ -1,6 +1,6 @@
 # System.Text.Xml.Json.AspNetCore
 
-An opt-in `net10.0` (`IsAotCompatible=true`) ASP.NET Core package depending on `System.Text.Xml.Json` and `Microsoft.AspNetCore.App`. Use `FhirDirectoryBridge` on a **dedicated conversion endpoint**. It maps the UTF-8 [FHIR R4 directory subset](../System.Text.Xml.Json/README.md#fhir-r4-directory) between `application/fhir+xml` and `application/fhir+json`. Input and output are the live request and response pipes. The bridge is stateless across requests.
+An opt-in `net10.0` / `net11.0` (`IsAotCompatible=true`) ASP.NET Core package depending on `System.Text.Xml.Json` and `Microsoft.AspNetCore.App`. Use `FhirDirectoryBridge` on a **dedicated conversion endpoint**. It maps the UTF-8 [FHIR R4 directory subset](../System.Text.Xml.Json/README.md#fhir-r4-directory) between `application/fhir+xml` and `application/fhir+json`. Input and output are the live request and response pipes. The bridge is stateless across requests.
 
 ```csharp
 using System.Text.Xml.Json;

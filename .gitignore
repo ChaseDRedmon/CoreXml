@@ -2,6 +2,7 @@
 **/obj/
 BenchmarkDotNet.Artifacts/
 /benchmarks/System.Text.Xml.Benchmarks/.bdn/
+/benchmarks/System.Text.Xml.Json.Benchmarks/.bdn/
 .vs/
 .idea/
 .serena/

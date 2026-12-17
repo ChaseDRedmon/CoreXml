@@ -1,6 +1,6 @@
 # System.Text.Xml.Json
 
-This opt-in `net10.0` (`IsAotCompatible=true`) package maps one UTF-8 XML document to a UTF-8 JSON object or back. It uses the library's token reader and writer alongside [System.Text.Json](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/use-utf8jsonreader). Its only runtime package dependency is `System.Text.Xml`, with no direct `System.Xml` reference.
+This opt-in `net10.0` / `net11.0` (`IsAotCompatible=true`) package maps one UTF-8 XML document to a UTF-8 JSON object or back. It uses the library's token reader and writer alongside [System.Text.Json](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/use-utf8jsonreader). Its only runtime package dependency is `System.Text.Xml`, with no direct `System.Xml` reference.
 
 ## Use a contract
 
