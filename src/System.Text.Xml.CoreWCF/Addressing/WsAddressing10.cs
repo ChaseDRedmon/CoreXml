@@ -137,6 +137,36 @@ namespace System.Text.Xml.CoreWCF
             writer.WriteEndElement();
         }
 
+        /// <summary>Writes this endpoint reference element (including <c>Address</c>, <c>ReferenceParameters</c>, and <c>Metadata</c>) directly to <paramref name="writer"/> without intermediate buffering.</summary>
+        public void WriteTo(Utf8XmlWriter writer, string localName = WsAddressing10.EndpointReferenceElementName, string namespaceUri = WsAddressing10.Namespace)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            ArgumentException.ThrowIfNullOrWhiteSpace(localName);
+            string effectiveNs = namespaceUri ?? WsAddressing10.Namespace;
+            bool isWsaNamespace = string.Equals(effectiveNs, WsAddressing10.Namespace, StringComparison.Ordinal);
+            bool hasDefaultNamespace = false;
+            if (isWsaNamespace)
+            {
+                writer.StartElement("wsa:" + localName);
+                writer.Attribute("xmlns:wsa", WsAddressing10.Namespace);
+            }
+            else if (effectiveNs.Length > 0)
+            {
+                writer.StartElement(localName);
+                writer.Attribute("xmlns", effectiveNs);
+                writer.Attribute("xmlns:wsa", WsAddressing10.Namespace);
+                hasDefaultNamespace = true;
+            }
+            else
+            {
+                writer.StartElement(localName);
+                writer.Attribute("xmlns:wsa", WsAddressing10.Namespace);
+            }
+
+            WriteContentsToCore(writer, wsaDeclared: true, hasDefaultNamespace);
+            writer.EndElement();
+        }
+
         /// <summary>Writes the inner children of this endpoint reference (<c>wsa:Address</c>, optional <c>wsa:ReferenceParameters</c>, optional <c>wsa:Metadata</c>).</summary>
         public void WriteContentsTo(XmlDictionaryWriter writer)
         {
@@ -162,6 +192,206 @@ namespace System.Text.Xml.CoreWCF
                 }
                 writer.WriteEndElement();
             }
+        }
+
+        /// <summary>Writes the inner children of this endpoint reference (<c>wsa:Address</c>, optional <c>wsa:ReferenceParameters</c>, optional <c>wsa:Metadata</c>) directly to <paramref name="writer"/>.</summary>
+        public void WriteContentsTo(Utf8XmlWriter writer)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            WriteContentsToCore(writer, wsaDeclared: false, hasDefaultNamespace: false);
+        }
+
+        private void WriteContentsToCore(Utf8XmlWriter writer, bool wsaDeclared, bool hasDefaultNamespace)
+        {
+            writer.StartElement("wsa:" + WsAddressing10.AddressElementName);
+            if (!wsaDeclared)
+            {
+                writer.Attribute("xmlns:wsa", WsAddressing10.Namespace);
+            }
+            writer.Text(Address);
+            writer.EndElement();
+
+            if (ReferenceParameters.Count > 0)
+            {
+                writer.StartElement("wsa:" + WsAddressing10.ReferenceParametersElementName);
+                if (!wsaDeclared)
+                {
+                    writer.Attribute("xmlns:wsa", WsAddressing10.Namespace);
+                }
+                for (int i = 0; i < ReferenceParameters.Count; i++)
+                {
+                    WriteDomElementTo(writer, ReferenceParameters[i], hasDefaultNamespace);
+                }
+                writer.EndElement();
+            }
+
+            if (Metadata.Count > 0)
+            {
+                writer.StartElement("wsa:" + WsAddressing10.MetadataElementName);
+                if (!wsaDeclared)
+                {
+                    writer.Attribute("xmlns:wsa", WsAddressing10.Namespace);
+                }
+                for (int i = 0; i < Metadata.Count; i++)
+                {
+                    WriteDomElementTo(writer, Metadata[i], hasDefaultNamespace);
+                }
+                writer.EndElement();
+            }
+        }
+
+        private static void WriteDomElementTo(Utf8XmlWriter writer, XmlElement element, bool parentHasDefaultNamespace)
+        {
+            writer.StartElement(element.Name);
+
+            HashSet<string> emittedDecls = null;
+            HashSet<string> usedPrefixes = null;
+            Dictionary<string, string> uriToPrefix = null;
+            bool childHasDefaultNamespace = parentHasDefaultNamespace;
+
+            if (!string.IsNullOrEmpty(element.Prefix))
+            {
+                (usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(element.Prefix);
+            }
+
+            if (element.HasAttributes)
+            {
+                XmlAttributeCollection attrs = element.Attributes;
+                for (int i = 0; i < attrs.Count; i++)
+                {
+                    XmlAttribute attr = attrs[i];
+                    if (string.Equals(attr.Name, "xmlns", StringComparison.Ordinal))
+                    {
+                        (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add("xmlns");
+                        childHasDefaultNamespace = !string.IsNullOrEmpty(attr.Value);
+                        writer.Attribute(attr.Name, attr.Value);
+                    }
+                    else if (string.Equals(attr.Prefix, "xmlns", StringComparison.Ordinal))
+                    {
+                        (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(attr.Name);
+                        (usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(attr.LocalName);
+                        if (!string.IsNullOrEmpty(attr.Value))
+                        {
+                            (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal)).TryAdd(attr.Value, attr.LocalName);
+                        }
+                        writer.Attribute(attr.Name, attr.Value);
+                    }
+                    else if (!string.IsNullOrEmpty(attr.Prefix))
+                    {
+                        (usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(attr.Prefix);
+                    }
+                }
+            }
+
+            string ownDeclName = string.IsNullOrEmpty(element.Prefix) ? "xmlns" : "xmlns:" + element.Prefix;
+            if (emittedDecls == null || !emittedDecls.Contains(ownDeclName))
+            {
+                if (!string.IsNullOrEmpty(element.NamespaceURI))
+                {
+                    writer.Attribute(ownDeclName, element.NamespaceURI);
+                    (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(ownDeclName);
+                    if (string.IsNullOrEmpty(element.Prefix))
+                    {
+                        childHasDefaultNamespace = true;
+                    }
+                    else
+                    {
+                        (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal)).TryAdd(element.NamespaceURI, element.Prefix);
+                    }
+                }
+                else if (string.IsNullOrEmpty(element.Prefix) && parentHasDefaultNamespace)
+                {
+                    writer.Attribute("xmlns", string.Empty);
+                    (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add("xmlns");
+                    childHasDefaultNamespace = false;
+                }
+            }
+
+            if (element.HasAttributes)
+            {
+                int syntheticCounter = 1;
+                XmlAttributeCollection attrs = element.Attributes;
+                for (int i = 0; i < attrs.Count; i++)
+                {
+                    XmlAttribute attr = attrs[i];
+                    if (string.Equals(attr.Name, "xmlns", StringComparison.Ordinal) ||
+                        string.Equals(attr.Prefix, "xmlns", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(attr.Prefix))
+                    {
+                        if (!string.IsNullOrEmpty(attr.NamespaceURI))
+                        {
+                            string prefix;
+                            if (uriToPrefix == null || !uriToPrefix.TryGetValue(attr.NamespaceURI, out prefix))
+                            {
+                                usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal);
+                                do
+                                {
+                                    prefix = "p" + syntheticCounter.ToString(CultureInfo.InvariantCulture);
+                                    syntheticCounter++;
+                                }
+                                while (!usedPrefixes.Add(prefix));
+
+                                string declName = "xmlns:" + prefix;
+                                writer.Attribute(declName, attr.NamespaceURI);
+                                (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(declName);
+                                (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal))[attr.NamespaceURI] = prefix;
+                            }
+
+                            writer.Attribute(prefix + ":" + attr.LocalName, attr.Value);
+                        }
+                        else
+                        {
+                            writer.Attribute(attr.Name, attr.Value);
+                        }
+                    }
+                    else
+                    {
+                        if (!string.Equals(attr.Prefix, "xml", StringComparison.Ordinal) &&
+                            !string.IsNullOrEmpty(attr.NamespaceURI))
+                        {
+                            string attrDeclName = "xmlns:" + attr.Prefix;
+                            if (emittedDecls == null || !emittedDecls.Contains(attrDeclName))
+                            {
+                                writer.Attribute(attrDeclName, attr.NamespaceURI);
+                                (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(attrDeclName);
+                                (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal)).TryAdd(attr.NamespaceURI, attr.Prefix);
+                            }
+                        }
+
+                        writer.Attribute(attr.Name, attr.Value);
+                    }
+                }
+            }
+
+            for (XmlNode child = element.FirstChild; child != null; child = child.NextSibling)
+            {
+                switch (child.NodeType)
+                {
+                    case XmlNodeType.Element:
+                        WriteDomElementTo(writer, (XmlElement)child, childHasDefaultNamespace);
+                        break;
+                    case XmlNodeType.Text:
+                    case XmlNodeType.Whitespace:
+                    case XmlNodeType.SignificantWhitespace:
+                        writer.Text(child.Value ?? string.Empty);
+                        break;
+                    case XmlNodeType.CDATA:
+                        writer.CData(child.Value ?? string.Empty);
+                        break;
+                    case XmlNodeType.Comment:
+                        writer.Comment(child.Value ?? string.Empty);
+                        break;
+                    case XmlNodeType.ProcessingInstruction:
+                        writer.ProcessingInstruction(child.Name, child.Value ?? string.Empty);
+                        break;
+                }
+            }
+
+            writer.EndElement();
         }
 
         /// <summary>Reads a WS-Addressing 1.0 endpoint reference element from <paramref name="reader"/>.</summary>

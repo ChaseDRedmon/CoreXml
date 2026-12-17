@@ -31,7 +31,7 @@ internal sealed class QName
 /// <summary>Resolves each complete tag after collecting declarations in any attribute order.</summary>
 internal sealed class XmlNamespaces : IDisposable
 {
-    internal const string Xml = "http://www.w3.org/XML/1998/namespace";
+    internal static string Xml => XmlNamespace.Xml.NamespaceName;
     internal const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
     private readonly Utf8XmlNamespaceResolver _resolver = new();

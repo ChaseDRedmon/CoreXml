@@ -28,6 +28,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     private readonly List<DirectoryFrame> _entries = [];
     private Dictionary<TKey, int>? _index = [];
     private byte[]? _scratch;
+    private ArrayBufferWriter<byte>? _xmlBuffer;
     private Memory<byte> _remaining;
     private long _slabBytes;
 
@@ -73,7 +74,17 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
         ArgumentNullException.ThrowIfNull(context);
-        Add(key, XmlSerializer.SerializeToUtf8Bytes(entry, context));
+        ArrayBufferWriter<byte> buffer = _xmlBuffer ??= new ArrayBufferWriter<byte>(512);
+        buffer.ResetWrittenCount();
+        try
+        {
+            XmlSerializer.Serialize(buffer, entry, context);
+            Add(key, buffer.WrittenSpan);
+        }
+        finally
+        {
+            buffer.ResetWrittenCount();
+        }
     }
 
     /// <summary>Compresses several adjacent fragments as one addressable page of up to 4 MiB.</summary>
@@ -166,6 +177,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         _index = null;
         _entries.Clear();
         _remaining = default;
+        _xmlBuffer = null;
         ReturnScratch();
         _encoder.Dispose();
         _nativeDictionary?.Dispose();

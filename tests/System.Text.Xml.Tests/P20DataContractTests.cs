@@ -187,6 +187,16 @@ public sealed class DcNoParamlessCtor
     public string? Key { get; private set; }
 }
 
+[DataContract(Name = "Queue Stack/Model", Namespace = "urn:p20:dc")]
+public sealed class DcQueueStackModel
+{
+    [DataMember(Name = "Work Queue", Order = 0)]
+    public Queue<string>? WorkQueue { get; set; }
+
+    [DataMember(Name = "Undo Stack", Order = 1)]
+    public Stack<int>? UndoStack { get; set; }
+}
+
 [XmlSourceGenerationOptions(UseDataContractAttributes = true)]
 [XmlSerializable(typeof(DcDerivedItem))]
 [XmlSerializable(typeof(DcCompositeEnvelope))]
@@ -194,6 +204,7 @@ public sealed class DcNoParamlessCtor
 [XmlSerializable(typeof(DcCallbackModel))]
 [XmlSerializable(typeof(DcPlainPoco))]
 [XmlSerializable(typeof(DcNoParamlessCtor))]
+[XmlSerializable(typeof(DcQueueStackModel))]
 public partial class P20DataContractGenContext : XmlSerializerContext;
 
 public sealed class P20DataContractTests
@@ -488,5 +499,34 @@ public sealed class P20DataContractTests
         var noCtor = new DcNoParamlessCtor("gen-k");
         string noCtorXml = StxSerializer.Serialize(noCtor, ctx);
         Assert.Equal("gen-k", StxSerializer.Deserialize<DcNoParamlessCtor>(noCtorXml, ctx)!.Key);
+    }
+
+    [Fact]
+    public void Source_generated_DataContract_Queue_Stack_and_encoded_names_match_reflection_and_Bcl()
+    {
+        var model = new DcQueueStackModel
+        {
+            WorkQueue = new Queue<string>(["first", "second", "third"]),
+            UndoStack = new Stack<int>([10, 20, 30]),
+        };
+
+        XmlSerializerOptions reflectionOpts = DataContractXmlTypeInfoResolver.CreateOptions();
+        P20DataContractGenContext genCtx = P20DataContractGenContext.Default;
+
+        string reflectionXml = StxSerializer.Serialize(model, reflectionOpts);
+        string generatedXml = StxSerializer.Serialize(model, genCtx);
+
+        Assert.Contains(XmlConvert.EncodeLocalName("Queue Stack/Model"), generatedXml, StringComparison.Ordinal);
+        Assert.Contains(XmlConvert.EncodeLocalName("Work Queue"), generatedXml, StringComparison.Ordinal);
+        Assert.Contains(XmlConvert.EncodeLocalName("Undo Stack"), generatedXml, StringComparison.Ordinal);
+        Assert.Equal(reflectionXml, generatedXml);
+
+        // Round-trip generated XML through both source-generated context and reflection DataContract resolver
+        DcQueueStackModel genRoundTrip = StxSerializer.Deserialize<DcQueueStackModel>(generatedXml, genCtx)!;
+        DcQueueStackModel reflectionRoundTrip = StxSerializer.Deserialize<DcQueueStackModel>(generatedXml, reflectionOpts)!;
+        Assert.Equal(["first", "second", "third"], genRoundTrip.WorkQueue!.ToArray());
+        Assert.Equal(reflectionRoundTrip.WorkQueue!.ToArray(), genRoundTrip.WorkQueue!.ToArray());
+        // Stack<T> enumerates top-to-bottom and pushes in order on deserialization (identical across source-gen & reflection)
+        Assert.Equal(reflectionRoundTrip.UndoStack!.ToArray(), genRoundTrip.UndoStack!.ToArray());
     }
 }

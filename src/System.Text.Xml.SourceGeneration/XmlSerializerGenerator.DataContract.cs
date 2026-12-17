@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using System.Xml;
+using System.Text.Xml.Internal;
 using Microsoft.CodeAnalysis;
 
 namespace System.Text.Xml.SourceGeneration;
@@ -677,7 +677,7 @@ public sealed partial class XmlSerializerGenerator
                             continue;
                     }
 
-                    string wireName = XmlConvert.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : prop.Name);
+                    string wireName = XmlNameCharacters.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : prop.Name);
                     int dcOrder = GetNamedInt(dm, "Order", -1);
                     bool emitDefault = GetNamedBool(dm, "EmitDefaultValue", true);
                     bool isRequired = GetNamedBool(dm, "IsRequired", false);
@@ -722,7 +722,7 @@ public sealed partial class XmlSerializerGenerator
                             continue;
                     }
 
-                    string wireName = XmlConvert.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : field.Name);
+                    string wireName = XmlNameCharacters.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : field.Name);
                     int dcOrder = GetNamedInt(dm, "Order", -1);
                     bool emitDefault = GetNamedBool(dm, "EmitDefaultValue", true);
                     bool isRequired = GetNamedBool(dm, "IsRequired", false);
@@ -917,7 +917,7 @@ public sealed partial class XmlSerializerGenerator
         if (TryGetDcCollectionItemType(actual, out ITypeSymbol? itemType))
             return string.Concat("ArrayOf", GetDcGenericToken(itemType!));
 
-        return actual is INamedTypeSymbol n ? GetDcDefaultTypeName(n) : XmlConvert.EncodeLocalName(actual.Name);
+        return actual is INamedTypeSymbol n ? GetDcDefaultTypeName(n) : XmlNameCharacters.EncodeLocalName(actual.Name);
     }
 
     private static string GetDcDefaultTypeName(INamedTypeSymbol type)
@@ -926,13 +926,13 @@ public sealed partial class XmlSerializerGenerator
         if (type.ContainingType is not null)
             baseName = string.Concat(GetDcDefaultTypeName(type.ContainingType), ".", baseName);
         if (!type.IsGenericType)
-            return XmlConvert.EncodeLocalName(baseName);
+            return XmlNameCharacters.EncodeLocalName(baseName);
 
         var sb = new StringBuilder(baseName.Length + type.TypeArguments.Length * 12);
         sb.Append(baseName).Append("Of");
         for (int i = 0; i < type.TypeArguments.Length; i++)
             sb.Append(GetDcGenericToken(type.TypeArguments[i]));
-        return XmlConvert.EncodeLocalName(sb.ToString());
+        return XmlNameCharacters.EncodeLocalName(sb.ToString());
     }
 
     private static string GetDcGenericToken(ITypeSymbol arg)
@@ -946,14 +946,14 @@ public sealed partial class XmlSerializerGenerator
     private static string ExpandDcGenericTemplate(string template, INamedTypeSymbol type)
     {
         if (!type.IsGenericType || !template.Contains('{', StringComparison.Ordinal))
-            return XmlConvert.EncodeLocalName(template);
+            return XmlNameCharacters.EncodeLocalName(template);
         string result = template;
         for (int i = 0; i < type.TypeArguments.Length; i++)
         {
             string placeholder = string.Create(CultureInfo.InvariantCulture, $"{{{i}}}");
             result = result.Replace(placeholder, GetDcGenericToken(type.TypeArguments[i]), StringComparison.Ordinal);
         }
-        return XmlConvert.EncodeLocalName(result);
+        return XmlNameCharacters.EncodeLocalName(result);
     }
 
     private static bool TryGetDcPrimitiveWireName(ITypeSymbol type, out string wireName, out string wireNs)
@@ -1058,7 +1058,9 @@ public sealed partial class XmlSerializerGenerator
                     or "System.Collections.Generic.IEnumerable<T>"
                     or "System.Collections.Generic.IReadOnlyList<T>"
                     or "System.Collections.Generic.IReadOnlyCollection<T>"
-                    or "System.Collections.Generic.HashSet<T>")
+                    or "System.Collections.Generic.HashSet<T>"
+                    or "System.Collections.Generic.Queue<T>"
+                    or "System.Collections.Generic.Stack<T>")
                 {
                     itemType = named.TypeArguments[0];
                     return true;
@@ -1088,7 +1090,7 @@ public sealed partial class XmlSerializerGenerator
                 ? (explicitNs ?? string.Empty)
                 : GetDcDefaultClrNamespace(named);
             string itemName = GetNamedString(cdc, "ItemName") is { Length: > 0 } explicitItem
-                ? XmlConvert.EncodeLocalName(explicitItem)
+                ? XmlNameCharacters.EncodeLocalName(explicitItem)
                 : GetDcWireName(itemType);
             return (itemName, colNs);
         }
@@ -1107,9 +1109,9 @@ public sealed partial class XmlSerializerGenerator
             string colNs = TryGetNamedString(cdc, "Namespace", out string? explicitNs)
                 ? (explicitNs ?? string.Empty)
                 : GetDcDefaultClrNamespace(dictType);
-            string entry = GetNamedString(cdc, "ItemName") is { Length: > 0 } e ? XmlConvert.EncodeLocalName(e) : defaultEntry;
-            string key = GetNamedString(cdc, "KeyName") is { Length: > 0 } k ? XmlConvert.EncodeLocalName(k) : "Key";
-            string val = GetNamedString(cdc, "ValueName") is { Length: > 0 } v ? XmlConvert.EncodeLocalName(v) : "Value";
+            string entry = GetNamedString(cdc, "ItemName") is { Length: > 0 } e ? XmlNameCharacters.EncodeLocalName(e) : defaultEntry;
+            string key = GetNamedString(cdc, "KeyName") is { Length: > 0 } k ? XmlNameCharacters.EncodeLocalName(k) : "Key";
+            string val = GetNamedString(cdc, "ValueName") is { Length: > 0 } v ? XmlNameCharacters.EncodeLocalName(v) : "Value";
             return (entry, key, val, colNs);
         }
         return (defaultEntry, "Key", "Value", DcArraysNs);

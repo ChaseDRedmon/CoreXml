@@ -304,5 +304,81 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Contains("X_INVALID_QUERY", body12, StringComparison.Ordinal);
             Assert.Contains("Bad filter: bad-code", body12, StringComparison.Ordinal);
         }
+
+        [Fact]
+        public void WsAddressingEndpointReference_WriteToUtf8XmlWriter_RoundTripsComplexRefParamsMetadataAndCustomNamespace()
+        {
+            var doc = new XmlDocument { XmlResolver = null };
+            XmlElement refParam = doc.CreateElement("r", "Tenant", "urn:example:routing");
+            refParam.SetAttribute("tier", "urn:example:attr", "gold");
+            XmlElement unqualifiedChild = doc.CreateElement("Region");
+            unqualifiedChild.InnerText = "us-east";
+            refParam.AppendChild(unqualifiedChild);
+
+            XmlElement meta = doc.CreateElement("Policy", "urn:example:meta");
+            meta.InnerText = "strict";
+
+            var epr = new WsAddressingEndpointReference(
+                "https://service.example.invalid/endpoint",
+                [refParam],
+                [meta]);
+
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>(512);
+            using (var writer = new Utf8XmlWriter(buffer, maxDepth: 32, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 64 * 1024, namespaceMode: true, lexicalMode: true))
+            {
+                epr.WriteTo(writer, "CustomEndpoint", "urn:example:custom");
+                writer.Complete();
+            }
+
+            using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(
+                buffer.WrittenSpan.ToArray(),
+                0,
+                buffer.WrittenCount,
+                Encoding.UTF8,
+                XmlDictionaryReaderQuotas.Max,
+                onClose: null);
+            reader.MoveToContent();
+            Assert.Equal("CustomEndpoint", reader.LocalName);
+            Assert.Equal("urn:example:custom", reader.NamespaceURI);
+
+            WsAddressingEndpointReference parsed = WsAddressingEndpointReference.ReadFrom(reader);
+            Assert.Equal("https://service.example.invalid/endpoint", parsed.Address);
+            Assert.Single(parsed.ReferenceParameters);
+            Assert.Equal("Tenant", parsed.ReferenceParameters[0].LocalName);
+            Assert.Equal("urn:example:routing", parsed.ReferenceParameters[0].NamespaceURI);
+            Assert.Equal("gold", parsed.ReferenceParameters[0].GetAttribute("tier", "urn:example:attr"));
+            XmlElement parsedChild = Assert.IsType<XmlElement>(parsed.ReferenceParameters[0].FirstChild);
+            Assert.Equal("Region", parsedChild.LocalName);
+            Assert.Equal(string.Empty, parsedChild.NamespaceURI);
+            Assert.Equal("us-east", parsedChild.InnerText);
+            Assert.Single(parsed.Metadata);
+            Assert.Equal("Policy", parsed.Metadata[0].LocalName);
+            Assert.Equal("urn:example:meta", parsed.Metadata[0].NamespaceURI);
+            Assert.Equal("strict", parsed.Metadata[0].InnerText);
+
+            // Also verify WriteContentsTo(Utf8XmlWriter) inside a caller-opened element.
+            var contentsBuf = new System.Buffers.ArrayBufferWriter<byte>(512);
+            using (var writer = new Utf8XmlWriter(contentsBuf, maxDepth: 32, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 64 * 1024, namespaceMode: true, lexicalMode: true))
+            {
+                writer.StartElement("Wrapper");
+                epr.WriteContentsTo(writer);
+                writer.EndElement();
+                writer.Complete();
+            }
+
+            using XmlDictionaryReader contentsReader = XmlDictionaryReader.CreateTextReader(
+                contentsBuf.WrittenSpan.ToArray(),
+                0,
+                contentsBuf.WrittenCount,
+                Encoding.UTF8,
+                XmlDictionaryReaderQuotas.Max,
+                onClose: null);
+            WsAddressingEndpointReference parsedContents = WsAddressingEndpointReference.ReadFrom(contentsReader);
+            Assert.Equal("https://service.example.invalid/endpoint", parsedContents.Address);
+            Assert.Single(parsedContents.ReferenceParameters);
+            Assert.Equal("gold", parsedContents.ReferenceParameters[0].GetAttribute("tier", "urn:example:attr"));
+            Assert.Single(parsedContents.Metadata);
+            Assert.Equal("strict", parsedContents.Metadata[0].InnerText);
+        }
     }
 }

@@ -7,6 +7,8 @@ using System.Text.Xml.Cryptography;
 using System.Xml;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Saml2;
+using StxXmlDocument = System.Text.Xml.Dom.XmlDocument;
+using XmlElementView = System.Text.Xml.Dom.XmlElementView;
 
 namespace System.Text.Xml.CoreWCF.Security;
 
@@ -867,55 +869,40 @@ public sealed class XuaSamlAssertionValidator
     private List<byte[]> ExtractSubjectConfirmationKeyInfos(ReadOnlySpan<byte> verifiedAssertionBytes)
     {
         var results = new List<byte[]>();
-        using var stream = new MemoryStream(verifiedAssertionBytes.ToArray(), writable: false);
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null,
-            MaxCharactersInDocument = _options.Limits.MaxDecodedCharacters,
-        });
+        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(verifiedAssertionBytes, _options.Limits);
+        XmlElementView root = doc.RootElement;
 
-        var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
-        doc.Load(reader);
-        XmlElement? root = doc.DocumentElement;
-        if (root is null)
-            return results;
-
-        foreach (XmlNode child in root.ChildNodes)
+        foreach (XmlElementView subject in root.EnumerateElements())
         {
-            if (child is not XmlElement subject ||
-                !string.Equals(subject.LocalName, "Subject", StringComparison.Ordinal) ||
-                !string.Equals(subject.NamespaceURI, Saml2Namespace, StringComparison.Ordinal))
+            if (!subject.LocalNameEquals("Subject"u8) ||
+                !subject.NamespaceUriEquals(Saml2Namespace))
             {
                 continue;
             }
 
-            foreach (XmlNode scNode in subject.ChildNodes)
+            foreach (XmlElementView sc in subject.EnumerateElements())
             {
-                if (scNode is not XmlElement sc ||
-                    !string.Equals(sc.LocalName, "SubjectConfirmation", StringComparison.Ordinal) ||
-                    !string.Equals(sc.NamespaceURI, Saml2Namespace, StringComparison.Ordinal) ||
+                if (!sc.LocalNameEquals("SubjectConfirmation"u8) ||
+                    !sc.NamespaceUriEquals(Saml2Namespace) ||
                     !string.Equals(sc.GetAttribute("Method"), HolderOfKeyConfirmationMethod, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                foreach (XmlNode scdNode in sc.ChildNodes)
+                foreach (XmlElementView scd in sc.EnumerateElements())
                 {
-                    if (scdNode is not XmlElement scd ||
-                        !string.Equals(scd.LocalName, "SubjectConfirmationData", StringComparison.Ordinal) ||
-                        !string.Equals(scd.NamespaceURI, Saml2Namespace, StringComparison.Ordinal))
+                    if (!scd.LocalNameEquals("SubjectConfirmationData"u8) ||
+                        !scd.NamespaceUriEquals(Saml2Namespace))
                     {
                         continue;
                     }
 
-                    foreach (XmlNode kiNode in scd.ChildNodes)
+                    foreach (XmlElementView ki in scd.EnumerateElements())
                     {
-                        if (kiNode is XmlElement ki &&
-                            string.Equals(ki.LocalName, "KeyInfo", StringComparison.Ordinal) &&
-                            string.Equals(ki.NamespaceURI, XmlDsigNamespace, StringComparison.Ordinal))
+                        if (ki.LocalNameEquals("KeyInfo"u8) &&
+                            ki.NamespaceUriEquals(XmlDsigNamespace))
                         {
-                            results.Add(SerializeElementWithInScopeNamespaces(ki));
+                            results.Add(WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(ki, _options.Limits));
                         }
                     }
                 }
@@ -923,17 +910,6 @@ public sealed class XuaSamlAssertionValidator
         }
 
         return results;
-    }
-
-    private static byte[] SerializeElementWithInScopeNamespaces(XmlElement element)
-    {
-        using var ms = new MemoryStream(256);
-        using (var writer = XmlWriter.Create(ms, new XmlWriterSettings { OmitXmlDeclaration = true, Encoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false) }))
-        using (var nodeReader = new XmlNodeReader(element))
-        {
-            writer.WriteNode(nodeReader, defattr: false);
-        }
-        return ms.ToArray();
     }
 
     private static XmlVerifiedSigner CreateSignerSummary(X509Certificate2 cert)

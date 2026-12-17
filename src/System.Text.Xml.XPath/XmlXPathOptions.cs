@@ -75,8 +75,8 @@ public sealed record XmlXPathOptions
 /// <summary>Immutable-friendly namespace prefix mapping used to resolve QNames during XPath 1.0 compilation.</summary>
 public sealed class XmlNamespaceContext
 {
-    internal const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
-    internal const string XmlnsNamespaceUri = "http://www.w3.org/2000/xmlns/";
+    internal static string XmlNamespaceUri => XmlNamespace.Xml.NamespaceName;
+    internal static string XmlnsNamespaceUri => XmlNamespace.Xmlns.NamespaceName;
 
     private readonly Dictionary<string, string> _bindings;
 
