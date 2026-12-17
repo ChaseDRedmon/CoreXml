@@ -523,7 +523,7 @@ public static class XmlEnvelopedSignature
     {
         if (!targetSelector.IsWholeDocument && targetSelector.IdAttributeRule is null)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_RULE_REQUIRED");
-        if (targetSelector.IdAttributeRule is not null && !targetSelector.IdAttributeRule.Equals(profile.IdAttributeRule))
+        if (targetSelector.IdAttributeRule is not null && !profile.IsIdAttributeRuleAllowed(targetSelector.IdAttributeRule))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_RULE_MISMATCH");
 
         if (profile.AllowMultipleReferences)

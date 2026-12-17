@@ -62,8 +62,13 @@ public sealed class XuaSoapSecurityMiddleware
                     _options.Limits.MaxInputBytes,
                     context.RequestAborted).ConfigureAwait(false);
 
+                XuaProofOfPossession? proof = context.Connection.ClientCertificate is { } tlsClientCert
+                    ? new XuaProofOfPossession { TlsClientCertificate = tlsClientCert }
+                    : null;
+
                 authenticated = _validator.ValidateCore(
                     buffered.AsSpan(0, bufferedLen),
+                    proof,
                     out stage,
                     out replayKeyHash,
                     context.RequestAborted);

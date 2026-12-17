@@ -204,6 +204,9 @@ public sealed class XmlSignatureProfile
     /// <summary>Gets the exact ID attribute rule recognized by this profile.</summary>
     public XmlIdAttributeRule IdAttributeRule { get; }
 
+    /// <summary>Gets any additional exact ID attribute rules recognized by this profile for multi-reference signatures (e.g., <see cref="XmlIdAttributeRule.SamlId"/> alongside <see cref="XmlIdAttributeRule.WsuId"/>).</summary>
+    public IReadOnlyList<XmlIdAttributeRule> AdditionalIdAttributeRules => _additionalIdAttributeRules;
+
     /// <summary>Gets the minimum permitted RSA key size in bits (at least 2048).</summary>
     public int MinimumRsaKeySizeBits { get; }
 
@@ -226,6 +229,7 @@ public sealed class XmlSignatureProfile
     private readonly ImmutableArray<XmlDigestAlgorithm> _allowedDigestAlgorithms;
     private readonly ImmutableArray<XmlCanonicalizationAlgorithm> _allowedCanonicalizationAlgorithms;
     private readonly ImmutableArray<XmlTransformAlgorithm> _requiredTransforms;
+    private readonly ImmutableArray<XmlIdAttributeRule> _additionalIdAttributeRules;
 
     /// <summary>Initializes an immutable, versioned XML signature profile.</summary>
     public XmlSignatureProfile(
@@ -241,6 +245,37 @@ public sealed class XmlSignatureProfile
         bool allowMultipleReferences = false,
         bool allowDetachedReferences = false,
         bool allowContentIdReferences = false)
+        : this(
+            name,
+            allowedSignatureAlgorithms,
+            allowedDigestAlgorithms,
+            allowedCanonicalizationAlgorithms,
+            requiredTransforms,
+            idAttributeRule,
+            additionalIdAttributeRules: null,
+            minimumRsaKeySizeBits,
+            allowWholeDocumentReference,
+            allowSameDocumentIdReference,
+            allowMultipleReferences,
+            allowDetachedReferences,
+            allowContentIdReferences)
+    {
+    }
+
+    private XmlSignatureProfile(
+        string name,
+        IEnumerable<XmlSignatureAlgorithm> allowedSignatureAlgorithms,
+        IEnumerable<XmlDigestAlgorithm> allowedDigestAlgorithms,
+        IEnumerable<XmlCanonicalizationAlgorithm> allowedCanonicalizationAlgorithms,
+        IEnumerable<XmlTransformAlgorithm> requiredTransforms,
+        XmlIdAttributeRule idAttributeRule,
+        IEnumerable<XmlIdAttributeRule>? additionalIdAttributeRules,
+        int minimumRsaKeySizeBits,
+        bool allowWholeDocumentReference,
+        bool allowSameDocumentIdReference,
+        bool allowMultipleReferences,
+        bool allowDetachedReferences,
+        bool allowContentIdReferences)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedSignatureAlgorithms);
@@ -261,6 +296,23 @@ public sealed class XmlSignatureProfile
         _allowedCanonicalizationAlgorithms = SnapshotEnums(allowedCanonicalizationAlgorithms, nameof(allowedCanonicalizationAlgorithms), allowEmpty: false);
         _requiredTransforms = SnapshotEnums(requiredTransforms, nameof(requiredTransforms), allowEmpty: true);
 
+        if (additionalIdAttributeRules is null)
+        {
+            _additionalIdAttributeRules = [];
+        }
+        else
+        {
+            var extraBuilder = ImmutableArray.CreateBuilder<XmlIdAttributeRule>();
+            foreach (XmlIdAttributeRule rule in additionalIdAttributeRules)
+            {
+                if (rule is null)
+                    throw new ArgumentException("Additional ID attribute rules cannot contain null entries.", nameof(additionalIdAttributeRules));
+                if (!rule.Equals(idAttributeRule) && !extraBuilder.Contains(rule))
+                    extraBuilder.Add(rule);
+            }
+            _additionalIdAttributeRules = extraBuilder.ToImmutable();
+        }
+
         Name = name;
         IdAttributeRule = idAttributeRule;
         MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
@@ -269,6 +321,47 @@ public sealed class XmlSignatureProfile
         AllowMultipleReferences = allowMultipleReferences;
         AllowDetachedReferences = allowDetachedReferences;
         AllowContentIdReferences = allowContentIdReferences;
+    }
+
+    /// <summary>Returns a new <see cref="XmlSignatureProfile"/> allowing the specified additional ID attribute rules alongside <see cref="IdAttributeRule"/>.</summary>
+    public XmlSignatureProfile WithAdditionalIdAttributeRules(IEnumerable<XmlIdAttributeRule> additionalIdAttributeRules)
+    {
+        ArgumentNullException.ThrowIfNull(additionalIdAttributeRules);
+        var merged = new List<XmlIdAttributeRule>(_additionalIdAttributeRules);
+        foreach (XmlIdAttributeRule rule in additionalIdAttributeRules)
+        {
+            if (rule is null)
+                throw new ArgumentException("Additional ID attribute rules cannot contain null entries.", nameof(additionalIdAttributeRules));
+            merged.Add(rule);
+        }
+        return new XmlSignatureProfile(
+            Name,
+            _allowedSignatureAlgorithms,
+            _allowedDigestAlgorithms,
+            _allowedCanonicalizationAlgorithms,
+            _requiredTransforms,
+            IdAttributeRule,
+            merged,
+            MinimumRsaKeySizeBits,
+            AllowWholeDocumentReference,
+            AllowSameDocumentIdReference,
+            AllowMultipleReferences,
+            AllowDetachedReferences,
+            AllowContentIdReferences);
+    }
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="rule"/> equals <see cref="IdAttributeRule"/> or any entry in <see cref="AdditionalIdAttributeRules"/>.</summary>
+    public bool IsIdAttributeRuleAllowed(XmlIdAttributeRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        if (IdAttributeRule.Equals(rule))
+            return true;
+        for (int i = 0; i < _additionalIdAttributeRules.Length; i++)
+        {
+            if (_additionalIdAttributeRules[i].Equals(rule))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Returns <see langword="true"/> if the signature algorithm URI is permitted by this profile.</summary>

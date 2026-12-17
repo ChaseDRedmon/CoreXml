@@ -22,6 +22,7 @@ namespace System.Text.Xml.CoreWCF
         private readonly XmlSerializerContext _serializerContext;
         private readonly bool _isDataContract;
         private readonly XmlSerializerOptions _dataContractOptions;
+        internal XmlSerializerOptions DataContractOptions => _dataContractOptions;
         private readonly StxXmlSerializer _requestBodySerializer;
         private readonly StxXmlSerializer _replyBodySerializer;
         private readonly StxXmlSerializer _requestHeaderSerializer;

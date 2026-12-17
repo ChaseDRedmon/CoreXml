@@ -84,7 +84,8 @@ public sealed class WsSecuritySoapMiddleware
                     buffered.AsMemory(0, bufferedLen),
                     _options,
                     httpAction,
-                    context.RequestAborted).ConfigureAwait(false);
+                    context.RequestAborted,
+                    context.Connection.ClientCertificate).ConfigureAwait(false);
             }
             catch (WsSecurityStageException stageEx)
             {
