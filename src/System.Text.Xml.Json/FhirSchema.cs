@@ -169,8 +169,18 @@ internal static class FhirSchema
             throw new InvalidDataException("Invalid FHIR boolean.");
         }
 
+        bool readOk;
         var number = new Utf8JsonReader(bytes);
-        if (!number.Read() || number.TokenType != JsonTokenType.Number || number.ValueSpan.Length != bytes.Length)
+        try
+        {
+            readOk = number.Read();
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("Invalid FHIR numeric literal.", ex);
+        }
+
+        if (!readOk || number.TokenType != JsonTokenType.Number || number.ValueSpan.Length != bytes.Length)
             throw new InvalidDataException("Invalid FHIR numeric literal.");
         if (kind == FhirKind.Decimal) return;
         if (!Utf8Parser.TryParse(bytes, out int n, out int length) || length != bytes.Length ||
