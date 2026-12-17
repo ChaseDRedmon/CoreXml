@@ -512,32 +512,23 @@ public static partial class SoapAttachmentProcessor
                 }
                 else
                 {
-                    int cleanLen = b64Carry;
-                    for (int i = 0; i < read; i++)
-                    {
-                        byte b = readBuf[i];
-                        if (b is (byte)'\r' or (byte)'\n' or (byte)' ' or (byte)'\t')
-                            continue;
-                        if (seenPadding)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
-                        b64CleanBuf![cleanLen++] = b;
-                    }
+                    int compacted = XmlEncoding.RemoveXmlWhitespace(
+                        readBuf.AsSpan(0, read),
+                        b64CleanBuf!.AsSpan(b64Carry, read));
+                    if (compacted > 0 && seenPadding)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
 
+                    int cleanLen = b64Carry + compacted;
                     int fullQuartets = (cleanLen / 4) * 4;
                     if (fullQuartets > 0)
                     {
                         ReadOnlySpan<byte> qSpan = b64CleanBuf!.AsSpan(0, fullQuartets);
-                        int eqIdx = qSpan.IndexOf((byte)'=');
-                        if (eqIdx >= 0)
-                        {
-                            if (eqIdx < fullQuartets - 2)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
-                            seenPadding = true;
-                        }
-
                         OperationStatus st = Base64.DecodeFromUtf8(qSpan, b64OutBuf!, out int consumed, out int written, isFinalBlock: true);
                         if (st != OperationStatus.Done || consumed != fullQuartets)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
+
+                        if (qSpan[^1] == (byte)'=')
+                            seenPadding = true;
 
                         totalOut += written;
                         if (totalOut > maxDecodedBytes)
@@ -547,7 +538,11 @@ public static partial class SoapAttachmentProcessor
 
                         b64Carry = cleanLen - fullQuartets;
                         if (b64Carry > 0)
+                        {
+                            if (seenPadding)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_INVALID_BASE64");
                             Buffer.BlockCopy(b64CleanBuf!, fullQuartets, b64CleanBuf!, 0, b64Carry);
+                        }
                     }
                     else
                     {

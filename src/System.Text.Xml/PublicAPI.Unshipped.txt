@@ -1522,6 +1522,7 @@ static System.Text.Xml.XmlEncoding.CreateUtf8TransportStream(System.IO.Stream! s
 static System.Text.Xml.XmlEncoding.DetectEncoding(System.ReadOnlySpan<byte> xmlBytes) -> System.Text.Xml.XmlDetectedEncoding
 static System.Text.Xml.XmlEncoding.GetStrictEncoding(System.Text.Xml.XmlDetectedEncoding encoding) -> System.Text.Encoding!
 static System.Text.Xml.XmlEncoding.IsUtf16(System.Text.Xml.XmlDetectedEncoding encoding) -> bool
+static System.Text.Xml.XmlEncoding.RemoveXmlWhitespace(System.ReadOnlySpan<byte> source, System.Span<byte> destination) -> int
 static System.Text.Xml.XmlEncoding.Windows1252.get -> System.Text.Encoding!
 static System.Text.Xml.XmlName.IsValidNCName(System.ReadOnlySpan<char> name, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> bool
 static System.Text.Xml.XmlName.IsValidNCName(string? name, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> bool

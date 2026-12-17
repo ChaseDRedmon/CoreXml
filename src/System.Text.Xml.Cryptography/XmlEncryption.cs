@@ -363,15 +363,12 @@ public static partial class XmlEncryption
                 requireTargetReferenceMatch: false,
                 cancellationToken);
 
-            // Stage 2: Extract exact target xenc:EncryptedData structure, inline xenc:EncryptedKey, hints, and Base64 cipher values.
-            ParsedEncryptedData parsed = ParseTargetEncryptedData(utf8, encryptedDataSelector, profile, limits, cancellationToken);
-
-            // Stage 3: Decode Base64 cipher values (bounded) and perform authenticated RSA-OAEP + AES-GCM decryption.
+            // Stage 2 & 3: Extract target xenc:EncryptedData, decode Base64 cipher values via SIMD UTF-8 compaction,
+            //              and perform authenticated RSA-OAEP + AES-GCM decryption.
             // All cryptographic failures collapse to uniform AuthenticationFailed (STX_SEC_DECRYPTION_FAILED).
             byte[]? wrappedKeyBytes = null;
             byte[]? wireCipherBytes = null;
-            int expectedKeyBytes = parsed.ContentAlgorithm == XmlContentEncryptionAlgorithm.Aes256Gcm ? 32 : 16;
-            byte[] cekBuf = ArrayPool<byte>.Shared.Rent(Math.Max(expectedKeyBytes, 64));
+            byte[]? cekBuf = null;
             byte[]? plaintextPooled = null;
             int plaintextLen = 0;
             byte[]? reconstructedPooled = null;
@@ -380,8 +377,12 @@ public static partial class XmlEncryption
 
             try
             {
-                wrappedKeyBytes = DecodeBase64Bounded(parsed.WrappedKeyBase64, limits.MaxDecodedBase64Bytes);
-                wireCipherBytes = DecodeBase64Bounded(parsed.ContentCipherBase64, limits.MaxDecodedBase64Bytes);
+                ParsedEncryptedData parsed = ParseTargetEncryptedData(utf8, encryptedDataSelector, profile, limits, cancellationToken);
+                wrappedKeyBytes = parsed.WrappedKeyBytes;
+                wireCipherBytes = parsed.ContentCipherBytes;
+
+                int expectedKeyBytes = parsed.ContentAlgorithm == XmlContentEncryptionAlgorithm.Aes256Gcm ? 32 : 16;
+                cekBuf = ArrayPool<byte>.Shared.Rent(Math.Max(expectedKeyBytes, 64));
 
                 if (wireCipherBytes.Length < GcmNonceBytes + GcmTagBytes)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
@@ -486,8 +487,11 @@ public static partial class XmlEncryption
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(cekBuf);
-                ArrayPool<byte>.Shared.Return(cekBuf);
+                if (cekBuf is not null)
+                {
+                    CryptographicOperations.ZeroMemory(cekBuf);
+                    ArrayPool<byte>.Shared.Return(cekBuf);
+                }
                 if (wrappedKeyBytes is not null)
                     CryptographicOperations.ZeroMemory(wrappedKeyBytes);
                 if (wireCipherBytes is not null)
@@ -908,8 +912,8 @@ public static partial class XmlEncryption
         bool hasContentAlg = false;
         XmlKeyManagementAlgorithm keyMgmtAlg = default;
         bool hasKeyMgmtAlg = false;
-        string? contentCipherB64 = null;
-        string? wrappedKeyB64 = null;
+        byte[]? contentCipherBytes = null;
+        byte[]? wrappedKeyBytes = null;
         string? keyNameHint = null;
         byte[]? certDerHint = null;
 
@@ -928,8 +932,12 @@ public static partial class XmlEncryption
         bool inEncKeyCipherValue = false;
         bool inKeyName = false;
         bool inX509Cert = false;
-        var leafText = new StringBuilder();
+        using var base64Writer = new PooledZeroBufferWriter(1024);
+        StringBuilder? keyNameText = null;
+        Span<byte> textScratch = stackalloc byte[512];
 
+        try
+        {
         bool more = reader.Read();
         while (more)
         {
@@ -1069,7 +1077,7 @@ public static partial class XmlEncryption
                         string.Equals(local, "CipherValue", StringComparison.Ordinal))
                     {
                         inEncDataCipherValue = true;
-                        leafText.Clear();
+                        base64Writer.Reset();
                     }
                     else if (encKeyDepth < 0 && encDataKeyInfoDepth == encDataDepth + 1 && depth == encDataDepth + 2 &&
                         string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
@@ -1130,7 +1138,7 @@ public static partial class XmlEncryption
                             string.Equals(local, "CipherValue", StringComparison.Ordinal))
                         {
                             inEncKeyCipherValue = true;
-                            leafText.Clear();
+                            base64Writer.Reset();
                         }
                         else if (encKeyInfoDepth > 0)
                         {
@@ -1139,7 +1147,7 @@ public static partial class XmlEncryption
                                 string.Equals(local, "KeyName", StringComparison.Ordinal))
                             {
                                 inKeyName = true;
-                                leafText.Clear();
+                                (keyNameText ??= new StringBuilder()).Clear();
                             }
                             else if (depth == encKeyInfoDepth + 1 &&
                                 string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
@@ -1152,7 +1160,7 @@ public static partial class XmlEncryption
                                 string.Equals(local, "X509Certificate", StringComparison.Ordinal))
                             {
                                 inX509Cert = true;
-                                leafText.Clear();
+                                base64Writer.Reset();
                             }
                             else
                             {
@@ -1181,26 +1189,26 @@ public static partial class XmlEncryption
 
                 if (inEncDataCipherValue)
                 {
-                    contentCipherB64 = leafText.ToString();
-                    leafText.Clear();
+                    contentCipherBytes = DecodeCompactedBase64Bounded(base64Writer.WrittenSpan, limits.MaxDecodedBase64Bytes);
+                    base64Writer.Reset();
                     inEncDataCipherValue = false;
                 }
                 else if (inEncKeyCipherValue)
                 {
-                    wrappedKeyB64 = leafText.ToString();
-                    leafText.Clear();
+                    wrappedKeyBytes = DecodeCompactedBase64Bounded(base64Writer.WrittenSpan, limits.MaxDecodedBase64Bytes);
+                    base64Writer.Reset();
                     inEncKeyCipherValue = false;
                 }
                 else if (inKeyName)
                 {
-                    keyNameHint ??= leafText.ToString();
-                    leafText.Clear();
+                    keyNameHint ??= keyNameText!.ToString();
+                    keyNameText!.Clear();
                     inKeyName = false;
                 }
                 else if (inX509Cert)
                 {
-                    certDerHint ??= DecodeBase64Bounded(leafText.ToString(), limits.MaxDecodedBase64Bytes);
-                    leafText.Clear();
+                    certDerHint ??= DecodeCompactedBase64Bounded(base64Writer.WrittenSpan, limits.MaxDecodedBase64Bytes);
+                    base64Writer.Reset();
                     inX509Cert = false;
                 }
 
@@ -1245,8 +1253,10 @@ public static partial class XmlEncryption
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
                 }
 
-                if (inEncDataCipherValue || inEncKeyCipherValue || inKeyName || inX509Cert)
-                    leafText.Append(reader.GetString());
+                if (inEncDataCipherValue || inEncKeyCipherValue || (inX509Cert && certDerHint is null))
+                    AppendBase64CompactedUtf8(base64Writer, ref reader, textScratch);
+                else if (inKeyName)
+                    keyNameText!.Append(reader.GetString());
             }
 
             more = reader.Read();
@@ -1254,7 +1264,7 @@ public static partial class XmlEncryption
 
         if (encDataStart < 0 || encDataEnd <= encDataStart)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
-        if (!hasContentAlg || !hasKeyMgmtAlg || encKeyCount != 1 || contentCipherB64 is null || wrappedKeyB64 is null)
+        if (!hasContentAlg || !hasKeyMgmtAlg || encKeyCount != 1 || contentCipherBytes is null || wrappedKeyBytes is null)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
 
         return new ParsedEncryptedData(
@@ -1263,11 +1273,20 @@ public static partial class XmlEncryption
             mode,
             contentAlg,
             keyMgmtAlg,
-            contentCipherB64,
-            wrappedKeyB64,
+            contentCipherBytes,
+            wrappedKeyBytes,
             keyNameHint,
             certDerHint,
             containerNamespaces);
+        }
+        catch
+        {
+            if (contentCipherBytes is not null)
+                CryptographicOperations.ZeroMemory(contentCipherBytes);
+            if (wrappedKeyBytes is not null)
+                CryptographicOperations.ZeroMemory(wrappedKeyBytes);
+            throw;
+        }
     }
 
     private static void ValidateDecryptedXmlPostAuth(
@@ -1371,49 +1390,77 @@ public static partial class XmlEncryption
         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
     }
 
-    private static byte[] DecodeBase64Bounded(string text, int maxDecodedBytes)
+    private static void AppendBase64CompactedUtf8(
+        PooledZeroBufferWriter writer,
+        ref Utf8XmlReader reader,
+        scoped Span<byte> textScratch)
     {
-        // Strip XML whitespace per XMLDSig/XMLEnc Base64 lexical space.
-        byte[] ascii = ArrayPool<byte>.Shared.Rent(Math.Max(text.Length, 1));
-        int count = 0;
+        ReadOnlySpan<byte> valSpan = reader.ValueSpan;
+        if (valSpan.IsEmpty)
+            return;
+
+        if (!reader.ValueIsEscaped)
+        {
+            Span<byte> dest = writer.GetSpan(valSpan.Length);
+            int written = XmlEncoding.RemoveXmlWhitespace(valSpan, dest);
+            writer.RecordScratchExtent(valSpan.Length);
+            writer.Advance(written);
+            return;
+        }
+
+        byte[]? rented = valSpan.Length > textScratch.Length ? ArrayPool<byte>.Shared.Rent(valSpan.Length) : null;
+        Span<byte> scratch = rented is not null ? rented.AsSpan(0, valSpan.Length) : textScratch;
         try
         {
-            for (int i = 0; i < text.Length; i++)
+            if (!Utf8XmlReader.TryUnescapeUtf8(valSpan, reader.TokenType, scratch, out int unescapedLen))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            ReadOnlySpan<byte> unescaped = scratch[..unescapedLen];
+            if (!unescaped.IsEmpty)
             {
-                char c = text[i];
-                if (c is ' ' or '\t' or '\r' or '\n')
-                    continue;
-                if (c > 0x7F)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-                ascii[count++] = (byte)c;
-            }
-
-            if (count == 0 || (count & 3) != 0)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-            int estimatedMax = (count / 4) * 3;
-            byte[] decoded = ArrayPool<byte>.Shared.Rent(estimatedMax);
-            try
-            {
-                OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
-                    ascii.AsSpan(0, count), decoded, out int consumed, out int written, isFinalBlock: true);
-                if (status != OperationStatus.Done || consumed != count)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-                if (written > maxDecodedBytes)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64_BYTES");
-                return decoded.AsSpan(0, written).ToArray();
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(decoded.AsSpan(0, Math.Min(estimatedMax, decoded.Length)));
-                ArrayPool<byte>.Shared.Return(decoded);
+                Span<byte> dest = writer.GetSpan(unescaped.Length);
+                int written = XmlEncoding.RemoveXmlWhitespace(unescaped, dest);
+                writer.RecordScratchExtent(unescaped.Length);
+                writer.Advance(written);
             }
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(ascii.AsSpan(0, count));
-            ArrayPool<byte>.Shared.Return(ascii);
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, valSpan.Length));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+            else
+            {
+                CryptographicOperations.ZeroMemory(textScratch[..valSpan.Length]);
+            }
         }
+    }
+
+    private static byte[] DecodeCompactedBase64Bounded(ReadOnlySpan<byte> cleanUtf8, int maxDecodedBytes)
+    {
+        if (cleanUtf8.IsEmpty || (cleanUtf8.Length & 3) != 0)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+
+        int padding = 0;
+        if (cleanUtf8[^1] == (byte)'=') padding++;
+        if (cleanUtf8.Length >= 2 && cleanUtf8[^2] == (byte)'=') padding++;
+
+        int expectedDecoded = (cleanUtf8.Length / 4) * 3 - padding;
+        if (expectedDecoded <= 0)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+        if (expectedDecoded > maxDecodedBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64_BYTES");
+
+        byte[] result = new byte[expectedDecoded];
+        OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
+            cleanUtf8, result, out int consumed, out int written, isFinalBlock: true);
+        if (status != OperationStatus.Done || consumed != cleanUtf8.Length || written != expectedDecoded)
+        {
+            CryptographicOperations.ZeroMemory(result);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+        }
+        return result;
     }
 
     private static byte[]? InjectMissingAncestorNamespaces(
@@ -1704,8 +1751,8 @@ public static partial class XmlEncryption
         XmlEncryptionMode mode,
         XmlContentEncryptionAlgorithm contentAlgorithm,
         XmlKeyManagementAlgorithm keyManagementAlgorithm,
-        string contentCipherBase64,
-        string wrappedKeyBase64,
+        byte[] contentCipherBytes,
+        byte[] wrappedKeyBytes,
         string? keyNameHint,
         byte[]? certificateDerHint,
         List<(string Prefix, string Uri)> containerNamespaces)
@@ -1715,8 +1762,8 @@ public static partial class XmlEncryption
         public XmlEncryptionMode Mode { get; } = mode;
         public XmlContentEncryptionAlgorithm ContentAlgorithm { get; } = contentAlgorithm;
         public XmlKeyManagementAlgorithm KeyManagementAlgorithm { get; } = keyManagementAlgorithm;
-        public string ContentCipherBase64 { get; } = contentCipherBase64;
-        public string WrappedKeyBase64 { get; } = wrappedKeyBase64;
+        public byte[] ContentCipherBytes { get; } = contentCipherBytes;
+        public byte[] WrappedKeyBytes { get; } = wrappedKeyBytes;
         public string? KeyNameHint { get; } = keyNameHint;
         public byte[]? CertificateDerHint { get; } = certificateDerHint;
         public List<(string Prefix, string Uri)> ContainerNamespaces { get; } = containerNamespaces;

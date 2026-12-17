@@ -189,4 +189,62 @@ public sealed class XmlCapabilitiesAndEncodingTests
         Assert.Equal("<ext url=\"http://example.org\"><status value=\"a&amp;b\"/></ext>",
             Encoding.UTF8.GetString(attrBuffer.WrittenSpan));
     }
+
+    [Fact]
+    public void XmlEncoding_RemoveXmlWhitespace_CompactsAllLengthsAndEnforcesOverlapContracts()
+    {
+        var rng = new Random(2202);
+        byte[] ws = [(byte)' ', (byte)'\t', (byte)'\r', (byte)'\n'];
+
+        for (int len = 0; len <= 195; len++)
+        {
+            byte[] src = new byte[len];
+            var expected = new List<byte>(len);
+            for (int i = 0; i < len; i++)
+            {
+                int pick = rng.Next(8);
+                byte b = pick switch
+                {
+                    0 => ws[0],
+                    1 => ws[1],
+                    2 => ws[2],
+                    3 => ws[3],
+                    4 => (byte)'\v', // non-XML control: must NOT be stripped
+                    5 => (byte)'\f', // non-XML control: must NOT be stripped
+                    _ => (byte)('A' + (i % 26)),
+                };
+                src[i] = b;
+                if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                    expected.Add(b);
+            }
+
+            // Separate buffer
+            byte[] dst = new byte[len];
+            int written = XmlEncoding.RemoveXmlWhitespace(src, dst);
+            Assert.Equal(expected.Count, written);
+            Assert.Equal(expected.ToArray(), dst[..written]);
+
+            // In-place compaction (destination == source)
+            byte[] inPlace = (byte[])src.Clone();
+            int inPlaceWritten = XmlEncoding.RemoveXmlWhitespace(inPlace, inPlace);
+            Assert.Equal(expected.Count, inPlaceWritten);
+            Assert.Equal(expected.ToArray(), inPlace[..inPlaceWritten]);
+
+            // Left-shifted overlap (destination starts before source)
+            byte[] leftBuf = new byte[len + 7];
+            src.CopyTo(leftBuf, 7);
+            int leftWritten = XmlEncoding.RemoveXmlWhitespace(leftBuf.AsSpan(7, len), leftBuf.AsSpan(0, len + 7));
+            Assert.Equal(expected.Count, leftWritten);
+            Assert.Equal(expected.ToArray(), leftBuf[..leftWritten]);
+        }
+
+        // Undersized destination must fail closed.
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            XmlEncoding.RemoveXmlWhitespace("ABCD"u8, new byte[3]));
+
+        // Right-shifted overlap (destination starts after source) must fail closed.
+        byte[] overlap = new byte[32];
+        Assert.Throws<ArgumentException>(() =>
+            XmlEncoding.RemoveXmlWhitespace(overlap.AsSpan(0, 16), overlap.AsSpan(1, 16)));
+    }
 }

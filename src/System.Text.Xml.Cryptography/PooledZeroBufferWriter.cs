@@ -12,6 +12,7 @@ internal sealed class PooledZeroBufferWriter(int initialCapacity) : IBufferWrite
 {
     private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(initialCapacity, 256));
     private int _written;
+    private int _highWaterMark;
 
     public int WrittenCount
     {
@@ -49,6 +50,29 @@ internal sealed class PooledZeroBufferWriter(int initialCapacity) : IBufferWrite
         if (count < 0 || count > buf.Length - _written)
             throw new ArgumentOutOfRangeException(nameof(count));
         _written += count;
+        if (_written > _highWaterMark)
+            _highWaterMark = _written;
+    }
+
+    /// <summary>Records additional scratch bytes written past <see cref="WrittenCount"/> so they are guaranteed to be zeroed on reset/dispose.</summary>
+    public void RecordScratchExtent(int scratchBytesAfterWritten)
+    {
+        byte[]? buf = _buffer;
+        ObjectDisposedException.ThrowIf(buf is null, this);
+        int extent = (int)Math.Min((long)_written + Math.Max(scratchBytesAfterWritten, 0), buf.Length);
+        if (extent > _highWaterMark)
+            _highWaterMark = extent;
+    }
+
+    public void Reset()
+    {
+        byte[]? buf = _buffer;
+        ObjectDisposedException.ThrowIf(buf is null, this);
+        int clearLen = Math.Min(_highWaterMark, buf.Length);
+        if (clearLen > 0)
+            CryptographicOperations.ZeroMemory(buf.AsSpan(0, clearLen));
+        _written = 0;
+        _highWaterMark = 0;
     }
 
     public Memory<byte> GetMemory(int sizeHint = 0)
@@ -82,9 +106,10 @@ internal sealed class PooledZeroBufferWriter(int initialCapacity) : IBufferWrite
         long next = Math.Max((long)current.Length * 2, (long)_written + needed);
         byte[] grown = ArrayPool<byte>.Shared.Rent(checked((int)next));
         current.AsSpan(0, _written).CopyTo(grown);
-        CryptographicOperations.ZeroMemory(current.AsSpan(0, _written));
+        CryptographicOperations.ZeroMemory(current.AsSpan(0, Math.Min(_highWaterMark, current.Length)));
         ArrayPool<byte>.Shared.Return(current);
         _buffer = grown;
+        _highWaterMark = _written;
     }
 
     public void Dispose()
@@ -93,9 +118,10 @@ internal sealed class PooledZeroBufferWriter(int initialCapacity) : IBufferWrite
         if (buf is not null)
         {
             _buffer = null;
-            CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(_written, buf.Length)));
+            CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
             ArrayPool<byte>.Shared.Return(buf);
             _written = 0;
+            _highWaterMark = 0;
         }
     }
 }
