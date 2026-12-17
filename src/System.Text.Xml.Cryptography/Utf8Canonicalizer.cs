@@ -350,7 +350,40 @@ public static class Utf8Canonicalizer
         var sink = new CanonicalSink(destination, hash: null, options.Limits.MaxExpandedCanonicalBytes);
         try
         {
-            CanonicalizeCore(ref reader, ref sink, options, targetOverride: targetElementOrdinal, cancellationToken);
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: targetElementOrdinal, elementMask: null, includeTopLevelNonElements: false, cancellationToken);
+            sink.Flush();
+            return sink.TotalBytesWritten;
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Internal subset canonicalization driven by a 1-based element ordinal inclusion bitset (used by XMLDSig XPath Filter 2.0).
+    /// Supports non-contiguous subsets while preserving W3C C14N 1.0, C14N 1.1, and Exclusive C14N namespace and <c>xml:*</c> rules.
+    /// </summary>
+    internal static long CanonicalizeFiltered(
+        ReadOnlySpan<byte> utf8Xml,
+        ulong[] includedElementBits,
+        bool includeTopLevelNonElements,
+        IBufferWriter<byte>? destination,
+        IncrementalHash? hash,
+        XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateOptions(options);
+        if (utf8Xml.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8Xml.Length > options.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        var reader = CreateReader(utf8Xml, options.Limits);
+        var sink = new CanonicalSink(destination, hash, options.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, elementMask: includedElementBits, includeTopLevelNonElements, cancellationToken);
             sink.Flush();
             return sink.TotalBytesWritten;
         }
@@ -413,6 +446,16 @@ public static class Utf8Canonicalizer
         ref CanonicalSink sink,
         XmlCanonicalizationOptions options,
         int? targetOverride,
+        CancellationToken cancellationToken) =>
+        CanonicalizeCore(ref reader, ref sink, options, targetOverride, elementMask: null, includeTopLevelNonElements: false, cancellationToken);
+
+    private static void CanonicalizeCore(
+        ref Utf8XmlReader reader,
+        ref CanonicalSink sink,
+        XmlCanonicalizationOptions options,
+        int? targetOverride,
+        ulong[]? elementMask,
+        bool includeTopLevelNonElements,
         CancellationToken cancellationToken)
     {
         XmlSecurityLimits limits = options.Limits;
@@ -420,8 +463,9 @@ public static class Utf8Canonicalizer
         bool isC14n11 = options.Algorithm is XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
         bool includeComments = options.Algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
 
-        XmlTargetSelector? selector = targetOverride.HasValue ? null : options.TargetSelector;
-        bool isWholeDoc = !targetOverride.HasValue && (selector is null || selector.IsWholeDocument);
+        bool isMasked = elementMask is not null;
+        XmlTargetSelector? selector = targetOverride.HasValue || isMasked ? null : options.TargetSelector;
+        bool isWholeDoc = !targetOverride.HasValue && !isMasked && (selector is null || selector.IsWholeDocument);
 
         // Pre-encode target/ID matching criteria to UTF-8 once (zero per-element string allocations).
         byte[]? expectedRootLocal = null;
@@ -487,10 +531,10 @@ public static class Utf8Canonicalizer
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         var inScopeNs = new List<NsBinding>(16);
         var renderedNs = new List<NsBinding>(16);
-        var xmlInheritAttrs = !isExclusive && !isWholeDoc ? new List<XmlInheritAttr>(8) : null;
+        var xmlInheritAttrs = !isExclusive && (!isWholeDoc || isMasked) ? new List<XmlInheritAttr>(8) : null;
         var currentAttrs = new List<AttrEntry>(16);
         var nsToEmit = new List<NsEmitEntry>(16);
-        var seenIds = !isWholeDoc && !targetOverride.HasValue && idAttrLocal is not null ? new HashSet<string>(StringComparer.Ordinal) : null;
+        var seenIds = !isWholeDoc && !targetOverride.HasValue && !isMasked && idAttrLocal is not null ? new HashSet<string>(StringComparer.Ordinal) : null;
 
         int elementOrdinal = 0;
         bool seenRoot = false;
@@ -594,72 +638,112 @@ public static class Utf8Canonicalizer
                             }
                         }
 
-                        // Determine whether this element starts the output subtree
+                        // Determine whether this element starts or belongs to the output subset
                         bool startsOutputSubtree = false;
-                        if (targetOverride.HasValue)
+                        bool emitThisElement;
+                        bool inheritOmittedAncestors = false;
+                        int inheritStartIndex = 0;
+
+                        if (isMasked)
                         {
-                            if (elementOrdinal == targetOverride.Value)
+                            bool parentEmitted = elementStack.Count > 0 && elementStack[^1].Emitted;
+                            emitThisElement = IsBitSet(elementMask!, elementOrdinal);
+                            if (emitThisElement)
                             {
-                                startsOutputSubtree = true;
-                                targetMatchCount++;
-                            }
-                        }
-                        else if (isWholeDoc)
-                        {
-                            if (depth == 1)
-                            {
-                                startsOutputSubtree = true;
                                 targetMatchCount = 1;
+                                if (!parentEmitted)
+                                {
+                                    inheritOmittedAncestors = true;
+                                    // Inherit only omitted ancestors since the nearest emitted ancestor (if any).
+                                    for (int s = elementStack.Count - 1; s >= 0; s--)
+                                    {
+                                        if (elementStack[s].Emitted)
+                                        {
+                                            inheritStartIndex = elementStack[s].XmlInheritMark;
+                                            break;
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        else if ((idAttrLocal is null || matchedIdAttr) &&
-                            arena.Equals(elemLocal, targetLocal!) &&
-                            arena.Equals(elemNs, targetNs!) &&
-                            AncestorPathMatches(elementStack, ref arena, ancestorLocals!, ancestorNamespaces!))
-                        {
-                            targetMatchCount++;
-                            if (targetMatchCount > 1)
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
-                            startsOutputSubtree = true;
-                        }
-
-                        if (startsOutputSubtree)
-                        {
-                            inOutputSubtree = true;
-                            outputRootDepth = depth;
-                        }
-                        else if (xmlInheritAttrs is not null && !inOutputSubtree)
-                        {
-                            // Record xml:* attributes strictly from omitted ancestors (never from the subtree root itself).
-                            for (int i = 0; i < currentAttrs.Count; i++)
+                            else if (xmlInheritAttrs is not null)
                             {
-                                AttrEntry attr = currentAttrs[i];
-                                if (arena.Equals(attr.Namespace, XmlNamespaceUtf8))
-                                    xmlInheritAttrs.Add(new XmlInheritAttr(attr.Prefix, attr.Local, attr.Value, depth));
+                                for (int i = 0; i < currentAttrs.Count; i++)
+                                {
+                                    AttrEntry attr = currentAttrs[i];
+                                    if (arena.Equals(attr.Namespace, XmlNamespaceUtf8))
+                                        xmlInheritAttrs.Add(new XmlInheritAttr(attr.Prefix, attr.Local, attr.Value, depth));
+                                }
                             }
                         }
-
-                        // Check enveloped <ds:Signature> exclusion (direct child of output target root)
-                        if (inOutputSubtree && skipEnvelopedDepth < 0 &&
-                            options.ExcludeEnvelopedSignature &&
-                            depth == outputRootDepth + 1 &&
-                            arena.Equals(elemLocal, SignatureLocalNameUtf8) &&
-                            arena.Equals(elemNs, XmlDsigNamespaceUtf8))
+                        else
                         {
-                            skipEnvelopedDepth = depth;
-                        }
+                            if (targetOverride.HasValue)
+                            {
+                                if (elementOrdinal == targetOverride.Value)
+                                {
+                                    startsOutputSubtree = true;
+                                    targetMatchCount++;
+                                }
+                            }
+                            else if (isWholeDoc)
+                            {
+                                if (depth == 1)
+                                {
+                                    startsOutputSubtree = true;
+                                    targetMatchCount = 1;
+                                }
+                            }
+                            else if ((idAttrLocal is null || matchedIdAttr) &&
+                                arena.Equals(elemLocal, targetLocal!) &&
+                                arena.Equals(elemNs, targetNs!) &&
+                                AncestorPathMatches(elementStack, ref arena, ancestorLocals!, ancestorNamespaces!))
+                            {
+                                targetMatchCount++;
+                                if (targetMatchCount > 1)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
+                                startsOutputSubtree = true;
+                            }
 
-                        bool emitThisElement = inOutputSubtree && skipEnvelopedDepth < 0;
+                            if (startsOutputSubtree)
+                            {
+                                inOutputSubtree = true;
+                                outputRootDepth = depth;
+                            }
+                            else if (xmlInheritAttrs is not null && !inOutputSubtree)
+                            {
+                                // Record xml:* attributes strictly from omitted ancestors (never from the subtree root itself).
+                                for (int i = 0; i < currentAttrs.Count; i++)
+                                {
+                                    AttrEntry attr = currentAttrs[i];
+                                    if (arena.Equals(attr.Namespace, XmlNamespaceUtf8))
+                                        xmlInheritAttrs.Add(new XmlInheritAttr(attr.Prefix, attr.Local, attr.Value, depth));
+                                }
+                            }
+
+                            // Check enveloped <ds:Signature> exclusion (direct child of output target root)
+                            if (inOutputSubtree && skipEnvelopedDepth < 0 &&
+                                options.ExcludeEnvelopedSignature &&
+                                depth == outputRootDepth + 1 &&
+                                arena.Equals(elemLocal, SignatureLocalNameUtf8) &&
+                                arena.Equals(elemNs, XmlDsigNamespaceUtf8))
+                            {
+                                skipEnvelopedDepth = depth;
+                            }
+
+                            emitThisElement = inOutputSubtree && skipEnvelopedDepth < 0;
+                            inheritOmittedAncestors = startsOutputSubtree;
+                        }
 
                         if (emitThisElement)
                         {
                             // Inclusive C14N 1.0 / 1.1 §2.4: inherit/fixup omitted ancestor xml:* attributes onto subtree root.
-                            if (startsOutputSubtree && xmlInheritAttrs is not null && xmlInheritAttrs.Count > 0)
+                            if (inheritOmittedAncestors && xmlInheritAttrs is not null && xmlInheritAttrs.Count > inheritStartIndex)
                             {
                                 if (isC14n11)
                                 {
                                     AppendInheritedXmlAttributesC14n11(
                                         xmlInheritAttrs,
+                                        inheritStartIndex,
                                         currentAttrs,
                                         ref arena,
                                         limits,
@@ -669,7 +753,7 @@ public static class Utf8Canonicalizer
                                 }
                                 else
                                 {
-                                    AppendInheritedXmlAttributes(xmlInheritAttrs, currentAttrs, ref arena);
+                                    AppendInheritedXmlAttributes(xmlInheritAttrs, inheritStartIndex, currentAttrs, ref arena);
                                 }
                             }
 
@@ -743,7 +827,10 @@ public static class Utf8Canonicalizer
                     case XmlTokenType.Whitespace:
                     case XmlTokenType.CData:
                     {
-                        if (inOutputSubtree && skipEnvelopedDepth < 0)
+                        bool emitContent = isMasked
+                            ? (elementStack.Count > 0 && elementStack[^1].Emitted)
+                            : (inOutputSubtree && skipEnvelopedDepth < 0);
+                        if (emitContent)
                         {
                             WriteCanonicalText(ref reader, ref sink);
                         }
@@ -755,13 +842,17 @@ public static class Utf8Canonicalizer
                         if (!includeComments)
                             break;
 
-                        if (inOutputSubtree && skipEnvelopedDepth < 0)
+                        bool emitInner = isMasked
+                            ? (elementStack.Count > 0 && elementStack[^1].Emitted)
+                            : (inOutputSubtree && skipEnvelopedDepth < 0);
+
+                        if (emitInner)
                         {
                             sink.WriteRaw("<!--"u8);
                             WriteNormalizedCommentOrPiValue(ref reader, ref sink);
                             sink.WriteRaw("-->"u8);
                         }
-                        else if (isWholeDoc && elementStack.Count == 0)
+                        else if ((isWholeDoc || (isMasked && includeTopLevelNonElements)) && elementStack.Count == 0)
                         {
                             if (rootClosed)
                                 sink.WriteByte((byte)'\n');
@@ -776,11 +867,15 @@ public static class Utf8Canonicalizer
 
                     case XmlTokenType.ProcessingInstruction:
                     {
-                        if (inOutputSubtree && skipEnvelopedDepth < 0)
+                        bool emitInner = isMasked
+                            ? (elementStack.Count > 0 && elementStack[^1].Emitted)
+                            : (inOutputSubtree && skipEnvelopedDepth < 0);
+
+                        if (emitInner)
                         {
                             WriteCanonicalProcessingInstruction(ref reader, ref sink, addLeadingNewline: false, addTrailingNewline: false);
                         }
-                        else if (isWholeDoc && elementStack.Count == 0)
+                        else if ((isWholeDoc || (isMasked && includeTopLevelNonElements)) && elementStack.Count == 0)
                         {
                             WriteCanonicalProcessingInstruction(ref reader, ref sink, addLeadingNewline: rootClosed, addTrailingNewline: !seenRoot);
                         }
@@ -801,7 +896,7 @@ public static class Utf8Canonicalizer
             if (elementStack.Count != 0 || !seenRoot)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBALANCED_XML");
 
-            if (targetMatchCount == 0)
+            if (!isMasked && targetMatchCount == 0)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
         }
         catch (XmlSecurityException)
@@ -999,13 +1094,20 @@ public static class Utf8Canonicalizer
         nsToEmit.Add(new NsEmitEntry(prefix, inScopeUri));
     }
 
+    private static bool IsBitSet(ulong[] bits, int ordinal)
+    {
+        int wordIdx = ordinal >> 6;
+        return (uint)wordIdx < (uint)bits.Length && (bits[wordIdx] & (1UL << (ordinal & 63))) != 0;
+    }
+
     private static void AppendInheritedXmlAttributes(
         List<XmlInheritAttr> xmlInheritAttrs,
+        int startIndex,
         List<AttrEntry> currentAttrs,
         ref Utf8ByteArena arena)
     {
         // Walk innermost to outermost so nearer ancestors win.
-        for (int i = xmlInheritAttrs.Count - 1; i >= 0; i--)
+        for (int i = xmlInheritAttrs.Count - 1; i >= startIndex; i--)
         {
             XmlInheritAttr inherited = xmlInheritAttrs[i];
             bool alreadyPresent = false;
@@ -1028,6 +1130,7 @@ public static class Utf8Canonicalizer
 
     private static void AppendInheritedXmlAttributesC14n11(
         List<XmlInheritAttr> xmlInheritAttrs,
+        int startIndex,
         List<AttrEntry> currentAttrs,
         ref Utf8ByteArena arena,
         XmlSecurityLimits limits,
@@ -1035,12 +1138,12 @@ public static class Utf8Canonicalizer
         ref long nextCancelCheck,
         CancellationToken cancellationToken)
     {
-        ChargeWork(xmlInheritAttrs.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+        ChargeWork(xmlInheritAttrs.Count - startIndex, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
 
         // W3C Canonical XML 1.1 §2.4:
         // 1. Simple inheritable attributes are ONLY xml:lang and xml:space (xml:id and other xml:* are NOT inherited).
         // Walk innermost to outermost so nearer omitted ancestors win.
-        for (int i = xmlInheritAttrs.Count - 1; i >= 0; i--)
+        for (int i = xmlInheritAttrs.Count - 1; i >= startIndex; i--)
         {
             XmlInheritAttr inherited = xmlInheritAttrs[i];
             if (!arena.Equals(inherited.Local, XmlLangLocalNameUtf8) &&
@@ -1073,7 +1176,7 @@ public static class Utf8Canonicalizer
         ArenaSlice basePrefix = ArenaSlice.Empty;
         ArenaSlice baseLocal = ArenaSlice.Empty;
 
-        for (int i = 0; i < xmlInheritAttrs.Count; i++)
+        for (int i = startIndex; i < xmlInheritAttrs.Count; i++)
         {
             XmlInheritAttr inherited = xmlInheritAttrs[i];
             if (!arena.Equals(inherited.Local, XmlBaseLocalNameUtf8))
