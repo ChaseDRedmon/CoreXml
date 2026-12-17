@@ -30,7 +30,7 @@ public sealed class BinarySessionTests
         {
             var bridge = (CoreXmlWriter)Activator.CreateInstance(_type);
             _type.GetMethod(nameof(XmlDictionaryCoreXmlWriter.Reset), BindingFlags.Instance | BindingFlags.NonPublic)
-                .Invoke(bridge, [target, null, null, null, false]);
+                .Invoke(bridge, [target]);
             return bridge;
         }
 
@@ -153,7 +153,7 @@ public sealed class BinarySessionTests
     {
         reader.MoveToContent();
         var bridge = new XmlDictionaryCoreXmlReader();
-        bridge.Reset(reader, null, null);
+        bridge.Reset(reader);
         Assert.Equal(XmlConvert.ToString(pass), bridge.GetAttribute("serial"));
         bridge.ReadStartElement("Batch", Namespace);
         for (int i = 0; i < count; i++)

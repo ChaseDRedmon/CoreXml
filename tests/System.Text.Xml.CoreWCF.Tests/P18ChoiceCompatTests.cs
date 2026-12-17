@@ -50,7 +50,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using (XmlDictionaryWriter dictWriter = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
             {
                 var coreWriter = new XmlDictionaryCoreXmlWriter();
-                coreWriter.Reset(dictWriter, null, null, null, contentsOnly: false);
+                coreWriter.Reset(dictWriter);
                 XmlSerializer.Serialize(coreWriter, payload, rootOverride, opts);
                 coreWriter.Detach();
                 dictWriter.Flush();
@@ -63,7 +63,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
             dictReader.MoveToContent();
             var coreReader = new XmlDictionaryCoreXmlReader();
-            coreReader.Reset(dictReader, null, null, opts);
+            coreReader.Reset(dictReader, opts);
             var back = XmlSerializer.Deserialize<SoapChoicePayload>(coreReader, rootOverride, opts);
             coreReader.Detach();
 

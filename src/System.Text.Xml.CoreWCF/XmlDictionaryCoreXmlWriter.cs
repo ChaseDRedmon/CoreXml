@@ -24,27 +24,12 @@ namespace System.Text.Xml.CoreWCF
         private static int s_atomCount;
 
         private XmlDictionaryWriter _inner;
-        private string _rootNameOverride;
-        private string _rootNamespaceOverride;
-        private string _defaultEmptyElementNamespace;
-        private bool _contentsOnly;
-        private int _depth;
         private string _lastNs;
         private XmlDictionaryString _lastNsAtom;
 
-        internal void Reset(
-            XmlDictionaryWriter inner,
-            string rootNameOverride,
-            string rootNamespaceOverride,
-            string defaultEmptyElementNamespace,
-            bool contentsOnly)
+        internal void Reset(XmlDictionaryWriter inner)
         {
             _inner = inner;
-            _rootNameOverride = rootNameOverride;
-            _rootNamespaceOverride = rootNamespaceOverride;
-            _defaultEmptyElementNamespace = defaultEmptyElementNamespace;
-            _contentsOnly = contentsOnly;
-            _depth = 0;
             _lastNs = null;
             _lastNsAtom = null;
         }
@@ -52,11 +37,6 @@ namespace System.Text.Xml.CoreWCF
         internal void Detach()
         {
             _inner = null;
-            _rootNameOverride = null;
-            _rootNamespaceOverride = null;
-            _defaultEmptyElementNamespace = null;
-            _contentsOnly = false;
-            _depth = 0;
             _lastNs = null;
             _lastNsAtom = null;
         }
@@ -135,61 +115,20 @@ namespace System.Text.Xml.CoreWCF
 
         public override void WriteStartElement(string prefix, string localName, string ns)
         {
-            if (_depth == 0)
-            {
-                _depth = 1;
-                if (_contentsOnly)
-                {
-                    return;
-                }
-                string outName = _rootNameOverride ?? localName;
-                string outNs = _rootNamespaceOverride
-                    ?? (string.IsNullOrEmpty(ns) && _defaultEmptyElementNamespace is not null
-                        ? _defaultEmptyElementNamespace
-                        : (ns ?? string.Empty));
-                string outPrefix = _rootNameOverride is not null || _rootNamespaceOverride is not null ? null : prefix;
-                WriteElementStartInternal(outPrefix, outName, outNs);
-                return;
-            }
-
-            _depth++;
-            string effNs = string.IsNullOrEmpty(ns) && _defaultEmptyElementNamespace is not null
-                ? _defaultEmptyElementNamespace
-                : (ns ?? string.Empty);
-            WriteElementStartInternal(prefix, localName, effNs);
-        }
-
-        private void WriteElementStartInternal(string prefix, string localName, string ns)
-        {
+            string effNs = ns ?? string.Empty;
             if (prefix is null &&
                 TryGetAtom(localName, out XmlDictionaryString localAtom) &&
-                TryGetNsAtom(ns, out XmlDictionaryString nsAtom))
+                TryGetNsAtom(effNs, out XmlDictionaryString nsAtom))
             {
                 _inner.WriteStartElement(null, localAtom, nsAtom);
                 return;
             }
-            _inner.WriteStartElement(prefix, localName, ns);
+            _inner.WriteStartElement(prefix, localName, effNs);
         }
 
-        public override void WriteEndElement()
-        {
-            _depth--;
-            if (_contentsOnly && _depth == 0)
-            {
-                return;
-            }
-            _inner.WriteEndElement();
-        }
+        public override void WriteEndElement() => _inner.WriteEndElement();
 
-        public override void WriteFullEndElement()
-        {
-            _depth--;
-            if (_contentsOnly && _depth == 0)
-            {
-                return;
-            }
-            _inner.WriteFullEndElement();
-        }
+        public override void WriteFullEndElement() => _inner.WriteFullEndElement();
 
         public override void WriteStartAttribute(string prefix, string localName, string ns)
         {

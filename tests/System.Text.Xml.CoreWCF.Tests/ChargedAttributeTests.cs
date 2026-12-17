@@ -43,12 +43,12 @@ public sealed class ChargedAttributeTests
         int limit = "α&🌲".Length + longValue.Length + "34extraurn:q6".Length;
         var reader = new XmlDictionaryCoreXmlReader();
         using var tooMuch = Open(xml, transport);
-        Assert.Throws<XmlException>(() => reader.Reset(tooMuch, null, null,
+        Assert.Throws<XmlException>(() => reader.Reset(tooMuch,
             new XmlSerializerOptions { MaxCharactersInDocument = limit - 1 }));
         Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Equal(string.Empty, reader.Value);
         using var source = Open(xml, transport);
-        reader.Reset(source, null, null, new XmlSerializerOptions { MaxCharactersInDocument = limit });
+        reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = limit });
         Assert.Equal(7, reader.AttributeCount);
         Assert.True(reader.MoveToFirstAttribute());
         for (int i = 0; i < reader.AttributeCount; i++)
@@ -79,7 +79,7 @@ public sealed class ChargedAttributeTests
         const string xml = "<r><a x='first' y='second' z='third'/><b x='next'/><c x='after'/></r>";
         using var source = Open(xml, transport);
         var reader = new XmlDictionaryCoreXmlReader();
-        reader.Reset(source, null, null, new XmlSerializerOptions { MaxCharactersInDocument = 25 });
+        reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = 25 });
         Assert.True(reader.Read());
         Assert.True(reader.MoveToFirstAttribute());
         Assert.Equal("first", reader.Value);
@@ -114,7 +114,7 @@ public sealed class ChargedAttributeTests
         reader.Detach();
         Assert.Equal(string.Empty, reader.Value);
         using var replacement = Open("<d x='fresh'/>", transport);
-        reader.Reset(replacement, null, null);
+        reader.Reset(replacement);
         Assert.True(reader.MoveToFirstAttribute());
         Assert.Equal("fresh", reader.Value);
     }
@@ -132,7 +132,7 @@ public sealed class ChargedAttributeTests
         using var reference = Open(xml, transport);
         using var source = Open(xml, transport);
         var reader = new XmlDictionaryCoreXmlReader();
-        reader.Reset(source, null, null, new XmlSerializerOptions { MaxCharactersInDocument = 10 });
+        reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = 10 });
         Assert.True(reference.MoveToFirstAttribute());
         Assert.True(reader.MoveToFirstAttribute());
         if (inspectFirst) Assert.Equal(reference.Value, reader.Value);
@@ -166,7 +166,7 @@ public sealed class ChargedAttributeTests
         {
             using var source = Open(xml, transport);
             var reader = new XmlDictionaryCoreXmlReader();
-            reader.Reset(source, null, null, new XmlSerializerOptions());
+            reader.Reset(source, new XmlSerializerOptions());
             Assert.Throws<XmlException>(() => read(reader));
             Assert.True(source.IsStartElement("child"));
             Assert.True(reader.MoveToFirstAttribute());
@@ -190,7 +190,7 @@ public sealed class ChargedAttributeTests
     private static WeakReference DetachDuringScan(XmlDictionaryCoreXmlReader reader)
     {
         using var source = Open("<part id='decoded-text-for-one-request-only'/>", "text");
-        reader.Reset(source, null, null, new XmlSerializerOptions());
+        reader.Reset(source, new XmlSerializerOptions());
         Assert.True(reader.MoveToFirstAttribute());
         var value = new WeakReference(reader.Value);
         reader.Detach();

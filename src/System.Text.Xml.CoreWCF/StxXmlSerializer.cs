@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Xml;
 using CoreWCF;
@@ -24,12 +25,11 @@ namespace System.Text.Xml.CoreWCF
     //
     // Per-part root element QNames, inherited contract namespaces, and contents-only
     // headers delegate directly to System.Text.Xml's XmlRootOverride API across scalars,
-    // collections, and complex contracts, while eligible source-generated XmlSerializerContext
-    // contracts also retain the direct TrySerialize/TryDeserialize CoreXml fast path.
+    // collections, and complex contracts, including upstream XmlSerializerContext
+    // TrySerialize/TryDeserialize fast paths.
     internal sealed partial class StxXmlSerializer
     {
         internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
-        internal const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
         private const int MaxPooledHelpers = 32;
         private static readonly ConcurrentQueue<XmlDictionaryCoreXmlWriter> s_coreWriterPool = new();
         private static int s_coreWriterPoolCount;
@@ -37,8 +37,9 @@ namespace System.Text.Xml.CoreWCF
         private static int s_coreReaderPoolCount;
 
         private static readonly XmlSerializerOptions s_partOptions = CreatePartOptions();
-        private static readonly ConcurrentDictionary<XmlSerializerContext, XmlSerializerOptions> _contextPartOptionsCache = new();
-        private static readonly ConcurrentDictionary<(Type, string, XmlSerializerContext), PartFastPlan> _fastPlanCache = new();
+        private static readonly ConditionalWeakTable<XmlSerializerContext, XmlSerializerOptions> _contextPartOptionsCache = new();
+
+        internal static XmlSerializerOptions DefaultPartOptions => s_partOptions;
 
         private readonly string _rootName;
         private readonly string _rootNamespace;
@@ -49,27 +50,6 @@ namespace System.Text.Xml.CoreWCF
         private readonly XmlSerializerContext _serializerContext;
         private readonly bool _isDataContract;
         private readonly XmlSerializerOptions _dataContractOptions;
-
-        private enum PartFastMode : byte
-        {
-            UseRootOverride = 0,
-            ExactNamespaceMatch = 1,
-            EmptyToContractNamespace = 2
-        }
-
-        private sealed class PartFastPlan
-        {
-            internal static readonly PartFastPlan UseRootOverride = new(PartFastMode.UseRootOverride, null);
-
-            public PartFastMode Mode { get; }
-            public string NativeRootName { get; }
-
-            public PartFastPlan(PartFastMode mode, string nativeRootName)
-            {
-                Mode = mode;
-                NativeRootName = nativeRootName;
-            }
-        }
 
         internal sealed class PartInfo
         {
@@ -346,29 +326,6 @@ namespace System.Text.Xml.CoreWCF
                 return;
             }
 
-            if (serializerContext is not null && !isDataContract)
-            {
-                PartFastPlan plan = GetContextFastPlan(part.Type, part.SerializeNamespace, serializerContext);
-                if (plan.Mode != PartFastMode.UseRootOverride)
-                {
-                    string promoteNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
-                    XmlDictionaryCoreXmlWriter fastWriter = RentCoreWriter(writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
-                    bool handled;
-                    try
-                    {
-                        handled = serializerContext.TrySerialize(part.Type, value, fastWriter);
-                    }
-                    finally
-                    {
-                        ReturnCoreWriter(fastWriter);
-                    }
-                    if (handled)
-                    {
-                        return;
-                    }
-                }
-            }
-
             string targetNs = part.SerializeNamespace ?? string.Empty;
             var rootOverride = new XmlRootOverride(
                 rootName: part.Name,
@@ -377,7 +334,7 @@ namespace System.Text.Xml.CoreWCF
                 omitRootElement: contentsOnly);
             XmlSerializerOptions options = dataContractOptions
                 ?? (serializerContext is not null ? GetContextPartOptions(serializerContext) : s_partOptions);
-            XmlDictionaryCoreXmlWriter coreWriter = RentCoreWriter(writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly: false);
+            XmlDictionaryCoreXmlWriter coreWriter = RentCoreWriter(writer);
             try
             {
                 XmlSerializer.Serialize(coreWriter, value, part.Type, rootOverride, options);
@@ -388,12 +345,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        private static XmlDictionaryCoreXmlWriter RentCoreWriter(
-            XmlDictionaryWriter inner,
-            string rootNameOverride,
-            string rootNamespaceOverride,
-            string defaultEmptyElementNamespace,
-            bool contentsOnly)
+        private static XmlDictionaryCoreXmlWriter RentCoreWriter(XmlDictionaryWriter inner)
         {
             XmlDictionaryCoreXmlWriter coreWriter;
             if (s_coreWriterPool.TryDequeue(out coreWriter))
@@ -404,7 +356,7 @@ namespace System.Text.Xml.CoreWCF
             {
                 coreWriter = new XmlDictionaryCoreXmlWriter();
             }
-            coreWriter.Reset(inner, rootNameOverride, rootNamespaceOverride, defaultEmptyElementNamespace, contentsOnly);
+            coreWriter.Reset(inner);
             return coreWriter;
         }
 
@@ -421,9 +373,7 @@ namespace System.Text.Xml.CoreWCF
 
         private static XmlDictionaryCoreXmlReader RentCoreReader(
             XmlDictionaryReader inner,
-            XmlSerializerContext context,
-            string rootNameOverride,
-            string stripContractNamespace)
+            XmlSerializerOptions options)
         {
             XmlDictionaryCoreXmlReader coreReader;
             if (s_coreReaderPool.TryDequeue(out coreReader))
@@ -436,7 +386,7 @@ namespace System.Text.Xml.CoreWCF
             }
             try
             {
-                coreReader.Reset(inner, rootNameOverride, stripContractNamespace, context?.Options);
+                coreReader.Reset(inner, options);
                 return coreReader;
             }
             catch
@@ -470,80 +420,37 @@ namespace System.Text.Xml.CoreWCF
             XmlSerializerContext context,
             XmlReferenceHandler referenceHandler)
         {
-            XmlSerializerOptions source = context.Options;
-            var options = new XmlSerializerOptions
+            var options = new XmlSerializerOptions(context.Options)
             {
                 TypeInfoResolver = context,
+                TypeDiscriminatorAttribute = null,
                 UseXsiTypeDiscriminator = true,
-                DefaultIgnoreCondition = source.DefaultIgnoreCondition,
-                IgnoreNullValues = source.IgnoreNullValues,
-                MaxDepth = source.MaxDepth,
-                MaxCharactersInDocument = source.MaxCharactersInDocument,
-                MaxCharactersFromEntities = source.MaxCharactersFromEntities,
-                PropertyNameCaseInsensitive = source.PropertyNameCaseInsensitive,
-                UnmappedMemberHandling = source.UnmappedMemberHandling,
-                RespectNullableAnnotations = source.RespectNullableAnnotations,
-                RespectRequiredConstructorParameters = source.RespectRequiredConstructorParameters,
-                IgnoreReferenceCycles = source.IgnoreReferenceCycles,
-                ReferenceHandler = referenceHandler,
-                UseCollectionPropertyNameAsItemName = source.UseCollectionPropertyNameAsItemName,
-                DictionaryKeyPolicy = source.DictionaryKeyPolicy,
-                PropertyNamingPolicy = source.PropertyNamingPolicy,
-                PreserveInitOnlyPropertyDefaults = source.PreserveInitOnlyPropertyDefaults,
-                ApplyDefaultValuesOnRead = source.ApplyDefaultValuesOnRead,
-                InferClosedTypePolymorphism = source.InferClosedTypePolymorphism,
-                XmlEdition = source.XmlEdition,
-                Namespaces = source.Namespaces?.Clone(),
+                WriteIndented = false,
+                AllowDtd = false,
+                ExternalDtdResolver = null,
             };
-            foreach (XmlConverter converter in source.Converters)
+            if (referenceHandler is not null)
             {
-                options.Converters.Add(converter);
+                options.IgnoreReferenceCycles = false;
             }
-            foreach (XmlUnionTypeClassifierFactory classifier in source.UnionClassifiers)
-            {
-                options.UnionClassifiers.Add(classifier);
-            }
+            options.ReferenceHandler = referenceHandler;
             options.MakeReadOnly();
             return options;
         }
 
         internal static XmlSerializerOptions GetContextPartOptions(XmlSerializerContext context)
         {
-            return _contextPartOptionsCache.GetOrAdd(context, static ctx =>
+            return _contextPartOptionsCache.GetValue(context, static ctx =>
             {
-                XmlSerializerOptions source = ctx.Options;
-                var options = new XmlSerializerOptions
+                var options = new XmlSerializerOptions(ctx.Options)
                 {
                     TypeInfoResolver = ctx,
+                    TypeDiscriminatorAttribute = null,
                     UseXsiTypeDiscriminator = true,
-                    DefaultIgnoreCondition = source.DefaultIgnoreCondition,
-                    IgnoreNullValues = source.IgnoreNullValues,
-                    MaxDepth = source.MaxDepth,
-                    MaxCharactersInDocument = source.MaxCharactersInDocument,
-                    MaxCharactersFromEntities = source.MaxCharactersFromEntities,
-                    PropertyNameCaseInsensitive = source.PropertyNameCaseInsensitive,
-                    UnmappedMemberHandling = source.UnmappedMemberHandling,
-                    RespectNullableAnnotations = source.RespectNullableAnnotations,
-                    RespectRequiredConstructorParameters = source.RespectRequiredConstructorParameters,
-                    IgnoreReferenceCycles = source.IgnoreReferenceCycles,
-                    ReferenceHandler = source.ReferenceHandler,
-                    UseCollectionPropertyNameAsItemName = source.UseCollectionPropertyNameAsItemName,
-                    DictionaryKeyPolicy = source.DictionaryKeyPolicy,
-                    PropertyNamingPolicy = source.PropertyNamingPolicy,
-                    PreserveInitOnlyPropertyDefaults = source.PreserveInitOnlyPropertyDefaults,
-                    ApplyDefaultValuesOnRead = source.ApplyDefaultValuesOnRead,
-                    InferClosedTypePolymorphism = source.InferClosedTypePolymorphism,
-                    XmlEdition = source.XmlEdition,
-                    Namespaces = source.Namespaces?.Clone(),
+                    WriteIndented = false,
+                    AllowDtd = false,
+                    ExternalDtdResolver = null,
                 };
-                foreach (XmlConverter converter in source.Converters)
-                {
-                    options.Converters.Add(converter);
-                }
-                foreach (XmlUnionTypeClassifierFactory classifier in source.UnionClassifiers)
-                {
-                    options.UnionClassifiers.Add(classifier);
-                }
                 options.MakeReadOnly();
                 return options;
             });

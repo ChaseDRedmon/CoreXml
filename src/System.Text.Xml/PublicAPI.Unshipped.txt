@@ -1471,10 +1471,12 @@ virtual System.Text.Xml.CoreXmlWriter.XmlSpace.get -> System.Text.Xml.CoreXmlSpa
 virtual System.Text.Xml.Serialization.XmlSerializerContext.CreateGeneratedOptions() -> System.Text.Xml.XmlSerializerOptions?
 virtual System.Text.Xml.Serialization.XmlSerializerContext.SupportsFastDeserialize() -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TryDeserialize(System.Type! type, System.ReadOnlySpan<byte> xml, out object? value) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TryDeserialize(System.Type! type, System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlRootOverride rootOverride, out object? value) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TryDeserialize(System.Type! type, System.Text.Xml.CoreXmlReader! reader, out object? value) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.Buffers.IBufferWriter<byte>! destination) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.IO.Stream! destination) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.Text.Xml.CoreXmlWriter! writer) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.Text.Xml.CoreXmlWriter! writer, System.Text.Xml.XmlRootOverride rootOverride) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, out byte[]? bytes) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerializeAsync(System.Type! type, object? value, System.IO.Pipelines.PipeWriter! destination, System.Threading.CancellationToken cancellationToken, out System.Threading.Tasks.Task? task) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerializeToString(System.Type! type, object? value, out string? xml) -> bool
