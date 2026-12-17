@@ -1013,6 +1013,133 @@ public sealed class XmlDocument : IDisposable
         return result.ToArray();
     }
 
+    internal bool HasAncestorDeclarations(int elementIndex)
+    {
+        Row[] rows = GetLiveRows(out _);
+        for (int anc = rows[elementIndex].Aux; anc >= 0; anc = rows[anc].Aux)
+        {
+            int end = rows[anc].Next;
+            for (int i = anc + 1; i < end; i++)
+            {
+                ref readonly Row row = ref rows[i];
+                if (row.Kind != XmlTokenType.Attribute) break;
+                if (row.IsNamespaceDecl) return true;
+            }
+        }
+        return false;
+    }
+
+    internal bool TryGetAttributeView(int elementIndex, string localName, string namespaceUri, out XmlAttributeView attribute)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        if (!rows[elementIndex].HasOrdinaryAttributes)
+        {
+            attribute = default;
+            return false;
+        }
+        int targetNsId = FindNamespaceId(namespaceUri);
+        if (targetNsId < 0)
+        {
+            attribute = default;
+            return false;
+        }
+        int end = rows[elementIndex].Next;
+        for (int i = elementIndex + 1; i < end; i++)
+        {
+            ref readonly Row attr = ref rows[i];
+            if (attr.Kind != XmlTokenType.Attribute) break;
+            if (attr.IsNamespaceDecl || attr.NamespaceId != targetNsId) continue;
+            int pLen = attr.PrefixByteLength;
+            int localStart = pLen == 0 ? attr.Offset : attr.Offset + pLen + 1;
+            int localLen = pLen == 0 ? attr.NameLength : attr.NameLength - pLen - 1;
+            if (Utf8EqualsChars(data.AsSpan(localStart, localLen), localName.AsSpan()))
+            {
+                attribute = new XmlAttributeView(this, i);
+                return true;
+            }
+        }
+        attribute = default;
+        return false;
+    }
+
+    internal bool TryAdvanceAttributeFiltered(int endIndex, ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
+    {
+        if (filterLocal is null)
+            return TryAdvanceAttribute(endIndex, ref cursor, out matchedIndex);
+
+        Row[] rows = GetLiveRows(out byte[] data);
+        int targetNsId = filterNs is null ? 0 : FindNamespaceId(filterNs);
+        if (targetNsId < 0)
+        {
+            cursor = endIndex;
+            matchedIndex = -1;
+            return false;
+        }
+
+        int i = cursor;
+        while (i < endIndex)
+        {
+            ref readonly Row row = ref rows[i];
+            if (row.Kind != XmlTokenType.Attribute) break;
+            i++;
+            if (row.IsNamespaceDecl || row.NamespaceId != targetNsId) continue;
+            int pLen = row.PrefixByteLength;
+            int localStart = pLen == 0 ? row.Offset : row.Offset + pLen + 1;
+            int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+            if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+            {
+                cursor = i;
+                matchedIndex = i - 1;
+                return true;
+            }
+        }
+        cursor = endIndex;
+        matchedIndex = -1;
+        return false;
+    }
+
+    internal bool TryAdvanceAncestor(ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
+    {
+        Row[] rows = GetLiveRows(out byte[] data);
+        int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
+        if (targetNsId == -1)
+        {
+            cursor = -1;
+            matchedIndex = -1;
+            return false;
+        }
+
+        int cur = cursor;
+        while (cur >= 0)
+        {
+            ref readonly Row row = ref rows[cur];
+            int nextParent = row.Aux;
+            if (filterLocal is null)
+            {
+                cursor = nextParent;
+                matchedIndex = cur;
+                return true;
+            }
+            if (row.NamespaceId == targetNsId)
+            {
+                int pLen = row.PrefixByteLength;
+                int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
+                int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+                if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+                {
+                    cursor = nextParent;
+                    matchedIndex = cur;
+                    return true;
+                }
+            }
+            cur = nextParent;
+        }
+
+        cursor = -1;
+        matchedIndex = -1;
+        return false;
+    }
+
     internal int RawStartOffset(int index)
     {
         Row[] rows = GetLiveRows(out _);

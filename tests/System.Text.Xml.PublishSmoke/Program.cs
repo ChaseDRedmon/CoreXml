@@ -3,6 +3,7 @@ using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Dom;
 using System.Text.Xml.Nodes;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -53,6 +54,9 @@ internal static class Program
                     break;
                 case "generated-p18-6":
                     GeneratedMixedAndXmlSerializable();
+                    break;
+                case "generated-p19-5":
+                    GeneratedXmlLinqErgonomics();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -327,6 +331,39 @@ internal static class Program
         P18SmokeLegacyHost? hostBack = Serializer.Deserialize<P18SmokeLegacyHost>(hostXml, ctx);
         Require(hostBack is not null && hostBack.Legacy?.Value == "bridge-ok" && hostBack.Tail == "tail-ok",
             "P18.6 AOT IXmlSerializable bridge mismatch");
+    }
+
+    private static void GeneratedXmlLinqErgonomics()
+    {
+        XmlNamespace ns = "urn:stx:p19:5";
+        var doc = new XmlDocumentNode(
+            new XmlDeclarationNode("1.0", "utf-8", "yes"),
+            new XmlCommentNode("header"),
+            new XmlElementNode(ns + "Envelope",
+                new XmlNamespaceDeclaration(string.Empty, ns.NamespaceName),
+                new XmlAttributeNode("id", 77),
+                XmlElementNode.Create(ns + "Title", "AOT-LINQ"),
+                new XmlElementNode(ns + "Count", 42),
+                new XmlElementNode(ns + "Items",
+                    new[] { "alpha", "beta" }.Select(x => XmlElementNode.Create(ns + "Item", x)))));
+
+        Require(doc.Root is not null && (int)doc.Root.Attribute("id")! == 77, "P19.5 AOT attribute cast mismatch");
+        Require((int?)doc.Root!.Element(ns + "Count") == 42, "P19.5 AOT element cast mismatch");
+        Require(doc.Root.Descendants(ns + "Item").Select(e => (string?)e).SequenceEqual(["alpha", "beta"]), "P19.5 AOT descendant query mismatch");
+
+        string xml = doc.ToXmlString();
+        using var parsed = System.Text.Xml.Dom.XmlDocument.Parse(xml);
+        Require(XmlElementView.DeepEquals(parsed.RootElement, doc.Root), "P19.5 AOT DeepEquals mismatch");
+        Require((int)parsed.RootElement.Element(ns + "Count")! == 42, "P19.5 AOT view cast mismatch");
+
+        var leaf = new SmokeLeaf { Value = 99 };
+        XmlElementNode leafNode = Serializer.SerializeToNode(leaf, new SmokeContext());
+        SmokeLeaf? backFromNode = leafNode.Deserialize<SmokeLeaf>(new SmokeContext());
+        Require(backFromNode is not null && backFromNode.Value == 99, "P19.5 AOT SerializeToNode/Deserialize mismatch");
+
+        using var leafDom = System.Text.Xml.Dom.XmlDocument.Parse(leafNode.ToXmlString());
+        SmokeLeaf? backFromView = leafDom.RootElement.Deserialize<SmokeLeaf>(new SmokeContext());
+        Require(backFromView is not null && backFromView.Value == 99, "P19.5 AOT view Deserialize mismatch");
     }
 
     private static void Require(bool condition, string message)

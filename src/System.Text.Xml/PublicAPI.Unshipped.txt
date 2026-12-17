@@ -1767,3 +1767,289 @@ System.Text.Xml.Serialization.XmlSerializableConverterFactory.Register<T>() -> S
 System.Text.Xml.Serialization.XmlSerializableConverterFactory.Register<T>(System.Func<T>! factory) -> System.Text.Xml.Serialization.XmlSerializableConverterFactory!
 static System.Text.Xml.Serialization.XmlSerializableConverterFactory.CreateAotSafe() -> System.Text.Xml.Serialization.XmlSerializableConverterFactory!
 static System.Text.Xml.Serialization.XmlSerializableConverterFactory.CreateConverter<T>() -> System.Text.Xml.Serialization.XmlSerializableConverter<T>!
+
+System.Text.Xml.XmlNamespace
+System.Text.Xml.XmlNamespace.XmlNamespace() -> void
+System.Text.Xml.XmlNamespace.Equals(System.Text.Xml.XmlNamespace other) -> bool
+override System.Text.Xml.XmlNamespace.Equals(object? obj) -> bool
+override System.Text.Xml.XmlNamespace.GetHashCode() -> int
+System.Text.Xml.XmlNamespace.GetName(string! localName) -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.XmlNamespace.IsEmpty.get -> bool
+System.Text.Xml.XmlNamespace.NamespaceName.get -> string!
+override System.Text.Xml.XmlNamespace.ToString() -> string!
+static System.Text.Xml.XmlNamespace.Get(string! namespaceName) -> System.Text.Xml.XmlNamespace
+static System.Text.Xml.XmlNamespace.None.get -> System.Text.Xml.XmlNamespace
+static System.Text.Xml.XmlNamespace.Xml.get -> System.Text.Xml.XmlNamespace
+static System.Text.Xml.XmlNamespace.Xmlns.get -> System.Text.Xml.XmlNamespace
+static System.Text.Xml.XmlNamespace.implicit operator System.Text.Xml.XmlNamespace(string? namespaceName) -> System.Text.Xml.XmlNamespace
+static System.Text.Xml.XmlNamespace.operator +(System.Text.Xml.XmlNamespace ns, string! localName) -> System.Text.Xml.XmlExpandedName!
+static System.Text.Xml.XmlNamespace.operator !=(System.Text.Xml.XmlNamespace left, System.Text.Xml.XmlNamespace right) -> bool
+static System.Text.Xml.XmlNamespace.operator ==(System.Text.Xml.XmlNamespace left, System.Text.Xml.XmlNamespace right) -> bool
+static System.Text.Xml.XmlExpandedName.Get(string! expandedName) -> System.Text.Xml.XmlExpandedName!
+static System.Text.Xml.XmlExpandedName.Get(string! localName, string! namespaceName) -> System.Text.Xml.XmlExpandedName!
+static System.Text.Xml.XmlExpandedName.implicit operator System.Text.Xml.XmlExpandedName?(string? expandedName) -> System.Text.Xml.XmlExpandedName?
+static System.Text.Xml.Nodes.XmlNode.DeepEquals(System.Text.Xml.Nodes.XmlNode? left, System.Text.Xml.Nodes.XmlNode? right) -> bool
+System.Text.Xml.Nodes.XmlAttributeNode.XmlAttributeNode(System.Text.Xml.XmlExpandedName! name, object! value, string! prefix = "") -> void
+System.Text.Xml.Nodes.XmlAttributeNode.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Nodes.XmlAttributeNode.GetValue<T>() -> T
+System.Text.Xml.Nodes.XmlAttributeNode.TryGetValue<T>(out T value) -> bool
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator string?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> string?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator bool(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> bool
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator bool?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> bool?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator int(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> int
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator int?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> int?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator uint(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> uint
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator uint?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> uint?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator long(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> long
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator long?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> long?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator ulong(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> ulong
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator ulong?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> ulong?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator float(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> float
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator float?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> float?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator double(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> double
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator double?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> double?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator decimal(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> decimal
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator decimal?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> decimal?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.DateTime(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> System.DateTime
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.DateTime?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> System.DateTime?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.DateTimeOffset(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> System.DateTimeOffset
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.DateTimeOffset?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> System.DateTimeOffset?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.TimeSpan(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> System.TimeSpan
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.TimeSpan?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> System.TimeSpan?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.Guid(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> System.Guid
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.Guid?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> System.Guid?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.DateOnly(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> System.DateOnly
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.DateOnly?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> System.DateOnly?
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.TimeOnly(System.Text.Xml.Nodes.XmlAttributeNode! attribute) -> System.TimeOnly
+static System.Text.Xml.Nodes.XmlAttributeNode.explicit operator System.TimeOnly?(System.Text.Xml.Nodes.XmlAttributeNode? attribute) -> System.TimeOnly?
+System.Text.Xml.Nodes.XmlNamespaceDeclaration
+System.Text.Xml.Nodes.XmlNamespaceDeclaration.XmlNamespaceDeclaration() -> void
+System.Text.Xml.Nodes.XmlNamespaceDeclaration.XmlNamespaceDeclaration(string! prefix, string! namespaceUri) -> void
+System.Text.Xml.Nodes.XmlNamespaceDeclaration.Equals(System.Text.Xml.Nodes.XmlNamespaceDeclaration other) -> bool
+~override System.Text.Xml.Nodes.XmlNamespaceDeclaration.Equals(object obj) -> bool
+override System.Text.Xml.Nodes.XmlNamespaceDeclaration.GetHashCode() -> int
+System.Text.Xml.Nodes.XmlNamespaceDeclaration.NamespaceUri.get -> string!
+System.Text.Xml.Nodes.XmlNamespaceDeclaration.Prefix.get -> string!
+~override System.Text.Xml.Nodes.XmlNamespaceDeclaration.ToString() -> string
+static System.Text.Xml.Nodes.XmlNamespaceDeclaration.operator !=(System.Text.Xml.Nodes.XmlNamespaceDeclaration left, System.Text.Xml.Nodes.XmlNamespaceDeclaration right) -> bool
+static System.Text.Xml.Nodes.XmlNamespaceDeclaration.operator ==(System.Text.Xml.Nodes.XmlNamespaceDeclaration left, System.Text.Xml.Nodes.XmlNamespaceDeclaration right) -> bool
+System.Text.Xml.Nodes.XmlElementNode.XmlElementNode(System.Text.Xml.XmlExpandedName! name) -> void
+System.Text.Xml.Nodes.XmlElementNode.XmlElementNode(System.Text.Xml.XmlExpandedName! name, params System.ReadOnlySpan<object?> content) -> void
+static System.Text.Xml.Nodes.XmlElementNode.Create(System.Text.Xml.XmlExpandedName! name, params System.ReadOnlySpan<object?> content) -> System.Text.Xml.Nodes.XmlElementNode!
+System.Text.Xml.Nodes.XmlElementNode.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Nodes.XmlElementNode.Value.get -> string!
+System.Text.Xml.Nodes.XmlElementNode.Value.set -> void
+System.Text.Xml.Nodes.XmlElementNode.Document.get -> System.Text.Xml.Nodes.XmlDocumentNode?
+System.Text.Xml.Nodes.XmlElementNode.SetNamespaceDeclaration(string! prefix, string! namespaceUri) -> void
+System.Text.Xml.Nodes.XmlElementNode.Add(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlElementNode.AddFirst(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlElementNode.AddBeforeSelf(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlElementNode.AddAfterSelf(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlElementNode.ReplaceWith(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlElementNode.SetValue(object! value) -> void
+System.Text.Xml.Nodes.XmlElementNode.SetElementValue(System.Text.Xml.XmlExpandedName! name, object? value) -> void
+System.Text.Xml.Nodes.XmlElementNode.SetAttributeValue(System.Text.Xml.XmlExpandedName! name, object? value, string! prefix = "") -> void
+System.Text.Xml.Nodes.XmlElementNode.Remove() -> void
+System.Text.Xml.Nodes.XmlElementNode.RemoveNodes() -> void
+System.Text.Xml.Nodes.XmlElementNode.RemoveAttributes() -> void
+System.Text.Xml.Nodes.XmlElementNode.RemoveAll() -> void
+System.Text.Xml.Nodes.XmlElementNode.Element(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Nodes.XmlElementNode.Elements(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Descendants() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Descendants(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.DescendantsAndSelf() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.DescendantsAndSelf(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Ancestors() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Ancestors(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.AncestorsAndSelf() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.AncestorsAndSelf(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.ElementsBeforeSelf() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.ElementsBeforeSelf(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.ElementsAfterSelf() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.ElementsAfterSelf(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlElementNode.Attribute(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Nodes.XmlAttributeNode?
+System.Text.Xml.Nodes.XmlElementNode.Nodes() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlNode!>!
+System.Text.Xml.Nodes.XmlElementNode.GetValue<T>() -> T
+System.Text.Xml.Nodes.XmlElementNode.TryGetValue<T>(out T value) -> bool
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator string?(System.Text.Xml.Nodes.XmlElementNode? element) -> string?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator bool(System.Text.Xml.Nodes.XmlElementNode! element) -> bool
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator bool?(System.Text.Xml.Nodes.XmlElementNode? element) -> bool?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator int(System.Text.Xml.Nodes.XmlElementNode! element) -> int
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator int?(System.Text.Xml.Nodes.XmlElementNode? element) -> int?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator uint(System.Text.Xml.Nodes.XmlElementNode! element) -> uint
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator uint?(System.Text.Xml.Nodes.XmlElementNode? element) -> uint?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator long(System.Text.Xml.Nodes.XmlElementNode! element) -> long
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator long?(System.Text.Xml.Nodes.XmlElementNode? element) -> long?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator ulong(System.Text.Xml.Nodes.XmlElementNode! element) -> ulong
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator ulong?(System.Text.Xml.Nodes.XmlElementNode? element) -> ulong?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator float(System.Text.Xml.Nodes.XmlElementNode! element) -> float
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator float?(System.Text.Xml.Nodes.XmlElementNode? element) -> float?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator double(System.Text.Xml.Nodes.XmlElementNode! element) -> double
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator double?(System.Text.Xml.Nodes.XmlElementNode? element) -> double?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator decimal(System.Text.Xml.Nodes.XmlElementNode! element) -> decimal
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator decimal?(System.Text.Xml.Nodes.XmlElementNode? element) -> decimal?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.DateTime(System.Text.Xml.Nodes.XmlElementNode! element) -> System.DateTime
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.DateTime?(System.Text.Xml.Nodes.XmlElementNode? element) -> System.DateTime?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.DateTimeOffset(System.Text.Xml.Nodes.XmlElementNode! element) -> System.DateTimeOffset
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.DateTimeOffset?(System.Text.Xml.Nodes.XmlElementNode? element) -> System.DateTimeOffset?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.TimeSpan(System.Text.Xml.Nodes.XmlElementNode! element) -> System.TimeSpan
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.TimeSpan?(System.Text.Xml.Nodes.XmlElementNode? element) -> System.TimeSpan?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.Guid(System.Text.Xml.Nodes.XmlElementNode! element) -> System.Guid
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.Guid?(System.Text.Xml.Nodes.XmlElementNode? element) -> System.Guid?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.DateOnly(System.Text.Xml.Nodes.XmlElementNode! element) -> System.DateOnly
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.DateOnly?(System.Text.Xml.Nodes.XmlElementNode? element) -> System.DateOnly?
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.TimeOnly(System.Text.Xml.Nodes.XmlElementNode! element) -> System.TimeOnly
+static System.Text.Xml.Nodes.XmlElementNode.explicit operator System.TimeOnly?(System.Text.Xml.Nodes.XmlElementNode? element) -> System.TimeOnly?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize(System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize(System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize(System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize<T>(System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize<T>(System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize<T>(System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize<T>(System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+System.Text.Xml.Nodes.XmlElementNode.Deserialize<T>(System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+System.Text.Xml.Nodes.XmlDeclarationNode
+System.Text.Xml.Nodes.XmlDeclarationNode.XmlDeclarationNode(string! version = "1.0", string? encoding = null, string? standalone = null) -> void
+System.Text.Xml.Nodes.XmlDeclarationNode.Encoding.get -> string?
+System.Text.Xml.Nodes.XmlDeclarationNode.Standalone.get -> string?
+System.Text.Xml.Nodes.XmlDeclarationNode.Version.get -> string!
+System.Text.Xml.Nodes.XmlDocumentNode
+System.Text.Xml.Nodes.XmlDocumentNode.XmlDocumentNode() -> void
+System.Text.Xml.Nodes.XmlDocumentNode.XmlDocumentNode(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlDocumentNode.XmlDocumentNode(System.Text.Xml.Nodes.XmlDeclarationNode? declaration, params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlDocumentNode.Add(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlDocumentNode.AddFirst(params System.ReadOnlySpan<object?> content) -> void
+System.Text.Xml.Nodes.XmlDocumentNode.Clone() -> System.Text.Xml.Nodes.XmlDocumentNode!
+System.Text.Xml.Nodes.XmlDocumentNode.Declaration.get -> System.Text.Xml.Nodes.XmlDeclarationNode?
+System.Text.Xml.Nodes.XmlDocumentNode.Declaration.set -> void
+System.Text.Xml.Nodes.XmlDocumentNode.Descendants() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlDocumentNode.Descendants(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlDocumentNode.Deserialize<T>(System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+System.Text.Xml.Nodes.XmlDocumentNode.Deserialize<T>(System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+System.Text.Xml.Nodes.XmlDocumentNode.Element(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Nodes.XmlDocumentNode.Elements() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlDocumentNode.Elements(System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+System.Text.Xml.Nodes.XmlDocumentNode.Nodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Nodes.XmlNode!>!
+System.Text.Xml.Nodes.XmlDocumentNode.RemoveNodes() -> void
+System.Text.Xml.Nodes.XmlDocumentNode.Root.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Nodes.XmlDocumentNode.ToXmlString(System.Text.Xml.XmlSerializerOptions? options = null) -> string!
+System.Text.Xml.Nodes.XmlDocumentNode.WriteTo(System.Text.Xml.CoreXmlWriter! writer) -> void
+System.Text.Xml.Nodes.XmlDocumentNode.WriteTo(System.Text.Xml.Utf8XmlWriter! writer) -> void
+static System.Text.Xml.Nodes.XmlDocumentNode.DeepEquals(System.Text.Xml.Nodes.XmlDocumentNode? left, System.Text.Xml.Nodes.XmlDocumentNode? right) -> bool
+static System.Text.Xml.Nodes.XmlDocumentNode.Parse(System.IO.Stream! utf8Xml, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlDocumentNode!
+static System.Text.Xml.Nodes.XmlDocumentNode.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlDocumentNode!
+static System.Text.Xml.Nodes.XmlDocumentNode.Parse(string! xml, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlDocumentNode!
+System.Text.Xml.Nodes.XmlElementNodeExtensions
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Ancestors(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Ancestors(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.AncestorsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.AncestorsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Attributes(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlAttributeNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Attributes(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlAttributeNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Descendants(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Descendants(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.DescendantsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.DescendantsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Elements(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Elements(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.InDocumentOrder(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Nodes(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlNode!>!
+static System.Text.Xml.Nodes.XmlElementNodeExtensions.Remove(this System.Collections.Generic.IEnumerable<System.Text.Xml.Nodes.XmlElementNode!>! source) -> void
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator.AncestorEnumerator() -> void
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator.Current.get -> System.Text.Xml.Dom.XmlElementView
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator.Dispose() -> void
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator.GetEnumerator() -> System.Text.Xml.Dom.XmlElementView.AncestorEnumerator
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator.MoveNext() -> bool
+System.Text.Xml.Dom.XmlElementView.AncestorEnumerator.Reset() -> void
+System.Text.Xml.Dom.XmlElementView.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Dom.XmlElementView.Value.get -> string!
+System.Text.Xml.Dom.XmlElementView.Element(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView?
+System.Text.Xml.Dom.XmlElementView.Elements() -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.Elements(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.Descendants() -> System.Text.Xml.Dom.XmlElementView.DescendantEnumerator
+System.Text.Xml.Dom.XmlElementView.Descendants(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.DescendantEnumerator
+System.Text.Xml.Dom.XmlElementView.DescendantsAndSelf() -> System.Text.Xml.Dom.XmlElementView.DescendantEnumerator
+System.Text.Xml.Dom.XmlElementView.DescendantsAndSelf(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.DescendantEnumerator
+System.Text.Xml.Dom.XmlElementView.Ancestors() -> System.Text.Xml.Dom.XmlElementView.AncestorEnumerator
+System.Text.Xml.Dom.XmlElementView.Ancestors(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.AncestorEnumerator
+System.Text.Xml.Dom.XmlElementView.AncestorsAndSelf() -> System.Text.Xml.Dom.XmlElementView.AncestorEnumerator
+System.Text.Xml.Dom.XmlElementView.AncestorsAndSelf(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.AncestorEnumerator
+System.Text.Xml.Dom.XmlElementView.ElementsBeforeSelf() -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.ElementsBeforeSelf(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.ElementsAfterSelf() -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.ElementsAfterSelf(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.ElementEnumerator
+System.Text.Xml.Dom.XmlElementView.Attribute(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlAttributeView?
+System.Text.Xml.Dom.XmlElementView.Attributes() -> System.Text.Xml.Dom.XmlElementView.AttributeEnumerator
+System.Text.Xml.Dom.XmlElementView.Attributes(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Dom.XmlElementView.AttributeEnumerator
+System.Text.Xml.Dom.XmlElementView.Nodes() -> System.Text.Xml.Dom.XmlElementView.NodeEnumerator
+System.Text.Xml.Dom.XmlElementView.GetValue<T>() -> T
+System.Text.Xml.Dom.XmlElementView.TryGetValue<T>(out T value) -> bool
+static System.Text.Xml.Dom.XmlElementView.DeepEquals(System.Text.Xml.Dom.XmlElementView left, System.Text.Xml.Dom.XmlElementView right) -> bool
+static System.Text.Xml.Dom.XmlElementView.DeepEquals(System.Text.Xml.Dom.XmlElementView view, System.Text.Xml.Nodes.XmlElementNode? node) -> bool
+static System.Text.Xml.Dom.XmlElementView.explicit operator string!(System.Text.Xml.Dom.XmlElementView element) -> string!
+static System.Text.Xml.Dom.XmlElementView.explicit operator string?(System.Text.Xml.Dom.XmlElementView? element) -> string?
+static System.Text.Xml.Dom.XmlElementView.explicit operator bool(System.Text.Xml.Dom.XmlElementView element) -> bool
+static System.Text.Xml.Dom.XmlElementView.explicit operator int(System.Text.Xml.Dom.XmlElementView element) -> int
+static System.Text.Xml.Dom.XmlElementView.explicit operator uint(System.Text.Xml.Dom.XmlElementView element) -> uint
+static System.Text.Xml.Dom.XmlElementView.explicit operator long(System.Text.Xml.Dom.XmlElementView element) -> long
+static System.Text.Xml.Dom.XmlElementView.explicit operator ulong(System.Text.Xml.Dom.XmlElementView element) -> ulong
+static System.Text.Xml.Dom.XmlElementView.explicit operator float(System.Text.Xml.Dom.XmlElementView element) -> float
+static System.Text.Xml.Dom.XmlElementView.explicit operator double(System.Text.Xml.Dom.XmlElementView element) -> double
+static System.Text.Xml.Dom.XmlElementView.explicit operator decimal(System.Text.Xml.Dom.XmlElementView element) -> decimal
+static System.Text.Xml.Dom.XmlElementView.explicit operator System.DateTime(System.Text.Xml.Dom.XmlElementView element) -> System.DateTime
+static System.Text.Xml.Dom.XmlElementView.explicit operator System.DateTimeOffset(System.Text.Xml.Dom.XmlElementView element) -> System.DateTimeOffset
+static System.Text.Xml.Dom.XmlElementView.explicit operator System.TimeSpan(System.Text.Xml.Dom.XmlElementView element) -> System.TimeSpan
+static System.Text.Xml.Dom.XmlElementView.explicit operator System.Guid(System.Text.Xml.Dom.XmlElementView element) -> System.Guid
+static System.Text.Xml.Dom.XmlElementView.explicit operator System.DateOnly(System.Text.Xml.Dom.XmlElementView element) -> System.DateOnly
+static System.Text.Xml.Dom.XmlElementView.explicit operator System.TimeOnly(System.Text.Xml.Dom.XmlElementView element) -> System.TimeOnly
+System.Text.Xml.Dom.XmlElementView.Deserialize(System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+System.Text.Xml.Dom.XmlElementView.Deserialize(System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+System.Text.Xml.Dom.XmlElementView.Deserialize(System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+System.Text.Xml.Dom.XmlElementView.Deserialize<T>(System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+System.Text.Xml.Dom.XmlElementView.Deserialize<T>(System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+System.Text.Xml.Dom.XmlElementView.Deserialize<T>(System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+System.Text.Xml.Dom.XmlElementView.Deserialize<T>(System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+System.Text.Xml.Dom.XmlElementView.Deserialize<T>(System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+System.Text.Xml.Dom.XmlAttributeView.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Dom.XmlAttributeView.GetValue<T>() -> T
+System.Text.Xml.Dom.XmlAttributeView.TryGetValue<T>(out T value) -> bool
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator string!(System.Text.Xml.Dom.XmlAttributeView attribute) -> string!
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator string?(System.Text.Xml.Dom.XmlAttributeView? attribute) -> string?
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator bool(System.Text.Xml.Dom.XmlAttributeView attribute) -> bool
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator int(System.Text.Xml.Dom.XmlAttributeView attribute) -> int
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator uint(System.Text.Xml.Dom.XmlAttributeView attribute) -> uint
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator long(System.Text.Xml.Dom.XmlAttributeView attribute) -> long
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator ulong(System.Text.Xml.Dom.XmlAttributeView attribute) -> ulong
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator float(System.Text.Xml.Dom.XmlAttributeView attribute) -> float
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator double(System.Text.Xml.Dom.XmlAttributeView attribute) -> double
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator decimal(System.Text.Xml.Dom.XmlAttributeView attribute) -> decimal
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator System.DateTime(System.Text.Xml.Dom.XmlAttributeView attribute) -> System.DateTime
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator System.DateTimeOffset(System.Text.Xml.Dom.XmlAttributeView attribute) -> System.DateTimeOffset
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator System.TimeSpan(System.Text.Xml.Dom.XmlAttributeView attribute) -> System.TimeSpan
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator System.Guid(System.Text.Xml.Dom.XmlAttributeView attribute) -> System.Guid
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator System.DateOnly(System.Text.Xml.Dom.XmlAttributeView attribute) -> System.DateOnly
+static System.Text.Xml.Dom.XmlAttributeView.explicit operator System.TimeOnly(System.Text.Xml.Dom.XmlAttributeView attribute) -> System.TimeOnly
+System.Text.Xml.Dom.XmlElementViewExtensions
+static System.Text.Xml.Dom.XmlElementViewExtensions.Ancestors(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Ancestors(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.AncestorsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.AncestorsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Attributes(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlAttributeView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Attributes(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlAttributeView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Descendants(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Descendants(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.DescendantsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.DescendantsAndSelf(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Elements(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Elements(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source, System.Text.Xml.XmlExpandedName! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.InDocumentOrder(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>!
+static System.Text.Xml.Dom.XmlElementViewExtensions.Nodes(this System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlElementView>! source) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Dom.XmlNodeView>!
+static System.Text.Xml.XmlSerializer.SerializeToNode(object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode(object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode(object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.Serialization.XmlSerializerContext! context) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> System.Text.Xml.Nodes.XmlElementNode!
+static System.Text.Xml.XmlSerializer.SerializeToNode<T>(T value, System.Text.Xml.XmlSerializerOptions? options = null) -> System.Text.Xml.Nodes.XmlElementNode!

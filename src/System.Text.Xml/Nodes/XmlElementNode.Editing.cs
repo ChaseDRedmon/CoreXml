@@ -227,13 +227,17 @@ public sealed partial class XmlElementNode
         InvalidateDepth();
     }
 
-    /// <summary>Detaches this element from its parent, retaining its effective namespace bindings.</summary>
-    /// <returns><see langword="true"/> if the element had a parent and was detached; otherwise <see langword="false"/>.</returns>
+    /// <summary>Detaches this element from its parent element or owning <see cref="XmlDocumentNode"/>, retaining its effective namespace bindings.</summary>
+    /// <returns><see langword="true"/> if the element had a parent or owning document and was detached; otherwise <see langword="false"/>.</returns>
     public bool Detach()
     {
         XmlElementNode? parent = _parent;
-        if (parent is null) return false;
-        return parent.RemoveChild(this);
+        if (parent is not null)
+            return parent.RemoveChild(this);
+        XmlDocumentNode? doc = _document;
+        if (doc is not null)
+            return doc.RemoveNodeInternal(this);
+        return false;
     }
 
     /// <summary>Creates an independent deep copy of this element subtree, including its effective namespace bindings.</summary>
@@ -374,7 +378,7 @@ public sealed partial class XmlElementNode
 
     private void ValidateAttachable(XmlElementNode element)
     {
-        if (element._parent is not null)
+        if (element._parent is not null || element._document is not null)
             ThrowHelper.ThrowInvalidOperationException("Detach the child from its parent first.");
         for (XmlElementNode? node = this; node is not null; node = node._parent)
             if (ReferenceEquals(element, node))
@@ -628,7 +632,7 @@ public sealed partial class XmlElementNode
         }
     }
 
-    private int IndexOfChild(XmlNode child) => _children switch
+    internal int IndexOfChild(XmlNode child) => _children switch
     {
         null => -1,
         XmlNode single => ReferenceEquals(single, child) ? 0 : -1,
@@ -636,7 +640,7 @@ public sealed partial class XmlElementNode
         _ => -1
     };
 
-    private int ChildCount => _children switch
+    internal int ChildCount => _children switch
     {
         null => 0,
         XmlNode => 1,
@@ -644,7 +648,7 @@ public sealed partial class XmlElementNode
         _ => 0
     };
 
-    private XmlNode GetChildAt(int index) => _children switch
+    internal XmlNode GetChildAt(int index) => _children switch
     {
         XmlNode single when index == 0 => single,
         List<XmlNode> list => list[index],
@@ -672,7 +676,7 @@ public sealed partial class XmlElementNode
             node._maxRelativeDepth = 0;
     }
 
-    private int GetSubtreeDepth(int limit)
+    internal int GetSubtreeDepth(int limit)
     {
         if (_maxRelativeDepth > 0) return _maxRelativeDepth;
         if (limit < 1) return 1;

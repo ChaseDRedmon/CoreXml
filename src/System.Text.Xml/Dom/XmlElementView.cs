@@ -24,7 +24,7 @@ public enum XmlDomNodeKind : byte
 
 /// <summary>A non-owning view of an element inside an <see cref="XmlDocument"/>. Requires the document to remain alive.</summary>
 [StructLayout(LayoutKind.Auto)]
-public readonly struct XmlElementView : IEquatable<XmlElementView>
+public readonly partial struct XmlElementView : IEquatable<XmlElementView>
 {
     private readonly XmlDocument? _document;
     private readonly int _index;
@@ -248,14 +248,18 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
         private readonly XmlDocument? _document;
         private readonly int _parentIndex;
         private readonly int _endIndex;
+        private readonly string? _filterLocal;
+        private readonly string? _filterNs;
         private int _cursor;
         private int _currentIndex;
 
-        internal AttributeEnumerator(XmlDocument document, int parentIndex, int endIndex)
+        internal AttributeEnumerator(XmlDocument document, int parentIndex, int endIndex, string? filterLocal = null, string? filterNs = null)
         {
             _document = document;
             _parentIndex = parentIndex;
             _endIndex = endIndex;
+            _filterLocal = filterLocal;
+            _filterNs = filterNs;
             _cursor = parentIndex + 1;
             _currentIndex = -1;
         }
@@ -268,7 +272,7 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
 
         /// <summary>Returns a fresh enumerator for foreach iteration.</summary>
         public readonly AttributeEnumerator GetEnumerator() =>
-            _document is not null ? new AttributeEnumerator(_document, _parentIndex, _endIndex) : default;
+            _document is not null ? new AttributeEnumerator(_document, _parentIndex, _endIndex, _filterLocal, _filterNs) : default;
 
         readonly IEnumerator<XmlAttributeView> IEnumerable<XmlAttributeView>.GetEnumerator() => GetEnumerator();
         readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -277,7 +281,7 @@ public readonly struct XmlElementView : IEquatable<XmlElementView>
         public bool MoveNext()
         {
             if (_document is null) return false;
-            return _document.TryAdvanceAttribute(_endIndex, ref _cursor, out _currentIndex);
+            return _document.TryAdvanceAttributeFiltered(_endIndex, ref _cursor, _filterLocal, _filterNs, out _currentIndex);
         }
 
         /// <summary>Resets the enumerator to its initial position.</summary>
@@ -491,7 +495,7 @@ public readonly struct XmlNamespaceView : IEquatable<XmlNamespaceView>
 
 /// <summary>A non-owning view of an attribute inside an <see cref="XmlDocument"/>.</summary>
 [StructLayout(LayoutKind.Auto)]
-public readonly struct XmlAttributeView : IEquatable<XmlAttributeView>
+public readonly partial struct XmlAttributeView : IEquatable<XmlAttributeView>
 {
     private readonly XmlDocument? _document;
     private readonly int _index;
