@@ -695,6 +695,80 @@ public static partial class XmlSerializer
                                 ThrowHelper.ThrowXmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
                             }
                         }
+                        else if (p.ChoiceInfo is { } choice)
+                        {
+                            if (choice.IsCollection)
+                            {
+                                var unwrappedShape = options.GetCollection(p.PropertyType);
+                                if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
+                                    ThrowHelper.ThrowNotSupportedException($"Choice collection member '{p.Name}' requires a non-dictionary collection type.");
+                                if (member is null)
+                                {
+                                    if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
+                                    continue;
+                                }
+                                if (!p.PropertyType.IsInstanceOfType(member))
+                                    ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
+                                bool addedMember = false;
+                                if (active is not null && active.Contains(member))
+                                {
+                                    if (options.IgnoreReferenceCycles) continue;
+                                    ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+                                }
+                                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                                addedMember = active.Add(member);
+                                try
+                                {
+                                    List<object>? idValues = choice.Identifier is { } idInfo ? XmlChoiceInfo.ReadIdentifierValues(idInfo.Get(value)) : null;
+                                    int idx = 0;
+                                    foreach (var item in (IEnumerable)member)
+                                    {
+                                        if (sink.IsCompleted) return;
+                                        cancellationToken.ThrowIfCancellationRequested();
+                                        object? idVal = null;
+                                        if (idValues is not null)
+                                        {
+                                            if (idx >= idValues.Count)
+                                                ThrowHelper.ThrowInvalidOperationException($"Choice identifier collection for '{p.Name}' has fewer elements than the choice collection.");
+                                            idVal = idValues[idx];
+                                        }
+                                        XmlChoiceBranch branch = choice.ResolveWriteBranch(item, idVal, options);
+                                        await WriteElementStreamingAsync(writer, sink, branch.Name, branch.NamespaceUri, item,
+                                            branch.Type, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                        if (sink.IsCompleted) return;
+                                        wroteChild = true;
+                                        idx++;
+                                        if (sink.ShouldFlush)
+                                        {
+                                            await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                            if (sink.IsCompleted) return;
+                                        }
+                                    }
+                                    if (idValues is not null && idx != idValues.Count)
+                                        ThrowHelper.ThrowInvalidOperationException($"Choice identifier collection for '{p.Name}' has more elements than the choice collection.");
+                                }
+                                finally { if (addedMember) active!.Remove(member); }
+                            }
+                            else
+                            {
+                                if (member is null)
+                                {
+                                    if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
+                                    continue;
+                                }
+                                object? idVal = choice.Identifier?.Get(value);
+                                XmlChoiceBranch branch = choice.ResolveWriteBranch(member, idVal, options);
+                                await WriteElementStreamingAsync(writer, sink, branch.Name, branch.NamespaceUri, member,
+                                    branch.Type, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
                         else if (p.IsScalar && !hasConverters && p.Converter is null && (!p.ActualType.IsEnum || options.FindConverter(p.PropertyType, rootInfo) is null) && member is not null)
                         {
                             if (depth + 1 >= options.MaxDepth)

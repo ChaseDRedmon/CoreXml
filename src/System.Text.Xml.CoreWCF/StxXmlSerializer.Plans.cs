@@ -86,7 +86,7 @@ namespace System.Text.Xml.CoreWCF
 
             foreach (XmlPropertyInfo p in info.Properties)
             {
-                if (p.HasDefaultValue || !p.IsCollectionNullable || !string.IsNullOrEmpty(p.CollectionItemNamespace))
+                if (p.HasDefaultValue || !p.IsCollectionNullable || !string.IsNullOrEmpty(p.CollectionItemNamespace) || p.ChoiceBranches is { Count: > 0 })
                 {
                     return false;
                 }

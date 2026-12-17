@@ -38,6 +38,9 @@ internal static class Program
                 case "generated-p18-2":
                     GeneratedEnumDefaultArray();
                     break;
+                case "generated-p18-3":
+                    GeneratedChoice();
+                    break;
                 case "missing-contract":
                     MissingContract();
                     break;
@@ -165,6 +168,30 @@ internal static class Program
         Require(back!.Matrix is { Length: 2 } && back.Matrix[0][1] == 2 && back.Items is [P18SmokeDerivedA { Label: "A" }], "Array round-trip mismatch");
     }
 
+    private static void GeneratedChoice()
+    {
+        var ctx = new P18Part3SmokeContext();
+        var model = new P18Part3SmokeDoc
+        {
+            ScalarValue = new P18SmokeChoiceLeaf { Code = "Q1" },
+            Heterogeneous = ["note", 42, new P18SmokeChoiceLeaf { Code = "Q2" }],
+            Endpoint = "user@example.com",
+            EndpointKind = P18SmokeEndpointKind.Email,
+            Tags = ["first", "second"],
+            TagKinds = [P18SmokeTagKind.Primary, P18SmokeTagKind.Secondary]
+        };
+        string xml = Serializer.Serialize(model, ctx);
+        Require(xml.Contains("<valLeaf><Code>Q1</Code></valLeaf>", StringComparison.Ordinal), "Scalar choice mismatch: " + xml);
+        Require(xml.Contains("<text>note</text><num>42</num><leaf><Code>Q2</Code></leaf>", StringComparison.Ordinal), "Heterogeneous choice mismatch: " + xml);
+        Require(xml.Contains("<Email>user@example.com</Email>", StringComparison.Ordinal), "ChoiceIdentifier scalar mismatch: " + xml);
+        Require(xml.Contains("<Primary>first</Primary><Secondary>second</Secondary>", StringComparison.Ordinal), "ChoiceIdentifier array mismatch: " + xml);
+        var back = Serializer.Deserialize<P18Part3SmokeDoc>(xml, ctx);
+        Require(back is not null && back.ScalarValue is P18SmokeChoiceLeaf { Code: "Q1" }, "Scalar choice round-trip mismatch");
+        Require(back!.Heterogeneous is ["note", 42, P18SmokeChoiceLeaf { Code: "Q2" }], "Heterogeneous choice round-trip mismatch");
+        Require(back.Endpoint == "user@example.com" && back.EndpointKind == P18SmokeEndpointKind.Email, "ChoiceIdentifier scalar round-trip mismatch");
+        Require(back.Tags is ["first", "second"] && back.TagKinds is [P18SmokeTagKind.Primary, P18SmokeTagKind.Secondary], "ChoiceIdentifier array round-trip mismatch");
+    }
+
     private static void MissingContract()
     {
         var options = new XmlSerializerOptions { TypeInfoResolver = new SmokeContext() };
@@ -285,3 +312,35 @@ public sealed class P18Part2SmokeDoc
 [XmlSourceGenerationOptions(DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault, ApplyDefaultValuesOnRead = true)]
 [XmlSerializable(typeof(P18Part2SmokeDoc))]
 public partial class P18Part2SmokeContext : XmlSerializerContext;
+
+public enum P18SmokeEndpointKind { Phone, Email }
+public enum P18SmokeTagKind { Primary, Secondary }
+public sealed class P18SmokeChoiceLeaf { public string? Code { get; set; } }
+
+[XmlRoot("P18ChoiceSmoke")]
+public sealed class P18Part3SmokeDoc
+{
+    [XmlElement("valStr", typeof(string))]
+    [XmlElement("valLeaf", typeof(P18SmokeChoiceLeaf))]
+    public object? ScalarValue { get; set; }
+
+    [XmlElement("text", typeof(string))]
+    [XmlElement("num", typeof(int))]
+    [XmlElement("leaf", typeof(P18SmokeChoiceLeaf))]
+    public object[]? Heterogeneous { get; set; }
+
+    [XmlElement("Phone", typeof(string))]
+    [XmlElement("Email", typeof(string))]
+    [XmlChoiceIdentifier(nameof(EndpointKind))]
+    public string? Endpoint { get; set; }
+    public P18SmokeEndpointKind EndpointKind { get; set; }
+
+    [XmlElement("Primary", typeof(string))]
+    [XmlElement("Secondary", typeof(string))]
+    [XmlChoiceIdentifier(nameof(TagKinds))]
+    public string[]? Tags { get; set; }
+    public P18SmokeTagKind[]? TagKinds { get; set; }
+}
+
+[XmlSerializable(typeof(P18Part3SmokeDoc))]
+public partial class P18Part3SmokeContext : XmlSerializerContext;

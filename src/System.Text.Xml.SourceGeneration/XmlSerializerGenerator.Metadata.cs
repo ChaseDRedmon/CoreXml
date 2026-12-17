@@ -43,6 +43,7 @@ public sealed partial class XmlSerializerGenerator
             bool hasPoly = !(structuralRequests.TryGetValue(models[i], out bool structural) && structural) &&
                 IsPolymorphicCandidate(coreAssembly, module, models[i], contextInferClosed);
             EmitModelUnsafeAccessors(b, i, coreAssembly, module, models[i], structural, contextPreserveInitOnly);
+            EmitChoiceIdentifierUnsafeAccessors(b, coreAssembly, module, models[i], i, structural);
             // The field is reached by both the typed metadata getter and GetTypeInfo.
             if (collections[models[i]].Count != 0)
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
@@ -580,7 +581,11 @@ public sealed partial class XmlSerializerGenerator
         {
             var p = properties[pIdx];
             var kind = GetKind(coreAssembly, p)!;
-            var name = ResolveGeneratedPropertyName(coreAssembly, model, p, contextPropertyNamingPolicy); var nsValue = GetNamespace(coreAssembly, p);
+            GeneratedChoicePlan? propChoicePlan = null;
+            if (string.Equals(kind, "Element", StringComparison.Ordinal))
+                TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out propChoicePlan, out _);
+            var name = propChoicePlan is not null ? propChoicePlan.Branches[0].Name : ResolveGeneratedPropertyName(coreAssembly, model, p, contextPropertyNamingPolicy);
+            var nsValue = propChoicePlan is not null ? propChoicePlan.Branches[0].NamespaceUri : GetNamespace(coreAssembly, p);
             var pt = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var castType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
                 SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
@@ -623,13 +628,22 @@ public sealed partial class XmlSerializerGenerator
             else if (GetCreationHandling(coreAssembly, p) is not null) b.Append(", null");
             if (GetCreationHandling(coreAssembly, p) is { } creation) b.Append(", ").Append(CreationLiteral(creation));
             b.Append(')');
-            AppendPropertyArrayAndDefaultMetadata(b, coreAssembly, p, kind);
-            if (string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnwrappedElement(coreAssembly, p) && CanEmitUnwrappedCollectionMetadata(coreAssembly))
-                b.Append(".WithUnwrappedCollection()");
-            if (string.Equals(kind, "Element", StringComparison.Ordinal) && TryAsyncEnumerable(module, p.Type, out var asyncPropItem))
-                b.Append(".WithAsyncEnumerable<").Append(asyncPropItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
-            if (binding is { } bnd && ResolveConverterInstantiationExpression(coreAssembly, bnd, p, p.Type, out _, out _) is { } propConvExpr)
-                b.Append(".WithConverter(").Append(propConvExpr).Append(')');
+            if (propChoicePlan is not null && CanEmitChoiceMetadata(coreAssembly))
+            {
+                AppendChoiceMetadata(b, modelIndex, "P", pIdx, propChoicePlan);
+                if (CanEmitDefaultValueMetadata(coreAssembly) && TryFormatDefaultValueExpression(p, p.Type, out _) is { } choiceDefExpr)
+                    b.Append(".WithDefaultValue(").Append(choiceDefExpr).Append(')');
+            }
+            else
+            {
+                AppendPropertyArrayAndDefaultMetadata(b, coreAssembly, p, kind);
+                if (string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnwrappedElement(coreAssembly, p) && CanEmitUnwrappedCollectionMetadata(coreAssembly))
+                    b.Append(".WithUnwrappedCollection()");
+                if (string.Equals(kind, "Element", StringComparison.Ordinal) && TryAsyncEnumerable(module, p.Type, out var asyncPropItem))
+                    b.Append(".WithAsyncEnumerable<").Append(asyncPropItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
+                if (binding is { } bnd && ResolveConverterInstantiationExpression(coreAssembly, bnd, p, p.Type, out _, out _) is { } propConvExpr)
+                    b.Append(".WithConverter(").Append(propConvExpr).Append(')');
+            }
             b.AppendLine(",");
         }
         var allFields = AllMappedFields(coreAssembly, model).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
@@ -641,8 +655,11 @@ public sealed partial class XmlSerializerGenerator
             var format = SymbolDisplayFormat.FullyQualifiedFormat;
             var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
             bool isIncluded = IsExplicitlyIncludedField(coreAssembly, field);
-            string fieldXmlName = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded, contextPropertyNamingPolicy);
-            string fieldXmlNs = isIncluded ? IncludedFieldNamespace(coreAssembly, field) : FieldNamespace(coreAssembly, field);
+            GeneratedChoicePlan? fieldChoicePlan = null;
+            if (isIncluded)
+                TryAnalyzeChoice(coreAssembly, module, model, field, field.Type, out fieldChoicePlan, out _);
+            string fieldXmlName = fieldChoicePlan is not null ? fieldChoicePlan.Branches[0].Name : ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded, contextPropertyNamingPolicy);
+            string fieldXmlNs = fieldChoicePlan is not null ? fieldChoicePlan.Branches[0].NamespaceUri : (isIncluded ? IncludedFieldNamespace(coreAssembly, field) : FieldNamespace(coreAssembly, field));
             string targetExpr = "((" + field.ContainingType.ToDisplayString(format) + ")o)";
             bool useUnsafeField = isIncluded && NeedsUnsafeField(field);
             string fieldAccess = useUnsafeField
@@ -659,11 +676,20 @@ public sealed partial class XmlSerializerGenerator
                 .Append(", ").Append(MemberNullable(field, field.Type, output: false) ? "true" : "false");
             if (fieldIgnoreCond is { } fCond) b.Append(", ").Append(ConditionLiteral(fCond));
             b.Append(')');
-            AppendFieldArrayAndDefaultMetadata(b, coreAssembly, field);
-            if (TryAsyncEnumerable(module, field.Type, out var asyncFieldItem))
-                b.Append(".WithAsyncEnumerable<").Append(asyncFieldItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
-            if (binding is { } fbnd && ResolveConverterInstantiationExpression(coreAssembly, fbnd, field, field.Type, out _, out _) is { } fieldConvExpr)
-                b.Append(".WithConverter(").Append(fieldConvExpr).Append(')');
+            if (fieldChoicePlan is not null && CanEmitChoiceMetadata(coreAssembly))
+            {
+                AppendChoiceMetadata(b, modelIndex, "F", fIdx, fieldChoicePlan);
+                if (CanEmitDefaultValueMetadata(coreAssembly) && TryFormatDefaultValueExpression(field, field.Type, out _) is { } fChoiceDefExpr)
+                    b.Append(".WithDefaultValue(").Append(fChoiceDefExpr).Append(')');
+            }
+            else
+            {
+                AppendFieldArrayAndDefaultMetadata(b, coreAssembly, field);
+                if (TryAsyncEnumerable(module, field.Type, out var asyncFieldItem))
+                    b.Append(".WithAsyncEnumerable<").Append(asyncFieldItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
+                if (binding is { } fbnd && ResolveConverterInstantiationExpression(coreAssembly, fbnd, field, field.Type, out _, out _) is { } fieldConvExpr)
+                    b.Append(".WithConverter(").Append(fieldConvExpr).Append(')');
+            }
             b.AppendLine(",");
         }
         if (constructor is not null)

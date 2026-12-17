@@ -137,6 +137,7 @@ internal sealed class ModelCoreFacts
     public IPropertySymbol? TextMember { get; }
     public bool HasAttributeProperties { get; }
     public bool HasStringAttribute { get; }
+    public bool HasChoiceProperties { get; }
 
     private ModelCoreFacts(
         string rootName,
@@ -153,7 +154,8 @@ internal sealed class ModelCoreFacts
         bool hasIncludedMembers,
         IPropertySymbol? textMember,
         bool hasAttributeProperties,
-        bool hasStringAttribute)
+        bool hasStringAttribute,
+        bool hasChoiceProperties)
     {
         RootName = rootName;
         RootNamespace = rootNamespace;
@@ -170,6 +172,7 @@ internal sealed class ModelCoreFacts
         TextMember = textMember;
         HasAttributeProperties = hasAttributeProperties;
         HasStringAttribute = hasStringAttribute;
+        HasChoiceProperties = hasChoiceProperties;
     }
 
     public static ModelCoreFacts Build(INamedTypeSymbol model, ModelSymbolCache modelCache, IAssemblySymbol coreAssembly)
@@ -294,6 +297,43 @@ internal sealed class ModelCoreFacts
         var seenOverrides = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         bool hasIncludedMembers = includedFieldsList.Count > 0;
         var extensionDataPropSet = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        var choiceIdContract = core.GetType("System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute");
+        HashSet<string>? choiceIdentifierTargetNames = null;
+        bool hasChoiceProperties = false;
+        for (int i = 0; i < allProps.Length; i++)
+        {
+            var p = allProps[i];
+            if (TryExtractChoiceIdentifierName(p, choiceIdContract, out string? targetName) &&
+                !string.Equals(targetName, p.Name, StringComparison.Ordinal))
+            {
+                (choiceIdentifierTargetNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(targetName!);
+                hasChoiceProperties = true;
+            }
+            if (!hasChoiceProperties && MemberHasChoiceElements(p, elementContract))
+                hasChoiceProperties = true;
+        }
+        for (int i = 0; i < includedFieldsList.Count; i++)
+        {
+            var f = includedFieldsList[i];
+            if (TryExtractChoiceIdentifierName(f, choiceIdContract, out string? targetName) &&
+                !string.Equals(targetName, f.Name, StringComparison.Ordinal))
+            {
+                (choiceIdentifierTargetNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(targetName!);
+                hasChoiceProperties = true;
+            }
+            if (!hasChoiceProperties && MemberHasChoiceElements(f, elementContract))
+                hasChoiceProperties = true;
+        }
+        if (choiceIdentifierTargetNames is not null)
+        {
+            for (int i = 0; i < allProps.Length; i++)
+            {
+                if (choiceIdentifierTargetNames.Contains(allProps[i].Name))
+                    extensionDataPropSet.Add(allProps[i]);
+            }
+            includedFieldsList.RemoveAll(f => choiceIdentifierTargetNames.Contains(f.Name));
+            mappedFieldsList.RemoveAll(f => choiceIdentifierTargetNames.Contains(f.Name));
+        }
         var anyElement = core.GetType("System.Text.Xml.Serialization.XmlAnyElementAttribute");
         var anyAttribute = core.GetType("System.Text.Xml.Serialization.XmlAnyAttributeAttribute");
         List<IPropertySymbol>? wildcardMembers = null;
@@ -405,7 +445,83 @@ internal sealed class ModelCoreFacts
             hasIncludedMembers,
             textMember,
             hasAttrProps,
-            hasStringAttr);
+            hasStringAttr,
+            hasChoiceProperties);
+
+        static bool TryExtractChoiceIdentifierName(ISymbol member, INamedTypeSymbol? choiceIdType, out string? targetName)
+        {
+            targetName = null;
+            foreach (var a in member.GetAttributes())
+            {
+                var ac = a.AttributeClass;
+                if (ac is null) continue;
+                if ((choiceIdType is not null && SymbolEqualityComparer.Default.Equals(ac, choiceIdType)) ||
+                    IsBclXmlAttrCore(ac, "XmlChoiceIdentifierAttribute"))
+                {
+                    if (a.ConstructorArguments.Length == 1 && a.ConstructorArguments[0].Value is string s && !string.IsNullOrWhiteSpace(s))
+                    {
+                        targetName = s;
+                        return true;
+                    }
+                    foreach (var na in a.NamedArguments)
+                    {
+                        if (string.Equals(na.Key, "MemberName", StringComparison.Ordinal) && na.Value.Value is string ns && !string.IsNullOrWhiteSpace(ns))
+                        {
+                            targetName = ns;
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        static bool MemberHasChoiceElements(ISymbol member, INamedTypeSymbol? elemType)
+        {
+            int stxCount = 0;
+            bool stxHasType = false;
+            int bclCount = 0;
+            bool bclHasType = false;
+            foreach (var a in member.GetAttributes())
+            {
+                var ac = a.AttributeClass;
+                if (ac is null) continue;
+                if (elemType is not null && SymbolEqualityComparer.Default.Equals(ac, elemType))
+                {
+                    stxCount++;
+                    if (HasTypeArg(a)) stxHasType = true;
+                }
+                else if (IsBclXmlAttrCore(ac, "XmlElementAttribute"))
+                {
+                    bclCount++;
+                    if (HasTypeArg(a)) bclHasType = true;
+                }
+            }
+            if (stxCount > 0) return stxCount > 1 || stxHasType;
+            return bclCount > 1 || bclHasType;
+
+            static bool HasTypeArg(AttributeData attr)
+            {
+                if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is ITypeSymbol) return true;
+                if (attr.ConstructorArguments.Length == 2 && attr.ConstructorArguments[1].Value is ITypeSymbol) return true;
+                foreach (var na in attr.NamedArguments)
+                    if (string.Equals(na.Key, "Type", StringComparison.Ordinal) && na.Value.Value is ITypeSymbol) return true;
+                return false;
+            }
+        }
+
+        static bool IsBclXmlAttrCore(INamedTypeSymbol? attrClass, string metadataName) =>
+            attrClass is not null &&
+            string.Equals(attrClass.MetadataName, metadataName, StringComparison.Ordinal) &&
+            attrClass.ContainingNamespace is
+            {
+                Name: "Serialization",
+                ContainingNamespace:
+                {
+                    Name: "Xml",
+                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+                }
+            };
 
         static bool HasDirectAttr(ISymbol symbol, INamedTypeSymbol contract)
         {

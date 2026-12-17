@@ -1641,3 +1641,32 @@ System.Text.Xml.Serialization.XmlSerializerNamespaces.Enumerator.Reset() -> void
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithNamespaceDeclarations(System.Type! memberType, System.Func<object!, object?>? get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithNamespaceDeclarations(System.Type! memberType, System.Func<object!, object?>? get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithNamespaceDeclarations<TMember>(System.Func<T, TMember?>? get, System.Action<T, TMember?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+
+System.Text.Xml.Serialization.XmlElementAttribute.XmlElementAttribute() -> void
+System.Text.Xml.Serialization.XmlElementAttribute.XmlElementAttribute(System.Type! type) -> void
+System.Text.Xml.Serialization.XmlElementAttribute.XmlElementAttribute(string! name, System.Type! type) -> void
+System.Text.Xml.Serialization.XmlElementAttribute.Type.get -> System.Type?
+System.Text.Xml.Serialization.XmlElementAttribute.Type.set -> void
+System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute
+System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute.XmlChoiceIdentifierAttribute() -> void
+System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute.XmlChoiceIdentifierAttribute(string! memberName) -> void
+System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute.MemberName.get -> string?
+System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute.MemberName.set -> void
+System.Text.Xml.Serialization.Metadata.XmlChoiceBranch
+System.Text.Xml.Serialization.Metadata.XmlChoiceBranch.XmlChoiceBranch(string! name, System.Type! type, string! namespaceUri = "", object? identifierValue = null) -> void
+System.Text.Xml.Serialization.Metadata.XmlChoiceBranch.IdentifierValue.get -> object?
+System.Text.Xml.Serialization.Metadata.XmlChoiceBranch.Name.get -> string!
+System.Text.Xml.Serialization.Metadata.XmlChoiceBranch.NamespaceUri.get -> string!
+System.Text.Xml.Serialization.Metadata.XmlChoiceBranch.Type.get -> System.Type!
+System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo
+System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.EnumType.get -> System.Type!
+System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.Get.get -> System.Func<object!, object?>!
+System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.IdentifierType.get -> System.Type!
+System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.IsCollection.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.Set.get -> System.Action<object!, object?>?
+static System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.CreateArray<TEnum>(System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo!
+static System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.CreateList<TEnum>(System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo!
+static System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo.CreateScalar<TEnum>(System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ChoiceBranches.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Serialization.Metadata.XmlChoiceBranch!>?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ChoiceIdentifier.get -> System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithChoice(System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlChoiceBranch!>! branches, System.Text.Xml.Serialization.Metadata.XmlChoiceIdentifierInfo? choiceIdentifier = null) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!

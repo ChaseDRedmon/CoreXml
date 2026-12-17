@@ -12,3 +12,4 @@ STXG007 | System.Text.Xml | Error | Invalid closed hierarchy polymorphism
 STXG008 | System.Text.Xml | Warning | Redundant closed hierarchy inference
 STXG009 | System.Text.Xml | Error | Invalid open generic derived type
 STXG010 | System.Text.Xml | Error | Invalid XML enum wire name
+STXG011 | System.Text.Xml | Error | Ambiguous or invalid XML choice contract

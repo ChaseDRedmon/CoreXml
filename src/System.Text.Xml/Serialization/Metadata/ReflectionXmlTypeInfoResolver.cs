@@ -178,13 +178,20 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     legacyFields.Add(f);
             }
         }
+        DiscoverChoiceIdentifierTargets(type, members, includedFields, out var choiceToTarget, out var excludedChoiceTargets);
         var constructor = zeroOrOutOnly;
         int[] parameterIndices = []; PropertyInfo[] initializers = [];
         // Marked zero and public zero without mapped INIT (or when PreserveInitOnlyPropertyDefaults is true) keep the direct factory and lifecycle.
+        PropertyInfo[] effectiveMembers = excludedChoiceTargets.Count == 0
+            ? members
+            : members.Where(p => !excludedChoiceTargets.Contains(GetMemberIdentity(p))).ToArray();
+        List<FieldInfo> effectiveIncludedFields = excludedChoiceTargets.Count == 0
+            ? includedFields
+            : includedFields.Where(f => !excludedChoiceTargets.Contains(GetMemberIdentity(f))).ToList();
         bool needsLegacyInitPlan = !preserveInitOnlyPropertyDefaults && selected is null &&
-            members.Any(p => HasReadableGetter(p) && p.GetIndexParameters().Length == 0 && IsInitOnly(p) && GetIgnoreCondition(p) != XmlIgnoreCondition.Always);
+            effectiveMembers.Any(p => HasReadableGetter(p) && p.GetIndexParameters().Length == 0 && IsInitOnly(p) && GetIgnoreCondition(p) != XmlIgnoreCondition.Always);
         var parameterized = type.IsAbstract ? null : constructor is null || needsLegacyInitPlan
-            ? ScalarConstructor(type, members, includedFields, selected, preserveInitOnlyPropertyDefaults, out parameterIndices, out initializers) : null;
+            ? ScalarConstructor(type, effectiveMembers, effectiveIncludedFields, selected, preserveInitOnlyPropertyDefaults, out parameterIndices, out initializers) : null;
         if (parameterized is not null) constructor = null;
         for (var current = type; current is not null; current = current.BaseType)
             if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
@@ -215,6 +222,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var constructorParameters = parameterized?.GetParameters().Where(p => !IsOutParameter(p)).ToArray() ?? [];
         foreach (var p in members)
         {
+            if (excludedChoiceTargets.Contains(GetMemberIdentity(p))) continue;
             bool explicitlyIncluded = IsExplicitlyIncluded(p);
             if (!HasReadableGetter(p) || p.GetIndexParameters().Length != 0) continue;
             if (explicitlyIncluded && (p.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
@@ -225,7 +233,9 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             bool canBeNull = !p.PropertyType.IsValueType || Nullable.GetUnderlyingType(p.PropertyType) is not null;
             bool isCSharpRequired = preserveInitOnlyPropertyDefaults && p.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute));
             bool required = p.IsDefined(typeof(XmlRequiredAttribute)) || isCSharpRequired;
-            var element = p.GetCustomAttribute<XmlElementAttribute>();
+            choiceToTarget.TryGetValue(GetMemberIdentity(p), out MemberInfo? choiceTarget);
+            string? choiceIdMemberName = choiceTarget?.Name;
+            bool isChoice = TryExtractChoiceElements(p, choiceIdMemberName, out ChoiceElementSpec[] choiceSpecs, out XmlElementAttribute? element);
             var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
             var stxArray = p.GetCustomAttribute<XmlArrayAttribute>();
             var bclArray = p.GetCustomAttribute<System.Xml.Serialization.XmlArrayAttribute>();
@@ -263,8 +273,8 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (ignored && creation == XmlObjectCreationHandling.Populate)
                 throw new NotSupportedException("An ignored property cannot request Populate.");
             if (ignored) continue;
-            if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) + (hasArrayAttr ? 1 : 0) > 1 ||
-                (hasArrayItems && (attribute is not null || text || element?.IsUnwrapped == true)))
+            if (((element is not null || isChoice) ? 1 : 0) + (attribute is null ? 0 : 1) + (text ? 1 : 0) + (hasArrayAttr ? 1 : 0) > 1 ||
+                (hasArrayItems && (attribute is not null || text || element?.IsUnwrapped == true || isChoice)))
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
             bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
             bool isInitOnly = IsInitOnly(p);
@@ -293,20 +303,34 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     catch (Exception ex) { throw new TargetInvocationException(ex); }
                 };
             }
-            string memberName = element?.Name ?? attribute?.Name ?? arrayElementName ?? (text ? p.Name : ResolveImplicitMemberName(p, typeNamingPolicy, propertyNamingPolicy));
+            string memberName = isChoice
+                ? ResolveChoiceBranchName(choiceSpecs[0], p.Name)
+                : element?.Name is { Length: > 0 } explicitElemName
+                    ? explicitElemName
+                    : attribute?.Name ?? arrayElementName ?? (text ? p.Name : ResolveImplicitMemberName(p, typeNamingPolicy, propertyNamingPolicy));
+            string memberNs = isChoice
+                ? choiceSpecs[0].Namespace
+                : element?.Namespace ?? attribute?.Namespace ?? arrayNamespace ?? "";
             var propertyInfo = new XmlPropertyInfo(memberName, p.PropertyType,
                 get, set,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
-                element?.Namespace ?? attribute?.Namespace ?? arrayNamespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
+                memberNs, required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation);
             propertyInfo.ClrProperty = p;
-            if (hasArrayAttr && !arrayIsNullable)
-                propertyInfo = propertyInfo.WithCollectionNullability(false);
-            propertyInfo = ApplyArrayItems(propertyInfo, stxArrayItems, bclArrayItems);
+            if (isChoice)
+            {
+                propertyInfo = ApplyChoiceMetadata(propertyInfo, p, p.PropertyType, choiceSpecs, choiceTarget);
+            }
+            else
+            {
+                if (hasArrayAttr && !arrayIsNullable)
+                    propertyInfo = propertyInfo.WithCollectionNullability(false);
+                propertyInfo = ApplyArrayItems(propertyInfo, stxArrayItems, bclArrayItems);
+            }
             if (p.GetCustomAttribute<System.ComponentModel.DefaultValueAttribute>(inherit: false) is { } defaultAttr)
                 propertyInfo = propertyInfo.WithDefaultValue(defaultAttr.Value);
-            if (element?.IsUnwrapped == true)
+            if (!isChoice && element?.IsUnwrapped == true)
             {
                 var shape = CollectionShape.Inspect(p.PropertyType);
                 if (shape.ItemType is null || shape.IsDictionary)
@@ -320,7 +344,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         }
         foreach (var field in legacyFields.Concat(includedFields).OrderBy(f => f.Name, StringComparer.Ordinal))
         {
-            if (field == namespaceDeclarationsField) continue;
+            if (field == namespaceDeclarationsField || excludedChoiceTargets.Contains(GetMemberIdentity(field))) continue;
             bool isIncludedMember = field.IsDefined(typeof(XmlIncludeMemberAttribute), inherit: false);
             var fieldIgnoreAttr = field.GetCustomAttribute<XmlIgnoreAttribute>(inherit: false);
             XmlIgnoreCondition? fieldIgnoreCondition = null;
@@ -340,11 +364,19 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (fieldStxArray is not null && fieldBclArray is not null)
                 throw new InvalidOperationException($"Field '{field.Name}' cannot declare both System.Text.Xml.Serialization.XmlArrayAttribute and System.Xml.Serialization.XmlArrayAttribute.");
             var mappings = field.GetCustomAttributesData().Where(a => a.AttributeType == typeof(XmlElementAttribute)).ToArray();
-            if (mappings.Length > 0 && (fieldStxArray is not null || fieldBclArray is not null))
+            choiceToTarget.TryGetValue(GetMemberIdentity(field), out MemberInfo? fieldChoiceTarget);
+            ChoiceElementSpec[] fieldChoiceSpecs = [];
+            bool fieldIsChoice = isIncludedMember && TryExtractChoiceElements(field, fieldChoiceTarget?.Name, out fieldChoiceSpecs, out _);
+            if ((mappings.Length > 0 || fieldIsChoice) && (fieldStxArray is not null || fieldBclArray is not null))
                 throw new InvalidOperationException($"Conflicting XML mapping on field '{field.Name}'.");
             string name;
             string ns;
-            if (mappings.Length == 0 && (isIncludedMember || fieldStxArray is not null || fieldBclArray is not null))
+            if (fieldIsChoice)
+            {
+                name = ResolveChoiceBranchName(fieldChoiceSpecs[0], field.Name);
+                ns = fieldChoiceSpecs[0].Namespace;
+            }
+            else if (mappings.Length == 0 && (isIncludedMember || fieldStxArray is not null || fieldBclArray is not null))
             {
                 string? fieldArrayName = fieldStxArray is not null
                     ? (string.IsNullOrEmpty(fieldStxArray.ElementName) ? null : fieldStxArray.ElementName)
@@ -393,9 +425,18 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 fieldIgnoreCondition);
             var fieldStxArrayItems = field.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var fieldBclArrayItems = field.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
-            fieldProp = ApplyArrayItems(fieldProp, fieldStxArrayItems, fieldBclArrayItems);
-            if ((fieldStxArray is not null && !fieldStxArray.IsNullable) || (fieldBclArray is not null && !fieldBclArray.IsNullable))
-                fieldProp = fieldProp.WithCollectionNullability(false);
+            if (fieldIsChoice)
+            {
+                if (fieldStxArrayItems.Length > 0 || fieldBclArrayItems.Length > 0)
+                    throw new InvalidOperationException($"Conflicting XML mapping on field '{field.Name}'.");
+                fieldProp = ApplyChoiceMetadata(fieldProp, field, field.FieldType, fieldChoiceSpecs, fieldChoiceTarget);
+            }
+            else
+            {
+                fieldProp = ApplyArrayItems(fieldProp, fieldStxArrayItems, fieldBclArrayItems);
+                if ((fieldStxArray is not null && !fieldStxArray.IsNullable) || (fieldBclArray is not null && !fieldBclArray.IsNullable))
+                    fieldProp = fieldProp.WithCollectionNullability(false);
+            }
             if (field.GetCustomAttribute<System.ComponentModel.DefaultValueAttribute>(inherit: false) is { } fieldDefaultAttr)
                 fieldProp = fieldProp.WithDefaultValue(fieldDefaultAttr.Value);
             XmlConverter? fieldConverter = XmlConverterResolver.ResolveForMember(field, field.FieldType, options ?? XmlSerializerOptions.Default);

@@ -122,6 +122,9 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
     internal XmlCollectionItemRule[]? CollectionItemRules { get; }
+    internal XmlChoiceInfo? ChoiceInfo { get; }
+    public IReadOnlyList<XmlChoiceBranch>? ChoiceBranches => ChoiceInfo?.BranchesReadOnly;
+    public XmlChoiceIdentifierInfo? ChoiceIdentifier => ChoiceInfo?.Identifier;
     public bool HasDefaultValue { get; }
     public object? DefaultValue { get; }
     public bool IsCollectionNullable { get; } = true;
@@ -137,7 +140,8 @@ public sealed class XmlPropertyInfo
         object? defaultValue = null,
         Func<object, bool>? defaultValueTest = null,
         bool? isCollectionNullable = null,
-        XmlCollectionItemRule[]? collectionItemRules = null)
+        XmlCollectionItemRule[]? collectionItemRules = null,
+        XmlChoiceInfo? choiceInfo = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -163,6 +167,7 @@ public sealed class XmlPropertyInfo
         CollectionItemNamespace = collectionItemNamespace;
         IsCollectionNullable = isCollectionNullable ?? source.IsCollectionNullable;
         CollectionItemRules = collectionItemRules ?? source.CollectionItemRules;
+        ChoiceInfo = choiceInfo ?? source.ChoiceInfo;
         IsUnwrappedCollection = isUnwrappedCollection;
         Converter = converter;
         AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
@@ -220,8 +225,8 @@ public sealed class XmlPropertyInfo
     {
         if (Kind != XmlMemberKind.Element)
             throw new NotSupportedException("Collection nullability requires an element member.");
-        if (IsUnwrappedCollection)
-            throw new NotSupportedException("Unwrapped collections cannot configure outer array nullability.");
+        if (IsUnwrappedCollection || ChoiceInfo is not null)
+            throw new NotSupportedException("Unwrapped or choice collections cannot configure outer array nullability.");
         return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter,
             isCollectionNullable: isNullable);
     }
@@ -229,8 +234,8 @@ public sealed class XmlPropertyInfo
     /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
     public XmlPropertyInfo WithCollectionItem(string? elementName, string? namespaceUri = null)
     {
-        if (IsUnwrappedCollection)
-            throw new NotSupportedException("Unwrapped collections cannot also specify a collection item name or namespace.");
+        if (IsUnwrappedCollection || ChoiceInfo is not null)
+            throw new NotSupportedException("Unwrapped or choice collections cannot also specify a collection item name or namespace.");
         if ((elementName is not null || namespaceUri is not null) && Kind != XmlMemberKind.Element)
             throw new NotSupportedException("Collection item mapping requires an element member.");
         if (elementName is not null && !XmlNameCharacters.IsNCName(elementName.AsSpan()))
@@ -243,8 +248,8 @@ public sealed class XmlPropertyInfo
     /// <summary>Returns an immutable copy adding a collection item rule with optional concrete type, nullability, and jagged nesting level.</summary>
     public XmlPropertyInfo WithCollectionItem(string? elementName, string? namespaceUri, Type? itemType, bool isNullable = true, int nestingLevel = 0)
     {
-        if (IsUnwrappedCollection)
-            throw new NotSupportedException("Unwrapped collections cannot also specify collection item rules.");
+        if (IsUnwrappedCollection || ChoiceInfo is not null)
+            throw new NotSupportedException("Unwrapped or choice collections cannot also specify collection item rules.");
         if (Kind != XmlMemberKind.Element)
             throw new NotSupportedException("Collection item mapping requires an element member.");
         ArgumentOutOfRangeException.ThrowIfNegative(nestingLevel);
@@ -293,9 +298,26 @@ public sealed class XmlPropertyInfo
             throw new InvalidOperationException("Member metadata requires a resolved XmlConverter, not an XmlConverterFactory.");
         if (Kind != XmlMemberKind.Element)
             throw new NotSupportedException("Member-level XmlConverter requires an element member.");
+        if (ChoiceInfo is not null)
+            throw new NotSupportedException("Choice members cannot combine a member-level XmlConverter.");
         if (converter.Type != PropertyType && converter.Type != ActualType)
             throw new InvalidOperationException($"Converter '{converter.GetType()}' converts '{converter.Type}', not '{PropertyType}'.");
         return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, converter);
+    }
+
+    /// <summary>Returns an immutable copy configured as an <c>xsd:choice</c> element member with allowlisted branches and an optional companion <see cref="XmlChoiceIdentifierInfo"/>.</summary>
+    public XmlPropertyInfo WithChoice(IEnumerable<XmlChoiceBranch> branches, XmlChoiceIdentifierInfo? choiceIdentifier = null)
+    {
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("XML choice mapping requires an element member.");
+        if (Converter is not null)
+            throw new NotSupportedException("Choice members cannot combine a member-level XmlConverter.");
+        if (ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+            throw new NotSupportedException("Choice members do not support XmlObjectCreationHandling.Populate.");
+        if (CollectionItemName is not null || CollectionItemNamespace is not null || CollectionItemRules is not null || !IsCollectionNullable)
+            throw new NotSupportedException("Choice members cannot combine XmlArray or XmlArrayItem rules.");
+        var choice = new XmlChoiceInfo(PropertyType, branches, choiceIdentifier);
+        return new(this, null, null, isUnwrappedCollection: choice.IsCollection, Converter, choiceInfo: choice);
     }
 
     /// <summary>Returns an immutable copy bound to an AOT-safe async enumerator adapter for an <see cref="IAsyncEnumerable{T}"/> member.</summary>
@@ -416,6 +438,7 @@ public partial class XmlTypeInfo
     internal readonly bool HasPopulateProperties;
     internal readonly bool HasRequiredProperties;
     internal readonly bool HasExplicitDefaultValues;
+    internal readonly bool HasChoiceProperties;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
@@ -562,6 +585,7 @@ public partial class XmlTypeInfo
         HasPopulateProperties = source.HasPopulateProperties;
         HasRequiredProperties = source.HasRequiredProperties;
         HasExplicitDefaultValues = source.HasExplicitDefaultValues;
+        HasChoiceProperties = source.HasChoiceProperties;
         TextIndex = source.TextIndex;
         PolymorphicBase = source.PolymorphicBase;
         DerivedTypes = source.DerivedTypes;
@@ -611,6 +635,7 @@ public partial class XmlTypeInfo
         HasPopulateProperties = definition.HasPopulateProperties;
         HasRequiredProperties = definition.HasRequiredProperties;
         HasExplicitDefaultValues = definition.HasExplicitDefaultValues;
+        HasChoiceProperties = definition.HasChoiceProperties;
         TextIndex = definition.TextIndex;
         OnSerializing = definition.OnSerializing;
         OnSerialized = definition.OnSerialized;
@@ -670,8 +695,21 @@ public partial class XmlTypeInfo
         for (int i = 0; i < members.Length; i++)
         {
             var p = members[i] ?? throw new ArgumentException("Null property metadata.", nameof(properties));
-            if (!Lookup.TryAdd((p.Name, p.NamespaceUri, p.Kind), i))
+            if (p.ChoiceInfo is { } choice)
+            {
+                for (int b = 0; b < choice.Branches.Length; b++)
+                {
+                    XmlChoiceBranch branch = choice.Branches[b];
+                    if (!Lookup.TryAdd((branch.Name, branch.NamespaceUri, XmlMemberKind.Element), i))
+                        throw new ArgumentException($"Duplicate XML member '{branch.Name}'.", nameof(properties));
+                }
+                HasChoiceProperties = true;
+                HasNonScalarElement = true;
+            }
+            else if (!Lookup.TryAdd((p.Name, p.NamespaceUri, p.Kind), i))
+            {
                 throw new ArgumentException($"Duplicate XML member '{p.Name}'.", nameof(properties));
+            }
             if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
                 (!type.IsClass || type == typeof(object) || type.IsAbstract || createObject is null ||
                  typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || Scalar.IsSupported(type)))
@@ -758,7 +796,7 @@ public partial class XmlTypeInfo
             throw new NotSupportedException("Direct null omission requires optional namespace-free string or nullable int/bool/long/decimal elements in a flat non-text contract.");
         if (!type.IsClass || !type.IsPublic || !type.IsSealed || type.IsAbstract || type.IsNested || type.IsGenericType ||
             type.BaseType != typeof(object) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
-            Properties.Count == 0 ||
+            Properties.Count == 0 || HasChoiceProperties ||
             Properties.Any(p => p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute or XmlMemberKind.Text) ||
                 (!defaultNamespace && p.NamespaceUri.Length != 0) ||
                 (p.Kind == XmlMemberKind.Text && p.PropertyType != typeof(string)) ||
@@ -831,7 +869,7 @@ public partial class XmlTypeInfo
         if (createObject is not null) throw new ArgumentException("Specify only one object creator.", nameof(createObject));
         if (!type.IsClass || !type.IsVisible || type.IsNested || type.IsGenericType || type.IsAbstract || type == typeof(object) ||
             Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
-            Properties.Any(p => !Scalar.IsSupported(p.PropertyType)))
+            HasChoiceProperties || Properties.Any(p => !Scalar.IsSupported(p.PropertyType)))
             throw new NotSupportedException("Parameterized metadata requires a public nonnested nongeneric ordinary class with scalar members.");
         var parameters = ConstructorSequence(constructorParameters, nameof(constructorParameters));
         var defaults = ConstructorSequence(constructorParameterDefaults, nameof(constructorParameterDefaults));
@@ -948,9 +986,13 @@ internal sealed class Utf8MemberLookup
         int attrCount = 0;
         for (int i = 0; i < properties.Length; i++)
         {
-            XmlMemberKind kind = properties[i].Kind;
-            if (kind == XmlMemberKind.Element) elemCount++;
-            else if (kind == XmlMemberKind.Attribute) attrCount++;
+            XmlPropertyInfo p = properties[i];
+            if (p.ChoiceInfo is { } choice)
+                elemCount += choice.Branches.Length;
+            else if (p.Kind == XmlMemberKind.Element)
+                elemCount++;
+            else if (p.Kind == XmlMemberKind.Attribute)
+                attrCount++;
         }
 
         _elements = elemCount == 0 ? [] : new Entry[elemCount];
@@ -962,6 +1004,19 @@ internal sealed class Utf8MemberLookup
         {
             XmlPropertyInfo p = properties[i];
             if (p.Kind == XmlMemberKind.Text) continue;
+            if (p.ChoiceInfo is { } choice)
+            {
+                for (int b = 0; b < choice.Branches.Length; b++)
+                {
+                    XmlChoiceBranch branch = choice.Branches[b];
+                    byte[] bNameBytes = Encoding.UTF8.GetBytes(branch.Name);
+                    byte[] bNsBytes = branch.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(branch.NamespaceUri);
+                    if (caseInsensitive && !Ascii.IsValid(bNameBytes)) allAscii = false;
+                    uint bHash = ComputeHash(bNameBytes, caseInsensitive);
+                    _elements[ei++] = new Entry(bNameBytes, bNsBytes, i, bHash);
+                }
+                continue;
+            }
             byte[] nameBytes = Encoding.UTF8.GetBytes(p.Name);
             byte[] nsBytes = p.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(p.NamespaceUri);
             if (caseInsensitive && !Ascii.IsValid(nameBytes)) allAscii = false;
