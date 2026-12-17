@@ -237,3 +237,7 @@ encoding and decoding only. They do not cover Net.TCP framing or negotiation.
 Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter "FullyQualifiedName~SoapBoundaryTests|FullyQualifiedName~BinarySessionTests"`
 for both HTTP SOAP versions, the published WSDL, null wire forms, typed faults,
 body ordering, binary sessions and cache saturation.
+
+## Measured performance
+
+Post-P22 CoreWCF SOAP 1.1 (`3.04×` rate / `-14.20%` managed B/req on `.NET 11.0.1`) and SOAP 1.2 healthcare (`1.37×` rate / `-39.54%` managed B/req on `.NET 11.0.1`) benchmark numbers and reproduction commands are recorded in [docs/evidence/p22/p22-simd-qualification.md](../../docs/evidence/p22/p22-simd-qualification.md).

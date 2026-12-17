@@ -12,10 +12,17 @@ span searches, text encoders and Base64 conversion.
 | Work | Where to look | What controls the path |
 | --- | --- | --- |
 | Character validity and UTF-8 quotas | `XmlCharacterScan`, `XmlByteScan` | 512-, 256-, 128- and 64-bit blocks where enabled. Partial UTF-8 and surrogate pairs require boundary checks. |
-| XML markup, literals and line numbers | `XmlByteScan`, `XmlBufferedScan` | XML edition, delimiter, remaining data and parser state. Physical CRLF counts once, including across buffers. |
-| Escapes, encoded lengths and transcoding | `XmlEscapeScan`, `XmlUtf8Transcoder` | The 512-bit byte shuffles require AVX-512BW. Narrower vector and runtime helpers cover other inputs. |
-| Base64 with XML whitespace | `XmlBase64Whitespace` | AVX-512VBMI2 permits byte compression. AVX-512BW without VBMI2 can use a shuffle. |
+| XML markup, literals and line numbers | `XmlByteScan`, `XmlBufferedScan`, `XmlTokenScan` | XML edition, delimiter, remaining data and parser state. Physical CRLF counts once, including across buffers. Multi-segment `ReadOnlySequence<byte>` scans operate in bulk over `UnreadSpan`. |
+| Escapes, encoded lengths and transcoding | `XmlEscapeScan`, `XmlAsciiWrite`, `XmlUtf8Transcoder` | Fused `Vector512`/`Vector256`/`Vector128<ushort>` validate + escape-check + ASCII narrow (`XmlAsciiWrite`, gated at `>= 16` chars) reduces plain ASCII writes to one pass; 512-bit escape shuffles require AVX-512BW. |
+| Base64 with XML whitespace | `XmlBase64Whitespace`, `XmlEncoding.RemoveXmlWhitespace` | AVX-512VBMI2 permits byte compression (`Compress` / `VL.Compress`). AVX-512BW/AVX2/SSSE3/NEON use shuffle/LUT compaction across reader, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF.Security`. |
+| Security preflight accounting | `XmlPreflightSimd` | Fused single-pass `Vector512`/`Vector256`/`Vector128<byte>` UTF-16 char-count (with ASCII MSB fast-skip) and canonical text/attribute byte estimation. |
 | Single-byte decoding and byte order | `XmlStreamTextReader`, `XmlSingleByteDecoder` | The selected decoder determines whether widening, Windows-1252 table lookup or UTF-16 byte swaps apply. Encoding opt-ins remain unchanged. |
+
+## Post-P22 SIMD qualification & MVC buffer guidance
+
+Fresh post-P22 measurements (`2fd45ae0`, AVX2 Ryzen 9 5900X, `.NET 10.0.8` and `.NET 11.0.1`) across E2E pipelines (38 workloads), `System.Text.Xml.Cryptography`, `System.Text.Xml.Dom.XmlDocument` (`XmlDomBench`), `LongTextBench`, and core serializer/token probes — plus AVX-512 hardware verification commands — are recorded in [docs/evidence/p22/p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md).
+
+- **MVC response buffer sizing:** Keep the **16 KiB** default for general ASP.NET Core MVC traffic. In the 216,000-request split-process sweep, **32 KiB** raised throughput on `10.86 MiB` (`11.4 MB` decimal, `order-10mb`) source-generated responses by `+4.2%`–`+5.0%` at modest extra server allocation (`+324`–`+1,136 B/req`), while **64 KiB** regressed both allocation and throughput in multiple trials.
 
 For a new machine, record the runtime version, `Vector64`, `Vector128`,
 `Vector256` and `Vector512` acceleration flags and the operation-specific
