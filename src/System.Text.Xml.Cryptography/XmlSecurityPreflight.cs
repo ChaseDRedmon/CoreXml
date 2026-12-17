@@ -190,7 +190,9 @@ public static class XmlSecurityPreflight
         string? firstKeyName = null;
 
         var attrBuffer = new List<AttrSlice>(8);
-        PooledZeroBufferWriter? base64Writer = null;
+        Utf8XmlBase64Decoder? base64Decoder = null;
+        PooledZeroBufferWriter? certCaptureWriter = null;
+        bool captureCurrentBase64 = false;
         StringBuilder? keyNameText = null;
         Span<byte> textScratch = stackalloc byte[512];
 
@@ -511,14 +513,16 @@ public static class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildDigestValueCount++;
                             if (stackSpan[parentIdx].ChildDigestValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_VALUE");
-                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
+                            ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
+                            captureCurrentBase64 = false;
                             break;
 
                         case ElementRole.DsSignatureValue:
                             stackSpan[parentIdx].ChildSigValueCount++;
                             if (stackSpan[parentIdx].ChildSigValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_SIGNATURE_VALUE");
-                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
+                            ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
+                            captureCurrentBase64 = false;
                             break;
 
                         case ElementRole.DsX509Certificate:
@@ -526,7 +530,10 @@ public static class XmlSecurityPreflight
                             certificateCount++;
                             if (certificateCount > effectiveLimits.MaxCertificatesInKeyInfo)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_CERTIFICATES");
-                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
+                            ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
+                            captureCurrentBase64 = frame.InSignatureKeyInfo && firstCertDer is null;
+                            if (captureCurrentBase64)
+                                (certCaptureWriter ??= new PooledZeroBufferWriter(256)).Reset();
                             break;
 
                         case ElementRole.DsKeyInfo:
@@ -600,7 +607,8 @@ public static class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildCipherValueCount++;
                             if (stackSpan[parentIdx].ChildCipherValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_CIPHER_VALUE");
-                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
+                            ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
+                            captureCurrentBase64 = false;
                             break;
                     }
 
@@ -660,19 +668,20 @@ public static class XmlSecurityPreflight
 
                         case ElementRole.DsX509Certificate:
                         {
-                            bool captureHint = frame.InSignatureKeyInfo && firstCertDer is null;
-                            byte[]? certBytes = DecodeAndChargeBase64(base64Writer!.WrittenSpan, ref decodedBase64Bytes, effectiveLimits, retainBytes: captureHint);
-                            if (captureHint && certBytes is not null)
-                                firstCertDer = certBytes;
-                            base64Writer.Reset();
+                            CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
+                            if (captureCurrentBase64 && certCaptureWriter is not null)
+                            {
+                                firstCertDer = certCaptureWriter.WrittenSpan.ToArray();
+                                certCaptureWriter.Reset();
+                            }
+                            captureCurrentBase64 = false;
                             break;
                         }
 
                         case ElementRole.DsSignatureValue:
                         case ElementRole.DsDigestValue:
                         case ElementRole.XencCipherValue:
-                            _ = DecodeAndChargeBase64(base64Writer!.WrittenSpan, ref decodedBase64Bytes, effectiveLimits, retainBytes: false);
-                            base64Writer.Reset();
+                            CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
                             break;
 
                         case ElementRole.DsKeyName:
@@ -721,7 +730,7 @@ public static class XmlSecurityPreflight
                     {
                         ChargeContentMetrics(reader.TokenType, valSpan, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
                         if (captureBase64)
-                            AppendBase64ChunkBoundedUtf8(base64Writer!, valSpan, decodedBase64Bytes, effectiveLimits);
+                            DecodeBase64Chunk(base64Decoder!, valSpan, captureCurrentBase64 ? certCaptureWriter : null);
                         else if (captureKeyName)
                             keyNameText!.Append(Encoding.UTF8.GetString(valSpan));
                     }
@@ -736,7 +745,7 @@ public static class XmlSecurityPreflight
                             ReadOnlySpan<byte> unescapedUtf8 = scratch[..written];
                             ChargeContentMetrics(reader.TokenType, unescapedUtf8, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
                             if (captureBase64)
-                                AppendBase64ChunkBoundedUtf8(base64Writer!, unescapedUtf8, decodedBase64Bytes, effectiveLimits);
+                                DecodeBase64Chunk(base64Decoder!, unescapedUtf8, captureCurrentBase64 ? certCaptureWriter : null);
                             else if (captureKeyName)
                                 keyNameText!.Append(Encoding.UTF8.GetString(unescapedUtf8));
                         }
@@ -773,7 +782,8 @@ public static class XmlSecurityPreflight
         }
         finally
         {
-            base64Writer?.Dispose();
+            base64Decoder?.Dispose();
+            certCaptureWriter?.Dispose();
             arena.Dispose();
         }
 
@@ -1045,132 +1055,45 @@ public static class XmlSecurityPreflight
         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
     }
 
-    private static void AppendBase64ChunkBoundedUtf8(
-        PooledZeroBufferWriter target,
-        ReadOnlySpan<byte> chunk,
-        int alreadyDecodedBytes,
-        XmlSecurityLimits limits)
+    private static void ResetBase64Decoder(ref Utf8XmlBase64Decoder? decoder, int remainingBudget)
     {
-        if (chunk.IsEmpty)
-            return;
+        int clamped = Math.Max(0, remainingBudget);
+        if (decoder is null)
+            decoder = new Utf8XmlBase64Decoder(clamped, zeroBuffersOnDispose: true);
+        else
+            decoder.Reset(clamped);
+    }
 
-        int remainingBytes = limits.MaxDecodedBase64Bytes - alreadyDecodedBytes;
-        // Maximum non-whitespace Base64 characters that can legally decode into <= remainingBytes.
-        long maxCharsLong = (((long)remainingBytes + 2) / 3) * 4;
-        int maxChars = (int)Math.Min(maxCharsLong, int.MaxValue);
-        int remainingChars = maxChars - target.WrittenCount;
-
-        // Fast path: raw chunk fits inside remaining Base64 char budget — compact directly in one SIMD pass.
-        if (chunk.Length <= remainingChars)
-        {
-            Span<byte> dest = target.GetSpan(chunk.Length);
-            int written = XmlEncoding.RemoveXmlWhitespace(chunk, dest);
-            target.RecordScratchExtent(chunk.Length);
-            target.Advance(written);
-            return;
-        }
-
-        // Bounded slow path: raw chunk exceeds remaining budget (may contain whitespace or exceed limit).
-        Span<byte> scratch = stackalloc byte[512];
+    private static void DecodeBase64Chunk(Utf8XmlBase64Decoder decoder, ReadOnlySpan<byte> chunk, PooledZeroBufferWriter? captureWriter)
+    {
         try
         {
-            while (!chunk.IsEmpty)
-            {
-                int sliceLen = Math.Min(chunk.Length, scratch.Length);
-                int written = XmlEncoding.RemoveXmlWhitespace(chunk[..sliceLen], scratch);
-                if (written > 0)
-                {
-                    int fit = maxChars - target.WrittenCount;
-                    if (written > fit)
-                    {
-                        if (!Ascii.IsValid(target.WrittenSpan) || (fit > 0 && !Ascii.IsValid(scratch[..fit])))
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
-                    }
-
-                    Span<byte> dest = target.GetSpan(written);
-                    scratch[..written].CopyTo(dest);
-                    target.Advance(written);
-                }
-
-                chunk = chunk[sliceLen..];
-            }
+            if (captureWriter is not null)
+                decoder.Decode(chunk, captureWriter);
+            else
+                decoder.Decode(chunk);
         }
-        finally
+        catch (FormatException ex)
         {
-            CryptographicOperations.ZeroMemory(scratch);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64", ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64", ex);
         }
     }
 
-    private static byte[]? DecodeAndChargeBase64(
-        ReadOnlySpan<byte> cleanUtf8,
-        ref int totalDecodedBytes,
-        XmlSecurityLimits limits,
-        bool retainBytes)
+    private static void CompleteBase64Decoder(Utf8XmlBase64Decoder decoder, ref int totalDecodedBytes)
     {
-        if (cleanUtf8.IsEmpty || (cleanUtf8.Length & 3) != 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-        int padding = 0;
-        if (cleanUtf8[^1] == (byte)'=') padding++;
-        if (cleanUtf8.Length >= 2 && cleanUtf8[^2] == (byte)'=') padding++;
-        int expectedDecoded = (cleanUtf8.Length / 4) * 3 - padding;
-        if (expectedDecoded <= 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-        if (expectedDecoded > limits.MaxDecodedBase64Bytes - totalDecodedBytes)
-        {
-            if (!Ascii.IsValid(cleanUtf8))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
-        }
-
-        if (retainBytes)
-        {
-            byte[] result = new byte[expectedDecoded];
-            OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
-                cleanUtf8, result, out int consumed, out int written, isFinalBlock: true);
-            if (status != OperationStatus.Done || consumed != cleanUtf8.Length || written != expectedDecoded)
-            {
-                CryptographicOperations.ZeroMemory(result);
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-            }
-            totalDecodedBytes += written;
-            return result;
-        }
-
-        const int ChunkQuartetBytes = 4096;
-        Span<byte> sink = stackalloc byte[3072];
-        int decodedSum = 0;
         try
         {
-            int offset = 0;
-            while (offset < cleanUtf8.Length)
-            {
-                int chunkLen = Math.Min(ChunkQuartetBytes, cleanUtf8.Length - offset);
-                bool isLast = offset + chunkLen == cleanUtf8.Length;
-                ReadOnlySpan<byte> chunk = cleanUtf8.Slice(offset, chunkLen);
-
-                OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
-                    chunk, sink, out int consumed, out int written, isFinalBlock: true);
-                if (status != OperationStatus.Done || consumed != chunkLen)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-                if (!isLast && chunk[^1] == (byte)'=')
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-                decodedSum += written;
-                offset += chunkLen;
-            }
+            decoder.Complete(requireNonEmpty: true);
+            totalDecodedBytes = checked(totalDecodedBytes + (int)decoder.DecodedByteCount);
         }
-        finally
+        catch (FormatException ex)
         {
-            CryptographicOperations.ZeroMemory(sink);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64", ex);
         }
-
-        if (decodedSum != expectedDecoded)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-        totalDecodedBytes += decodedSum;
-        return null;
     }
 
     private static void ChargeContentMetrics(

@@ -176,18 +176,27 @@ namespace System.Text.Xml.CoreWCF
         {
             ArgumentNullException.ThrowIfNull(buffer.Array, nameof(buffer));
 
+            if (XmlMtomPackageReader.IsMtomContentType(contentType))
+            {
+                XmlMtomPackageReader package;
+                try
+                {
+                    using var directStream = new MemoryStream(buffer.Array, buffer.Offset, buffer.Count, writable: false);
+                    package = XmlMtomPackageReader.Read(directStream, contentType, _limits);
+                }
+                finally
+                {
+                    bufferManager?.ReturnBuffer(buffer.Array);
+                }
+
+                return CreateMtomMessage(package, int.MaxValue);
+            }
+
             byte[] copy = new byte[buffer.Count];
             Buffer.BlockCopy(buffer.Array, buffer.Offset, copy, 0, buffer.Count);
             bufferManager?.ReturnBuffer(buffer.Array);
 
             var ms = new MemoryStream(copy, writable: false);
-            if (XmlMtomPackageReader.IsMtomContentType(contentType))
-            {
-                XmlMtomPackageReader package = XmlMtomPackageReader.Read(ms, contentType, _limits);
-                ms.Dispose();
-                return CreateMtomMessage(package, int.MaxValue);
-            }
-
             XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(ms, _readerQuotas);
             return Message.CreateMessage(reader, int.MaxValue, _messageVersion);
         }
@@ -202,24 +211,34 @@ namespace System.Text.Xml.CoreWCF
                 return CreateMtomMessage(package, maxSizeOfHeaders);
             }
 
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms).ConfigureAwait(ConfigureAwaitOptions.None);
-            var owned = new MemoryStream(ms.ToArray(), writable: false);
-            XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(owned, _readerQuotas);
-            return Message.CreateMessage(reader, maxSizeOfHeaders, _messageVersion);
+            var owned = new MemoryStream();
+            try
+            {
+                await stream.CopyToAsync(owned).ConfigureAwait(false);
+                owned.Position = 0;
+                XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(owned, _readerQuotas);
+                return Message.CreateMessage(reader, maxSizeOfHeaders, _messageVersion);
+            }
+            catch
+            {
+                owned.Dispose();
+                throw;
+            }
         }
 
         public override ArraySegment<byte> WriteMessage(Message message, int maxMessageSize, BufferManager bufferManager, int messageOffset)
         {
             ArgumentNullException.ThrowIfNull(message);
             ArgumentNullException.ThrowIfNull(bufferManager);
+            ArgumentOutOfRangeException.ThrowIfNegative(maxMessageSize);
 
             using var ms = new MemoryStream();
-            WriteMtomPackageSync(message, ms);
-            if (ms.Length > maxMessageSize)
-                throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM message size ({ms.Length}) exceeds maxMessageSize ({maxMessageSize})."));
-            int totalLength = (int)ms.Length;
+            using (var bounded = new BoundedWriteStream(ms, maxMessageSize))
+            {
+                WriteMtomPackageSync(message, bounded);
+            }
 
+            int totalLength = checked((int)ms.Length);
             byte[] buffer = bufferManager.TakeBuffer(totalLength + messageOffset);
             Buffer.BlockCopy(ms.GetBuffer(), 0, buffer, messageOffset, totalLength);
             return new ArraySegment<byte>(buffer, messageOffset, totalLength);
@@ -291,6 +310,55 @@ namespace System.Text.Xml.CoreWCF
                 rootStream?.Dispose();
                 package.Dispose();
                 throw;
+            }
+        }
+
+        private sealed class BoundedWriteStream(Stream inner, int maxBytes) : Stream
+        {
+            private long _written;
+
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => _written;
+            public override long Position
+            {
+                get => _written;
+                set => throw new NotSupportedException();
+            }
+
+            public override void Flush() => inner.Flush();
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                ValidateBufferArguments(buffer, offset, count);
+                EnsureCapacity(count);
+                inner.Write(buffer, offset, count);
+                _written += count;
+            }
+
+            public override void Write(ReadOnlySpan<byte> buffer)
+            {
+                EnsureCapacity(buffer.Length);
+                inner.Write(buffer);
+                _written += buffer.Length;
+            }
+
+            public override void WriteByte(byte value)
+            {
+                EnsureCapacity(1);
+                inner.WriteByte(value);
+                _written++;
+            }
+
+            private void EnsureCapacity(int count)
+            {
+                long next = _written + count;
+                if (next > maxBytes)
+                    throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM message size ({next}) exceeds maxMessageSize ({maxBytes})."));
             }
         }
     }

@@ -2402,3 +2402,23 @@ System.Text.Xml.Utf8XmlReaderOptions.MaxNamespaceDeclarations.get -> int?
 System.Text.Xml.Utf8XmlReaderOptions.MaxNamespaceDeclarations.init -> void
 System.Text.Xml.XmlProcessingFailureKind.DtdProhibited = 5 -> System.Text.Xml.XmlProcessingFailureKind
 System.Text.Xml.XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded = 6 -> System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.Mtom.XmlXopCid
+static System.Text.Xml.Mtom.XmlXopCid.FormatCidHref(string! normalizedContentId) -> string!
+static System.Text.Xml.Mtom.XmlXopCid.IsValidNormalizedContentId(System.ReadOnlySpan<char> contentId) -> bool
+static System.Text.Xml.Mtom.XmlXopCid.NormalizeHeaderContentId(string? headerValue) -> string!
+static System.Text.Xml.Mtom.XmlXopCid.ParseCidHref(string? href) -> string!
+static System.Text.Xml.Mtom.XmlXopCid.TryNormalizeHeaderContentId(string? headerValue, out string? contentId) -> bool
+static System.Text.Xml.Mtom.XmlXopCid.TryParseCidHref(string? href, out string? contentId) -> bool
+System.Text.Xml.Utf8XmlBase64DecodedHandler
+virtual System.Text.Xml.Utf8XmlBase64DecodedHandler.Invoke(System.ReadOnlySpan<byte> decodedBytes) -> void
+System.Text.Xml.Utf8XmlBase64Decoder
+System.Text.Xml.Utf8XmlBase64Decoder.Complete(bool requireNonEmpty = false) -> void
+System.Text.Xml.Utf8XmlBase64Decoder.Decode(System.ReadOnlySpan<byte> utf8Base64, System.Buffers.IBufferWriter<byte>! destination) -> int
+System.Text.Xml.Utf8XmlBase64Decoder.Decode(System.ReadOnlySpan<byte> utf8Base64, System.Text.Xml.Utf8XmlBase64DecodedHandler? onDecoded = null) -> int
+System.Text.Xml.Utf8XmlBase64Decoder.DecodeAsync(System.ReadOnlyMemory<byte> utf8Base64, System.Func<System.ReadOnlyMemory<byte>, System.Threading.Tasks.ValueTask>! onDecodedAsync, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+System.Text.Xml.Utf8XmlBase64Decoder.DecodedByteCount.get -> long
+System.Text.Xml.Utf8XmlBase64Decoder.Dispose() -> void
+System.Text.Xml.Utf8XmlBase64Decoder.IsCompleted.get -> bool
+System.Text.Xml.Utf8XmlBase64Decoder.MaxDecodedBytes.get -> long
+System.Text.Xml.Utf8XmlBase64Decoder.Reset(long? maxDecodedBytes = null) -> void
+System.Text.Xml.Utf8XmlBase64Decoder.Utf8XmlBase64Decoder(long maxDecodedBytes = 9223372036854775807, bool zeroBuffersOnDispose = false) -> void

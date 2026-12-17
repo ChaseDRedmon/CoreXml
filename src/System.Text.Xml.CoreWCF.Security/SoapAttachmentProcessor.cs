@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
+using System.Text.Xml.Mtom;
 
 namespace System.Text.Xml.CoreWCF.Security;
 
@@ -17,8 +18,8 @@ namespace System.Text.Xml.CoreWCF.Security;
 /// </summary>
 public static partial class SoapAttachmentProcessor
 {
-    private const string XopNamespace = "http://www.w3.org/2004/08/xop/include";
-    private const string XopMediaType = "application/xop+xml";
+    private const string XopNamespace = XmlXopConstants.XopNamespace;
+    private const string XopMediaType = XmlXopConstants.XopMediaType;
     private const string Soap12MediaType = "application/soap+xml";
     private const string SwaAttachmentContentOnlyType = "http://docs.oasis-open.org/wss/oasis-wss-SwAProfile-1.1#Attachment-Content-Only";
     private const string SwaAttachmentCompleteType = "http://docs.oasis-open.org/wss/oasis-wss-SwAProfile-1.1#Attachment-Complete";
@@ -719,18 +720,23 @@ public static partial class SoapAttachmentProcessor
     {
         if (string.IsNullOrWhiteSpace(raw))
             return string.Empty;
-        string s = raw.Trim();
-        if (s.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
-            s = s[4..];
-        if (s.Length >= 2 && s[0] == '<' && s[^1] == '>')
-            s = s[1..^1];
-        s = s.Trim();
-        for (int i = 0; i < s.Length; i++)
+
+        string trimmed = raw.Trim();
+        if (trimmed.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
         {
-            if (s[i] <= 0x20 || s[i] == 0x7F || s[i] == '<' || s[i] == '>')
-                return string.Empty;
+            // Support both strict RFC 2392 cid: URIs and angle-bracketed cid:<...> forms used by some legacy SwA peers.
+            if (XmlXopCid.TryParseCidHref(trimmed, out string? parsedHref))
+                return parsedHref;
+            string inner = trimmed[4..];
+            return inner.Length >= 2 && inner[0] == '<' && inner[^1] == '>' &&
+                   XmlXopCid.TryNormalizeHeaderContentId(inner, out string? parsedBracketed)
+                ? parsedBracketed
+                : string.Empty;
         }
-        return s;
+
+        return XmlXopCid.TryNormalizeHeaderContentId(trimmed, out string? normalized)
+            ? normalized
+            : string.Empty;
     }
 
     /// <summary>

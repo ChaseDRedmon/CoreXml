@@ -42,7 +42,7 @@ namespace System.Text.Xml.CoreWCF
                 byte[] copy = new byte[count];
                 Buffer.BlockCopy(buffer, index, copy, 0, count);
                 string cid = _resolver.RegisterAttachment(copy);
-                string href = "cid:" + Uri.EscapeDataString(cid);
+                string href = XmlXopCid.FormatCidHref(cid);
                 _inner.WriteStartElement(XmlXopConstants.XopPrefix, XmlXopConstants.IncludeLocalName, XmlXopConstants.XopNamespace);
                 _inner.WriteAttributeString(XmlXopConstants.HrefLocalName, href);
                 _inner.WriteEndElement();
