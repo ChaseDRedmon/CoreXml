@@ -1,3 +1,4 @@
+using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
 
 namespace System.Text.Xml;
@@ -137,5 +138,24 @@ public static class XmlEncoding
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(encoding);
         return new XmlTranscodingWriteStream(destination, encoding, emitPreamble, synchronous, cancellationToken);
+    }
+
+    /// <summary>
+    /// Copies <paramref name="source"/> into <paramref name="destination"/>, removing XML 1.0 whitespace bytes
+    /// (<c>0x20</c>, <c>0x09</c>, <c>0x0A</c>, <c>0x0D</c>) in a single SIMD pass.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="destination"/> must be at least as long as <paramref name="source"/>. Vectorized compaction
+    /// may write temporary scratch bytes past the returned length within <c>destination[..source.Length]</c>;
+    /// callers must read only <c>destination[..returnedCount]</c>. Overlapping buffers are supported only when
+    /// <paramref name="destination"/> starts at or before <paramref name="source"/> (including in-place compaction).
+    /// </remarks>
+    /// <returns>The number of non-whitespace bytes written to <paramref name="destination"/>.</returns>
+    public static int RemoveXmlWhitespace(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, source.Length, nameof(destination));
+        if (source.Overlaps(destination, out int elementOffset) && elementOffset > 0)
+            throw new ArgumentException("Destination cannot overlap source at a higher offset.", nameof(destination));
+        return XmlBase64Whitespace.RemoveSpacing(source, destination);
     }
 }

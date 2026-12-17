@@ -186,7 +186,8 @@ public static class XmlSecurityPreflight
         string? firstKeyName = null;
 
         var attrBuffer = new List<AttrSlice>(8);
-        StringBuilder? leafText = null;
+        PooledZeroBufferWriter? base64Writer = null;
+        StringBuilder? keyNameText = null;
         Span<byte> textScratch = stackalloc byte[512];
 
         try
@@ -215,7 +216,12 @@ public static class XmlSecurityPreflight
                     ArenaSlice elemLocalSlice = arena.AppendLocalName(ref reader);
 
                     attrBuffer.Clear();
-                    int localNsBytes = 0;
+                    long localNsBytes = 0;
+                    long ordinaryAttrCanonicalBytes = 0;
+                    bool estimateOrdinaryAttrs = canonicalActiveDepth > 0 ||
+                        (targetSelector.IsWholeDocument && depth == 1) ||
+                        (expectedTargetLocalUtf8 is not null && arena.GetSpan(elemLocalSlice).SequenceEqual(expectedTargetLocalUtf8)) ||
+                        (parentRole == ElementRole.DsSignature && arena.GetSpan(elemLocalSlice).SequenceEqual("SignedInfo"u8));
 
                     while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                     {
@@ -228,10 +234,11 @@ public static class XmlSecurityPreflight
                         ReadOnlySpan<byte> aPrefixSpan = arena.GetSpan(aPrefixSlice);
                         ReadOnlySpan<byte> aLocalSpan = arena.GetSpan(aLocalSlice);
                         ReadOnlySpan<byte> aValSpan = arena.GetSpan(aValSlice);
-                        ChargeDecodedChars(Encoding.UTF8.GetCharCount(aValSpan), ref decodedChars, effectiveLimits);
 
                         if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(aPrefixSpan, aLocalSpan, out ReadOnlySpan<byte> declaredPrefix))
                         {
+                            int valChars = XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(aValSpan, out long nsValCanonicalBytes);
+                            ChargeDecodedChars(valChars, ref decodedChars, effectiveLimits);
                             ChargeWork(1, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
                             if (nsResolver.BindingCount >= effectiveLimits.MaxNamespaceBindings)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
@@ -243,10 +250,21 @@ public static class XmlSecurityPreflight
                             {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL", ex);
                             }
-                            localNsBytes += EstimateNamespaceAttrBytes(declaredPrefix, aValSpan);
+                            localNsBytes += (declaredPrefix.IsEmpty ? 6L : 7L + declaredPrefix.Length) + nsValCanonicalBytes + 3L;
                         }
                         else
                         {
+                            if (estimateOrdinaryAttrs)
+                            {
+                                int valChars = XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(aValSpan, out long attrValCanonicalBytes);
+                                ChargeDecodedChars(valChars, ref decodedChars, effectiveLimits);
+                                ordinaryAttrCanonicalBytes += 1L + (aPrefixSpan.IsEmpty ? 0L : aPrefixSpan.Length + 1L) +
+                                    aLocalSpan.Length + 3L + attrValCanonicalBytes;
+                            }
+                            else
+                            {
+                                ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(aValSpan), ref decodedChars, effectiveLimits);
+                            }
                             attrBuffer.Add(new AttrSlice(aPrefixSlice, aLocalSlice, aValSlice));
                         }
                     }
@@ -264,7 +282,6 @@ public static class XmlSecurityPreflight
                     string? algorithmAttr = null;
                     string? uriAttr = null;
                     string? typeAttr = null;
-                    int ordinaryAttrCanonicalBytes = 0;
 
                     if (attrBuffer.Count > 0)
                     {
@@ -281,9 +298,6 @@ public static class XmlSecurityPreflight
 
                             if (!nsResolver.TryAddExpandedAttribute(aNsSpan, aLocalSpan))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_ATTRIBUTE");
-
-                            if (canonicalActiveDepth > 0 || targetSelector.IsWholeDocument || role == ElementRole.DsSignedInfo || expectedTargetLocalUtf8 is not null)
-                                ordinaryAttrCanonicalBytes += EstimateAttributeCanonicalBytes(aPrefixSpan, aLocalSpan, aValSpan);
 
                             if (idRule is not null && idRule.MatchesUtf8(aLocalSpan, aNsSpan))
                             {
@@ -357,7 +371,7 @@ public static class XmlSecurityPreflight
                         if (canonicalActiveDepth == 0)
                         {
                             // Charge inherited in-scope ancestor namespace declarations on entry.
-                            int inheritedNsBytes = 0;
+                            long inheritedNsBytes = 0;
                             int bindingCount = nsResolver.BindingCount;
                             for (int b = 0; b < bindingCount; b++)
                             {
@@ -372,7 +386,7 @@ public static class XmlSecurityPreflight
                     if (canonicalActiveDepth > 0)
                     {
                         // Charge full open + close tag bytes (<name ...></name>) so self-closing expansion is bounded.
-                        int tagCanonicalBytes = (elemNameByteLen * 2) + 5 + localNsBytes + ordinaryAttrCanonicalBytes;
+                        long tagCanonicalBytes = ((long)elemNameByteLen * 2L) + 5L + localNsBytes + ordinaryAttrCanonicalBytes;
                         ChargeCanonicalBytes(tagCanonicalBytes, ref canonicalEstimateBytes, effectiveLimits);
                     }
 
@@ -469,14 +483,14 @@ public static class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildDigestValueCount++;
                             if (stackSpan[parentIdx].ChildDigestValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_VALUE");
-                            (leafText ??= new StringBuilder()).Clear();
+                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
                             break;
 
                         case ElementRole.DsSignatureValue:
                             stackSpan[parentIdx].ChildSigValueCount++;
                             if (stackSpan[parentIdx].ChildSigValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_SIGNATURE_VALUE");
-                            (leafText ??= new StringBuilder()).Clear();
+                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
                             break;
 
                         case ElementRole.DsX509Certificate:
@@ -484,7 +498,7 @@ public static class XmlSecurityPreflight
                             certificateCount++;
                             if (certificateCount > effectiveLimits.MaxCertificatesInKeyInfo)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_CERTIFICATES");
-                            (leafText ??= new StringBuilder()).Clear();
+                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
                             break;
 
                         case ElementRole.DsKeyInfo:
@@ -497,7 +511,7 @@ public static class XmlSecurityPreflight
                             break;
 
                         case ElementRole.DsKeyName:
-                            (leafText ??= new StringBuilder()).Clear();
+                            (keyNameText ??= new StringBuilder()).Clear();
                             break;
 
                         case ElementRole.XencEncryptedData:
@@ -558,7 +572,7 @@ public static class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildCipherValueCount++;
                             if (stackSpan[parentIdx].ChildCipherValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_CIPHER_VALUE");
-                            (leafText ??= new StringBuilder()).Clear();
+                            (base64Writer ??= new PooledZeroBufferWriter(256)).Reset();
                             break;
                     }
 
@@ -617,23 +631,23 @@ public static class XmlSecurityPreflight
                             break;
 
                         case ElementRole.DsX509Certificate:
-                            byte[] certBytes = DecodeAndChargeBase64(leafText!, ref decodedBase64Bytes, effectiveLimits, retainBytes: firstCertDer is null)!;
+                            byte[] certBytes = DecodeAndChargeBase64(base64Writer!.WrittenSpan, ref decodedBase64Bytes, effectiveLimits, retainBytes: firstCertDer is null)!;
                             if (firstCertDer is null)
                                 firstCertDer = certBytes;
-                            leafText!.Clear();
+                            base64Writer.Reset();
                             break;
 
                         case ElementRole.DsSignatureValue:
                         case ElementRole.DsDigestValue:
                         case ElementRole.XencCipherValue:
-                            _ = DecodeAndChargeBase64(leafText!, ref decodedBase64Bytes, effectiveLimits, retainBytes: false);
-                            leafText!.Clear();
+                            _ = DecodeAndChargeBase64(base64Writer!.WrittenSpan, ref decodedBase64Bytes, effectiveLimits, retainBytes: false);
+                            base64Writer.Reset();
                             break;
 
                         case ElementRole.DsKeyName:
-                            if (firstKeyName is null && leafText!.Length > 0)
-                                firstKeyName = leafText.ToString();
-                            leafText!.Clear();
+                            if (firstKeyName is null && keyNameText!.Length > 0)
+                                firstKeyName = keyNameText.ToString();
+                            keyNameText!.Clear();
                             break;
 
                         case ElementRole.XencKeyEncryptionMethod:
@@ -674,13 +688,11 @@ public static class XmlSecurityPreflight
 
                     if (!reader.ValueIsEscaped)
                     {
-                        ChargeDecodedChars(Encoding.UTF8.GetCharCount(valSpan), ref decodedChars, effectiveLimits);
-                        if (canonicalActiveDepth > 0)
-                            ChargeCanonicalBytes(EstimateContentCanonicalBytes(reader.TokenType, valSpan), ref canonicalEstimateBytes, effectiveLimits);
+                        ChargeContentMetrics(reader.TokenType, valSpan, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
                         if (captureBase64)
-                            AppendBase64ChunkBoundedUtf8(leafText!, valSpan, decodedBase64Bytes, effectiveLimits);
+                            AppendBase64ChunkBoundedUtf8(base64Writer!, valSpan, decodedBase64Bytes, effectiveLimits);
                         else if (captureKeyName)
-                            leafText!.Append(Encoding.UTF8.GetString(valSpan));
+                            keyNameText!.Append(Encoding.UTF8.GetString(valSpan));
                     }
                     else
                     {
@@ -691,13 +703,11 @@ public static class XmlSecurityPreflight
                             if (!Utf8XmlReader.TryUnescapeUtf8(valSpan, reader.TokenType, scratch, out int written))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
                             ReadOnlySpan<byte> unescapedUtf8 = scratch[..written];
-                            ChargeDecodedChars(Encoding.UTF8.GetCharCount(unescapedUtf8), ref decodedChars, effectiveLimits);
-                            if (canonicalActiveDepth > 0)
-                                ChargeCanonicalBytes(EstimateContentCanonicalBytes(reader.TokenType, unescapedUtf8), ref canonicalEstimateBytes, effectiveLimits);
+                            ChargeContentMetrics(reader.TokenType, unescapedUtf8, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
                             if (captureBase64)
-                                AppendBase64ChunkBoundedUtf8(leafText!, unescapedUtf8, decodedBase64Bytes, effectiveLimits);
+                                AppendBase64ChunkBoundedUtf8(base64Writer!, unescapedUtf8, decodedBase64Bytes, effectiveLimits);
                             else if (captureKeyName)
-                                leafText!.Append(Encoding.UTF8.GetString(unescapedUtf8));
+                                keyNameText!.Append(Encoding.UTF8.GetString(unescapedUtf8));
                         }
                         finally
                         {
@@ -735,6 +745,7 @@ public static class XmlSecurityPreflight
         }
         finally
         {
+            base64Writer?.Dispose();
             arena.Dispose();
         }
 
@@ -1006,56 +1017,165 @@ public static class XmlSecurityPreflight
         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
     }
 
-    private static void AppendBase64ChunkBoundedUtf8(StringBuilder target, ReadOnlySpan<byte> chunk, int alreadyDecodedBytes, XmlSecurityLimits limits)
+    private static void AppendBase64ChunkBoundedUtf8(
+        PooledZeroBufferWriter target,
+        ReadOnlySpan<byte> chunk,
+        int alreadyDecodedBytes,
+        XmlSecurityLimits limits)
     {
+        if (chunk.IsEmpty)
+            return;
+
         int remainingBytes = limits.MaxDecodedBase64Bytes - alreadyDecodedBytes;
         // Maximum non-whitespace Base64 characters that can legally decode into <= remainingBytes.
-        long maxChars = (((long)remainingBytes + 2) / 3) * 4;
-        for (int i = 0; i < chunk.Length; i++)
+        long maxCharsLong = (((long)remainingBytes + 2) / 3) * 4;
+        int maxChars = (int)Math.Min(maxCharsLong, int.MaxValue);
+        int remainingChars = maxChars - target.WrittenCount;
+
+        // Fast path: raw chunk fits inside remaining Base64 char budget — compact directly in one SIMD pass.
+        if (chunk.Length <= remainingChars)
         {
-            byte b = chunk[i];
-            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') continue;
-            if (target.Length >= maxChars)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
-            if (b >= 0x80)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-            target.Append((char)b);
+            Span<byte> dest = target.GetSpan(chunk.Length);
+            int written = XmlEncoding.RemoveXmlWhitespace(chunk, dest);
+            target.RecordScratchExtent(chunk.Length);
+            target.Advance(written);
+            return;
         }
-    }
 
-    private static byte[]? DecodeAndChargeBase64(StringBuilder cleanChars, ref int totalDecodedBytes, XmlSecurityLimits limits, bool retainBytes)
-    {
-        if (cleanChars.Length == 0 || (cleanChars.Length & 3) != 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-        int padding = 0;
-        if (cleanChars[^1] == '=') padding++;
-        if (cleanChars.Length >= 2 && cleanChars[^2] == '=') padding++;
-        int expectedDecoded = (cleanChars.Length / 4) * 3 - padding;
-        if (expectedDecoded <= 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-        if (expectedDecoded > limits.MaxDecodedBase64Bytes - totalDecodedBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
-
-        char[] rentedChars = ArrayPool<char>.Shared.Rent(cleanChars.Length);
-        byte[] rentedBytes = ArrayPool<byte>.Shared.Rent(expectedDecoded);
+        // Bounded slow path: raw chunk exceeds remaining budget (may contain whitespace or exceed limit).
+        Span<byte> scratch = stackalloc byte[512];
         try
         {
-            cleanChars.CopyTo(0, rentedChars, 0, cleanChars.Length);
-            if (!Convert.TryFromBase64Chars(rentedChars.AsSpan(0, cleanChars.Length), rentedBytes, out int written) || written == 0)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-            if (written > limits.MaxDecodedBase64Bytes - totalDecodedBytes)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
-            totalDecodedBytes += written;
-            return retainBytes ? rentedBytes.AsSpan(0, written).ToArray() : null;
+            while (!chunk.IsEmpty)
+            {
+                int sliceLen = Math.Min(chunk.Length, scratch.Length);
+                int written = XmlEncoding.RemoveXmlWhitespace(chunk[..sliceLen], scratch);
+                if (written > 0)
+                {
+                    int fit = maxChars - target.WrittenCount;
+                    if (written > fit)
+                    {
+                        if (!Ascii.IsValid(target.WrittenSpan) || (fit > 0 && !Ascii.IsValid(scratch[..fit])))
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
+                    }
+
+                    Span<byte> dest = target.GetSpan(written);
+                    scratch[..written].CopyTo(dest);
+                    target.Advance(written);
+                }
+
+                chunk = chunk[sliceLen..];
+            }
         }
         finally
         {
-            Array.Clear(rentedChars, 0, cleanChars.Length);
-            CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, expectedDecoded));
-            ArrayPool<char>.Shared.Return(rentedChars);
-            ArrayPool<byte>.Shared.Return(rentedBytes);
+            CryptographicOperations.ZeroMemory(scratch);
         }
+    }
+
+    private static byte[]? DecodeAndChargeBase64(
+        ReadOnlySpan<byte> cleanUtf8,
+        ref int totalDecodedBytes,
+        XmlSecurityLimits limits,
+        bool retainBytes)
+    {
+        if (cleanUtf8.IsEmpty || (cleanUtf8.Length & 3) != 0)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+
+        int padding = 0;
+        if (cleanUtf8[^1] == (byte)'=') padding++;
+        if (cleanUtf8.Length >= 2 && cleanUtf8[^2] == (byte)'=') padding++;
+        int expectedDecoded = (cleanUtf8.Length / 4) * 3 - padding;
+        if (expectedDecoded <= 0)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+        if (expectedDecoded > limits.MaxDecodedBase64Bytes - totalDecodedBytes)
+        {
+            if (!Ascii.IsValid(cleanUtf8))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
+        }
+
+        if (retainBytes)
+        {
+            byte[] result = new byte[expectedDecoded];
+            OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
+                cleanUtf8, result, out int consumed, out int written, isFinalBlock: true);
+            if (status != OperationStatus.Done || consumed != cleanUtf8.Length || written != expectedDecoded)
+            {
+                CryptographicOperations.ZeroMemory(result);
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+            }
+            totalDecodedBytes += written;
+            return result;
+        }
+
+        const int ChunkQuartetBytes = 4096;
+        Span<byte> sink = stackalloc byte[3072];
+        int decodedSum = 0;
+        try
+        {
+            int offset = 0;
+            while (offset < cleanUtf8.Length)
+            {
+                int chunkLen = Math.Min(ChunkQuartetBytes, cleanUtf8.Length - offset);
+                bool isLast = offset + chunkLen == cleanUtf8.Length;
+                ReadOnlySpan<byte> chunk = cleanUtf8.Slice(offset, chunkLen);
+
+                OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
+                    chunk, sink, out int consumed, out int written, isFinalBlock: true);
+                if (status != OperationStatus.Done || consumed != chunkLen)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+                if (!isLast && chunk[^1] == (byte)'=')
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+
+                decodedSum += written;
+                offset += chunkLen;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(sink);
+        }
+
+        if (decodedSum != expectedDecoded)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+
+        totalDecodedBytes += decodedSum;
+        return null;
+    }
+
+    private static void ChargeContentMetrics(
+        XmlTokenType tokenType,
+        ReadOnlySpan<byte> validUtf8,
+        bool chargeCanonical,
+        ref int decodedChars,
+        ref int canonicalEstimateBytes,
+        XmlSecurityLimits limits)
+    {
+        if (!chargeCanonical)
+        {
+            ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(validUtf8), ref decodedChars, limits);
+            return;
+        }
+
+        if (tokenType == XmlTokenType.Comment)
+        {
+            ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(validUtf8), ref decodedChars, limits);
+            ChargeCanonicalBytes((long)validUtf8.Length + 7L, ref canonicalEstimateBytes, limits);
+            return;
+        }
+
+        if (tokenType == XmlTokenType.ProcessingInstruction)
+        {
+            ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(validUtf8), ref decodedChars, limits);
+            ChargeCanonicalBytes((long)validUtf8.Length + 6L, ref canonicalEstimateBytes, limits);
+            return;
+        }
+
+        int chars = XmlPreflightSimd.CountCharsAndCanonicalTextBytes(validUtf8, out long canonicalBytes);
+        ChargeDecodedChars(chars, ref decodedChars, limits);
+        ChargeCanonicalBytes(canonicalBytes, ref canonicalEstimateBytes, limits);
     }
 
     private static void ChargeDecodedChars(int count, ref int total, XmlSecurityLimits limits)
@@ -1065,11 +1185,11 @@ public static class XmlSecurityPreflight
         total += count;
     }
 
-    private static void ChargeCanonicalBytes(int delta, ref int total, XmlSecurityLimits limits)
+    private static void ChargeCanonicalBytes(long delta, ref int total, XmlSecurityLimits limits)
     {
         if (delta > limits.MaxExpandedCanonicalBytes - total)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_EXPANDED_CANONICAL");
-        total += delta;
+        total += (int)delta;
     }
 
     private static void ChargeWork(long units, ref long total, ref long nextCancelCheck, XmlSecurityLimits limits, CancellationToken cancellationToken)
@@ -1084,51 +1204,9 @@ public static class XmlSecurityPreflight
         }
     }
 
-    private static int EstimateNamespaceAttrBytes(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> uri) =>
-        (prefix.IsEmpty ? 6 : 7 + prefix.Length) +
-        EstimateCanonicalAttributeValueBytes(uri) + 3;
-
-    private static int EstimateAttributeCanonicalBytes(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> local, ReadOnlySpan<byte> value) =>
-        1 + (prefix.IsEmpty ? 0 : prefix.Length + 1) +
-        local.Length + 3 + EstimateCanonicalAttributeValueBytes(value);
-
-    private static int EstimateCanonicalAttributeValueBytes(ReadOnlySpan<byte> value)
-    {
-        int bytes = 0;
-        for (int i = 0; i < value.Length; i++)
-        {
-            bytes += value[i] switch
-            {
-                (byte)'"' => 6,        // &quot;
-                (byte)'&' => 5,        // &amp;
-                (byte)'<' => 4,        // &lt;
-                (byte)'\t' or (byte)'\n' or (byte)'\r' => 5, // &#x9; / &#xA; / &#xD;
-                _ => 1,
-            };
-        }
-        return bytes;
-    }
-
-    private static int EstimateContentCanonicalBytes(XmlTokenType tokenType, ReadOnlySpan<byte> utf8)
-    {
-        if (tokenType == XmlTokenType.Comment)
-            return utf8.Length + 7;
-        if (tokenType == XmlTokenType.ProcessingInstruction)
-            return utf8.Length + 6;
-
-        int rawBytes = 0;
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            rawBytes += utf8[i] switch
-            {
-                (byte)'&' => 5,
-                (byte)'<' or (byte)'>' => 4,
-                (byte)'\r' => 5,
-                _ => 1,
-            };
-        }
-        return rawBytes;
-    }
+    private static long EstimateNamespaceAttrBytes(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> uri) =>
+        (prefix.IsEmpty ? 6L : 7L + prefix.Length) +
+        XmlPreflightSimd.CountCanonicalAttributeValueBytes(uri) + 3L;
 
     // XML 1.0 Fifth Edition NCName (NameStartChar without ':' followed by NameChar without ':').
     private static bool IsValidNcName(ReadOnlySpan<char> name)

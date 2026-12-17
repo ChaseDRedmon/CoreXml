@@ -715,7 +715,6 @@ internal sealed class IncrementalBase64Hasher : IDisposable
 {
     private const int QuartetBufferSize = 4096; // Multiple of 4
     private const int DecodedBufferSize = 3072; // 4096 / 4 * 3
-    private static readonly SearchValues<byte> s_xmlWhitespace = SearchValues.Create(" \t\r\n"u8);
 
     private readonly IncrementalHash _hash;
     private readonly IBufferWriter<byte>? _captureWriter;
@@ -744,35 +743,22 @@ internal sealed class IncrementalBase64Hasher : IDisposable
     {
         while (!utf8Base64.IsEmpty)
         {
-            int wsIdx = utf8Base64.IndexOfAny(s_xmlWhitespace);
-            ReadOnlySpan<byte> run = wsIdx < 0 ? utf8Base64 : utf8Base64[..wsIdx];
+            int space = QuartetBufferSize - _quartetPos;
+            int chunkLen = Math.Min(utf8Base64.Length, space);
+            int written = XmlEncoding.RemoveXmlWhitespace(
+                utf8Base64[..chunkLen],
+                _quartetBuf.AsSpan(_quartetPos, space));
 
-            if (!run.IsEmpty)
+            if (written > 0)
             {
-                while (!run.IsEmpty)
-                {
-                    if (_seenPadding)
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-                    int space = QuartetBufferSize - _quartetPos;
-                    int copy = Math.Min(run.Length, space);
-                    run[..copy].CopyTo(_quartetBuf.AsSpan(_quartetPos));
-                    _quartetPos += copy;
-                    run = run[copy..];
-                    if (_quartetPos == QuartetBufferSize)
-                        DecodeBufferedQuartets(isFinal: false);
-                }
+                if (_seenPadding)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+                _quartetPos += written;
+                if (_quartetPos == QuartetBufferSize)
+                    DecodeBufferedQuartets(isFinal: false);
             }
 
-            if (wsIdx < 0)
-                break;
-
-            // Advance past the matched whitespace byte and any consecutive whitespace.
-            utf8Base64 = utf8Base64[(wsIdx + 1)..];
-            int nextNonWs = utf8Base64.IndexOfAnyExcept(s_xmlWhitespace);
-            if (nextNonWs < 0)
-                break;
-            utf8Base64 = utf8Base64[nextNonWs..];
+            utf8Base64 = utf8Base64[chunkLen..];
         }
     }
 
@@ -790,20 +776,15 @@ internal sealed class IncrementalBase64Hasher : IDisposable
         int len = _quartetPos;
         if (len == 0) return;
 
-        // Check for padding anywhere before the last 2 bytes of the final quartet.
         ReadOnlySpan<byte> src = _quartetBuf.AsSpan(0, len);
-        int eqIdx = src.IndexOf((byte)'=');
-        if (eqIdx >= 0)
-        {
-            if (eqIdx < len - 2)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-            if (!isFinal)
-                _seenPadding = true;
-        }
-
         OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(src, _decodedBuf.AsSpan(0, DecodedBufferSize), out int consumed, out int written, isFinalBlock: true);
         if (status != OperationStatus.Done || consumed != len)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+
+        // Base64.DecodeFromUtf8 (isFinalBlock: true) rejects '=' anywhere before the final 2 bytes;
+        // if valid padding appeared in a non-final full buffer, any subsequent non-whitespace byte is invalid.
+        if (!isFinal && src[^1] == (byte)'=')
+            _seenPadding = true;
 
         if (written > _maxDecodedBytes - _decodedTotal)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64_BYTES");
