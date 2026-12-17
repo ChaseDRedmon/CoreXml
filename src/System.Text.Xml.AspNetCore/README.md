@@ -1,6 +1,6 @@
 # System.Text.Xml.AspNetCore
 
-ASP.NET Core MVC input and output formatters backed by `System.Text.Xml`, using Kestrel's `PipeReader` (`Request.BodyReader`) and `PipeWriter` (`Response.BodyWriter`) with `AllowSynchronousIO = false`.
+ASP.NET Core MVC input and output formatters backed by `System.Text.Xml`, targeting `net10.0` and `net11.0` (`IsAotCompatible=true`; depends on `System.Text.Xml` and `Microsoft.AspNetCore.App`), using Kestrel's `PipeReader` (`Request.BodyReader`) and `PipeWriter` (`Response.BodyWriter`) with `AllowSynchronousIO = false`.
 
 ## Usage
 
@@ -28,9 +28,9 @@ builder.Services
 
 - Non-blocking `PipeReader` / `PipeWriter` streaming (zero synchronous I/O required).
 - Full object graph, collection, dictionary, attribute, namespace, nullable, and source-generated contract support.
-- Strict XML 1.0 Fourth and Fifth Edition validation with RFC-compliant `application/xml` and `text/xml` content negotiation.
+- Strict XML 1.0 Fourth and Fifth Edition validation plus opt-in XML 1.1 / Namespaces 1.1 (`XmlSerializerOptions.XmlVersion = XmlVersion.Xml11`, which cannot be combined with `Xml10Edition.Fourth`), with RFC-compliant `application/xml` and `text/xml` content negotiation.
 - Supports `application/*+xml` and `text/*+xml`. Use `[Produces]` for a specific vendor response type.
-- Accepts UTF-8 and UTF-16. Select single-byte legacy **request** encodings with `XmlSerializerOptions.AllowLatin1AndWindows1252`. This enables ISO-8859-1 and Windows-1252 (including `cp1252`) without changing process-wide code page registration. The default output choices stay Unicode.
+- Accepts UTF-8 and UTF-16. Select single-byte legacy **request** encodings in MVC with `XmlSerializerOptions.AllowLatin1AndWindows1252`. This enables ISO-8859-1 and Windows-1252 (including `cp1252`) without changing process-wide code page registration. For broader in-band XML encoding declarations beyond UTF-8/UTF-16 (such as UTF-32 or regional/custom codecs like Shift_JIS or ISO-8859-2) on `System.Text.Xml` readers/deserializers, see `XmlSerializerOptions.AllowAdditionalEncodings` and `XmlSerializerOptions.EncodingProvider`. The default output choices stay Unicode.
 
 ## Transport and errors
 

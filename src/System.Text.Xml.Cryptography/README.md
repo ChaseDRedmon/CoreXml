@@ -5,7 +5,7 @@ Optional, bounded, NativeAOT-compatible XML security contracts, streaming UTF-8 
 ## Dependency Boundary
 
 - Core `System.Text.Xml` and `System.Text.Xml.SourceGeneration` have **no dependency** on `System.Text.Xml.Cryptography`, `System.Security.Cryptography.Xml`, `Microsoft.IdentityModel.*`, or `CoreWCF`.
-- `System.Text.Xml.Cryptography` depends **only** on `System.Text.Xml` and the .NET shared framework cryptography libraries (`RSA`, `ECDsa`, `AesGcm`, `IncrementalHash`, `X509Certificate2`) — **zero `System.Security.Cryptography.Xml`, `CoreWCF`, or `Microsoft.IdentityModel.*` runtime dependencies** and **100% NativeAOT-compatible** on `.NET 10` and `.NET 11`.
+- `System.Text.Xml.Cryptography` depends on `System.Text.Xml`, `System.Text.Xml.XPath`, and the .NET shared framework cryptography libraries (`RSA`, `ECDsa`, `AesGcm`, `IncrementalHash`, `X509Certificate2`) — **zero `System.Security.Cryptography.Xml`, `CoreWCF`, or `Microsoft.IdentityModel.*` runtime dependencies** and **100% NativeAOT-compatible** (`IsAotCompatible=true`) on `net10.0` and `net11.0`.
 - SOAP, CoreWCF, SAML, and multipart attachment protocol integrations live in separate optional packages.
 
 ## Trust Boundary: What Application Code May Trust
@@ -49,9 +49,20 @@ byte[] digest = Utf8Canonicalizer.ComputeDigest(
 ```
 
 - **Supported Canonicalization Profiles:**
-  - Exclusive XML Canonicalization 1.0 without comments (`http://www.w3.org/2001/10/xml-exc-c14n#`), including `InclusiveNamespaces PrefixList` (`#default` and named prefixes).
-  - Exclusive XML Canonicalization 1.0 with comments (`http://www.w3.org/2001/10/xml-exc-c14n#WithComments`).
-  - Inclusive Canonical XML 1.0 without comments (`http://www.w3.org/TR/2001/REC-xml-c14n-20010315`), including W3C C14N 1.0 §2.4 `xml:*` subtree attribute inheritance.
+  - Exclusive XML Canonicalization 1.0 without comments (`XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments`, `http://www.w3.org/2001/10/xml-exc-c14n#`), including `InclusiveNamespaces PrefixList` (`#default` and named prefixes).
+  - Exclusive XML Canonicalization 1.0 with comments (`XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments`, `http://www.w3.org/2001/10/xml-exc-c14n#WithComments`).
+  - Inclusive Canonical XML 1.0 without comments (`XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments`, `http://www.w3.org/TR/2001/REC-xml-c14n-20010315`), including W3C C14N 1.0 §2.4 `xml:*` subtree attribute inheritance.
+  - Inclusive Canonical XML 1.1 without comments (`XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments`, `http://www.w3.org/2006/12/xml-c14n11`) and with comments (`XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments`, `http://www.w3.org/2006/12/xml-c14n11#WithComments`), including `xml:base` path normalization and opt-in enveloped signing via `XmlSignatureProfile.EnvelopedRsaSha256C14n11V1`.
+- **Supported XMLDSig Transforms (`XmlTransformAlgorithm`):**
+  - Enveloped signature, Exclusive C14N 1.0 (with/without comments), Inclusive C14N 1.0 (without comments), Inclusive C14N 1.1 (with/without comments), Base64 (`http://www.w3.org/2000/09/xmldsig#base64`), and **W3C XML-Signature XPath Filter 2.0** (`XmlTransformAlgorithm.XPathFilter2`, `http://www.w3.org/2002/06/xmldsig-filter2`) via `XmlDsigXPathFilter2Transform` (`XmlDsigXPathFilter`, `XmlDsigXPathFilterOperation.Intersect` / `Subtract` / `Union`):
+    ```csharp
+    XmlDsigXPathFilter[] filters =
+    [
+        new XmlDsigXPathFilter(XmlDsigXPathFilterOperation.Intersect, "//Order"),
+        new XmlDsigXPathFilter(XmlDsigXPathFilterOperation.Subtract, "//Order/InternalNote"),
+    ];
+    byte[] filteredDigest = XmlDsigXPathFilter2Transform.ComputeDigest(utf8Xml, XmlDigestAlgorithm.Sha256, filters);
+    ```
 - **Supported XMLDSig Forms (`#683`, `#684`, `#685`):**
   - Enveloped XMLDSig 1.1 over whole documents (`URI=""`) and uniquely identified elements (`URI="#ID"`, profile-exact `Id` / `ID` / `wsu:Id` / `xml:id`), synchronous (`XmlEnvelopedSignature`) and bounded `Stream`/`PipeReader`/`PipeWriter` (`XmlStreamingSignature`).
   - Enveloping XMLDSig `<ds:Object Id="...">` for both Exclusive C14N XML payloads (`XmlEnvelopingObjectKind.CanonicalizedXml`, including reflection and NativeAOT source-generated `SerializeAndSignEnvelopingXml<T>`) and Base64 binary payloads (`XmlEnvelopingObjectKind.Base64Binary`, hashing decoded octets via `http://www.w3.org/2000/09/xmldsig#base64`).
@@ -64,5 +75,19 @@ byte[] digest = Utf8Canonicalizer.ComputeDigest(
   - Explicit RSA-OAEP 1.1 key transport (`http://www.w3.org/2009/xmlenc11#rsa-oaep` with required `http://www.w3.org/2001/04/xmlenc#sha256` and `http://www.w3.org/2009/xmlenc11#mgf1sha256`), borrowed recipient keys, and local-only key rotation (`StaticRsaDecryptionKeyResolver.FromKeyRing`).
   - Element replacement (`#Element`, including full root elements with inherited ancestor namespace capture), content replacement (`#Content`, including elements, text, mixed content, and self-closing elements), reflection & NativeAOT source-generated `SerializeAndEncrypt<T>`, UTF-8/UTF-16 inputs, and bounded atomic `Stream`/`PipeReader`/`PipeWriter` async overloads.
   - Authenticates AES-GCM before parsing or exposing plaintext, validates decrypted XML under full `XmlSecurityLimits` before returning `DecryptedXmlResult`, clears temporary keys/plaintext via `CryptographicOperations.ZeroMemory`, collapses all cryptographic failures to uniform `AuthenticationFailed` (`STX_SEC_DECRYPTION_FAILED`), and never implies sender identity or surrounding-XML authentication.
+  - Opt-in caller-bound detached binary AEAD (`<xenc:CipherReference>`) via `XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1`, `XmlEncryption.EncryptDetachedBinary`, `XmlEncryption.ParseDetachedEncryptedDataDescriptors`, and `XmlEncryption.DecryptDetachedBinary` — produces/consumes owned, disposable `DetachedEncryptedBinaryResult` and `DetachedDecryptedBinaryResult` buffers with zero automatic URI/file/network resolution:
+    ```csharp
+    var encOptions = new XmlEncryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 };
+    using DetachedEncryptedBinaryResult encrypted = XmlEncryption.EncryptDetachedBinary(
+        attachmentBytes, "cid:doc-1@example.org", "http://www.w3.org/2001/04/xmlenc#Content", recipient, encOptions);
+
+    var decOptions = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 };
+    IReadOnlyList<DetachedEncryptedDataDescriptor> descriptors =
+        XmlEncryption.ParseDetachedEncryptedDataDescriptors(encrypted.EncryptedDataXmlUtf8.Span, options: decOptions);
+    using DetachedDecryptedBinaryResult decrypted =
+        XmlEncryption.DecryptDetachedBinary(encrypted.CipherPayload.Span, descriptors[0], keyResolver, decOptions);
+    ```
+- **Bounded `<ds:KeyInfo>` Matching (`XmlKeyInfoMatcher`):**
+  - `XmlKeyInfoMatcher.ParseKeyInfo` parses `<ds:X509Certificate>`, `<ds:X509SKI>`, `<ds:RSAKeyValue>`, and `<dsig11:ECKeyValue>` into an immutable `XmlParsedKeyInfo` (rejecting `<ds:RetrievalMethod>` and conflicting key bindings fail-closed), and `MatchesCertificate` / `MatchesSigner` perform constant-time comparisons in `XmlKeyInfoMatchMode.PublicKey` (SPKI/SKI) or `XmlKeyInfoMatchMode.CertificateThumbprint` mode.
 - **Explicitly Excluded (Fail Closed):**
-  - Canonical XML 1.1 (`http://www.w3.org/2006/12/xml-c14n11`, fails closed with `UnsupportedAlgorithm`), historical Draft 1 canonical forms (kept distinct in `tools/XmlConformance/CANONICAL-CORPUS.md`), SHA-1, RSA < 2048 bits, unreviewed ECDSA suites, unauthenticated AES-CBC (`#aes256-cbc`), RSA v1.5 (`#rsa-1_5`), RSA-OAEP 1.0 SHA-1 (`#rsa-oaep-mgf1p`), explicit `<xenc:OAEPparams>`, external `<xenc:CipherReference>` (eliminates CVE-2026-50527), `<ds:RetrievalMethod>`, recursive `<xenc:EncryptedKey>`, file/network/general URI resolution, MIME Content-ID `cid:` references (reserved for the dedicated Phase 4 attachment profile `#689`), DTDs/entities, XPath/XSLT/reordered transforms, duplicate IDs, and relocated/multiple signatures.
+  - Historical Draft 1 canonical forms (kept distinct in `tools/XmlConformance/CANONICAL-CORPUS.md`), SHA-1, RSA < 2048 bits, unreviewed ECDSA suites, unauthenticated AES-CBC (`#aes256-cbc`), RSA v1.5 (`#rsa-1_5`), RSA-OAEP 1.0 SHA-1 (`#rsa-oaep-mgf1p`), explicit `<xenc:OAEPparams>`, automatic/external `<xenc:CipherReference>` dereferencing (detached `<xenc:CipherReference>` requires explicit caller-bound bytes via `DetachedAes256GcmRsaOaepSha256V1`, preventing CVE-2026-50527), `<ds:RetrievalMethod>`, recursive `<xenc:EncryptedKey>`, file/network/general URI resolution, DTDs/entities, legacy XMLDSig XPath 1.0 transform (`http://www.w3.org/TR/1999/REC-xpath-19991116`), XSLT, reordered transforms, duplicate IDs, and relocated/multiple signatures.
