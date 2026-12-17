@@ -1485,3 +1485,64 @@ static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Pipel
 static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+
+System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf16BigEndian = 4 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf16BigEndianWithBom = 5 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf16LittleEndian = 2 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf16LittleEndianWithBom = 3 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf32BigEndianWithBom = 7 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf32LittleEndianWithBom = 6 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf8 = 0 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlDetectedEncoding.Utf8WithBom = 1 -> System.Text.Xml.XmlDetectedEncoding
+System.Text.Xml.XmlEncoding
+System.Text.Xml.XmlName
+System.Text.Xml.XmlTranscodingWriteStream
+System.Text.Xml.XmlTranscodingWriteStream.Finish() -> void
+System.Text.Xml.XmlTranscodingWriteStream.FinishAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.XmlTranscodingWriteStream.XmlTranscodingWriteStream(System.IO.Stream! destination, System.Text.Encoding! encoding, bool emitPreamble = false, bool synchronous = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
+override System.Text.Xml.XmlTranscodingWriteStream.CanRead.get -> bool
+override System.Text.Xml.XmlTranscodingWriteStream.CanSeek.get -> bool
+override System.Text.Xml.XmlTranscodingWriteStream.CanWrite.get -> bool
+override System.Text.Xml.XmlTranscodingWriteStream.Flush() -> void
+override System.Text.Xml.XmlTranscodingWriteStream.FlushAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+override System.Text.Xml.XmlTranscodingWriteStream.Length.get -> long
+override System.Text.Xml.XmlTranscodingWriteStream.Position.get -> long
+override System.Text.Xml.XmlTranscodingWriteStream.Position.set -> void
+override System.Text.Xml.XmlTranscodingWriteStream.Read(byte[]! buffer, int offset, int count) -> int
+override System.Text.Xml.XmlTranscodingWriteStream.Seek(long offset, System.IO.SeekOrigin origin) -> long
+override System.Text.Xml.XmlTranscodingWriteStream.SetLength(long value) -> void
+override System.Text.Xml.XmlTranscodingWriteStream.Write(System.ReadOnlySpan<byte> buffer) -> void
+override System.Text.Xml.XmlTranscodingWriteStream.Write(byte[]! buffer, int offset, int count) -> void
+override System.Text.Xml.XmlTranscodingWriteStream.WriteAsync(System.ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+override System.Text.Xml.XmlTranscodingWriteStream.WriteAsync(byte[]! buffer, int offset, int count, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlEncoding.CreateTranscodingReadStream(System.IO.Stream! source, System.Text.Encoding! encoding, bool isTransportEncoding = false, bool explicitEndian = false) -> System.IO.Stream!
+static System.Text.Xml.XmlEncoding.CreateTranscodingWriteStream(System.IO.Stream! destination, System.Text.Encoding! encoding, bool emitPreamble = false, bool synchronous = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.XmlTranscodingWriteStream!
+static System.Text.Xml.XmlEncoding.CreateUtf8TransportStream(System.IO.Stream! source) -> System.IO.Stream!
+static System.Text.Xml.XmlEncoding.DetectEncoding(System.ReadOnlySpan<byte> xmlBytes) -> System.Text.Xml.XmlDetectedEncoding
+static System.Text.Xml.XmlEncoding.GetStrictEncoding(System.Text.Xml.XmlDetectedEncoding encoding) -> System.Text.Encoding!
+static System.Text.Xml.XmlEncoding.IsUtf16(System.Text.Xml.XmlDetectedEncoding encoding) -> bool
+static System.Text.Xml.XmlEncoding.Windows1252.get -> System.Text.Encoding!
+static System.Text.Xml.XmlName.IsValidNCName(System.ReadOnlySpan<char> name, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> bool
+static System.Text.Xml.XmlName.IsValidNCName(string? name, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> bool
+static System.Text.Xml.XmlSerializer.CanDeserialize(System.Type? type, System.Text.Xml.Serialization.XmlSerializerContext! context) -> bool
+static System.Text.Xml.XmlSerializer.CanDeserialize(System.Type? type, System.Text.Xml.XmlSerializerOptions? options = null) -> bool
+static System.Text.Xml.XmlSerializer.CanDeserializeAsync(System.Type? type, System.Text.Xml.Serialization.XmlSerializerContext! context) -> bool
+static System.Text.Xml.XmlSerializer.CanDeserializeAsync(System.Type? type, System.Text.Xml.XmlSerializerOptions? options = null) -> bool
+static System.Text.Xml.XmlSerializer.CanSerialize(System.Type? declaredType, System.Type? runtimeType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> bool
+static System.Text.Xml.XmlSerializer.CanSerialize(System.Type? declaredType, System.Type? runtimeType, System.Text.Xml.XmlSerializerOptions? options = null) -> bool
+static System.Text.Xml.XmlSerializer.CanSerialize(System.Type? type, System.Text.Xml.Serialization.XmlSerializerContext! context) -> bool
+static System.Text.Xml.XmlSerializer.CanSerialize(System.Type? type, System.Text.Xml.XmlSerializerOptions? options = null) -> bool
+static System.Text.Xml.XmlSerializer.DeserializeUtf8TransportAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeUtf8TransportAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+System.Text.Xml.XmlScalarElement
+System.Text.Xml.XmlScalarElement.EndTagUtf8.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.XmlScalarElement.Name.get -> System.Text.Xml.XmlEncodedText
+System.Text.Xml.XmlScalarElement.StartTagUtf8.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.XmlScalarElement.XmlScalarElement(string! localName) -> void
+System.Text.Xml.Utf8XmlReader.InElementContent.get -> bool
+System.Text.Xml.Utf8XmlReader.TryMoveToSibling(System.Text.Xml.XmlScalarElement! element) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadScalarElement(System.Text.Xml.XmlScalarElement! element, out System.ReadOnlySpan<byte> raw, out bool escaped) -> bool
+System.Text.Xml.Utf8XmlWriter.FinishStartAttributeUtf8(System.Text.Xml.XmlEncodedText name, System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteAttributeElement(System.Text.Xml.XmlEncodedText elementName, System.Text.Xml.XmlEncodedText attributeName, System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.ReadOnlySpan<byte> value) -> void

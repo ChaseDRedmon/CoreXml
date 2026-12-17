@@ -3,7 +3,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using Serializer = System.Text.Xml.XmlSerializer;
 
@@ -91,7 +90,7 @@ public static class HttpContentXmlExtensions
         await using (stream.ConfigureAwait(false))
         {
             using Stream? decoded = kind != CharsetKind.Utf8 ? Decode(stream, encoding!, kind) :
-                encoding is null ? null : XmlUtf8TransportStream.Borrow(stream);
+                encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
             await foreach (T? item in Serializer.DeserializeAsyncEnumerable<T>(decoded ?? stream, options, cancellationToken).ConfigureAwait(false))
             {
                 yield return item;
@@ -99,8 +98,8 @@ public static class HttpContentXmlExtensions
         }
     }
 
-    private static XmlTranscodingReadStream Decode(Stream stream, Encoding encoding, CharsetKind kind) =>
-        XmlTranscodingReadStream.Borrow(stream, encoding, transport: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
+    private static Stream Decode(Stream stream, Encoding encoding, CharsetKind kind) =>
+        XmlEncoding.CreateTranscodingReadStream(stream, encoding, isTransportEncoding: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
 
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
     // Larger or chunked UTF-8 payloads go to the normal async reader.
@@ -130,7 +129,7 @@ public static class HttpContentXmlExtensions
                             return Serializer.Deserialize<T>(rented.AsSpan(0, read), context);
                         }
                         using var prefixed = new PrefixedReadStream(rented, read, stream);
-                        using var labelled = encoding is null ? null : XmlUtf8TransportStream.Borrow(prefixed);
+                        using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return await Serializer.DeserializeAsync<T>((Stream?)labelled ?? prefixed, context, cancellationToken).ConfigureAwait(false);
                     }
                     finally
@@ -139,7 +138,7 @@ public static class HttpContentXmlExtensions
                     }
                 }
 
-                using var utf8 = encoding is null ? null : XmlUtf8TransportStream.Borrow(stream);
+                using var utf8 = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
                 return await Serializer.DeserializeAsync<T>(utf8 ?? stream, context, cancellationToken).ConfigureAwait(false);
             }
 
@@ -173,7 +172,7 @@ public static class HttpContentXmlExtensions
                             return Serializer.Deserialize(rented.AsSpan(0, read), type, context);
                         }
                         using var prefixed = new PrefixedReadStream(rented, read, stream);
-                        using var labelled = encoding is null ? null : XmlUtf8TransportStream.Borrow(prefixed);
+                        using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return await Serializer.DeserializeAsync((Stream?)labelled ?? prefixed, type, context, cancellationToken).ConfigureAwait(false);
                     }
                     finally
@@ -182,7 +181,7 @@ public static class HttpContentXmlExtensions
                     }
                 }
 
-                using var utf8 = encoding is null ? null : XmlUtf8TransportStream.Borrow(stream);
+                using var utf8 = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
                 return await Serializer.DeserializeAsync(utf8 ?? stream, type, context, cancellationToken).ConfigureAwait(false);
             }
 
@@ -220,7 +219,7 @@ public static class HttpContentXmlExtensions
                                 : Serializer.Deserialize<T>(rented.AsSpan(0, read), options);
                         }
                         using var prefixed = new PrefixedReadStream(rented, read, stream);
-                        using var labelled = encoding is null ? null : XmlUtf8TransportStream.Borrow(prefixed);
+                        using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return context is not null
                             ? await Serializer.DeserializeAsync<T>((Stream?)labelled ?? prefixed, context, cancellationToken).ConfigureAwait(false)
                             : await Serializer.DeserializeAsync<T>((Stream?)labelled ?? prefixed, options, cancellationToken).ConfigureAwait(false);
@@ -231,7 +230,7 @@ public static class HttpContentXmlExtensions
                     }
                 }
 
-                using var utf8 = encoding is null ? null : XmlUtf8TransportStream.Borrow(stream);
+                using var utf8 = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
                 return context is not null
                     ? await Serializer.DeserializeAsync<T>(utf8 ?? stream, context, cancellationToken).ConfigureAwait(false)
                     : await Serializer.DeserializeAsync<T>(utf8 ?? stream, options, cancellationToken).ConfigureAwait(false);
@@ -274,7 +273,7 @@ public static class HttpContentXmlExtensions
                                 : Serializer.Deserialize(rented.AsSpan(0, read), type, options);
                         }
                         using var prefixed = new PrefixedReadStream(rented, read, stream);
-                        using var labelled = encoding is null ? null : XmlUtf8TransportStream.Borrow(prefixed);
+                        using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return context is not null
                             ? await Serializer.DeserializeAsync((Stream?)labelled ?? prefixed, type, context, cancellationToken).ConfigureAwait(false)
                             : await Serializer.DeserializeAsync((Stream?)labelled ?? prefixed, type, options, cancellationToken).ConfigureAwait(false);
@@ -285,7 +284,7 @@ public static class HttpContentXmlExtensions
                     }
                 }
 
-                using var utf8 = encoding is null ? null : XmlUtf8TransportStream.Borrow(stream);
+                using var utf8 = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
                 return context is not null
                     ? await Serializer.DeserializeAsync(utf8 ?? stream, type, context, cancellationToken).ConfigureAwait(false)
                     : await Serializer.DeserializeAsync(utf8 ?? stream, type, options, cancellationToken).ConfigureAwait(false);

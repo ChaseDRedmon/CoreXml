@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Internal.Writer;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;

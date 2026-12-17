@@ -1,7 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
-using System.Text.Xml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Formatters;
 
@@ -56,7 +54,7 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
         if (_options.AllowLatin1AndWindows1252)
         {
             SupportedEncodings.Add(Encoding.Latin1);
-            SupportedEncodings.Add(XmlTranscodingReadStream.Windows1252);
+            SupportedEncodings.Add(XmlEncoding.Windows1252);
         }
         SupportedMediaTypes.Add("application/xml");
         SupportedMediaTypes.Add("text/xml");
@@ -71,59 +69,10 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
 
     [RequiresUnreferencedCode("Asynchronous XML contract discovery may require types that cannot be statically analyzed.")]
     [RequiresDynamicCode("Asynchronous XML contract discovery may require runtime code generation.")]
-    private bool CanReadTypeCore(Type type)
-    {
-        if (type is null || !SystemTextXmlValidation.IsValidRootType(type))
-        {
-            return false;
-        }
-
-        _options.MakeReadOnly();
-        if (_options.AllowDtd || _options.MaxCharactersInDocument <= 0 || _options.MaxCharactersFromEntities <= 0)
-        {
-            return false;
-        }
-
-        if (SystemTextXmlValidation.HasConverter(_options, type))
-        {
-            return false;
-        }
-
-        if (SystemTextXmlValidation.IsSupportedScalar(type))
-        {
-            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
-        }
-
-        CollectionStatus collection = SystemTextXmlValidation.InspectCollection(type, out _);
-        if (collection == CollectionStatus.Supported)
-        {
-            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
-        }
-        if (collection == CollectionStatus.Unsupported)
-        {
-            return false;
-        }
-
-        XmlTypeInfo? info;
-        try
-        {
-            if (!_options.TryGetTypeInfo(type, out info) || info is null)
-            {
-                return false;
-            }
-        }
-        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)
-        {
-            return false;
-        }
-
-        if (string.Equals(info.RootName.Namespace, SystemTextXmlValidation.XmlnsNamespace, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return SystemTextXmlValidation.IsEditionValidTypeInfo(info, _options);
-    }
+    private bool CanReadTypeCore(Type type) =>
+        _context is not null
+            ? XmlSerializer.CanDeserializeAsync(type, _context)
+            : XmlSerializer.CanDeserializeAsync(type, _options);
 
     /// <inheritdoc />
     public override Task<InputFormatterResult> ReadRequestBodyAsync(InputFormatterContext context)
@@ -173,7 +122,7 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
             {
                 if (encoding.CodePage is 1252 or 28591 && !_options.AllowLatin1AndWindows1252)
                     throw new NotSupportedException("Legacy XML request encodings require explicit opt-in.");
-                inputStream = XmlTranscodingReadStream.Borrow(httpContext.Request.Body, encoding, transport: true,
+                inputStream = XmlEncoding.CreateTranscodingReadStream(httpContext.Request.Body, encoding, isTransportEncoding: true,
                         explicitEndian: XmlFormatterEncoding.IsExplicit(contentType));
                 model = await DeserializeFromStreamUnconditionalAsync(
                     inputStream, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
@@ -213,7 +162,11 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
         CancellationToken cancellationToken)
     {
         if (labelled)
-            return XmlSerializer.DeserializeUtf8TransportAsync(bodyReader, modelType, _options, _context, cancellationToken);
+        {
+            return _context is not null
+                ? XmlSerializer.DeserializeUtf8TransportAsync(bodyReader, modelType, _context, cancellationToken)
+                : XmlSerializer.DeserializeUtf8TransportAsync(bodyReader, modelType, _options, cancellationToken);
+        }
         if (_context is not null)
         {
             return XmlSerializer.DeserializeAsync(bodyReader, modelType, _context, cancellationToken);

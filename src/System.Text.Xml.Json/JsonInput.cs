@@ -245,7 +245,7 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
         Output.EndElement();
     }
 
-    private void WriteSimple(Field field, ScalarElement element, JsonTokenType type, ReadOnlySpan<byte> value)
+    private void WriteSimple(Field field, XmlScalarElement element, JsonTokenType type, ReadOnlySpan<byte> value)
     {
         if (field.Kind == WireKind.Decimal && type == JsonTokenType.Number)
         {

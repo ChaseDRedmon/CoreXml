@@ -3,8 +3,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Internal;
-using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization;
 using Serializer = System.Text.Xml.XmlSerializer;
 
@@ -130,25 +128,15 @@ public sealed class XmlContent : HttpContent
             return;
         }
 
-        using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
-            synchronous: true, cancellationToken);
-        var options = _context?.Options ?? _options ?? Serializer.DefaultOptions;
-        Serializer.ValidateRootType(ObjectType);
-        options.MakeReadOnly();
-        if (ReflectionFastWrite.TryGetStreamingPlan(Value, ObjectType, options, null, out _))
-        {
-            // Only the synchronous object/list plan can enter this branch.
-            // Its writes to this sink complete inline. Never wait on a producer.
-            Task write = Serializer.SerializeAsync(sink, Value, ObjectType, options, cancellationToken);
-            if (!write.IsCompleted) throw new InvalidOperationException("The synchronous XML plan suspended.");
-            write.GetAwaiter().GetResult();
-        }
-        else
-        {
-            // The metadata route uses the incremental owned writer. The context
-            // Stream overload may accumulate a complete fast UTF-8 buffer.
-            Serializer.Serialize(sink, Value, ObjectType, options);
-        }
+        using var sink = XmlEncoding.CreateTranscodingWriteStream(
+            stream,
+            targetEncoding!,
+            emitPreamble: kind == CharsetKind.Utf16Ambiguous,
+            synchronous: true,
+            cancellationToken);
+        // Use options directly so non-UTF-8 transcoding streams write synchronously and incrementally
+        // through the chunked owned writer without buffering a complete UTF-8 copy or sync-over-async.
+        Serializer.Serialize(sink, Value, ObjectType, _context?.Options ?? _options);
         sink.Finish();
     }
 
@@ -188,13 +176,17 @@ public sealed class XmlContent : HttpContent
             return;
         }
 
-        using var sink = new XmlTranscodingWriteStream(stream, targetEncoding!, kind == CharsetKind.Utf16Ambiguous,
-            synchronous: false, cancellationToken);
+        using var sink = XmlEncoding.CreateTranscodingWriteStream(
+            stream,
+            targetEncoding!,
+            emitPreamble: kind == CharsetKind.Utf16Ambiguous,
+            synchronous: false,
+            cancellationToken);
         if (_context is not null)
             await Serializer.SerializeAsync(sink, Value, ObjectType, _context, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         else
             await Serializer.SerializeAsync(sink, Value, ObjectType, _options, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
-        await sink.FinishAsync().ConfigureAwait(false);
+        await sink.FinishAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // Preserve documents supplied directly by handwritten string-only contexts.
@@ -205,7 +197,11 @@ public sealed class XmlContent : HttpContent
         xml = null;
         if (_context is null || _context.GetType().IsDefined(typeof(XmlSerializableAttribute), inherit: false))
             return false;
-        Serializer.ValidateRootType(ObjectType);
+        if (ObjectType == typeof(void) || ObjectType.IsByRef || ObjectType.IsPointer ||
+            ObjectType.IsByRefLike || ObjectType.IsFunctionPointer || ObjectType.ContainsGenericParameters)
+        {
+            throw new NotSupportedException($"'{ObjectType}' cannot be used as an XML metadata root.");
+        }
         return _context.TrySerializeToString(ObjectType, Value, out xml) && xml is not null;
     }
 
