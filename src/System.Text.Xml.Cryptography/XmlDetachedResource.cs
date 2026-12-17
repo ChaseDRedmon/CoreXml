@@ -704,10 +704,18 @@ public sealed class XmlExpectedReference
 /// enforces strict quartet padding and <see cref="XmlSecurityLimits.MaxDecodedBase64Bytes"/>,
 /// and streams decoded octets directly into <see cref="IncrementalHash"/> and an optional bounded writer.
 /// </summary>
+/// <remarks>
+/// Intentionally distinct from <c>System.Text.Xml</c>'s XSD <c>xs:base64Binary</c> deserializer
+/// (<c>StreamingBase64Decoder</c>) and <c>CoreXmlReader</c> accumulator (<c>Base64Accumulator</c>):
+/// this decoder never materializes the full decoded payload when hashing detached streams, enforces
+/// <see cref="XmlSecurityException"/> failure kinds, and zeroes rented scratch via
+/// <see cref="CryptographicOperations.ZeroMemory"/> on disposal.
+/// </remarks>
 internal sealed class IncrementalBase64Hasher : IDisposable
 {
     private const int QuartetBufferSize = 4096; // Multiple of 4
     private const int DecodedBufferSize = 3072; // 4096 / 4 * 3
+    private static readonly SearchValues<byte> s_xmlWhitespace = SearchValues.Create(" \t\r\n"u8);
 
     private readonly IncrementalHash _hash;
     private readonly IBufferWriter<byte>? _captureWriter;
@@ -734,18 +742,37 @@ internal sealed class IncrementalBase64Hasher : IDisposable
 
     public void Append(ReadOnlySpan<byte> utf8Base64)
     {
-        for (int i = 0; i < utf8Base64.Length; i++)
+        while (!utf8Base64.IsEmpty)
         {
-            byte b = utf8Base64[i];
-            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-                continue;
+            int wsIdx = utf8Base64.IndexOfAny(s_xmlWhitespace);
+            ReadOnlySpan<byte> run = wsIdx < 0 ? utf8Base64 : utf8Base64[..wsIdx];
 
-            if (_seenPadding)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+            if (!run.IsEmpty)
+            {
+                while (!run.IsEmpty)
+                {
+                    if (_seenPadding)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
 
-            _quartetBuf![_quartetPos++] = b;
-            if (_quartetPos == QuartetBufferSize)
-                DecodeBufferedQuartets(isFinal: false);
+                    int space = QuartetBufferSize - _quartetPos;
+                    int copy = Math.Min(run.Length, space);
+                    run[..copy].CopyTo(_quartetBuf.AsSpan(_quartetPos));
+                    _quartetPos += copy;
+                    run = run[copy..];
+                    if (_quartetPos == QuartetBufferSize)
+                        DecodeBufferedQuartets(isFinal: false);
+                }
+            }
+
+            if (wsIdx < 0)
+                break;
+
+            // Advance past the matched whitespace byte and any consecutive whitespace.
+            utf8Base64 = utf8Base64[(wsIdx + 1)..];
+            int nextNonWs = utf8Base64.IndexOfAnyExcept(s_xmlWhitespace);
+            if (nextNonWs < 0)
+                break;
+            utf8Base64 = utf8Base64[nextNonWs..];
         }
     }
 

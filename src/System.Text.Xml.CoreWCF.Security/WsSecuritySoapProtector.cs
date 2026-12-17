@@ -206,23 +206,11 @@ public static class WsSecuritySoapProtector
         string wsuPrefix = layout.EnvelopeWsuPrefix ?? ChooseUnusedPrefix("wsu", layout.EnvelopeBoundPrefixes);
         bool declareWsuOnEnvelope = layout.EnvelopeWsuPrefix is null;
         string soapPrefix = layout.EnvelopePrefix.Length > 0 ? layout.EnvelopePrefix : "s";
-        string muPrefixAttr = layout.EnvelopePrefix.Length > 0
-            ? $" {layout.EnvelopePrefix}:mustUnderstand=\"1\""
-            : $" xmlns:s=\"{Soap12Namespace}\" s:mustUnderstand=\"1\"";
-        string roleAttr = options.Profile.ExpectedSecurityHeaderRole is not null
-            ? (layout.EnvelopePrefix.Length > 0
-                ? $" {layout.EnvelopePrefix}:role=\"{EscapeXmlAttr(options.Profile.ExpectedSecurityHeaderRole)}\""
-                : $" s:role=\"{EscapeXmlAttr(options.Profile.ExpectedSecurityHeaderRole)}\"")
-            : string.Empty;
 
         DateTimeOffset nowUtc = options.TimeProvider.GetUtcNow();
         DateTimeOffset expiresUtc = nowUtc + options.TimestampLifetime;
         string tsId = "_stx_ts_" + Guid.NewGuid().ToString("N");
-        string timestampXml =
-            $"<{wsuPrefix}:Timestamp {wsuPrefix}:Id=\"{tsId}\">" +
-            $"<{wsuPrefix}:Created>{nowUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)}</{wsuPrefix}:Created>" +
-            $"<{wsuPrefix}:Expires>{expiresUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)}</{wsuPrefix}:Expires>" +
-            $"</{wsuPrefix}:Timestamp>";
+        byte[] timestampUtf8 = BuildTimestampFragmentUtf8(wsuPrefix, tsId, nowUtc, expiresUtc);
 
         var edits = new List<ByteEdit>(8);
         if (declareWsuOnEnvelope)
@@ -242,37 +230,38 @@ public static class WsSecuritySoapProtector
         {
             if (existingSec.IsSelfClosing)
             {
-                string replacement = $">{timestampXml}</{existingSec.RawQName}>";
-                edits.Add(new ByteEdit(existingSec.EndOffset - 2, existingSec.EndOffset, Encoding.UTF8.GetBytes(replacement)));
+                edits.Add(new ByteEdit(existingSec.EndOffset - 2, existingSec.EndOffset, WrapSelfClosingReplacementUtf8(timestampUtf8, existingSec.RawQName)));
             }
             else
             {
                 int secCloseStart = soap12EnvelopeUtf8.Span[..existingSec.EndOffset].LastIndexOf((byte)'<');
-                edits.Add(new ByteEdit(secCloseStart, secCloseStart, Encoding.UTF8.GetBytes(timestampXml)));
+                edits.Add(new ByteEdit(secCloseStart, secCloseStart, timestampUtf8));
             }
         }
         else
         {
-            string secElement = $"<wsse:Security xmlns:wsse=\"{WsseNamespace}\"{muPrefixAttr}{roleAttr}>{timestampXml}</wsse:Security>";
+            byte[] secElementUtf8 = BuildSecurityElementFragmentUtf8(
+                layout.EnvelopePrefix,
+                soapPrefix,
+                wsuPrefix,
+                options.Profile.ExpectedSecurityHeaderRole,
+                timestampUtf8);
             if (layout.Header is { } existingHdr)
             {
                 if (existingHdr.IsSelfClosing)
                 {
-                    string replacement = $">{secElement}</{existingHdr.RawQName}>";
-                    edits.Add(new ByteEdit(existingHdr.EndOffset - 2, existingHdr.EndOffset, Encoding.UTF8.GetBytes(replacement)));
+                    edits.Add(new ByteEdit(existingHdr.EndOffset - 2, existingHdr.EndOffset, WrapSelfClosingReplacementUtf8(secElementUtf8, existingHdr.RawQName)));
                 }
                 else
                 {
                     int hdrCloseStart = soap12EnvelopeUtf8.Span[..existingHdr.EndOffset].LastIndexOf((byte)'<');
-                    edits.Add(new ByteEdit(hdrCloseStart, hdrCloseStart, Encoding.UTF8.GetBytes(secElement)));
+                    edits.Add(new ByteEdit(hdrCloseStart, hdrCloseStart, secElementUtf8));
                 }
             }
             else
             {
-                string hdrElement = layout.EnvelopePrefix.Length > 0
-                    ? $"<{soapPrefix}:Header>{secElement}</{soapPrefix}:Header>"
-                    : $"<Header xmlns=\"{Soap12Namespace}\">{secElement}</Header>";
-                edits.Add(new ByteEdit(layout.Body.StartOffset, layout.Body.StartOffset, Encoding.UTF8.GetBytes(hdrElement)));
+                byte[] hdrElementUtf8 = BuildHeaderElementFragmentUtf8(layout.EnvelopePrefix, soapPrefix, wsuPrefix, secElementUtf8);
+                edits.Add(new ByteEdit(layout.Body.StartOffset, layout.Body.StartOffset, hdrElementUtf8));
             }
         }
 
@@ -1583,11 +1572,129 @@ public static class WsSecuritySoapProtector
         }
     }
 
-    private static string EscapeXmlAttr(string value) =>
-        value.Replace("&", "&amp;", StringComparison.Ordinal)
-             .Replace("<", "&lt;", StringComparison.Ordinal)
-             .Replace(">", "&gt;", StringComparison.Ordinal)
-             .Replace("\"", "&quot;", StringComparison.Ordinal);
+    private static byte[] BuildTimestampFragmentUtf8(
+        string wsuPrefix,
+        string tsId,
+        DateTimeOffset nowUtc,
+        DateTimeOffset expiresUtc)
+    {
+        var buffer = new ArrayBufferWriter<byte>(256);
+        int innerStart;
+        int innerEnd;
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 8, maxNameLength: 256, maxAttributes: 8, maxDocumentBytes: 64 * 1024, namespaceMode: true))
+        {
+            // Scope wrapper supplies inherited envelope xmlns:wsu without emitting a redundant xmlns on <wsu:Timestamp>.
+            writer.StartElement("_");
+            writer.Attribute("xmlns:" + wsuPrefix, WsuNamespace);
+            writer.Text(string.Empty);
+            innerStart = buffer.WrittenCount;
+
+            writer.StartElement(wsuPrefix + ":Timestamp");
+            writer.Attribute(wsuPrefix + ":Id", tsId);
+            writer.StartElement(wsuPrefix + ":Created");
+            writer.Text(nowUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            writer.EndElement();
+            writer.StartElement(wsuPrefix + ":Expires");
+            writer.Text(expiresUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            writer.EndElement();
+            writer.EndElement();
+            innerEnd = buffer.WrittenCount;
+
+            writer.EndElement();
+            writer.Complete();
+        }
+
+        return buffer.WrittenSpan[innerStart..innerEnd].ToArray();
+    }
+
+    private static byte[] BuildSecurityElementFragmentUtf8(
+        string envelopePrefix,
+        string soapPrefix,
+        string wsuPrefix,
+        string? expectedRole,
+        ReadOnlySpan<byte> timestampUtf8)
+    {
+        var buffer = new ArrayBufferWriter<byte>(timestampUtf8.Length + 256);
+        int innerStart;
+        int innerEnd;
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 8, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 64 * 1024, namespaceMode: true))
+        {
+            writer.StartElement("_");
+            if (envelopePrefix.Length > 0)
+                writer.Attribute("xmlns:" + envelopePrefix, Soap12Namespace);
+            writer.Attribute("xmlns:" + wsuPrefix, WsuNamespace);
+            writer.Text(string.Empty);
+            innerStart = buffer.WrittenCount;
+
+            writer.StartElement("wsse:Security");
+            writer.Attribute("xmlns:wsse", WsseNamespace);
+            if (envelopePrefix.Length == 0)
+                writer.Attribute("xmlns:s", Soap12Namespace);
+            writer.Attribute(soapPrefix + ":mustUnderstand", "1");
+            if (expectedRole is not null)
+                writer.Attribute(soapPrefix + ":role", expectedRole);
+            writer.WriteRawUtf8(timestampUtf8);
+            writer.EndElement();
+            innerEnd = buffer.WrittenCount;
+
+            writer.EndElement();
+            writer.Complete();
+        }
+
+        return buffer.WrittenSpan[innerStart..innerEnd].ToArray();
+    }
+
+    private static byte[] BuildHeaderElementFragmentUtf8(
+        string envelopePrefix,
+        string soapPrefix,
+        string wsuPrefix,
+        ReadOnlySpan<byte> securityElementUtf8)
+    {
+        var buffer = new ArrayBufferWriter<byte>(securityElementUtf8.Length + 128);
+        int innerStart;
+        int innerEnd;
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 12, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 64 * 1024, namespaceMode: true))
+        {
+            writer.StartElement("_");
+            if (envelopePrefix.Length > 0)
+                writer.Attribute("xmlns:" + envelopePrefix, Soap12Namespace);
+            writer.Attribute("xmlns:" + wsuPrefix, WsuNamespace);
+            writer.Text(string.Empty);
+            innerStart = buffer.WrittenCount;
+
+            if (envelopePrefix.Length > 0)
+            {
+                writer.StartElement(soapPrefix + ":Header");
+            }
+            else
+            {
+                writer.StartElement("Header");
+                writer.Attribute("xmlns", Soap12Namespace);
+            }
+            writer.WriteRawUtf8(securityElementUtf8);
+            writer.EndElement();
+            innerEnd = buffer.WrittenCount;
+
+            writer.EndElement();
+            writer.Complete();
+        }
+
+        return buffer.WrittenSpan[innerStart..innerEnd].ToArray();
+    }
+
+    private static byte[] WrapSelfClosingReplacementUtf8(ReadOnlySpan<byte> innerUtf8, string rawQName)
+    {
+        int qNameBytes = Encoding.UTF8.GetByteCount(rawQName);
+        byte[] result = new byte[1 + innerUtf8.Length + 2 + qNameBytes + 1];
+        result[0] = (byte)'>';
+        innerUtf8.CopyTo(result.AsSpan(1));
+        int closeOff = 1 + innerUtf8.Length;
+        result[closeOff] = (byte)'<';
+        result[closeOff + 1] = (byte)'/';
+        Encoding.UTF8.GetBytes(rawQName, result.AsSpan(closeOff + 2, qNameBytes));
+        result[^1] = (byte)'>';
+        return result;
+    }
 
     private enum SlotKind
     {

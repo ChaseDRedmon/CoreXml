@@ -468,8 +468,8 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
 
         // 7. Unexpected transform (swapped transform order)
         string swappedTransforms = signedXml.Replace(
-            "<Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\" /><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\" />",
-            "<Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\" /><Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\" />",
+            "<Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>",
+            "<Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/><Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/>",
             StringComparison.Ordinal);
         Assert.NotEqual(signedXml, swappedTransforms, StringComparer.Ordinal);
         Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,

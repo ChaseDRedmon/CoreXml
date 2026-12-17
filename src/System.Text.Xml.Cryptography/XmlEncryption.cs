@@ -647,50 +647,93 @@ public static class XmlEncryption
 
             string typeUri = mode == XmlEncryptionMode.Element ? XmlEncElementType : XmlEncContentType;
             string contentAlgUri = XmlSecurityAlgorithmUris.GetUri(options.ContentEncryptionAlgorithm);
-            string wrappedKeyB64 = Convert.ToBase64String(wrappedKey);
-            string wireCipherB64 = Convert.ToBase64String(wireCipher.AsSpan(0, wireCipherLen));
-
-            var sb = new StringBuilder(wireCipherB64.Length + wrappedKeyB64.Length + 768);
-            sb.Append("<xenc:EncryptedData xmlns:xenc=\"").Append(XmlSecurityAlgorithmUris.XmlEncNamespace).Append('"');
-            if (encryptedDataId is not null)
-                sb.Append(" Id=\"").Append(encryptedDataId).Append('"');
-            sb.Append(" Type=\"").Append(typeUri).Append("\">");
-            sb.Append("<xenc:EncryptionMethod Algorithm=\"").Append(contentAlgUri).Append("\"/>");
-            sb.Append("<ds:KeyInfo xmlns:ds=\"").Append(XmlSecurityAlgorithmUris.XmlDsigNamespace).Append("\">");
-            sb.Append("<xenc:EncryptedKey>");
-            sb.Append("<xenc:EncryptionMethod Algorithm=\"").Append(XmlSecurityAlgorithmUris.RsaOaep11).Append("\">");
-            sb.Append("<ds:DigestMethod Algorithm=\"").Append(XmlSecurityAlgorithmUris.Sha256).Append("\"/>");
-            sb.Append("<xenc11:MGF xmlns:xenc11=\"").Append(XmlSecurityAlgorithmUris.XmlEnc11Namespace)
-                .Append("\" Algorithm=\"").Append(XmlSecurityAlgorithmUris.Mgf1Sha256).Append("\"/>");
-            sb.Append("</xenc:EncryptionMethod>");
 
             bool emitCert = options.IncludeRecipientCertificate && recipient.Certificate is not null;
             bool emitKeyName = !string.IsNullOrWhiteSpace(recipient.KeyName);
-            if (emitCert || emitKeyName)
+            if (emitKeyName)
             {
-                sb.Append("<ds:KeyInfo>");
-                if (emitKeyName)
+                try
                 {
-                    sb.Append("<ds:KeyName>");
-                    AppendEscapedXmlText(sb, recipient.KeyName!);
-                    sb.Append("</ds:KeyName>");
+                    XmlConvert.VerifyXmlChars(recipient.KeyName!);
                 }
-                if (emitCert)
+                catch (XmlException ex)
                 {
-                    sb.Append("<ds:X509Data><ds:X509Certificate>")
-                        .Append(Convert.ToBase64String(recipient.Certificate!.RawDataMemory.Span))
-                        .Append("</ds:X509Certificate></ds:X509Data>");
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
                 }
-                sb.Append("</ds:KeyInfo>");
             }
 
-            sb.Append("<xenc:CipherData><xenc:CipherValue>").Append(wrappedKeyB64).Append("</xenc:CipherValue></xenc:CipherData>");
-            sb.Append("</xenc:EncryptedKey>");
-            sb.Append("</ds:KeyInfo>");
-            sb.Append("<xenc:CipherData><xenc:CipherValue>").Append(wireCipherB64).Append("</xenc:CipherValue></xenc:CipherData>");
-            sb.Append("</xenc:EncryptedData>");
+            int cipherB64Len = System.Buffers.Text.Base64.GetMaxEncodedToUtf8Length(wireCipherLen);
+            int wrappedB64Len = System.Buffers.Text.Base64.GetMaxEncodedToUtf8Length(wrappedKey.Length);
+            long maxDocBytes = Math.Max(1024L * 1024L, (long)cipherB64Len + wrappedB64Len + 65536L);
 
-            return Encoding.UTF8.GetBytes(sb.ToString());
+            using var sink = new PooledZeroBufferWriter(cipherB64Len + wrappedB64Len + 1024);
+            using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: maxDocBytes, namespaceMode: true))
+            {
+                writer.StartElement("xenc:EncryptedData");
+                writer.Attribute("xmlns:xenc", XmlSecurityAlgorithmUris.XmlEncNamespace);
+                if (encryptedDataId is not null)
+                    writer.Attribute("Id", encryptedDataId);
+                writer.Attribute("Type", typeUri);
+
+                writer.StartElement("xenc:EncryptionMethod");
+                writer.Attribute("Algorithm", contentAlgUri);
+                writer.EndElement();
+
+                writer.StartElement("ds:KeyInfo");
+                writer.Attribute("xmlns:ds", XmlSecurityAlgorithmUris.XmlDsigNamespace);
+                writer.StartElement("xenc:EncryptedKey");
+
+                writer.StartElement("xenc:EncryptionMethod");
+                writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.RsaOaep11);
+                writer.StartElement("ds:DigestMethod");
+                writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.Sha256);
+                writer.EndElement();
+                writer.StartElement("xenc11:MGF");
+                writer.Attribute("xmlns:xenc11", XmlSecurityAlgorithmUris.XmlEnc11Namespace);
+                writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.Mgf1Sha256);
+                writer.EndElement();
+                writer.EndElement();
+
+                if (emitCert || emitKeyName)
+                {
+                    writer.StartElement("ds:KeyInfo");
+                    if (emitKeyName)
+                    {
+                        writer.StartElement("ds:KeyName");
+                        writer.Text(recipient.KeyName!);
+                        writer.EndElement();
+                    }
+                    if (emitCert)
+                    {
+                        writer.StartElement("ds:X509Data");
+                        writer.StartElement("ds:X509Certificate");
+                        writer.Base64Value(recipient.Certificate!.RawDataMemory.Span);
+                        writer.EndElement();
+                        writer.EndElement();
+                    }
+                    writer.EndElement();
+                }
+
+                writer.StartElement("xenc:CipherData");
+                writer.StartElement("xenc:CipherValue");
+                writer.Base64Value(wrappedKey);
+                writer.EndElement();
+                writer.EndElement();
+
+                writer.EndElement(); // xenc:EncryptedKey
+                writer.EndElement(); // ds:KeyInfo
+
+                writer.StartElement("xenc:CipherData");
+                writer.StartElement("xenc:CipherValue");
+                writer.Base64Value(wireCipher.AsSpan(0, wireCipherLen));
+                writer.EndElement();
+                writer.EndElement();
+
+                writer.EndElement(); // xenc:EncryptedData
+                writer.Complete();
+            }
+
+            return sink.ToArray();
         }
         finally
         {
@@ -1611,22 +1654,6 @@ public static class XmlEncryption
                 if (offset < data.Length)
                     throw new IOException("Destination PipeWriter completed before all encrypted XML bytes were written.");
                 break;
-            }
-        }
-    }
-
-    private static void AppendEscapedXmlText(StringBuilder sb, string text)
-    {
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                case '\r': sb.Append("&#xD;"); break;
-                default: sb.Append(c); break;
             }
         }
     }

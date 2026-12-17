@@ -1434,6 +1434,78 @@ public sealed class Utf8XmlWriter : IDisposable
         catch { _faulted = true; throw; }
     }
 
+    /// <summary>
+    /// Validates and writes a complete UTF-8 XML element-content fragment directly into the current open element.
+    /// </summary>
+    /// <remarks>
+    /// Closes any pending start tag after validation succeeds. Enforces well-formedness, XML 1.0 edition legality,
+    /// lexical-mode restrictions (comments, processing instructions, and CDATA require lexical mode), namespace
+    /// validity in namespace mode, nesting depth, name length, attribute count, and document byte quotas.
+    /// Empty input seals a pending start tag without writing bytes.
+    /// If validation or quota enforcement fails, the writer enters a faulted state without advancing invalid bytes.
+    /// </remarks>
+    /// <param name="utf8XmlFragment">Complete UTF-8 encoded XML element-content fragment to validate and emit.</param>
+    public void WriteRawUtf8(ReadOnlySpan<byte> utf8XmlFragment)
+    {
+        EnsureActive();
+        try { ValidateAndWriteRawUtf8(utf8XmlFragment); }
+        catch { _faulted = true; throw; }
+    }
+
+    private void ValidateAndWriteRawUtf8(ReadOnlySpan<byte> utf8XmlFragment)
+    {
+        if (_elements.Count == 0)
+            ThrowHelper.ThrowInvalidOperationException("WriteRawUtf8 requires an active element.");
+        if (utf8XmlFragment.IsEmpty)
+        {
+            CloseStart();
+            return;
+        }
+
+        // Check remaining document byte quota before allocating validation scratch or closing the pending start tag.
+        long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
+        if (utf8XmlFragment.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
+            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+
+        long depthLimitLong = 1L + _maxDepth - _elements.Count;
+        if (depthLimitLong < 1)
+            ThrowHelper.ThrowInvalidOperationException("Element depth quota exceeded.");
+        int depthLimit = (int)Math.Min(depthLimitLong, int.MaxValue);
+
+        bool tentative = false;
+        try
+        {
+            if (_namespaceScope is not null && _startOpen)
+            {
+                bool hasPending = _pendingAttributes is { Count: > 0 };
+                if (_pendingElementValidated && !hasPending)
+                    _namespaceScope.PushValidated(_elements[^1].Name, null);
+                else
+                    _namespaceScope.PushPrevalidated(_elements[^1].Name, _pendingElementColon, _pendingElementValidQName,
+                        CollectionsMarshal.AsSpan(_pendingAttributes));
+                tentative = true;
+            }
+
+            RawXmlFragmentValidator.ValidateUtf8(
+                utf8XmlFragment,
+                _namespaceScope,
+                _startOpen ? 0 : _bracketSuffix,
+                depthLimit,
+                _maxNameLength,
+                _maxAttributes,
+                _fourthEdition,
+                _lexicalMode);
+        }
+        finally
+        {
+            if (tentative)
+                _namespaceScope!.Pop();
+        }
+
+        CloseStart();
+        WriteUtf8Direct(utf8XmlFragment);
+    }
+
     // Only the shipping owned adapter calls this; experimental scalar raw stays escaped.
     internal void ElementContentFragment(string value)
     {

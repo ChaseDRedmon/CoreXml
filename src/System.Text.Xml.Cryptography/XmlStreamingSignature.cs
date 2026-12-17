@@ -1170,44 +1170,15 @@ public static class XmlStreamingSignature
         string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
         string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
 
-        var signedInfoSb = new StringBuilder(512 * references.Count);
-        signedInfoSb.Append("<SignedInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\">");
-        signedInfoSb.Append("<CanonicalizationMethod Algorithm=\"").Append(c14nUri).Append("\" />");
-        signedInfoSb.Append("<SignatureMethod Algorithm=\"").Append(sigUri).Append("\" />");
-
-        for (int i = 0; i < references.Count; i++)
+        using var signedInfoSink = new PooledZeroBufferWriter(512 * Math.Max(references.Count, 1));
+        using (var writer = new Utf8XmlWriter(signedInfoSink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: Math.Max(256L * 1024L, options.Limits.MaxInputBytes), namespaceMode: true))
         {
-            BuiltReference r = references[i];
-            signedInfoSb.Append("<Reference URI=\"");
-            AppendEscapedXmlAttr(signedInfoSb, r.Uri);
-            signedInfoSb.Append("\">");
-            if (r.Transforms.Length > 0)
-            {
-                signedInfoSb.Append("<Transforms>");
-                for (int t = 0; t < r.Transforms.Length; t++)
-                {
-                    string tUri = XmlSecurityAlgorithmUris.GetUri(r.Transforms[t]);
-                    if (r.Transforms[t] == XmlTransformAlgorithm.ExclusiveC14n10WithoutComments && r.InclusivePrefixes is not null)
-                    {
-                        signedInfoSb.Append("<Transform Algorithm=\"").Append(tUri).Append("\">");
-                        signedInfoSb.Append("<InclusiveNamespaces xmlns=\"").Append(ExcC14nNamespace).Append("\" PrefixList=\"").Append(r.InclusivePrefixes).Append("\" />");
-                        signedInfoSb.Append("</Transform>");
-                    }
-                    else
-                    {
-                        signedInfoSb.Append("<Transform Algorithm=\"").Append(tUri).Append("\" />");
-                    }
-                }
-                signedInfoSb.Append("</Transforms>");
-            }
-            signedInfoSb.Append("<DigestMethod Algorithm=\"").Append(digestUri).Append("\" />");
-            signedInfoSb.Append("<DigestValue>").Append(r.DigestBase64).Append("</DigestValue>");
-            signedInfoSb.Append("</Reference>");
+            WriteMultiRefSignedInfo(writer, includeXmlns: true, c14nUri, sigUri, digestUri, references);
+            writer.Complete();
         }
-        signedInfoSb.Append("</SignedInfo>");
 
         byte[] canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-            Encoding.UTF8.GetBytes(signedInfoSb.ToString()),
+            signedInfoSink.WrittenSpan,
             new XmlCanonicalizationOptions { Limits = options.Limits });
 
         string signatureBase64;
@@ -1236,53 +1207,121 @@ public static class XmlStreamingSignature
             CryptographicOperations.ZeroMemory(canonicalSignedInfo);
         }
 
-        // Emit <Signature xmlns="http://www.w3.org/2000/09/xmldsig#">...
-        // Strip the redundant xmlns on inner <SignedInfo> (inherits from <Signature>).
-        string innerSignedInfo = signedInfoSb.ToString().Replace("<SignedInfo xmlns=\"http://www.w3.org/2000/09/xmldsig#\">", "<SignedInfo>", StringComparison.Ordinal);
-
-        var sigSb = new StringBuilder(innerSignedInfo.Length + 2048);
-        sigSb.Append("<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\">");
-        sigSb.Append(innerSignedInfo);
-        sigSb.Append("<SignatureValue>").Append(signatureBase64).Append("</SignatureValue>");
-
         bool emitCert = options.IncludeKeyInfoCertificate && credentials.Certificate is not null;
         bool emitKeyName = !string.IsNullOrWhiteSpace(options.KeyName);
-        if (emitCert || emitKeyName)
+        if (emitKeyName)
         {
-            sigSb.Append("<KeyInfo>");
-            if (emitCert)
+            try { XmlConvert.VerifyXmlChars(options.KeyName!); }
+            catch (XmlException ex)
             {
-                sigSb.Append("<X509Data><X509Certificate>")
-                    .Append(Convert.ToBase64String(credentials.Certificate!.RawDataMemory.Span))
-                    .Append("</X509Certificate></X509Data>");
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
             }
-            if (emitKeyName)
+        }
+
+        int extraLen = appendedObjectUtf8?.Length ?? 0;
+        long maxDocBytes = Math.Max(1024L * 1024L, (long)signedInfoSink.WrittenCount + extraLen + 65536L);
+        int writerMaxDepth = Math.Max(64, (int)Math.Min(int.MaxValue, (long)options.Limits.MaxDepth + 4L));
+        int writerMaxAttrs = Math.Max(64, options.Limits.MaxAttributesPerElement);
+
+        using var sigSink = new PooledZeroBufferWriter(signedInfoSink.WrittenCount + extraLen + 2048);
+        using (var writer = new Utf8XmlWriter(
+            sigSink,
+            maxDepth: writerMaxDepth,
+            maxNameLength: 4096,
+            maxAttributes: writerMaxAttrs,
+            maxDocumentBytes: maxDocBytes,
+            namespaceMode: true,
+            lexicalMode: appendedObjectUtf8 is not null))
+        {
+            writer.StartElement("Signature");
+            writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
+            WriteMultiRefSignedInfo(writer, includeXmlns: false, c14nUri, sigUri, digestUri, references);
+            writer.StartElement("SignatureValue");
+            writer.Text(signatureBase64);
+            writer.EndElement();
+
+            if (emitCert || emitKeyName)
             {
-                try { XmlConvert.VerifyXmlChars(options.KeyName!); }
-                catch (XmlException ex)
+                writer.StartElement("KeyInfo");
+                if (emitCert)
                 {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
+                    writer.StartElement("X509Data");
+                    writer.StartElement("X509Certificate");
+                    writer.Base64Value(credentials.Certificate!.RawDataMemory.Span);
+                    writer.EndElement();
+                    writer.EndElement();
                 }
-                sigSb.Append("<KeyName>");
-                AppendEscapedXmlText(sigSb, options.KeyName!);
-                sigSb.Append("</KeyName>");
+                if (emitKeyName)
+                {
+                    writer.StartElement("KeyName");
+                    writer.Text(options.KeyName!);
+                    writer.EndElement();
+                }
+                writer.EndElement();
             }
-            sigSb.Append("</KeyInfo>");
+
+            if (appendedObjectUtf8 is not null)
+                writer.WriteRawUtf8(appendedObjectUtf8);
+
+            writer.EndElement();
+            writer.Complete();
         }
 
-        if (appendedObjectUtf8 is null)
+        return sigSink.ToArray();
+    }
+
+    private static void WriteMultiRefSignedInfo(
+        Utf8XmlWriter writer,
+        bool includeXmlns,
+        string c14nUri,
+        string sigUri,
+        string digestUri,
+        IReadOnlyList<BuiltReference> references)
+    {
+        writer.StartElement("SignedInfo");
+        if (includeXmlns)
+            writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
+        writer.StartElement("CanonicalizationMethod");
+        writer.Attribute("Algorithm", c14nUri);
+        writer.EndElement();
+        writer.StartElement("SignatureMethod");
+        writer.Attribute("Algorithm", sigUri);
+        writer.EndElement();
+
+        for (int i = 0; i < references.Count; i++)
         {
-            sigSb.Append("</Signature>");
-            return Encoding.UTF8.GetBytes(sigSb.ToString());
+            BuiltReference r = references[i];
+            writer.StartElement("Reference");
+            writer.Attribute("URI", r.Uri);
+            if (r.Transforms.Length > 0)
+            {
+                writer.StartElement("Transforms");
+                for (int t = 0; t < r.Transforms.Length; t++)
+                {
+                    string tUri = XmlSecurityAlgorithmUris.GetUri(r.Transforms[t]);
+                    writer.StartElement("Transform");
+                    writer.Attribute("Algorithm", tUri);
+                    if (r.Transforms[t] == XmlTransformAlgorithm.ExclusiveC14n10WithoutComments && r.InclusivePrefixes is not null)
+                    {
+                        writer.StartElement("InclusiveNamespaces");
+                        writer.Attribute("xmlns", ExcC14nNamespace);
+                        writer.Attribute("PrefixList", r.InclusivePrefixes);
+                        writer.EndElement();
+                    }
+                    writer.EndElement();
+                }
+                writer.EndElement();
+            }
+            writer.StartElement("DigestMethod");
+            writer.Attribute("Algorithm", digestUri);
+            writer.EndElement();
+            writer.StartElement("DigestValue");
+            writer.Text(r.DigestBase64);
+            writer.EndElement();
+            writer.EndElement();
         }
 
-        byte[] prefixBytes = Encoding.UTF8.GetBytes(sigSb.ToString());
-        ReadOnlySpan<byte> suffixBytes = "</Signature>"u8;
-        byte[] result = new byte[prefixBytes.Length + appendedObjectUtf8.Length + suffixBytes.Length];
-        prefixBytes.CopyTo(result, 0);
-        appendedObjectUtf8.CopyTo(result, prefixBytes.Length);
-        suffixBytes.CopyTo(result.AsSpan(prefixBytes.Length + appendedObjectUtf8.Length));
-        return result;
+        writer.EndElement();
     }
 
     private static (byte[] Digest, VerifiedBinarySelection Selection) HashAndExtractBase64Object(
@@ -2099,37 +2138,6 @@ public static class XmlStreamingSignature
         }
     }
 
-    private static void AppendEscapedXmlText(StringBuilder sb, string text)
-    {
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                case '\r': sb.Append("&#xD;"); break;
-                default: sb.Append(c); break;
-            }
-        }
-    }
-
-    private static void AppendEscapedXmlAttr(StringBuilder sb, string text)
-    {
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '"': sb.Append("&quot;"); break;
-                default: sb.Append(c); break;
-            }
-        }
-    }
-
     private static string? GetUnqualifiedAttr(
         List<(ArenaSlice Prefix, ArenaSlice Local, ArenaSlice Value)> attrs,
         ref Utf8ByteArena arena,
@@ -2261,56 +2269,4 @@ public static class XmlStreamingSignature
         byte[] SignatureValueBytes,
         List<InspectedReference> References,
         Dictionary<string, int> ObjectOrdinalsById);
-
-    private sealed class PooledZeroBufferWriter(int initialCapacity) : IBufferWriter<byte>, IDisposable
-    {
-        private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(initialCapacity, 256));
-        private int _written;
-
-        public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
-
-        public void Advance(int count)
-        {
-            if (count < 0 || _written + count > _buffer!.Length)
-                throw new ArgumentOutOfRangeException(nameof(count));
-            _written += count;
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return _buffer.AsMemory(_written);
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return _buffer.AsSpan(_written);
-        }
-
-        private void EnsureCapacity(int sizeHint)
-        {
-            int needed = Math.Max(sizeHint, 1);
-            byte[] current = _buffer!;
-            if (current.Length - _written >= needed) return;
-            long next = Math.Max((long)current.Length * 2, (long)_written + needed);
-            byte[] grown = ArrayPool<byte>.Shared.Rent(checked((int)next));
-            current.AsSpan(0, _written).CopyTo(grown);
-            CryptographicOperations.ZeroMemory(current.AsSpan(0, _written));
-            ArrayPool<byte>.Shared.Return(current);
-            _buffer = grown;
-        }
-
-        public void Dispose()
-        {
-            byte[]? buf = _buffer;
-            if (buf is not null)
-            {
-                _buffer = null;
-                CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(_written, buf.Length)));
-                ArrayPool<byte>.Shared.Return(buf);
-                _written = 0;
-            }
-        }
-    }
 }
