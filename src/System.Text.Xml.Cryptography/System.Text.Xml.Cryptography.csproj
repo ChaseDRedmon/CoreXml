@@ -20,5 +20,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Cryptography.Tests" />
+    <InternalsVisibleTo Include="System.Text.Xml.Benchmarks" />
   </ItemGroup>
 </Project>
