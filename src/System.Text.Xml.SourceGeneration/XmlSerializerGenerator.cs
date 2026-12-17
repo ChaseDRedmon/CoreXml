@@ -195,6 +195,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 "STXG008" => RedundantClosedInference,
                 "STXG009" => InvalidOpenGenericDerived,
                 "STXG010" => InvalidEnumWireName,
+                "STXG011" => AmbiguousChoice,
                 _ => InvalidContext
             };
             Location loc;

@@ -185,6 +185,13 @@ public sealed partial class XmlSerializerGenerator
                 if (rules[i].ItemType is { } ruleType)
                     CollectReachableEnums(coreAssembly, module, ruleType, enumTypes, visited);
             }
+            if (TryAnalyzeChoice(coreAssembly, module, model, prop, prop.Type, out GeneratedChoicePlan? cPlan, out _) && cPlan is not null)
+            {
+                if (cPlan.IdentifierEnumType is { } idEnum)
+                    CollectReachableEnums(coreAssembly, module, idEnum, enumTypes, visited);
+                for (int bIdx = 0; bIdx < cPlan.Branches.Length; bIdx++)
+                    CollectReachableEnums(coreAssembly, module, cPlan.Branches[bIdx].BranchType, enumTypes, visited);
+            }
         }
         foreach (var field in AllMappedFields(coreAssembly, model))
         {
@@ -193,6 +200,13 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (rule.ItemType is { } ruleType)
                     CollectReachableEnums(coreAssembly, module, ruleType, enumTypes, visited);
+            }
+            if (TryAnalyzeChoice(coreAssembly, module, model, field, field.Type, out GeneratedChoicePlan? fcPlan, out _) && fcPlan is not null)
+            {
+                if (fcPlan.IdentifierEnumType is { } idEnum)
+                    CollectReachableEnums(coreAssembly, module, idEnum, enumTypes, visited);
+                for (int bIdx = 0; bIdx < fcPlan.Branches.Length; bIdx++)
+                    CollectReachableEnums(coreAssembly, module, fcPlan.Branches[bIdx].BranchType, enumTypes, visited);
             }
         }
         return enumTypes;

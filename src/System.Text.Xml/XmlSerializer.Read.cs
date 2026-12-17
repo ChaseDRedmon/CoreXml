@@ -600,6 +600,7 @@ public static partial class XmlSerializer
         int firstIndex = -1;
         (CollectionShape Shape, object Builder)? first = null;
         Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
+        Dictionary<int, List<object>>? choiceIdBuilders = null;
         char[]? valueBuffer = null;
         object? preParsedQNameText = null;
         try
@@ -657,9 +658,30 @@ public static partial class XmlSerializer
                                             unwrappedBuilders.Add(index, entry);
                                         }
                                     }
-                                    object? item = ReadElement(reader, ref namespaceBudget, shape.ItemType, options, rootInfo, defaultElementNamespace: defaultElementNamespace);
-                                    if (shape.Add is { } add) add(entry.Builder, item);
-                                    else ((IList)entry.Builder).Add(item);
+                                    if (p.ChoiceInfo is { } choice)
+                                    {
+                                        if (!choice.TryMatchRead(reader.LocalName, reader.NamespaceURI, defaultElementNamespace ?? "", options.PropertyNameCaseInsensitive, out XmlChoiceBranch? branch))
+                                            ThrowError(reader, $"Unexpected XML choice element '{reader.Name}'.");
+                                        object? item = ReadElement(reader, ref namespaceBudget, branch.Type, options, rootInfo, defaultElementNamespace: defaultElementNamespace, allowNil: branch.IsNullable);
+                                        if (shape.Add is { } add) add(entry.Builder, item);
+                                        else ((IList)entry.Builder).Add(item);
+                                        if (choice.Identifier is not null)
+                                        {
+                                            choiceIdBuilders ??= new Dictionary<int, List<object>>();
+                                            if (!choiceIdBuilders.TryGetValue(index, out List<object>? idList))
+                                            {
+                                                idList = new List<object>();
+                                                choiceIdBuilders.Add(index, idList);
+                                            }
+                                            idList.Add(branch.IdentifierValue!);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        object? item = ReadElement(reader, ref namespaceBudget, shape.ItemType, options, rootInfo, defaultElementNamespace: defaultElementNamespace);
+                                        if (shape.Add is { } add) add(entry.Builder, item);
+                                        else ((IList)entry.Builder).Add(item);
+                                    }
                                     if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen.Mark(index);
                                 }
                             }
@@ -684,6 +706,15 @@ public static partial class XmlSerializer
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? memberNs : null);
                                 ReadCollection(reader, ref namespaceBudget, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs, defaultElementNamespace, p.CollectionItemRules, 0);
                                 seen.Mark(index);
+                            }
+                            else if (p.ChoiceInfo is { } scalarChoice)
+                            {
+                                if (!scalarChoice.TryMatchRead(reader.LocalName, reader.NamespaceURI, defaultElementNamespace ?? "", options.PropertyNameCaseInsensitive, out XmlChoiceBranch? branch))
+                                    ThrowError(reader, $"Unexpected XML choice element '{reader.Name}'.");
+                                object? choiceVal = ReadElement(reader, ref namespaceBudget, branch.Type, options, rootInfo, defaultElementNamespace: defaultElementNamespace, allowNil: branch.IsNullable);
+                                Assign(value, p, choiceVal, reader, options, ref seen, index, gathered, assignmentOrder);
+                                if (value is not null && scalarChoice.Identifier is { Set: not null } idInfo)
+                                    idInfo.Set(value, branch.IdentifierValue!);
                             }
                             else
                             {
@@ -769,8 +800,14 @@ public static partial class XmlSerializer
             }
             if (first is { } single && info.PropertyArray[firstIndex].ObjectCreationHandling != XmlObjectCreationHandling.Populate)
             {
+                var firstProp = info.PropertyArray[firstIndex];
                 object finalized = single.Shape.Complete is { } complete ? complete(single.Builder) : single.Builder;
-                Assign(value, info.PropertyArray[firstIndex], finalized, reader, options, ref seen, firstIndex, gathered, assignmentOrder);
+                Assign(value, firstProp, finalized, reader, options, ref seen, firstIndex, gathered, assignmentOrder);
+                if (value is not null && choiceIdBuilders is not null && choiceIdBuilders.TryGetValue(firstIndex, out List<object>? firstIds) &&
+                    firstProp.ChoiceInfo?.Identifier is { Set: not null, CompleteCollection: not null } firstIdInfo)
+                {
+                    firstIdInfo.Set(value, firstIdInfo.CompleteCollection(firstIds));
+                }
             }
             if (unwrappedBuilders is not null)
             {
@@ -780,6 +817,11 @@ public static partial class XmlSerializer
                     if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
                     object finalized = shape.Complete is { } complete ? complete(builder) : builder;
                     Assign(value, p, finalized, reader, options, ref seen, index, gathered, assignmentOrder);
+                    if (value is not null && choiceIdBuilders is not null && choiceIdBuilders.TryGetValue(index, out List<object>? ids) &&
+                        p.ChoiceInfo?.Identifier is { Set: not null, CompleteCollection: not null } idInfo)
+                    {
+                        idInfo.Set(value, idInfo.CompleteCollection(ids));
+                    }
                 }
             }
             if (binaryText)

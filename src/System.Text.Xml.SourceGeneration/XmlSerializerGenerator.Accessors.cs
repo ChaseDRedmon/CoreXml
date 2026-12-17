@@ -202,25 +202,32 @@ public sealed partial class XmlSerializerGenerator
                 return $"field '{field.Name}' cannot be included with XmlIncludeMember";
             }
 
-            var elementAttrs = field.GetAttributes().Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass,
-                CoreAssemblyCache.Get(coreAssembly).GetType(Element))).ToArray();
-            if (elementAttrs.Length > 1)
-                return $"field '{field.Name}' has multiple XmlElement attributes";
-            if (elementAttrs.Length == 1)
+            bool isChoiceField = TryAnalyzeChoice(coreAssembly, module, model, field, field.Type, out GeneratedChoicePlan? _, out string? choiceFieldErr) || choiceFieldErr is not null;
+            if (!isChoiceField)
             {
-                var attr = elementAttrs[0];
-                if (attr.ConstructorArguments.Length != 1 ||
-                    attr.ConstructorArguments[0] is not { Kind: TypedConstantKind.Primitive, Type.SpecialType: SpecialType.System_String, Value: string name } ||
-                    name.Length == 0 || attr.NamedArguments.Length > 1 ||
-                    attr.NamedArguments.Any(a => !string.Equals(a.Key, "Namespace", StringComparison.Ordinal) ||
-                        a.Value is not { Kind: TypedConstantKind.Primitive, Type.SpecialType: SpecialType.System_String, Value: string }))
+                var elementAttrs = field.GetAttributes().Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass,
+                    CoreAssemblyCache.Get(coreAssembly).GetType(Element))).ToArray();
+                if (elementAttrs.Length > 1)
+                    return $"field '{field.Name}' has multiple XmlElement attributes";
+                if (elementAttrs.Length == 1)
                 {
-                    return $"field '{field.Name}' has an invalid XmlElement payload";
+                    var attr = elementAttrs[0];
+                    if (attr.ConstructorArguments.Length != 1 ||
+                        attr.ConstructorArguments[0] is not { Kind: TypedConstantKind.Primitive, Type.SpecialType: SpecialType.System_String, Value: string name } ||
+                        name.Length == 0 || attr.NamedArguments.Length > 1 ||
+                        attr.NamedArguments.Any(a => !string.Equals(a.Key, "Namespace", StringComparison.Ordinal) ||
+                            a.Value is not { Kind: TypedConstantKind.Primitive, Type.SpecialType: SpecialType.System_String, Value: string }))
+                    {
+                        return $"field '{field.Name}' has an invalid XmlElement payload";
+                    }
                 }
             }
 
             if (!CanEmitType(binding, field.ContainingType) || !CanEmitType(binding, field.Type))
                 return $"field '{field.Name}' type cannot be emitted with the expected globally bound identity";
+
+            if (isChoiceField)
+                continue;
 
             bool fieldTypeHasConverter = UnwrapNullable(field.Type) is INamedTypeSymbol fieldTypeNamed &&
                 FindDirectAttributeOrSubclass(coreAssembly, fieldTypeNamed, ConverterAttr) is not null;
@@ -351,6 +358,7 @@ public sealed partial class XmlSerializerGenerator
         var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
         if (nsMembers.Length == 1)
             CollectNamespaceDeclarationsUnsafeMemberNames(nsMembers[0], modelIndex, reserved);
+        CollectChoiceIdentifierUnsafeMemberNames(coreAssembly, module, model, modelIndex, reserved);
     }
 
     private static void EmitModelUnsafeAccessors(
