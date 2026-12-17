@@ -4,6 +4,7 @@
     <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>XML-first serialization with cached and generated contracts.</Description>
+    <PackageTags>xml;serializer;utf8;simd;dom;streaming;aot;performance</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -35,7 +36,7 @@
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <InternalsVisibleTo Include="XmlConformance" />
     <InternalsVisibleTo Include="System.Text.Xml.Benchmarks" />
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
     <None Remove="DOTNET-LICENSE.txt" />
     <None Include="DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>

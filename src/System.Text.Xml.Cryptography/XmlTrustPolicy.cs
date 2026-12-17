@@ -28,26 +28,15 @@ public sealed class XmlVerifiedSigner
     /// <summary>Gets the X.509 Subject Key Identifier (SKI) extension bytes of the verified signer's certificate, if present.</summary>
     public ReadOnlyMemory<byte> SubjectKeyIdentifier { get; }
 
-    /// <summary>Initializes a new <see cref="XmlVerifiedSigner"/> summary.</summary>
+    /// <summary>Initializes a new <see cref="XmlVerifiedSigner"/> summary with optional key identifier, public key, and Subject Key Identifier metadata.</summary>
     public XmlVerifiedSigner(
         string subject,
         string thumbprintSha256,
         DateTimeOffset notBeforeUtc,
         DateTimeOffset notAfterUtc,
-        string? keyId = null)
-        : this(subject, thumbprintSha256, notBeforeUtc, notAfterUtc, keyId, ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty)
-    {
-    }
-
-    /// <summary>Initializes a new <see cref="XmlVerifiedSigner"/> summary with public key and Subject Key Identifier metadata.</summary>
-    public XmlVerifiedSigner(
-        string subject,
-        string thumbprintSha256,
-        DateTimeOffset notBeforeUtc,
-        DateTimeOffset notAfterUtc,
-        string? keyId,
-        ReadOnlyMemory<byte> subjectPublicKeyInfo,
-        ReadOnlyMemory<byte> subjectKeyIdentifier)
+        string? keyId = null,
+        ReadOnlyMemory<byte> subjectPublicKeyInfo = default,
+        ReadOnlyMemory<byte> subjectKeyIdentifier = default)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentException.ThrowIfNullOrWhiteSpace(thumbprintSha256);
@@ -337,10 +326,9 @@ public static class XmlCryptoProviderCapabilities
     public static bool IsSupported(XmlDigestAlgorithm algorithm) => algorithm is
         XmlDigestAlgorithm.Sha256 or XmlDigestAlgorithm.Sha384 or XmlDigestAlgorithm.Sha512;
 
-    /// <summary>Returns <see langword="true"/> when the current platform provider supports the specified signature algorithm.</summary>
+    /// <summary>Returns <see langword="true"/> when the current platform provider and XMLDSig engine support the specified signature algorithm.</summary>
     public static bool IsSupported(XmlSignatureAlgorithm algorithm) => algorithm is
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 or
-        XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512;
+        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512;
 
     /// <summary>Returns <see langword="true"/> when the current platform provider supports the specified key management algorithm.</summary>
     public static bool IsSupported(XmlKeyManagementAlgorithm algorithm) => algorithm is

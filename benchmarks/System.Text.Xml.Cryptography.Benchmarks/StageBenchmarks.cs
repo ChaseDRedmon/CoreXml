@@ -339,7 +339,7 @@ internal static class StageBenchmarks
 
     private sealed class BenchNoOpReplayCache : IXmlReplayCache
     {
-        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
+        public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 
     private static void MeasureSignedWorkload(

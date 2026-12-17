@@ -146,6 +146,30 @@ public static class HttpClientXmlExtensions
         return GetFromXmlAsAsyncEnumerableCore<TValue>(client, requestUri: null, requestUri, useUriObject: true, options, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and streams XML items from the response body as an <see cref="IAsyncEnumerable{T}"/> using a source-generated <see cref="XmlSerializerContext"/>.</summary>
+    public static IAsyncEnumerable<TValue?> GetFromXmlAsAsyncEnumerable<TValue>(
+        this HttpClient client,
+        string? requestUri,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(context);
+        return GetFromXmlAsAsyncEnumerableContextCore<TValue>(client, requestUri, requestUriObj: null, useUriObject: false, context, cancellationToken);
+    }
+
+    /// <summary>Sends a GET request to the specified URI and streams XML items from the response body as an <see cref="IAsyncEnumerable{T}"/> using a source-generated <see cref="XmlSerializerContext"/>.</summary>
+    public static IAsyncEnumerable<TValue?> GetFromXmlAsAsyncEnumerable<TValue>(
+        this HttpClient client,
+        Uri? requestUri,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(context);
+        return GetFromXmlAsAsyncEnumerableContextCore<TValue>(client, requestUri: null, requestUri, useUriObject: true, context, cancellationToken);
+    }
+
     // --- POST ---
 
     /// <summary>Sends a POST request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
@@ -526,6 +550,33 @@ public static class HttpClientXmlExtensions
         response.EnsureSuccessStatusCode();
 
         await foreach (TValue? item in response.Content.ReadFromXmlAsAsyncEnumerable<TValue>(options, effectiveToken).ConfigureAwait(false))
+        {
+            yield return item;
+        }
+    }
+
+    private static async IAsyncEnumerable<TValue?> GetFromXmlAsAsyncEnumerableContextCore<TValue>(
+        HttpClient client,
+        string? requestUri,
+        Uri? requestUriObj,
+        bool useUriObject,
+        XmlSerializerContext context,
+        CancellationToken methodCancellationToken,
+        [EnumeratorCancellation] CancellationToken enumeratorCancellationToken = default)
+    {
+        using CancellationTokenSource? linkedCts =
+            methodCancellationToken.CanBeCanceled && enumeratorCancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(methodCancellationToken, enumeratorCancellationToken)
+                : null;
+        CancellationToken effectiveToken = linkedCts?.Token
+            ?? (enumeratorCancellationToken.CanBeCanceled ? enumeratorCancellationToken : methodCancellationToken);
+
+        using HttpResponseMessage response = useUriObject
+            ? await client.GetAsync(requestUriObj, HttpCompletionOption.ResponseHeadersRead, effectiveToken).ConfigureAwait(ConfigureAwaitOptions.None)
+            : await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, effectiveToken).ConfigureAwait(ConfigureAwaitOptions.None);
+        response.EnsureSuccessStatusCode();
+
+        await foreach (TValue? item in response.Content.ReadFromXmlAsAsyncEnumerable<TValue>(context, effectiveToken).ConfigureAwait(false))
         {
             yield return item;
         }

@@ -107,7 +107,7 @@ public sealed class XmlNamespaceContext
     }
 
     /// <summary>Gets the explicitly registered prefix-to-URI bindings (excluding the implicit <c>xml</c> prefix).</summary>
-    public IReadOnlyDictionary<string, string> Bindings => _bindings;
+    public IReadOnlyDictionary<string, string> Bindings => _readOnly ? ImmutableDictionary<string, string>.Empty : _bindings;
 
     /// <summary>Registers or replaces a namespace prefix binding. Returns this context for fluent chaining.</summary>
     public XmlNamespaceContext AddNamespace(string prefix, string namespaceUri)

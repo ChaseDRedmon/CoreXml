@@ -215,7 +215,7 @@ public sealed class XuaSoapSecurityMiddleware
 }
 
 /// <summary>Extension methods for registering opt-in SOAP 1.2 / CoreWCF pre-dispatch security middleware.</summary>
-public static class SystemTextXmlCoreWcfSecurityExtensions
+public static partial class SystemTextXmlCoreWcfSecurityExtensions
 {
     /// <summary>
     /// Registers <see cref="XuaSoapSecurityMiddleware"/> in the ASP.NET Core pipeline.

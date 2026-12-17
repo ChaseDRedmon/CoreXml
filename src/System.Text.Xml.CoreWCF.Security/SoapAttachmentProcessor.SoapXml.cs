@@ -466,7 +466,7 @@ public static partial class SoapAttachmentProcessor
                     int slot = 0;
                     if (depth == 1 && (!string.Equals(ns, WsSecuritySoapProtector.Soap12Namespace, StringComparison.Ordinal) || !string.Equals(local, "Envelope", StringComparison.Ordinal)))
                         throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_NOT_SOAP12_ENVELOPE");
-                    else if (depth == 2 && string.Equals(ns, WsSecuritySoapProtector.Soap12Namespace, StringComparison.Ordinal))
+                    if (depth == 2 && string.Equals(ns, WsSecuritySoapProtector.Soap12Namespace, StringComparison.Ordinal))
                     {
                         if (string.Equals(local, "Header", StringComparison.Ordinal))
                         {

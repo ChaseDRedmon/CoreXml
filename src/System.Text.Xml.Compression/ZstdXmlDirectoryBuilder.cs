@@ -40,8 +40,8 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         try
         {
             _encoder = _nativeDictionary is null ? new ZstandardEncoder() : new ZstandardEncoder(_nativeDictionary);
-            _header = Compress(header);
-            _footer = Compress(footer);
+            _header = Compress(header, nameof(header));
+            _footer = Compress(footer, nameof(footer));
         }
         catch
         {
@@ -60,7 +60,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         if (!_index.TryAdd(key, _entries.Count)) throw new ArgumentException("Duplicate directory key.", nameof(key));
         try
         {
-            _entries.Add(Compress(utf8Xml));
+            _entries.Add(Compress(utf8Xml, nameof(utf8Xml)));
         }
         catch
         {
@@ -73,7 +73,9 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     public void Add<T>(TKey key, T entry, XmlSerializerContext context)
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
+        ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(context);
+        if (_index.ContainsKey(key)) throw new ArgumentException("Duplicate directory key.", nameof(key));
         ArrayBufferWriter<byte> buffer = _xmlBuffer ??= new ArrayBufferWriter<byte>(512);
         buffer.ResetWrittenCount();
         try
@@ -92,6 +94,8 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     public void AddPage(TKey key, ReadOnlySpan<ReadOnlyMemory<byte>> entries)
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
+        ArgumentNullException.ThrowIfNull(key);
+        if (_index.ContainsKey(key)) throw new ArgumentException("Duplicate directory key.", nameof(key));
         int length = 0;
         foreach (ReadOnlyMemory<byte> entry in entries)
         {
@@ -123,7 +127,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
         if (_empty.HasValue) throw new InvalidOperationException("An empty document has already been supplied.");
-        _empty = Compress(utf8Xml);
+        _empty = Compress(utf8Xml, nameof(utf8Xml));
     }
 
     /// <summary>Seals the builder and hands the slabs and key index to one independent snapshot.</summary>
@@ -135,9 +139,9 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         return result;
     }
 
-    private DirectoryFrame Compress(ReadOnlySpan<byte> input)
+    private DirectoryFrame Compress(ReadOnlySpan<byte> input, string paramName)
     {
-        if (input.IsEmpty || input.Length > DirectoryFrame.Limit) throw new ArgumentOutOfRangeException(nameof(input));
+        if (input.IsEmpty || input.Length > DirectoryFrame.Limit) throw new ArgumentOutOfRangeException(paramName);
         int bound = checked((int)ZstandardEncoder.GetMaxCompressedLength(input.Length));
         if (_scratch is null || bound > _scratch.Length)
         {

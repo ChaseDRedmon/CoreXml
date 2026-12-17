@@ -10,14 +10,14 @@ namespace System.Text.Xml.CoreWCF
 {
     internal sealed partial class StxXmlSerializer
     {
-        private static object DeserializePart(XmlDictionaryReader reader, PartInfo part, XmlSerializerContext serializerContext, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
+        private static object? DeserializePart(XmlDictionaryReader reader, PartInfo part, XmlSerializerContext? serializerContext, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
         {
             return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, serializerContext, isRequest, isDataContract, dataContractOptions);
         }
 
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
-        internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext serializerContext = null, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions dataContractOptions = null)
+        internal static object? DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext? serializerContext = null, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
         {
             if (reader.NodeType == XmlNodeType.None)
             {
@@ -62,7 +62,7 @@ namespace System.Text.Xml.CoreWCF
 
         private static bool IsNilElement(XmlDictionaryReader reader)
         {
-            string value = reader.GetAttribute("nil", XsiNamespace);
+            string? value = reader.GetAttribute("nil", XsiNamespace);
             if (value == null)
             {
                 return false;

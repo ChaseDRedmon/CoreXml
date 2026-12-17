@@ -307,4 +307,4 @@ body ordering, binary sessions and cache saturation.
 
 ## Measured performance
 
-Post-P22 CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and reproduction commands are recorded in [docs/evidence/p22/p22-simd-qualification.md](../../docs/evidence/p22/p22-simd-qualification.md).
+Post-P22 CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and reproduction commands are recorded in [docs/evidence/p22/p22-simd-qualification.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/evidence/p22/p22-simd-qualification.md).

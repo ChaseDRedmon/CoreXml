@@ -367,7 +367,7 @@ public sealed class WsSecuritySoapEndToEndTests
             BuildPlainSoap12(endpoint, WsSecTestNames.EchoAction, "urn:uuid:xua-tamper-2", bodyXml, intactAssertion),
             clientProtect);
         string tamperedStr = Encoding.UTF8.GetString(signedCombined2).Replace("extension=\"", "extension=\"TAMPERED-", StringComparison.Ordinal);
-        Assert.NotEqual(Encoding.UTF8.GetString(signedCombined2), tamperedStr);
+        Assert.NotEqual(Encoding.UTF8.GetString(signedCombined2), tamperedStr, StringComparer.Ordinal);
 
         using HttpResponseMessage tamperResp = await SendSoap12BytesAsync(http, endpoint, WsSecTestNames.EchoAction, Encoding.UTF8.GetBytes(tamperedStr));
         Assert.Equal(HttpStatusCode.Unauthorized, tamperResp.StatusCode);
@@ -1029,6 +1029,6 @@ print("PY_INTEROP_OK")
 
     private sealed class AlwaysAcceptReplayCache : IXmlReplayCache
     {
-        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
+        public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 }

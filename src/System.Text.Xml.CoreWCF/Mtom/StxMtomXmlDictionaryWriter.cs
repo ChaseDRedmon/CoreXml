@@ -30,10 +30,10 @@ namespace System.Text.Xml.CoreWCF
 
         public override WriteState WriteState => _inner.WriteState;
         public override XmlSpace XmlSpace => _inner.XmlSpace;
-        public override string XmlLang => _inner.XmlLang;
+        public override string? XmlLang => _inner.XmlLang;
 
         public override void Flush() => _inner.Flush();
-        public override string LookupPrefix(string ns) => _inner.LookupPrefix(ns);
+        public override string? LookupPrefix(string ns) => _inner.LookupPrefix(ns);
         public override void WriteBase64(byte[] buffer, int index, int count)
         {
             ArgumentNullException.ThrowIfNull(buffer);
@@ -51,31 +51,31 @@ namespace System.Text.Xml.CoreWCF
             _inner.WriteBase64(buffer, index, count);
         }
 
-        public override void WriteCData(string text) => _inner.WriteCData(text);
+        public override void WriteCData(string? text) => _inner.WriteCData(text);
         public override void WriteCharEntity(char ch) => _inner.WriteCharEntity(ch);
         public override void WriteChars(char[] buffer, int index, int count) => _inner.WriteChars(buffer, index, count);
-        public override void WriteComment(string text) => _inner.WriteComment(text);
-        public override void WriteDocType(string name, string pubid, string sysid, string subset) => _inner.WriteDocType(name, pubid, sysid, subset);
+        public override void WriteComment(string? text) => _inner.WriteComment(text);
+        public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => _inner.WriteDocType(name, pubid, sysid, subset);
         public override void WriteEndAttribute() => _inner.WriteEndAttribute();
         public override void WriteEndDocument() => _inner.WriteEndDocument();
         public override void WriteEndElement() => _inner.WriteEndElement();
         public override void WriteEntityRef(string name) => _inner.WriteEntityRef(name);
         public override void WriteFullEndElement() => _inner.WriteFullEndElement();
-        public override void WriteProcessingInstruction(string name, string text) => _inner.WriteProcessingInstruction(name, text);
+        public override void WriteProcessingInstruction(string name, string? text) => _inner.WriteProcessingInstruction(name, text);
         public override void WriteRaw(char[] buffer, int index, int count) => _inner.WriteRaw(buffer, index, count);
         public override void WriteRaw(string data) => _inner.WriteRaw(data);
-        public override void WriteStartAttribute(string prefix, string localName, string ns) => _inner.WriteStartAttribute(prefix, localName, ns);
-        public override void WriteStartAttribute(string prefix, XmlDictionaryString localName, XmlDictionaryString namespaceUri) => _inner.WriteStartAttribute(prefix, localName, namespaceUri);
+        public override void WriteStartAttribute(string? prefix, string localName, string? ns) => _inner.WriteStartAttribute(prefix, localName, ns);
+        public override void WriteStartAttribute(string? prefix, XmlDictionaryString localName, XmlDictionaryString? namespaceUri) => _inner.WriteStartAttribute(prefix, localName, namespaceUri);
         public override void WriteStartDocument() => _inner.WriteStartDocument();
         public override void WriteStartDocument(bool standalone) => _inner.WriteStartDocument(standalone);
-        public override void WriteStartElement(string prefix, string localName, string ns) => _inner.WriteStartElement(prefix, localName, ns);
-        public override void WriteStartElement(string prefix, XmlDictionaryString localName, XmlDictionaryString namespaceUri) => _inner.WriteStartElement(prefix, localName, namespaceUri);
-        public override void WriteString(string text) => _inner.WriteString(text);
-        public override void WriteString(XmlDictionaryString value) => _inner.WriteString(value);
+        public override void WriteStartElement(string? prefix, string localName, string? ns) => _inner.WriteStartElement(prefix, localName, ns);
+        public override void WriteStartElement(string? prefix, XmlDictionaryString localName, XmlDictionaryString? namespaceUri) => _inner.WriteStartElement(prefix, localName, namespaceUri);
+        public override void WriteString(string? text) => _inner.WriteString(text);
+        public override void WriteString(XmlDictionaryString? value) => _inner.WriteString(value);
         public override void WriteSurrogateCharEntity(char lowChar, char highChar) => _inner.WriteSurrogateCharEntity(lowChar, highChar);
-        public override void WriteWhitespace(string ws) => _inner.WriteWhitespace(ws);
-        public override void WriteXmlnsAttribute(string prefix, string namespaceUri) => _inner.WriteXmlnsAttribute(prefix, namespaceUri);
-        public override void WriteXmlnsAttribute(string prefix, XmlDictionaryString namespaceUri) => _inner.WriteXmlnsAttribute(prefix, namespaceUri);
+        public override void WriteWhitespace(string? ws) => _inner.WriteWhitespace(ws);
+        public override void WriteXmlnsAttribute(string? prefix, string namespaceUri) => _inner.WriteXmlnsAttribute(prefix, namespaceUri);
+        public override void WriteXmlnsAttribute(string? prefix, XmlDictionaryString namespaceUri) => _inner.WriteXmlnsAttribute(prefix, namespaceUri);
 
         protected override void Dispose(bool disposing)
         {

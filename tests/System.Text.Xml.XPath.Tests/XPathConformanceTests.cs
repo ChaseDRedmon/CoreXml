@@ -295,4 +295,12 @@ public sealed class XPathConformanceTests
         Assert.Equal(string.Empty, doc.EvaluateXPath("substring-after('abc', 'c')").AsString());
         Assert.Equal(string.Empty, doc.EvaluateXPath("substring-after('abc', 'z')").AsString());
     }
+
+    [Fact]
+    public void EmptyNamespaceContext_Bindings_AreImmutableAndNotMutableDictionary()
+    {
+        Assert.Empty(XmlNamespaceContext.Empty.Bindings);
+        Assert.False(XmlNamespaceContext.Empty.Bindings is Dictionary<string, string>);
+        Assert.False(XmlNamespaceContext.Empty.Bindings is IDictionary<string, string> { IsReadOnly: false });
+    }
 }
