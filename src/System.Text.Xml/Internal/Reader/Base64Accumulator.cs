@@ -3,8 +3,11 @@ using System.Buffers;
 namespace System.Text.Xml.Internal.Reader;
 
 /// <summary>
-/// Synchronous, owning scratch for a binary-capable reader. A full segment is
-/// never recopied during growth. The final array belongs to the caller.
+/// Synchronous, owning scratch for a binary-capable <see cref="CoreXmlReader"/> that pulls already-decoded
+/// binary chunks from <see cref="CoreXmlReader.ReadElementContentAsBase64"/> / <see cref="CoreXmlReader.ReadContentAsBase64"/>.
+/// A full segment is never recopied during growth, and the final array belongs to the caller.
+/// Distinct from UTF-8 streaming Base64 decoders (<c>StreamingBase64Decoder</c> for XSD <c>xs:base64Binary</c>
+/// async deserialization, and <c>IncrementalBase64Hasher</c> in <c>System.Text.Xml.Cryptography</c>).
 /// </summary>
 internal ref struct Base64Accumulator
 {

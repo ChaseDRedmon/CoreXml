@@ -743,6 +743,7 @@ System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! 
 System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes) -> void
 System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false) -> void
 System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, bool namespaceMode) -> void
+System.Text.Xml.Utf8XmlWriter.WriteRawUtf8(System.ReadOnlySpan<byte> utf8XmlFragment) -> void
 System.Text.Xml.Utf8XmlWriter.Xml10Declaration(string! version, bool includeEncoding, bool? standalone) -> void
 System.Text.Xml.Utf8XmlWriter.XmlDeclaration(bool includeEncoding, bool? standalone) -> void
 System.Text.Xml.Xml10Edition

@@ -210,7 +210,7 @@ public static class SoapAttachmentProcessor
             // splice <xenc:EncryptedData><xenc:CipherData><xenc:CipherReference URI="cid:..."/></xenc:CipherData></xenc:EncryptedData> into <wsse:Security>.
             if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt)
             {
-                var encDescriptorsSb = new StringBuilder(stagedInputs.Count * 1024);
+                var encDescriptorsBuf = new ArrayBufferWriter<byte>(stagedInputs.Count * 1024);
                 string swaType = options.Profile.Model == SoapAttachmentSecurityModel.SwaComplete
                     ? SwaAttachmentCompleteType
                     : SwaAttachmentContentOnlyType;
@@ -222,7 +222,7 @@ public static class SoapAttachmentProcessor
                 for (int i = 0; i < stagedInputs.Count; i++)
                 {
                     StagedAttachment plain = stagedInputs[i];
-                    (StagedAttachment encrypted, string encDataXml) = await EncryptStagedAttachmentAsync(
+                    (StagedAttachment encrypted, byte[] encDataUtf8) = await EncryptStagedAttachmentAsync(
                         plain,
                         options.Profile,
                         swaType,
@@ -238,10 +238,10 @@ public static class SoapAttachmentProcessor
                     encAggregate += encrypted.Length;
                     plain.Dispose();
                     stagedInputs[i] = encrypted;
-                    encDescriptorsSb.Append(encDataXml);
+                    encDescriptorsBuf.Write(encDataUtf8);
                 }
 
-                byte[] withEncDescriptors = SpliceIntoWsseSecurity(signedSoap, Encoding.UTF8.GetBytes(encDescriptorsSb.ToString()), options.Profile.SoapProfile, options.Limits.XmlLimits, cancellationToken);
+                byte[] withEncDescriptors = SpliceIntoWsseSecurity(signedSoap, encDescriptorsBuf.WrittenSpan, options.Profile.SoapProfile, options.Limits.XmlLimits, cancellationToken);
                 if (options.Profile.EncryptSoapBody)
                 {
                     try
@@ -1322,7 +1322,7 @@ public static class SoapAttachmentProcessor
         }
     }
 
-    private static async ValueTask<(StagedAttachment Encrypted, string EncryptedDataXml)> EncryptStagedAttachmentAsync(
+    private static async ValueTask<(StagedAttachment Encrypted, byte[] EncryptedDataUtf8)> EncryptStagedAttachmentAsync(
         StagedAttachment plain,
         SoapAttachmentSecurityProfile profile,
         string swaTypeUri,
@@ -1392,24 +1392,7 @@ public static class SoapAttachmentProcessor
                     recipientRsa.Dispose();
             }
 
-            string keyHintXml = !string.IsNullOrEmpty(recipient.KeyName)
-                ? $"<ds:KeyInfo xmlns:ds=\"{XmlSecurityAlgorithmUris.XmlDsigNamespace}\"><ds:KeyName>{EscapeXmlText(recipient.KeyName)}</ds:KeyName></ds:KeyInfo>"
-                : string.Empty;
-
-            string encXml =
-                $"<xenc:EncryptedData xmlns:xenc=\"{XmlSecurityAlgorithmUris.XmlEncNamespace}\" Type=\"{swaTypeUri}\">" +
-                $"<xenc:EncryptionMethod Algorithm=\"{XmlSecurityAlgorithmUris.Aes256Gcm}\"/>" +
-                $"<ds:KeyInfo xmlns:ds=\"{XmlSecurityAlgorithmUris.XmlDsigNamespace}\">" +
-                $"<xenc:EncryptedKey>" +
-                $"<xenc:EncryptionMethod Algorithm=\"{XmlSecurityAlgorithmUris.RsaOaep11}\">" +
-                $"<ds:DigestMethod Algorithm=\"{XmlSecurityAlgorithmUris.Sha256}\"/>" +
-                $"<xenc11:MGF xmlns:xenc11=\"{XmlSecurityAlgorithmUris.XmlEnc11Namespace}\" Algorithm=\"{XmlSecurityAlgorithmUris.Mgf1Sha256}\"/>" +
-                $"</xenc:EncryptionMethod>" +
-                keyHintXml +
-                $"<xenc:CipherData><xenc:CipherValue>{Convert.ToBase64String(wrappedCek)}</xenc:CipherValue></xenc:CipherData>" +
-                $"</xenc:EncryptedKey></ds:KeyInfo>" +
-                $"<xenc:CipherData><xenc:CipherReference URI=\"cid:{EscapeXmlAttr(plain.ContentId)}\"/></xenc:CipherData>" +
-                $"</xenc:EncryptedData>";
+            byte[] encXmlUtf8 = BuildAttachmentEncryptedDataUtf8(swaTypeUri, recipient.KeyName, wrappedCek, plain.ContentId);
 
             var encHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1431,7 +1414,7 @@ public static class SoapAttachmentProcessor
                 cancellationToken,
                 extraPartOverheadBytes: cipherOverhead).ConfigureAwait(false);
 
-            return (stagedCipher, encXml);
+            return (stagedCipher, encXmlUtf8);
         }
         finally
         {
@@ -3011,11 +2994,68 @@ public static class SoapAttachmentProcessor
         }
     }
 
-    private static string EscapeXmlText(string s) =>
-        s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+    private static byte[] BuildAttachmentEncryptedDataUtf8(
+        string swaTypeUri,
+        string? recipientKeyName,
+        ReadOnlySpan<byte> wrappedCek,
+        string contentId)
+    {
+        var buffer = new ArrayBufferWriter<byte>(1024);
+        using (var writer = new Utf8XmlWriter(buffer, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 256 * 1024, namespaceMode: true))
+        {
+            writer.StartElement("xenc:EncryptedData");
+            writer.Attribute("xmlns:xenc", XmlSecurityAlgorithmUris.XmlEncNamespace);
+            writer.Attribute("Type", swaTypeUri);
 
-    private static string EscapeXmlAttr(string s) =>
-        EscapeXmlText(s).Replace("\"", "&quot;", StringComparison.Ordinal);
+            writer.StartElement("xenc:EncryptionMethod");
+            writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.Aes256Gcm);
+            writer.EndElement();
+
+            writer.StartElement("ds:KeyInfo");
+            writer.Attribute("xmlns:ds", XmlSecurityAlgorithmUris.XmlDsigNamespace);
+            writer.StartElement("xenc:EncryptedKey");
+
+            writer.StartElement("xenc:EncryptionMethod");
+            writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.RsaOaep11);
+            writer.StartElement("ds:DigestMethod");
+            writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.Sha256);
+            writer.EndElement();
+            writer.StartElement("xenc11:MGF");
+            writer.Attribute("xmlns:xenc11", XmlSecurityAlgorithmUris.XmlEnc11Namespace);
+            writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.Mgf1Sha256);
+            writer.EndElement();
+            writer.EndElement();
+
+            if (!string.IsNullOrEmpty(recipientKeyName))
+            {
+                writer.StartElement("ds:KeyInfo");
+                writer.StartElement("ds:KeyName");
+                writer.Text(recipientKeyName);
+                writer.EndElement();
+                writer.EndElement();
+            }
+
+            writer.StartElement("xenc:CipherData");
+            writer.StartElement("xenc:CipherValue");
+            writer.Base64Value(wrappedCek);
+            writer.EndElement();
+            writer.EndElement();
+
+            writer.EndElement(); // xenc:EncryptedKey
+            writer.EndElement(); // ds:KeyInfo
+
+            writer.StartElement("xenc:CipherData");
+            writer.StartElement("xenc:CipherReference");
+            writer.Attribute("URI", "cid:" + contentId);
+            writer.EndElement();
+            writer.EndElement();
+
+            writer.EndElement(); // xenc:EncryptedData
+            writer.Complete();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
 
     private sealed record SoapHeaderSummary(
         string TimestampId,
@@ -3104,6 +3144,7 @@ public static class SoapAttachmentProcessor
         }
     }
 
+    // Owning prefix-stream adapter (disposes inner stream; distinct from non-owning PrefixedReadStream in System.Net.Http.Xml).
     private sealed class PrefixedReadStream(byte[] prefix, Stream inner) : Stream
     {
         private int _prefixPos;
@@ -3150,6 +3191,8 @@ public static class SoapAttachmentProcessor
             if (disposing) inner.Dispose();
             base.Dispose(disposing);
         }
+
+        public override ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     private sealed class HashingReadStream(Stream inner, IncrementalHash hasher) : Stream
@@ -3184,5 +3227,7 @@ public static class SoapAttachmentProcessor
             if (disposing) inner.Dispose();
             base.Dispose(disposing);
         }
+
+        public override ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }
