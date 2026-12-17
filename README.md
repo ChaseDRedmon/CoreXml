@@ -95,31 +95,32 @@ public interface IOrderService
 
 ## Measured performance
 
-On .NET 11.0.1 (`2fd45ae0`, post-P22 SIMD qualification), source generation allocated **60.34% fewer managed bytes per request**
-than native XML across 38 workloads and handled **3.28× as many requests per second**, winning **38/38** workloads in both throughput and managed allocation.
+On .NET 11.0.1 and .NET 10.0.8 (`50f1c0ac`, post-P22 SIMD qualification, 3-trial medians), source generation won **all 38/38 workloads in both throughput and managed allocation** on both runtimes:
+- **`.NET 11.0.1`:** **3.21×** requests/s and **60.34% fewer managed bytes/request** (`0.397×`).
+- **`.NET 10.0.8`:** **3.29×** requests/s and **58.25% fewer managed bytes/request** (`0.417×`).
 
-We ran each workload with native XML, reflection and source generation on a Ryzen 9 5900X
+We ran 3 full trials per workload with native XML, reflection and source generation on a Ryzen 9 5900X
 running Linux x64 (AVX2). Results include the client and Kestrel server in the same process.
 [See the full post-P22 evidence report (E2E, DOM, Core, and Cryptography)](docs/evidence/p22/p22-simd-qualification.md) or
 [reproduce the pipeline comparison](docs/PERFORMANCE.md#reproducing-the-pipeline-comparison).
 
 | Runtime | Mode | Fewer B/request | Higher req/s | B/request vs native | Rate vs native |
 | --- | --- | ---: | ---: | ---: | ---: |
-| .NET 11.0.1 | Reflection | 31/38 | 33/38 | 0.552× | 1.966× |
-| .NET 11.0.1 | Source generation | 38/38 | 38/38 | 0.397× | 3.282× |
-| .NET 10.0.8 | Reflection | 31/38 | 33/38 | 0.575× | 1.865× |
-| .NET 10.0.8 | Source generation | 38/38 | 36/38 | 0.417× | 3.111× |
+| .NET 11.0.1 | Reflection | 31/38 | 33/38 | 0.551× | 1.953× |
+| .NET 11.0.1 | Source generation | 38/38 | 38/38 | 0.397× | 3.212× |
+| .NET 10.0.8 | Reflection | 31/38 | 32/38 | 0.575× | 1.851× |
+| .NET 10.0.8 | Source generation | 38/38 | 38/38 | 0.417× | 3.287× |
 
-Counts compare observed rates and managed allocations with the matching native XML control on commit `2fd45ae0`. Ratios are geometric means with equal weight per workload. For example, 0.40× allocation means 60% fewer managed bytes per request. On `.NET 10.0.8`, the two slower single-trial cases were warmup-sensitive TEFCA SOAP 1.2 queries ([warmup sensitivity notes](docs/PERFORMANCE.md#checking-http-warmup-sensitivity)).
+Counts compare 3-trial medians with the matching native XML control on commit `50f1c0ac`. Ratios are geometric means with equal weight per workload. For example, 0.40× allocation means 60% fewer managed bytes per request.
 
-The table below groups the same post-P22 source generation results by pipeline, including the healthcare cases.
+The table below groups the same post-P22 3-trial median source generation results by pipeline, including the healthcare cases.
 
 | Pipeline | Cases | .NET 11 B/request | .NET 11 rate | .NET 10 B/request | .NET 10 rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| ASP.NET Core MVC | 25 | -69.94% | 4.38× | -67.53% | 4.33× |
-| CoreWCF SOAP 1.1 | 5 | -14.20% | 3.04× | -14.15% | 2.84× |
-| CoreWCF SOAP 1.2 | 7 | -39.54% | 1.37× | -39.92% | 1.13× |
-| FHIR HTTP client | 1 | -55.55% | 1.64× | -52.83% | 1.59× |
+| ASP.NET Core MVC | 25 | -69.93% | 4.30× | -67.50% | 4.32× |
+| CoreWCF SOAP 1.1 | 5 | -13.98% | 2.85× | -14.48% | 2.62× |
+| CoreWCF SOAP 1.2 | 7 | -39.77% | 1.35× | -39.99% | 1.61× |
+| FHIR HTTP client | 1 | -54.92% | 1.70× | -52.36% | 1.63× |
 
 ### Changes on the same workloads
 
@@ -142,27 +143,39 @@ and throughput rose **5.29%**. Relative to #587 the changes were **−2.53% / +1
 Relative to P7/P12, allocation fell **2.04%** and throughput fell **3.58%**.
 [See baseline comparisons and workload counts](docs/PERFORMANCE.md#changes-on-the-original-requests).
 
-### Serializer microbenchmarks (baseline `42e0f4a`)
+### Serializer microbenchmarks (`50f1c0ac`, post-P22 SIMD)
 
-Cells show **mean ns/op / allocated B/op** for a 69-byte document, using
-[BenchmarkDotNet `DefaultJob`](benchmarks/System.Text.Xml.Benchmarks/README.md)
-on the earlier pre-P22 baseline revision (`42e0f4a`). For post-P22 (`2fd45ae0`) DOM (`XmlDomBench`), `LongTextBench`, token, and core serializer probes, see [docs/evidence/p22/p22-simd-qualification.md](docs/evidence/p22/p22-simd-qualification.md). These operations isolate
-the serializer from HTTP and SOAP transport costs.
+Cells show **mean ns/op / allocated B/op** for a 69-byte document using BenchmarkDotNet (`DefaultJob` on `.NET 10.0.8`; `InProcessEmitToolchain` on `.NET 11.0.1`) on the same post-P22 commit as the 3-trial pipeline results. These operations isolate the serializer from HTTP and SOAP transport costs.
 
 | Runtime | Operation | Native | Reflection | Source generation |
 | --- | --- | ---: | ---: | ---: |
-| .NET 11.0.1 | Write to `byte[]` | 582.6 / 8,296 | 159.1 / 96 | 80.0 / 96 |
-| .NET 11.0.1 | Write to borrowed `Stream` | 570.8 / 7,856 | 171.6 / 0 | 81.3 / 0 |
-| .NET 11.0.1 | Read from `byte[]` | 1,512.1 / 4,376 | 323.6 / 72 | 283.3 / 72 |
-| .NET 11.0.1 | Read from borrowed `Stream` | 1,546.2 / 4,288 | 343.7 / 72 | 285.4 / 72 |
-| .NET 10.0.8 | Write to `byte[]` | 610.4 / 8,296 | 157.8 / 96 | 87.0 / 96 |
-| .NET 10.0.8 | Write to borrowed `Stream` | 591.4 / 7,856 | 153.6 / 0 | 75.5 / 0 |
-| .NET 10.0.8 | Read from `byte[]` | 1,539.0 / 4,368 | 312.1 / 72 | 269.9 / 72 |
-| .NET 10.0.8 | Read from borrowed `Stream` | 1,592.1 / 4,280 | 329.8 / 72 | 285.0 / 72 |
+| .NET 11.0.1 | Write to `byte[]` | 589.3 / 8,296 | 156.9 / 96 | 61.1 / 96 |
+| .NET 11.0.1 | Write to borrowed `Stream` | 583.1 / 7,856 | 145.1 / 0 | 63.5 / 0 |
+| .NET 11.0.1 | Write to `string` | 854.2 / 14,680 | 208.2 / 160 | 104.4 / 160 |
+| .NET 11.0.1 | Read from `byte[]` | 1,436.3 / 4,376 | 331.5 / 72 | 250.7 / 72 |
+| .NET 11.0.1 | Read from borrowed `Stream` | 1,498.3 / 4,288 | 303.1 / 72 | 260.2 / 72 |
+| .NET 11.0.1 | Read from `string` | 1,920.0 / 12,192 | 365.0 / 72 | 309.7 / 72 |
+| .NET 10.0.8 | Write to `byte[]` | 610.8 / 8,296 | 155.8 / 96 | 66.8 / 96 |
+| .NET 10.0.8 | Write to borrowed `Stream` | 663.5 / 7,856 | 132.4 / 0 | 66.6 / 0 |
+| .NET 10.0.8 | Write to `string` | 777.0 / 14,680 | 216.7 / 160 | 96.8 / 160 |
+| .NET 10.0.8 | Read from `byte[]` | 1,561.3 / 4,368 | 299.6 / 72 | 243.5 / 72 |
+| .NET 10.0.8 | Read from borrowed `Stream` | 1,526.8 / 4,280 | 311.2 / 72 | 255.6 / 72 |
+| .NET 10.0.8 | Read from `string` | 1,600.1 / 12,184 | 352.4 / 72 | 300.1 / 72 |
 
-### Kestrel, ASP.NET Core and CoreWCF SOAP (3-run median baseline `42e0f4a`)
+### XML DOM, long text, and XML Cryptography (`2fd45ae0`, `.NET 11.0.1`)
 
-Each cell shows **requests/s / managed B per request** for the updated fixtures on the pre-P22 3-run median baseline (`42e0f4a`; see [docs/evidence/p22/p22-simd-qualification.md](docs/evidence/p22/p22-simd-qualification.md) for the raw post-P22 `2fd45ae0` CSVs underlying the headline summary tables above). The label after × gives client concurrency. SOAP uses SOAP 1.1. SOAP12 uses SOAP 1.2 and WS-Addressing. FHIR `sync-50` includes client deserialization. All healthcare data are synthetic.
+Where XML processing dominates (without HTTP/SOAP framing overhead), P22's SIMD scanning, narrowing, and streaming security pipelines deliver larger gains — full `.NET 10` & `.NET 11` tables, process RSS, and streaming scratch methodology in [p22-simd-qualification.md](docs/evidence/p22/p22-simd-qualification.md) and [CRYPTOGRAPHY.md](docs/CRYPTOGRAPHY.md):
+
+| Workload / Operation | Platform / Native | `System.Text.Xml` | Gain |
+| --- | ---: | ---: | ---: |
+| `LongTextBench` Plain Read / Write (BDN `ShortRun`) | `21.76 µs` / `90.65 KB` · `6.27 µs` / `35.62 KB` | **`1.50 µs` / `19.58 KB` · `1.50 µs` / `9.84 KB`** | **14.5× faster read · 4.19× faster write** |
+| `XmlDomBench` 1 / 128 elements (`XmlDocument`) | `1,884 ns` / `5,720 B` · `66.59 µs` / `89,872 B` | **`800 ns` / `552 B` · `46.15 µs` / `15,792 B`** | **2.36× / 1.44× faster · 10.4× / 5.69× less alloc** |
+| Streaming Exc-C14N + SHA-256 (`16.63 MiB` clinical XML) | `435.94 ms` · `674.16 MiB` (`953.3 MiB` RSS) | **`78.96 ms` · `2.81 KiB` (`0 Gen0`, `466.2 MiB` RSS)** | **5.52× faster · 245,285× less GC alloc · 2.04× lower RSS** |
+| Enveloped XMLDSig Verify (`16.63 MiB` clinical XML) | `821.89 ms` · `906.90 MiB` (`948.4 MiB` RSS) | **`214.82 ms` · `18.78 KiB` (`0 Gen0`, `409.7 MiB` RSS)** | **3.83× faster · 49,446× less GC alloc · 2.31× lower RSS** |
+
+### Kestrel, ASP.NET Core and CoreWCF SOAP (3-trial medians, `50f1c0ac`)
+
+Each cell shows **requests/s / managed B per request** for the updated fixtures on post-P22 commit `50f1c0ac`, using the median of three runs per metric ([raw CSVs](docs/evidence/p22/p22-simd-qualification.md)). The label after × gives client concurrency. SOAP uses SOAP 1.1. SOAP12 uses SOAP 1.2 and WS-Addressing. FHIR `sync-50` includes client deserialization. All healthcare data are synthetic.
 
 These runs use the original warmup counts. The healthcare inputs here include
 [fixture changes](docs/PERFORMANCE.md#changes-on-the-original-requests), so use the
@@ -172,50 +185,50 @@ matched comparisons above to evaluate performance over time.
 
 | Pipeline | Operation × concurrency | Native | Reflection | Source generation |
 | --- | --- | ---: | ---: | ---: |
-| MVC | `flat` POST ×1 | 5,484.2 / 38,249 | 14,127.9 / 6,609 | 18,278.3 / 6,793 |
-| MVC | `flat` POST ×4 | 17,644.0 / 38,294 | 53,605.4 / 6,614 | 62,867.9 / 6,794 |
-| MVC | `order-10` POST ×1 | 3,412.7 / 46,283 | 13,392.5 / 8,953 | 14,301.4 / 8,722 |
-| MVC | `order-10` GET ×1 | 6,116.7 / 21,889 | 17,279.5 / 6,042 | 22,294.9 / 6,002 |
-| MVC | `order-256` POST ×1 | 267.3 / 242,900 | 910.1 / 77,173 | 2,293.7 / 76,923 |
-| MVC | `order-256` GET ×1 | 1,220.8 / 33,235 | 6,506.6 / 6,669 | 9,116.3 / 6,390 |
-| MVC | `order-1mb` POST ×1 | 22.0 / 5,504,411 | 91.3 / 2,074,202 | 105.9 / 2,073,478 |
-| MVC | `order-1mb` GET ×1 | 250.6 / 269,187 | 693.9 / 18,306 | 759.1 / 18,082 |
-| MVC | `order-10mb` GET ×1 | 26.5 / 2,462,162 | 71.3 / 128,206 | 83.4 / 127,082 |
-| MVC | `order-10mb` POST ×1 | 2.3 / 55,359,779 | 8.9 / 21,432,094 | 9.5 / 21,438,731 |
-| CoreWCF | `flat` SOAP ×1 | 5,798.0 / 18,596 | 5,772.6 / 14,849 | 14,570.9 / 14,656 |
-| CoreWCF | `flat` SOAP ×4 | 21,611.6 / 18,690 | 24,481.9 / 14,914 | 46,266.3 / 14,690 |
-| CoreWCF | `order-10` SOAP ×1 | 4,456.0 / 25,431 | 5,812.6 / 22,581 | 9,743.9 / 21,434 |
-| CoreWCF | `order-256` SOAP ×1 | 421.5 / 207,791 | 1,241.2 / 212,027 | 1,913.2 / 189,725 |
-| CoreWCF | `order-1mb` SOAP ×1 | 36.9 / 10,083,232 | 34.0 / 10,648,728 | 82.5 / 9,984,296 |
+| MVC | `flat` POST ×1 | 4,995.2 / 38,259 | 14,020.5 / 6,602 | 17,733.9 / 6,786 |
+| MVC | `flat` POST ×4 | 16,960.7 / 38,279 | 51,701.5 / 6,606 | 62,806.3 / 6,790 |
+| MVC | `order-10` POST ×1 | 3,461.8 / 46,283 | 12,665.7 / 8,945 | 13,660.2 / 8,713 |
+| MVC | `order-10` GET ×1 | 5,939.3 / 21,889 | 18,353.3 / 6,034 | 21,351.1 / 5,994 |
+| MVC | `order-256` POST ×1 | 261.0 / 242,844 | 948.5 / 77,089 | 2,275.6 / 76,983 |
+| MVC | `order-256` GET ×1 | 1,182.7 / 33,246 | 8,381.0 / 6,592 | 8,176.5 / 6,391 |
+| MVC | `order-1mb` POST ×1 | 23.0 / 5,503,860 | 100.5 / 2,072,520 | 106.5 / 2,072,401 |
+| MVC | `order-1mb` GET ×1 | 244.8 / 268,813 | 702.0 / 18,210 | 846.9 / 17,971 |
+| MVC | `order-10mb` GET ×1 | 26.0 / 2,464,628 | 74.4 / 127,978 | 84.5 / 126,571 |
+| MVC | `order-10mb` POST ×1 | 2.3 / 55,360,421 | 9.1 / 21,432,032 | 9.2 / 21,430,059 |
+| CoreWCF | `flat` SOAP ×1 | 5,734.5 / 18,604 | 6,042.4 / 15,073 | 15,154.6 / 14,661 |
+| CoreWCF | `flat` SOAP ×4 | 21,230.2 / 18,687 | 24,936.9 / 15,091 | 51,948.2 / 14,649 |
+| CoreWCF | `order-10` SOAP ×1 | 4,085.3 / 25,444 | 5,060.4 / 23,732 | 11,458.8 / 21,500 |
+| CoreWCF | `order-256` SOAP ×1 | 428.4 / 204,915 | 618.2 / 230,838 | 1,856.8 / 188,323 |
+| CoreWCF | `order-1mb` SOAP ×1 | 34.3 / 10,177,818 | 46.2 / 11,019,701 | 82.4 / 9,992,235 |
 
 <details>
 <summary>All 23 healthcare cases on .NET 11.0.1</summary>
 
 | Pipeline | Operation × concurrency | Native | Reflection | Source generation |
 | --- | --- | ---: | ---: | ---: |
-| TEFCA MVC | `iti55-pd` POST ×1 | 4,738.6 / 50,050 | 5,815.0 / 11,650 | 6,995.6 / 11,434 |
-| TEFCA MVC | `iti38-50` POST ×1 | 1,038.1 / 49,292 | 298.2 / 54,020 | 3,317.0 / 10,504 |
-| TEFCA MVC | `iti39-30k` POST ×1 | 2,059.3 / 39,699 | 5,558.3 / 90,181 | 8,277.7 / 7,524 |
-| TEFCA MVC | `iti39-250k` POST ×1 | 393.9 / 40,863 | 2,334.6 / 682,093 | 4,678.6 / 11,941 |
-| TEFCA MVC | `iti80-250k` POST ×1 | 616.7 / 3,016,584 | 3,588.9 / 273,511 | 3,864.1 / 270,733 |
-| TEFCA CoreWCF | `iti55-pd` SOAP12 ×1 | 4,352.3 / 36,348 | 4,508.1 / 25,499 | 5,180.5 / 25,391 |
-| TEFCA CoreWCF | `iti38-50` SOAP12 ×1 | 1,173.0 / 35,050 | 649.0 / 60,141 | 713.7 / 21,525 |
-| TEFCA CoreWCF | `iti39-250k` SOAP12 ×1 | 2,271.2 / 557,045 | 2,500.0 / 545,192 | 2,275.2 / 544,991 |
-| TEFCA CoreWCF | `iti80-250k` SOAP12 ×1 | 433.3 / 2,207,388 | 521.6 / 833,119 | 1,311.4 / 830,323 |
-| Carequality MVC | `ccda-30k` POST ×1 | 1,018.3 / 151,084 | 2,143.6 / 84,516 | 2,350.0 / 84,170 |
-| Carequality MVC | `ccda-250k` POST ×1 | 123.7 / 742,384 | 356.7 / 633,416 | 383.9 / 631,306 |
-| Carequality MVC | `ccda-1.5mb` POST ×1 | 21.5 / 4,300,484 | 65.2 / 3,945,379 | 68.9 / 3,937,302 |
-| Carequality MVC | `iti39-unwrap-ccda250k` POST ×1 | 248.9 / 1,250,178 | 299.1 / 887,540 | 540.6 / 871,988 |
-| Carequality CoreWCF | `xua-iti55` SOAP12 ×1 | 3,317.8 / 119,194 | 3,258.0 / 53,315 | 3,341.5 / 54,705 |
-| Carequality CoreWCF | `xua-iti38-50` SOAP12 ×1 | 1,023.5 / 118,472 | 746.2 / 88,188 | 1,711.7 / 51,314 |
-| Carequality CoreWCF | `xua-iti39-ccda250k` SOAP12 ×1 | 1,280.1 / 642,980 | 2,130.1 / 571,212 | 2,545.4 / 575,288 |
-| FHIR MVC | `bundle-50` GET ×1 | 759.4 / 29,378 | 1,323.3 / 10,633 | 5,067.8 / 7,995 |
-| FHIR MVC | `bundle-500` GET ×1 | 91.0 / 52,243 | 155.0 / 43,447 | 725.8 / 19,471 |
-| FHIR MVC | `bundle-5000` GET ×1 | 9.3 / 275,956 | 15.8 / 372,170 | 76.5 / 133,093 |
-| FHIR MVC | `bundle-50` POST ×1 | 211.3 / 534,434 | 510.6 / 404,801 | 788.9 / 399,446 |
-| FHIR MVC | `bundle-500` POST ×1 | 23.0 / 4,749,085 | 57.0 / 3,970,778 | 88.1 / 3,920,143 |
-| FHIR MVC | `bundle-5000` POST ×1 | 2.1 / 46,929,611 | 4.8 / 39,677,416 | 6.7 / 39,173,692 |
-| FHIR client | `sync-50` GET+DESER ×1 | 467.7 / 890,244 | 703.0 / 403,771 | 817.4 / 398,879 |
+| TEFCA MVC | `iti55-pd` POST ×1 | 4,557.6 / 50,050 | 5,966.6 / 11,634 | 7,243.8 / 11,439 |
+| TEFCA MVC | `iti38-50` POST ×1 | 980.5 / 49,347 | 301.7 / 53,996 | 3,294.0 / 10,491 |
+| TEFCA MVC | `iti39-30k` POST ×1 | 2,024.3 / 39,711 | 5,669.5 / 90,189 | 8,512.7 / 7,524 |
+| TEFCA MVC | `iti39-250k` POST ×1 | 379.9 / 40,924 | 2,254.4 / 682,941 | 4,592.5 / 12,024 |
+| TEFCA MVC | `iti80-250k` POST ×1 | 355.5 / 3,016,583 | 3,270.9 / 273,887 | 3,440.8 / 270,719 |
+| TEFCA CoreWCF | `iti55-pd` SOAP12 ×1 | 4,383.4 / 35,425 | 3,800.5 / 26,273 | 5,314.9 / 25,438 |
+| TEFCA CoreWCF | `iti38-50` SOAP12 ×1 | 1,135.0 / 35,555 | 595.3 / 59,978 | 1,344.1 / 21,522 |
+| TEFCA CoreWCF | `iti39-250k` SOAP12 ×1 | 2,091.3 / 558,842 | 2,178.0 / 545,230 | 2,242.2 / 545,124 |
+| TEFCA CoreWCF | `iti80-250k` SOAP12 ×1 | 816.0 / 2,196,192 | 1,254.0 / 827,036 | 1,405.6 / 829,549 |
+| Carequality MVC | `ccda-30k` POST ×1 | 1,009.7 / 150,851 | 2,105.9 / 84,484 | 2,313.3 / 84,129 |
+| Carequality MVC | `ccda-250k` POST ×1 | 126.7 / 742,404 | 347.1 / 633,386 | 395.1 / 631,352 |
+| Carequality MVC | `ccda-1.5mb` POST ×1 | 21.8 / 4,302,918 | 64.3 / 3,944,242 | 74.7 / 3,935,908 |
+| Carequality MVC | `iti39-unwrap-ccda250k` POST ×1 | 248.7 / 1,250,372 | 483.2 / 891,745 | 583.9 / 871,823 |
+| Carequality CoreWCF | `xua-iti55` SOAP12 ×1 | 2,479.1 / 119,122 | 2,306.2 / 54,055 | 3,174.1 / 54,840 |
+| Carequality CoreWCF | `xua-iti38-50` SOAP12 ×1 | 910.0 / 118,480 | 640.6 / 88,515 | 1,212.1 / 51,403 |
+| Carequality CoreWCF | `xua-iti39-ccda250k` SOAP12 ×1 | 1,106.5 / 642,643 | 1,165.8 / 571,218 | 2,006.0 / 577,980 |
+| FHIR MVC | `bundle-50` GET ×1 | 756.9 / 29,437 | 1,385.5 / 10,798 | 5,324.9 / 7,938 |
+| FHIR MVC | `bundle-500` GET ×1 | 88.7 / 52,099 | 161.0 / 43,447 | 739.8 / 19,261 |
+| FHIR MVC | `bundle-5000` GET ×1 | 9.2 / 276,479 | 16.2 / 375,923 | 76.7 / 132,698 |
+| FHIR MVC | `bundle-50` POST ×1 | 211.8 / 534,369 | 495.4 / 404,789 | 753.5 / 399,293 |
+| FHIR MVC | `bundle-500` POST ×1 | 22.8 / 4,749,046 | 54.8 / 3,971,059 | 83.4 / 3,919,725 |
+| FHIR MVC | `bundle-5000` POST ×1 | 2.1 / 46,934,644 | 4.7 / 39,674,356 | 6.4 / 39,174,304 |
+| FHIR client | `sync-50` GET+DESER ×1 | 458.0 / 884,814 | 649.6 / 403,856 | 778.9 / 398,883 |
 
 </details>
 
@@ -224,49 +237,49 @@ matched comparisons above to evaluate performance over time.
 
 | Pipeline | Operation × concurrency | Native | Reflection | Source generation |
 | --- | --- | ---: | ---: | ---: |
-| MVC | `flat` POST ×1 | 4,946.6 / 38,596 | 14,617.1 / 6,890 | 18,848.2 / 7,057 |
-| MVC | `flat` POST ×4 | 17,865.0 / 38,545 | 50,522.0 / 6,881 | 66,820.6 / 7,057 |
-| MVC | `order-10` POST ×1 | 3,732.4 / 46,564 | 11,400.3 / 9,217 | 15,166.1 / 8,987 |
-| MVC | `order-10` GET ×1 | 5,994.7 / 22,041 | 19,751.8 / 6,226 | 24,695.6 / 6,185 |
-| MVC | `order-256` POST ×1 | 302.1 / 241,915 | 953.0 / 77,553 | 2,333.8 / 77,321 |
-| MVC | `order-256` GET ×1 | 1,525.1 / 32,395 | 9,304.9 / 6,881 | 8,416.5 / 6,840 |
-| MVC | `order-1mb` POST ×1 | 23.7 / 5,504,882 | 100.4 / 2,081,742 | 111.6 / 2,079,675 |
-| MVC | `order-1mb` GET ×1 | 247.5 / 270,169 | 716.2 / 26,073 | 804.4 / 25,719 |
-| MVC | `order-10mb` GET ×1 | 25.7 / 2,478,019 | 75.1 / 205,909 | 83.7 / 204,494 |
-| MVC | `order-10mb` POST ×1 | 2.3 / 55,368,058 | 9.2 / 21,509,096 | 9.6 / 21,510,488 |
-| CoreWCF | `flat` SOAP ×1 | 5,942.3 / 18,620 | 7,667.7 / 14,907 | 18,399.8 / 14,645 |
-| CoreWCF | `flat` SOAP ×4 | 19,530.8 / 18,715 | 30,648.4 / 14,997 | 57,221.4 / 14,770 |
-| CoreWCF | `order-10` SOAP ×1 | 4,217.3 / 25,553 | 6,734.7 / 22,628 | 13,188.9 / 21,484 |
-| CoreWCF | `order-256` SOAP ×1 | 573.8 / 204,643 | 1,164.6 / 211,265 | 1,930.3 / 188,879 |
-| CoreWCF | `order-1mb` SOAP ×1 | 41.2 / 9,982,220 | 52.7 / 10,356,287 | 80.9 / 9,674,478 |
-| TEFCA MVC | `iti55-pd` POST ×1 | 4,699.6 / 50,304 | 5,578.3 / 11,886 | 7,448.6 / 11,682 |
-| TEFCA MVC | `iti38-50` POST ×1 | 1,059.8 / 48,700 | 251.4 / 54,906 | 3,512.7 / 11,254 |
-| TEFCA MVC | `iti39-30k` POST ×1 | 2,047.0 / 39,131 | 5,479.1 / 90,483 | 8,413.4 / 7,786 |
-| TEFCA MVC | `iti39-250k` POST ×1 | 387.6 / 41,107 | 2,333.8 / 681,438 | 4,551.6 / 14,597 |
-| TEFCA MVC | `iti80-250k` POST ×1 | 535.5 / 3,016,117 | 3,309.5 / 274,625 | 3,548.0 / 269,971 |
-| TEFCA CoreWCF | `iti55-pd` SOAP12 ×1 | 4,473.0 / 35,490 | 4,679.9 / 25,684 | 5,191.7 / 25,571 |
-| TEFCA CoreWCF | `iti38-50` SOAP12 ×1 | 1,151.5 / 34,937 | 637.6 / 60,078 | 1,246.2 / 21,271 |
-| TEFCA CoreWCF | `iti39-250k` SOAP12 ×1 | 2,293.9 / 558,720 | 2,551.3 / 545,071 | 2,435.1 / 544,873 |
-| TEFCA CoreWCF | `iti80-250k` SOAP12 ×1 | 372.6 / 2,209,229 | 514.3 / 828,633 | 1,376.8 / 829,495 |
-| Carequality MVC | `ccda-30k` POST ×1 | 1,051.2 / 150,668 | 1,958.2 / 84,828 | 2,323.2 / 84,483 |
-| Carequality MVC | `ccda-250k` POST ×1 | 126.8 / 742,503 | 356.2 / 635,138 | 394.1 / 632,002 |
-| Carequality MVC | `ccda-1.5mb` POST ×1 | 21.7 / 4,303,182 | 64.5 / 3,955,013 | 74.5 / 3,935,228 |
-| Carequality MVC | `iti39-unwrap-ccda250k` POST ×1 | 247.0 / 1,249,742 | 299.1 / 889,568 | 558.7 / 872,069 |
-| Carequality CoreWCF | `xua-iti55` SOAP12 ×1 | 3,269.0 / 119,087 | 3,125.4 / 53,293 | 4,487.2 / 54,740 |
-| Carequality CoreWCF | `xua-iti38-50` SOAP12 ×1 | 1,081.1 / 118,173 | 770.1 / 88,396 | 1,931.8 / 51,811 |
-| Carequality CoreWCF | `xua-iti39-ccda250k` SOAP12 ×1 | 1,248.3 / 648,965 | 2,294.9 / 578,367 | 2,471.7 / 583,354 |
-| FHIR MVC | `bundle-50` GET ×1 | 759.0 / 28,586 | 1,173.3 / 11,711 | 5,478.9 / 8,795 |
-| FHIR MVC | `bundle-500` GET ×1 | 88.0 / 53,317 | 129.4 / 52,677 | 781.7 / 27,404 |
-| FHIR MVC | `bundle-5000` GET ×1 | 8.9 / 296,129 | 13.3 / 465,767 | 82.0 / 212,670 |
-| FHIR MVC | `bundle-50` POST ×1 | 213.6 / 533,414 | 474.6 / 408,359 | 771.8 / 402,649 |
-| FHIR MVC | `bundle-500` POST ×1 | 23.0 / 4,747,507 | 52.2 / 4,003,361 | 84.9 / 3,951,344 |
-| FHIR MVC | `bundle-5000` POST ×1 | 2.1 / 46,944,384 | 4.5 / 40,004,733 | 6.5 / 39,490,639 |
-| FHIR client | `sync-50` GET+DESER ×1 | 456.1 / 835,697 | 678.2 / 406,422 | 751.3 / 401,419 |
+| MVC | `flat` POST ×1 | 5,193.0 / 38,577 | 14,977.1 / 6,873 | 18,726.9 / 7,057 |
+| MVC | `flat` POST ×4 | 18,152.4 / 38,589 | 49,707.8 / 6,878 | 63,474.8 / 7,057 |
+| MVC | `order-10` POST ×1 | 3,748.6 / 46,566 | 10,714.6 / 9,217 | 13,954.3 / 8,987 |
+| MVC | `order-10` GET ×1 | 6,075.0 / 22,041 | 19,479.2 / 6,225 | 22,856.9 / 6,185 |
+| MVC | `order-256` POST ×1 | 302.5 / 242,017 | 873.5 / 77,498 | 2,183.6 / 77,293 |
+| MVC | `order-256` GET ×1 | 1,413.2 / 32,378 | 9,154.8 / 6,899 | 9,058.2 / 6,711 |
+| MVC | `order-1mb` POST ×1 | 24.2 / 5,515,837 | 99.7 / 2,080,349 | 104.3 / 2,078,621 |
+| MVC | `order-1mb` GET ×1 | 239.6 / 269,668 | 729.5 / 26,027 | 980.4 / 25,603 |
+| MVC | `order-10mb` GET ×1 | 25.9 / 2,477,785 | 74.5 / 205,339 | 96.1 / 203,457 |
+| MVC | `order-10mb` POST ×1 | 2.4 / 55,367,728 | 9.0 / 21,508,958 | 9.5 / 21,510,880 |
+| CoreWCF | `flat` SOAP ×1 | 5,760.0 / 18,741 | 7,687.5 / 15,157 | 17,267.4 / 14,648 |
+| CoreWCF | `flat` SOAP ×4 | 19,277.9 / 18,684 | 29,732.7 / 15,177 | 54,968.6 / 14,691 |
+| CoreWCF | `order-10` SOAP ×1 | 3,935.8 / 25,496 | 5,554.0 / 23,678 | 13,169.3 / 21,532 |
+| CoreWCF | `order-256` SOAP ×1 | 629.2 / 206,724 | 515.6 / 231,862 | 1,834.6 / 189,360 |
+| CoreWCF | `order-1mb` SOAP ×1 | 52.8 / 10,078,890 | 52.9 / 10,800,312 | 78.7 / 9,695,936 |
+| TEFCA MVC | `iti55-pd` POST ×1 | 4,283.4 / 50,330 | 5,573.2 / 11,886 | 7,388.7 / 11,685 |
+| TEFCA MVC | `iti38-50` POST ×1 | 1,026.3 / 49,216 | 264.4 / 54,898 | 3,341.6 / 11,259 |
+| TEFCA MVC | `iti39-30k` POST ×1 | 2,034.8 / 39,128 | 5,663.0 / 90,512 | 8,235.4 / 7,779 |
+| TEFCA MVC | `iti39-250k` POST ×1 | 386.2 / 40,636 | 2,233.4 / 682,624 | 4,496.7 / 11,167 |
+| TEFCA MVC | `iti80-250k` POST ×1 | 521.3 / 3,016,119 | 3,621.6 / 273,768 | 3,702.8 / 269,758 |
+| TEFCA CoreWCF | `iti55-pd` SOAP12 ×1 | 4,226.1 / 35,438 | 3,733.8 / 26,399 | 5,468.6 / 25,332 |
+| TEFCA CoreWCF | `iti38-50` SOAP12 ×1 | 1,165.9 / 35,465 | 615.4 / 59,898 | 1,270.0 / 21,227 |
+| TEFCA CoreWCF | `iti39-250k` SOAP12 ×1 | 2,244.0 / 560,390 | 2,512.1 / 545,015 | 2,445.8 / 544,807 |
+| TEFCA CoreWCF | `iti80-250k` SOAP12 ×1 | 376.5 / 2,201,797 | 537.4 / 828,890 | 1,432.7 / 825,023 |
+| Carequality MVC | `ccda-30k` POST ×1 | 1,042.4 / 150,668 | 1,853.6 / 84,854 | 2,337.0 / 84,472 |
+| Carequality MVC | `ccda-250k` POST ×1 | 125.3 / 742,174 | 341.4 / 635,097 | 395.9 / 632,028 |
+| Carequality MVC | `ccda-1.5mb` POST ×1 | 21.5 / 4,300,301 | 63.8 / 3,953,589 | 77.4 / 3,935,520 |
+| Carequality MVC | `iti39-unwrap-ccda250k` POST ×1 | 239.4 / 1,249,734 | 497.4 / 893,085 | 615.9 / 871,988 |
+| Carequality CoreWCF | `xua-iti55` SOAP12 ×1 | 3,252.3 / 119,143 | 2,575.0 / 54,087 | 4,168.3 / 54,777 |
+| Carequality CoreWCF | `xua-iti38-50` SOAP12 ×1 | 1,073.8 / 118,377 | 673.0 / 88,368 | 2,003.4 / 51,599 |
+| Carequality CoreWCF | `xua-iti39-ccda250k` SOAP12 ×1 | 1,224.1 / 645,089 | 1,559.3 / 576,277 | 2,461.8 / 579,131 |
+| FHIR MVC | `bundle-50` GET ×1 | 745.2 / 28,703 | 1,232.0 / 11,690 | 5,851.9 / 8,655 |
+| FHIR MVC | `bundle-500` GET ×1 | 86.4 / 53,542 | 139.0 / 52,969 | 868.3 / 27,102 |
+| FHIR MVC | `bundle-5000` GET ×1 | 8.9 / 295,162 | 14.0 / 464,430 | 94.1 / 212,332 |
+| FHIR MVC | `bundle-50` POST ×1 | 208.4 / 533,478 | 466.6 / 408,361 | 666.5 / 402,476 |
+| FHIR MVC | `bundle-500` POST ×1 | 23.0 / 4,749,545 | 52.0 / 4,004,230 | 83.3 / 3,951,403 |
+| FHIR MVC | `bundle-5000` POST ×1 | 2.1 / 46,943,575 | 4.4 / 40,008,571 | 6.4 / 39,487,873 |
+| FHIR client | `sync-50` GET+DESER ×1 | 445.8 / 842,674 | 626.8 / 406,330 | 725.2 / 401,442 |
 
 </details>
 
-On .NET 11.0.1, sending the 1 MiB order through CoreWCF still allocated 9.52 MiB
-per round trip with source generation and 9.62 MiB with native XML. In a separate
+On .NET 11.0.1, sending the 1 MiB order through CoreWCF still allocated 9.53 MiB
+per round trip with source generation and 9.71 MiB with native XML. In a separate
 [transport experiment](docs/PERFORMANCE.md#corewcf-transport-buffers), a larger
 server pool cut allocation by 44.97% on that order. The tradeoff depends on message
 size and available memory. The library keeps the existing defaults.
@@ -289,6 +302,8 @@ own test coverage. [Conformance results](docs/CONFORMANCE.md) and
 | [System.Net.Http.Xml](src/System.Net.Http.Xml/README.md) | `net10.0`, `net11.0` | XML content and HTTP client extensions |
 | [System.Text.Xml.AspNetCore](src/System.Text.Xml.AspNetCore/README.md) | `net10.0`, `net11.0` | MVC input and output formatters |
 | [System.Text.Xml.CoreWCF](src/System.Text.Xml.CoreWCF/README.md) | `net10.0`, `net11.0` | Opt-in SOAP 1.1 and 1.2 operation formatter |
+| [System.Text.Xml.Cryptography](src/System.Text.Xml.Cryptography/README.md) | `net10.0`, `net11.0` | Streaming Exc-C14N, XMLDSig 1.1, and XML Encryption 1.1 |
+| [System.Text.Xml.CoreWCF.Security](src/System.Text.Xml.CoreWCF.Security/README.md) | `net10.0`, `net11.0` | IHE XUA SAML 2.0, WS-Security 1.1.1, and SwA/MTOM SOAP middleware |
 | [System.Text.Xml.Compression](src/System.Text.Xml.Compression/README.md) | `net11.0` | Zstandard pipe adapters and compressed entry frames |
 | [System.Text.Xml.Json](src/System.Text.Xml.Json/README.md) | `net10.0` | Bounded XML and JSON conversion |
 | [System.Text.Xml.Json.AspNetCore](src/System.Text.Xml.Json.AspNetCore/README.md) | `net10.0` | HTTP bridge for FHIR R4 directory messages |
