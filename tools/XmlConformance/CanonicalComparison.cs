@@ -133,6 +133,14 @@ internal static class CanonicalComparison
                     detail = $"{e.Code}: {e.Message}";
                 }
                 catch (NotSupportedException e) { status = "unsupported"; detail = e.Message; }
+                catch (XmlProcessingException e) when (e.FailureKind == XmlProcessingFailureKind.DtdProhibited) { status = "unsupported"; detail = e.Message; }
+                catch (XmlProcessingException e) when (e.FailureKind is
+                    XmlProcessingFailureKind.MaxDepthExceeded or
+                    XmlProcessingFailureKind.MaxAttributesExceeded or
+                    XmlProcessingFailureKind.MaxNameLengthExceeded or
+                    XmlProcessingFailureKind.MaxSizeExceeded or
+                    XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
+                { status = "resource-limit"; detail = e.Message; }
                 catch (Exception e) when (e is XmlProcessingException or XmlException) { status = IsResourceLimit(e) ? "resource-limit" : "parse-error"; detail = e.Message; }
                 catch (FormatException e) { status = "parse-error"; detail = e.Message; }
                 catch (ArgumentException e) { status = "invalid-selection"; detail = e.Message; }

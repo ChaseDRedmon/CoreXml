@@ -154,7 +154,7 @@ public static class XmlDsigXPathFilter2Transform
         }
         catch (NotSupportedException ex)
         {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {

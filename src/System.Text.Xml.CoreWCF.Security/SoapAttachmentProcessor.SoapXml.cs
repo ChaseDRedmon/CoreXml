@@ -18,11 +18,11 @@ public static partial class SoapAttachmentProcessor
         var seenDocIds = new HashSet<string>(StringComparer.Ordinal);
         var boundDocIds = new HashSet<string>(StringComparer.Ordinal);
 
-        int postC14nMaxAttrs = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, int.MaxValue);
         var reader = new Utf8XmlReader(verifiedBodyUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
             MaxDepth = limits.MaxDepth,
-            MaxAttributes = postC14nMaxAttrs,
+            MaxAttributes = limits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
             SkipComments = true,
             SkipProcessingInstructions = true,
             SkipWhitespace = true,
@@ -115,7 +115,7 @@ public static partial class SoapAttachmentProcessor
             }
         }
         catch (XmlSecurityException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 
@@ -278,7 +278,7 @@ public static partial class SoapAttachmentProcessor
         }
         catch (XmlSecurityException) { throw; }
         catch (OperationCanceledException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 
@@ -567,7 +567,7 @@ public static partial class SoapAttachmentProcessor
         }
         catch (XmlSecurityException) { throw; }
         catch (OperationCanceledException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex)
         {
@@ -687,7 +687,8 @@ public static partial class SoapAttachmentProcessor
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
                 MaxDepth = Math.Min(limits.MaxDepth, 16),
-                MaxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 32),
+                MaxAttributes = Math.Min(limits.MaxAttributesPerElement, 32),
+                MaxNamespaceDeclarations = Math.Min(limits.MaxNamespaceBindings, 32),
                 SkipComments = true,
                 SkipProcessingInstructions = true,
                 SkipWhitespace = true,
@@ -798,7 +799,7 @@ public static partial class SoapAttachmentProcessor
             return (cUtc, eUtc);
         }
         catch (XmlSecurityException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         finally
@@ -836,7 +837,8 @@ public static partial class SoapAttachmentProcessor
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
                 MaxDepth = 4,
-                MaxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 32),
+                MaxAttributes = Math.Min(limits.MaxAttributesPerElement, 32),
+                MaxNamespaceDeclarations = Math.Min(limits.MaxNamespaceBindings, 32),
                 SkipComments = true,
                 SkipProcessingInstructions = true,
                 SkipWhitespace = false,
@@ -863,7 +865,7 @@ public static partial class SoapAttachmentProcessor
             return v;
         }
         catch (XmlSecurityException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         finally

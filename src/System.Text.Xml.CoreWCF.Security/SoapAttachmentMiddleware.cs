@@ -179,7 +179,7 @@ public sealed class SoapAttachmentMiddleware
             }
         }
         catch (XmlSecurityException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 

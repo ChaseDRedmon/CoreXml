@@ -130,11 +130,11 @@ public static class XmlKeyInfoMatcher
 
                         if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
                         {
-                            DeclareNs(nsResolver, [], aVal, effectiveLimits.MaxNamespaceBindings);
+                            DeclareNs(nsResolver, ReadOnlySpan<char>.Empty, aVal.AsSpan(), effectiveLimits.MaxNamespaceBindings);
                         }
                         else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
                         {
-                            DeclareNs(nsResolver, Encoding.UTF8.GetBytes(aLocal), aVal, effectiveLimits.MaxNamespaceBindings);
+                            DeclareNs(nsResolver, aLocal.AsSpan(), aVal.AsSpan(), effectiveLimits.MaxNamespaceBindings);
                         }
                         else if (aPrefix.Length == 0 && string.Equals(aLocal, "URI", StringComparison.Ordinal))
                         {
@@ -142,8 +142,7 @@ public static class XmlKeyInfoMatcher
                         }
                     }
 
-                    byte[] prefixUtf8 = prefix.Length == 0 ? [] : Encoding.UTF8.GetBytes(prefix);
-                    if (!nsResolver.TryLookupNamespace(prefixUtf8, isAttribute: false, out ReadOnlySpan<byte> nsSpan))
+                    if (!nsResolver.TryLookupNamespace(prefix.AsSpan(), isAttribute: false, out ReadOnlySpan<byte> nsSpan))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
 
                     KeyInfoRole parentRole = roleStack.Count > 0 ? roleStack[^1] : KeyInfoRole.None;
@@ -266,7 +265,7 @@ public static class XmlKeyInfoMatcher
         }
         catch (NotSupportedException ex)
         {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {
@@ -456,13 +455,13 @@ public static class XmlKeyInfoMatcher
         KeyInfoRole.RsaExponent or
         KeyInfoRole.EcPublicKey;
 
-    private static void DeclareNs(Utf8XmlNamespaceResolver resolver, ReadOnlySpan<byte> prefixUtf8, string uri, int maxBindings)
+    private static void DeclareNs(Utf8XmlNamespaceResolver resolver, ReadOnlySpan<char> prefix, ReadOnlySpan<char> uri, int maxBindings)
     {
         if (resolver.BindingCount >= maxBindings)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
         try
         {
-            resolver.Declare(prefixUtf8, Encoding.UTF8.GetBytes(uri));
+            resolver.Declare(prefix, uri);
         }
         catch (FormatException ex)
         {

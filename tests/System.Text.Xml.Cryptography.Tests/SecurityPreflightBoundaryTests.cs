@@ -502,4 +502,38 @@ public sealed class SecurityPreflightBoundaryTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             disposedGate.AcquireAsync(TimeSpan.MaxValue).GetAwaiter().GetResult());
     }
+
+    [Fact]
+    public void Preflight_And_Canonicalizer_Distinguish_DtdProhibited_From_UnsupportedEncodingOrBom()
+    {
+        byte[] dtdXml = Utf8("<!DOCTYPE root><root/>");
+        byte[] isoXml = Utf8("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><root/>");
+        byte[] utf16BomXml = [0xFF, 0xFE, (byte)'<', 0, (byte)'r', 0, (byte)'/', 0, (byte)'>', 0];
+
+        // DTD must map to STX_SEC_DTD_PROHIBITED via typed XmlProcessingFailureKind.DtdProhibited.
+        var preflightDtd = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityPreflight.Analyze(dtdXml, XmlTargetSelector.WholeDocument));
+        Assert.Equal("STX_SEC_DTD_PROHIBITED", preflightDtd.FailureCode);
+
+        var c14nDtd = Assert.Throws<XmlSecurityException>(() =>
+            Utf8Canonicalizer.ComputeDigest(dtdXml, XmlDigestAlgorithm.Sha256));
+        Assert.Equal("STX_SEC_DTD_PROHIBITED", c14nDtd.FailureCode);
+
+        // Unsupported encoding declaration and UTF-16 BOM must NOT be misclassified as STX_SEC_DTD_PROHIBITED.
+        var preflightIso = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityPreflight.Analyze(isoXml, XmlTargetSelector.WholeDocument));
+        Assert.Equal("STX_SEC_MALFORMED_XML", preflightIso.FailureCode);
+
+        var c14nIso = Assert.Throws<XmlSecurityException>(() =>
+            Utf8Canonicalizer.ComputeDigest(isoXml, XmlDigestAlgorithm.Sha256));
+        Assert.Equal("STX_SEC_MALFORMED_XML", c14nIso.FailureCode);
+
+        var preflightBom = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityPreflight.Analyze(utf16BomXml, XmlTargetSelector.WholeDocument));
+        Assert.Equal("STX_SEC_MALFORMED_XML", preflightBom.FailureCode);
+
+        var c14nBom = Assert.Throws<XmlSecurityException>(() =>
+            Utf8Canonicalizer.ComputeDigest(utf16BomXml, XmlDigestAlgorithm.Sha256));
+        Assert.Equal("STX_SEC_MALFORMED_XML", c14nBom.FailureCode);
+    }
 }

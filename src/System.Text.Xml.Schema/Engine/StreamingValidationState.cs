@@ -170,7 +170,7 @@ internal sealed class StreamingValidationState : IDisposable
 
         if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(prefixUtf8, localUtf8, out ReadOnlySpan<byte> declaredPrefix))
         {
-            _namespaces.Declare(declaredPrefix, Encoding.UTF8.GetBytes(value));
+            _namespaces.Declare(declaredPrefix, value.AsSpan());
             return;
         }
 
@@ -401,6 +401,7 @@ internal sealed class StreamingValidationState : IDisposable
     {
         CompiledComplexType? ct = effectiveType as CompiledComplexType;
         HashSet<XsdQName>? seenDeclared = ct is { Attributes.Count: > 0 } ? new HashSet<XsdQName>() : null;
+        _namespaces.BeginAttributeCheck();
 
         for (int i = 0; i < _pendingAttrs.Count; i++)
         {
@@ -409,6 +410,11 @@ internal sealed class StreamingValidationState : IDisposable
             if (ba.Prefix.Length != 0 && !TryResolveNamespace(ba.Prefix, isAttribute: true, out attrNs))
             {
                 EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.XmlSyntaxError, $"Unbound XML namespace prefix '{ba.Prefix}' on attribute '{ba.LocalName}'.", $"{elementPath}/@{ba.LocalName}", ba.ByteOffset, "xml-ns-prefix", currentChunk);
+                continue;
+            }
+            if (!_namespaces.TryAddExpandedAttribute(attrNs.AsSpan(), ba.LocalName.AsSpan()))
+            {
+                EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.XmlSyntaxError, $"Duplicate expanded attribute name '{{{attrNs}}}{ba.LocalName}'.", $"{elementPath}/@{ba.LocalName}", ba.ByteOffset, "xml-ns-unique-attr", currentChunk);
                 continue;
             }
             var attrName = new XsdQName(attrNs, ba.LocalName);
@@ -648,23 +654,19 @@ internal sealed class StreamingValidationState : IDisposable
 
     private bool TryResolveNamespace(string prefix, bool isAttribute, out string namespaceUri)
     {
-        byte[] prefixBytes = prefix.Length == 0 ? [] : Encoding.UTF8.GetBytes(prefix);
-        if (_namespaces.TryLookupNamespace(prefixBytes, isAttribute, out ReadOnlySpan<byte> uriUtf8))
+        if (_namespaces.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? resolved))
         {
-            namespaceUri = uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
+            namespaceUri = resolved;
             return true;
         }
         namespaceUri = string.Empty;
         return prefix.Length == 0;
     }
 
-    private string? LookupPrefixString(string prefix)
-    {
-        byte[] prefixBytes = prefix.Length == 0 ? [] : Encoding.UTF8.GetBytes(prefix);
-        if (_namespaces.TryLookupNamespace(prefixBytes, isAttribute: false, out ReadOnlySpan<byte> uriUtf8))
-            return uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
-        return prefix.Length == 0 ? string.Empty : null;
-    }
+    private string? LookupPrefixString(string prefix) =>
+        _namespaces.TryLookupNamespace(prefix.AsSpan(), isAttribute: false, out string? resolved)
+            ? resolved
+            : (prefix.Length == 0 ? string.Empty : null);
 
     private string BuildCurrentPath()
     {

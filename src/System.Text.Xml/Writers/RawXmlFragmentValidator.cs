@@ -409,40 +409,8 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
     private static void SeedResolverFromScope(Utf8XmlNamespaceResolver resolver, Utf8XmlNamespaceScope scope)
     {
         resolver.PushScope();
-        Span<byte> prefixStack = stackalloc byte[64];
-        Span<byte> uriStack = stackalloc byte[256];
         foreach (KeyValuePair<string, string> binding in scope.RawBindings())
-        {
-            byte[]? rentedPrefix = null;
-            byte[]? rentedUri = null;
-            try
-            {
-                int pCount = binding.Key.Length == 0 ? 0 : Encoding.UTF8.GetByteCount(binding.Key);
-                scoped Span<byte> pSpan = pCount == 0
-                    ? default
-                    : pCount <= prefixStack.Length
-                        ? prefixStack[..pCount]
-                        : (rentedPrefix = ArrayPool<byte>.Shared.Rent(pCount)).AsSpan(0, pCount);
-                if (pCount > 0)
-                    Encoding.UTF8.GetBytes(binding.Key, pSpan);
-
-                int uCount = binding.Value.Length == 0 ? 0 : Encoding.UTF8.GetByteCount(binding.Value);
-                scoped Span<byte> uSpan = uCount == 0
-                    ? default
-                    : uCount <= uriStack.Length
-                        ? uriStack[..uCount]
-                        : (rentedUri = ArrayPool<byte>.Shared.Rent(uCount)).AsSpan(0, uCount);
-                if (uCount > 0)
-                    Encoding.UTF8.GetBytes(binding.Value, uSpan);
-
-                resolver.Declare(pSpan, uSpan);
-            }
-            finally
-            {
-                if (rentedPrefix is not null) ArrayPool<byte>.Shared.Return(rentedPrefix);
-                if (rentedUri is not null) ArrayPool<byte>.Shared.Return(rentedUri);
-            }
-        }
+            resolver.Declare(binding.Key.AsSpan(), binding.Value.AsSpan());
     }
 
     private static void DeclareFromAttribute(

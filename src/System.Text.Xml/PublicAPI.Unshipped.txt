@@ -2391,3 +2391,14 @@ static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToDocument(System.Rea
 static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToDocumentAsync(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Text.Xml.Dom.XmlDocumentOptions? documentOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Dom.XmlDocument!>
 static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToUtf8Bytes(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options) -> byte[]!
 static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToUtf8BytesAsync(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+System.Text.Xml.Utf8XmlNamespaceResolver.Declare(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<char> namespaceUri) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.Declare(System.ReadOnlySpan<char> prefix, System.ReadOnlySpan<char> namespaceUri) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.LookupNamespace(System.ReadOnlySpan<char> prefix, bool isAttribute = false) -> string!
+System.Text.Xml.Utf8XmlNamespaceResolver.TryAddExpandedAttribute(System.ReadOnlySpan<char> namespaceUri, System.ReadOnlySpan<char> localName) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.TryDeclare(System.ReadOnlySpan<char> prefix, System.ReadOnlySpan<char> localName, System.ReadOnlySpan<char> value) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.TryLookupNamespace(System.ReadOnlySpan<char> prefix, bool isAttribute, out System.ReadOnlySpan<byte> namespaceUriUtf8) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.TryLookupNamespace(System.ReadOnlySpan<char> prefix, bool isAttribute, out string? namespaceUri) -> bool
+System.Text.Xml.Utf8XmlReaderOptions.MaxNamespaceDeclarations.get -> int?
+System.Text.Xml.Utf8XmlReaderOptions.MaxNamespaceDeclarations.init -> void
+System.Text.Xml.XmlProcessingFailureKind.DtdProhibited = 5 -> System.Text.Xml.XmlProcessingFailureKind
+System.Text.Xml.XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded = 6 -> System.Text.Xml.XmlProcessingFailureKind

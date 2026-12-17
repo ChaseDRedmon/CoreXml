@@ -761,9 +761,6 @@ public static class XmlSecurityPreflight
         }
         catch (NotSupportedException ex)
         {
-            long pos = reader.BytesConsumed;
-            if (pos >= 0 && pos <= utf8Xml.Length - 9 && utf8Xml.Slice((int)pos).StartsWith("<!DOCTYPE"u8))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)

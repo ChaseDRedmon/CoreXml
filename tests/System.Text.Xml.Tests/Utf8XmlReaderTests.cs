@@ -330,9 +330,10 @@ public sealed class Utf8XmlReaderTests
         Assert.Equal(3, ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }).Count);
         Assert.Throws<FormatException>(() => ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
 
-        // DTD rejected with NotSupportedException (caller can fall back to StandardXmlReader if AllowDtd)
-        Assert.Throws<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<!DOCTYPE r><r/>")));
-        // Non-UTF-8 encoding declaration rejected with NotSupportedException
+        // DTD rejected with typed XmlProcessingException (XmlProcessingFailureKind.DtdProhibited)
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<!DOCTYPE r><r/>"))).FailureKind);
+        // Non-UTF-8 encoding declaration rejected with NotSupportedException (distinct from DTD prohibition)
         Assert.Throws<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>")));
 
         // Quotas (typed XmlProcessingException with machine-readable XmlProcessingFailureKind)
@@ -641,5 +642,82 @@ public sealed class Utf8XmlReaderTests
         Assert.Equal(maxAttrsOpts, new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue });
         Assert.Equal(maxAttrsOpts.GetHashCode(), new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.GetHashCode());
         Assert.Equal(4, ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), maxAttrsOpts).Count);
+    }
+
+    [Fact]
+    public void Utf8XmlReader_IndependentMaxNamespaceDeclarations_And_DtdFailureKind()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxNamespaceDeclarations = -1 });
+
+        var defaultOpts = new Utf8XmlReaderOptions { MaxAttributes = 2 };
+        var separateOpts = new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 };
+        Assert.Null(defaultOpts.MaxNamespaceDeclarations);
+        Assert.Equal(3, separateOpts.MaxNamespaceDeclarations);
+        Assert.NotEqual(defaultOpts, separateOpts);
+        Assert.Equal(separateOpts, new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 });
+        Assert.Equal(separateOpts.GetHashCode(), new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 }.GetHashCode());
+        Assert.Equal(int.MaxValue, new Utf8XmlReaderOptions { MaxNamespaceDeclarations = int.MaxValue }.MaxNamespaceDeclarations);
+
+        byte[] xml = s_utf8.GetBytes("<r xmlns=\"urn:d\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" x=\"1\" y=\"2\"/>");
+
+        // Default (MaxNamespaceDeclarations == null): xmlns declarations share MaxAttributes quota.
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(xml, defaultOpts)).FailureKind);
+
+        // Separate quotas: 3 xmlns + 2 ordinary attributes succeed in contiguous and 1-byte chunked sequence paths.
+        Assert.Equal(7, ReadAllContiguous(xml, separateOpts).Count);
+        Assert.Equal(7, ReadAllChunkedSequence(xml, chunkSize: 1, separateOpts).Count);
+        Assert.Equal(7, ReadAllResumedChunks(xml, chunkSize: 3, separateOpts).Count);
+
+        // Exceeding MaxNamespaceDeclarations (3 xmlns with cap 2) throws MaxNamespaceDeclarationsExceeded.
+        var tightNs = new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 2 };
+        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(xml, tightNs)).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllChunkedSequence(xml, chunkSize: 1, tightNs)).FailureKind);
+
+        // Exceeding MaxAttributes (3 ordinary attributes with cap 2) throws MaxAttributesExceeded even with spare ns quota.
+        byte[] extraAttrXml = s_utf8.GetBytes("<r xmlns=\"urn:d\" xmlns:a=\"urn:a\" x=\"1\" y=\"2\" z=\"3\"/>");
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(extraAttrXml, separateOpts)).FailureKind);
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => ReadAllChunkedSequence(extraAttrXml, chunkSize: 1, separateOpts)).FailureKind);
+
+        // Quota resets on child start element.
+        byte[] nestedXml = s_utf8.GetBytes("<r xmlns:a=\"urn:a\" x=\"1\"><c xmlns:b=\"urn:b\" y=\"2\"/></r>");
+        var perElementOpts = new Utf8XmlReaderOptions { MaxAttributes = 1, MaxNamespaceDeclarations = 1 };
+        Assert.Equal(8, ReadAllContiguous(nestedXml, perElementOpts).Count);
+        Assert.Equal(8, ReadAllChunkedSequence(nestedXml, chunkSize: 2, perElementOpts).Count);
+    }
+
+    private static List<XmlTokenType> ReadAllChunkedSequence(byte[] data, int chunkSize, Utf8XmlReaderOptions options)
+    {
+        var sequence = SplitIntoSequence(data, chunkSize);
+        var reader = new Utf8XmlReader(sequence, isFinalBlock: true, new Utf8XmlReaderState(options));
+        var tokens = new List<XmlTokenType>();
+        while (reader.Read())
+            tokens.Add(reader.TokenType);
+        return tokens;
+    }
+
+    private static List<XmlTokenType> ReadAllResumedChunks(byte[] data, int chunkSize, Utf8XmlReaderOptions options)
+    {
+        var state = new Utf8XmlReaderState(options);
+        var tokens = new List<XmlTokenType>();
+        int offset = 0;
+        int end = 0;
+        while (true)
+        {
+            end = Math.Min(data.Length, end + chunkSize);
+            bool isFinal = end == data.Length;
+            var reader = new Utf8XmlReader(data.AsSpan(offset, end - offset), isFinalBlock: isFinal, state);
+            while (reader.Read())
+                tokens.Add(reader.TokenType);
+            offset += (int)reader.BytesConsumed;
+            state = reader.CurrentState;
+            if (isFinal)
+                break;
+        }
+        return tokens;
     }
 }

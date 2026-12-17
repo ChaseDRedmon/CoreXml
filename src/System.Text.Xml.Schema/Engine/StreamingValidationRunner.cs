@@ -296,7 +296,7 @@ internal static class StreamingValidationRunner
     private static (XmlSchemaErrorCode Code, string Rule) ClassifyReaderError(Exception ex)
     {
         if (ex is XmlProcessingException xpe &&
-            xpe.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxNameLengthExceeded or XmlProcessingFailureKind.MaxAttributesExceeded)
+            xpe.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxNameLengthExceeded or XmlProcessingFailureKind.MaxAttributesExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
         {
             return (XmlSchemaErrorCode.LimitExceeded, "stx-limit-reader");
         }
