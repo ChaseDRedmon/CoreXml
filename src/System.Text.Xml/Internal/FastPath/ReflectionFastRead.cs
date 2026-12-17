@@ -334,6 +334,7 @@ internal static partial class ReflectionFastRead
         plan = null;
         if (options.Converters.Count != 0 ||
             options.PreservesReferences ||
+            options.XopResolver is not null ||
             options.ApplyDefaultValuesOnRead ||
             options.PropertyNameCaseInsensitive ||
             options.UseXsiTypeDiscriminator ||

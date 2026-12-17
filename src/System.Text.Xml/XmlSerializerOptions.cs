@@ -15,6 +15,8 @@ public sealed class XmlSerializerOptions
     private volatile bool _isReadOnly;
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private XmlReferenceHandler? _referenceHandler;
+    private Mtom.XmlXopResolver? _xopResolver;
+    private int _mtomThresholdBytes = Mtom.XmlXopLimits.DefaultMtomThresholdBytes;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults, _applyDefaultValuesOnRead;
@@ -93,6 +95,8 @@ public sealed class XmlSerializerOptions
         _ignoreNullValues = options._ignoreNullValues;
         _ignoreReferenceCycles = options._ignoreReferenceCycles;
         _referenceHandler = options._referenceHandler;
+        _xopResolver = options._xopResolver;
+        _mtomThresholdBytes = options._mtomThresholdBytes;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _allowLatin1AndWindows1252 = options._allowLatin1AndWindows1252;
@@ -204,6 +208,32 @@ public sealed class XmlSerializerOptions
 
     internal bool PreservesReferences => _referenceHandler?.HandlingMode == XmlReferenceHandlingMode.Preserve;
     internal bool EffectiveIgnoreReferenceCycles => _ignoreReferenceCycles || _referenceHandler?.HandlingMode == XmlReferenceHandlingMode.IgnoreCycles;
+
+    /// <summary>
+    /// Gets or sets an optional <see cref="Mtom.XmlXopResolver"/> enabling W3C XOP/MTOM
+    /// <c>&lt;xop:Include href="cid:..."/&gt;</c> optimization for binary and <see cref="Stream"/> payloads.
+    /// Defaults to <see langword="null"/> (inline Base64).
+    /// </summary>
+    public Mtom.XmlXopResolver? XopResolver
+    {
+        get => _xopResolver;
+        set { VerifyMutable(); _xopResolver = value; }
+    }
+
+    /// <summary>
+    /// Gets or sets the minimum binary payload size in bytes before emitting <c>&lt;xop:Include&gt;</c>
+    /// when <see cref="XopResolver"/> is configured. Defaults to 768 bytes.
+    /// </summary>
+    public int MtomThresholdBytes
+    {
+        get => _mtomThresholdBytes;
+        set
+        {
+            VerifyMutable();
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _mtomThresholdBytes = value;
+        }
+    }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
     /// <summary>Allows ISO-8859-1 (latin1) and Windows-1252 (cp1252) declarations in owned document-byte readers; false by default.</summary>
     /// <remarks>Runtime-only setting, copied and frozen with the other options. Names are case-insensitive.

@@ -9,3 +9,18 @@ System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.SerializerContextType.set -> v
 System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.UseSystemTextXmlAttribute() -> void
 System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.UseSystemTextXmlAttribute(System.Type serializerContextType) -> void
 System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.Validate(CoreWCF.Description.OperationDescription operationDescription) -> void
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.StxMtomMessageEncodingBindingElement() -> void
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.StxMtomMessageEncodingBindingElement(CoreWCF.Channels.MessageVersion messageVersion, System.Text.Encoding writeEncoding) -> void
+override System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.Clone() -> CoreWCF.Channels.BindingElement
+override System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.CreateMessageEncoderFactory() -> CoreWCF.Channels.MessageEncoderFactory
+override System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.GetProperty<T>(CoreWCF.Channels.BindingContext context) -> T
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.Limits.get -> System.Text.Xml.Mtom.XmlXopLimits
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.Limits.set -> void
+override System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.MessageVersion.get -> CoreWCF.Channels.MessageVersion
+override System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.MessageVersion.set -> void
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.MtomThresholdBytes.get -> int
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.MtomThresholdBytes.set -> void
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.ReaderQuotas.get -> System.Xml.XmlDictionaryReaderQuotas
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.WriteEncoding.get -> System.Text.Encoding
+System.Text.Xml.CoreWCF.StxMtomMessageEncodingBindingElement.WriteEncoding.set -> void

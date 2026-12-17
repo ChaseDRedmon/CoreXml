@@ -118,6 +118,8 @@ namespace System.Text.Xml.CoreWCF
 
         public override CoreXmlWriteState WriteState => _inner is null ? CoreXmlWriteState.Closed : (CoreXmlWriteState)(int)_inner.WriteState;
         public override CoreXmlSpace XmlSpace => (CoreXmlSpace)(int)_inner.XmlSpace;
+        public override Mtom.XmlXopResolver XopResolver => (_inner as Mtom.IXmlXopResolverProvider)?.XopResolver;
+        public override int MtomThresholdBytes => (_inner as Mtom.IXmlXopResolverProvider)?.MtomThresholdBytes ?? base.MtomThresholdBytes;
         public override string XmlLang => _inner.XmlLang;
 
         // Only the envelope writer controls document boundaries. Raw markup

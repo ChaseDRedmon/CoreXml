@@ -5,6 +5,7 @@ using System.Runtime.Serialization;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Dom;
+using System.Text.Xml.Mtom;
 using System.Text.Xml.Nodes;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -61,6 +62,9 @@ internal static class Program
                     break;
                 case "generated-p20-1":
                     GeneratedDataContract();
+                    break;
+                case "generated-p20-2":
+                    GeneratedMtomXop().GetAwaiter().GetResult();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -398,6 +402,32 @@ internal static class Program
             "P20.1 AOT DataContract round-trip mismatch");
     }
 
+    private static async Task GeneratedMtomXop()
+    {
+        byte[] bin = new byte[2048];
+        for (int i = 0; i < bin.Length; i++) bin[i] = unchecked((byte)(i * 13 + 7));
+        var payload = new P20SmokeMtomEnvelope
+        {
+            Title = "AOT-MTOM",
+            Blob = bin,
+            StreamDoc = new P20SmokeMtomDoc { Id = "aot-1", Content = new MemoryStream(bin, writable: false) }
+        };
+        using var wire = new MemoryStream();
+        string ct = await XmlMtomSerializer.SerializeAsync(wire, payload, P20SmokeMtomContext.Default);
+        Require(XmlMtomPackageReader.IsMtomContentType(ct), "P20.2 AOT Content-Type mismatch");
+        wire.Position = 0;
+        await using XmlMtomDeserializationResult<P20SmokeMtomEnvelope> back =
+            await XmlMtomSerializer.DeserializeAsync<P20SmokeMtomEnvelope>(wire, ct, P20SmokeMtomContext.Default);
+        Require(back.Value is not null && back.Value.Title == "AOT-MTOM" &&
+                back.Value.Blob is not null && back.Value.Blob.SequenceEqual(bin) &&
+                back.Value.StreamDoc?.Id == "aot-1" &&
+                back.Package.AttachmentContentIds.Count == 2,
+            "P20.2 AOT MTOM envelope mismatch");
+        using var ms = new MemoryStream();
+        await back.Value!.StreamDoc!.Content!.CopyToAsync(ms);
+        Require(ms.ToArray().SequenceEqual(bin), "P20.2 AOT MTOM stream content mismatch");
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -662,3 +692,25 @@ public sealed class P20SmokeOrder
 [XmlSourceGenerationOptions(UseDataContractAttributes = true)]
 [XmlSerializable(typeof(P20SmokeOrder))]
 public partial class P20SmokeDataContractContext : XmlSerializerContext;
+
+[XmlRoot("P20SmokeMtomDoc", Namespace = "urn:p20:mtom")]
+public sealed class P20SmokeMtomDoc
+{
+    [XmlAttribute("id")]
+    public string? Id { get; set; }
+
+    [XmlText]
+    public Stream? Content { get; set; }
+}
+
+[XmlRoot("P20SmokeMtomEnvelope", Namespace = "urn:p20:mtom")]
+public sealed class P20SmokeMtomEnvelope
+{
+    public string? Title { get; set; }
+    public byte[]? Blob { get; set; }
+    public P20SmokeMtomDoc? StreamDoc { get; set; }
+}
+
+[XmlSerializable(typeof(P20SmokeMtomEnvelope))]
+[XmlSerializable(typeof(P20SmokeMtomDoc))]
+public partial class P20SmokeMtomContext : XmlSerializerContext;

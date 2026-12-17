@@ -27,6 +27,8 @@ internal static partial class ReflectionFastWrite
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToCoreWriter(CoreXmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
+        if (writer.XopResolver is not null || options.XopResolver is not null)
+            return false;
         if (rootInfo is null && options.TypeInfoResolver is XmlSerializerContext ctx &&
             ReferenceEquals(options, ctx.Options) && ctx.TrySerialize(type, value, writer))
             return true;

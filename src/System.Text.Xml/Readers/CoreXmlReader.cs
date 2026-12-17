@@ -30,6 +30,8 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     /// <summary>Optional immutable DTD metadata, available after a supported DOCTYPE has been read.
     /// The default implementation returns null. Reading the property does not advance the reader.</summary>
     public virtual XmlDtdMetadata? DtdMetadata => null;
+    /// <summary>Optional active MTOM/XOP attachment resolver associated with this reader.</summary>
+    public virtual Mtom.XmlXopResolver? XopResolver => null;
     public virtual bool HasAttributes => AttributeCount > 0;
     public virtual Type ValueType => typeof(string);
     public virtual int LineNumber => 0;

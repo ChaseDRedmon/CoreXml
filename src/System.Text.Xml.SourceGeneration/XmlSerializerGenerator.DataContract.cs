@@ -117,7 +117,7 @@ public sealed partial class XmlSerializerGenerator
                     enums.Add(named);
                 return;
             }
-            if (TryGetDcPrimitiveWireName(named, out _, out _))
+            if (TryGetDcPrimitiveWireName(named, out _, out _) || IsStreamType(named))
                 return;
             if (TryGetDcDictionaryTypes(named, out ITypeSymbol? kType, out ITypeSymbol? vType))
             {

@@ -433,6 +433,15 @@ public static partial class XmlSerializer
             await WriteScalarElementContentStreamingAsync(writer, sink, value, actualType, options, cancellationToken).ConfigureAwait(false);
             if (sink.IsCompleted) return;
         }
+        else if (value is Stream streamValue && actualType == typeof(Stream))
+        {
+            WriteStreamElementContent(writer, streamValue, options);
+            if (sink.ShouldFlush)
+            {
+                await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+            }
+        }
         else
         {
             bool cycle = active is not null && active.Contains(value);
@@ -722,7 +731,23 @@ public static partial class XmlSerializer
                         {
                             if (member is not null)
                             {
-                                if (Scalar.IsQualifiedName(p.ActualType))
+                                if (p.ActualType == typeof(Stream))
+                                {
+                                    if (member is Stream textStream)
+                                        WriteStreamElementContent(writer, textStream, options);
+                                    else
+                                        ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
+                                }
+                                else if (member is byte[] textBytes && TryWriteXopBinary(writer, textBytes, options))
+                                {
+                                }
+                                else if (member is ReadOnlyMemory<byte> textRom && TryWriteXopBinary(writer, textRom, options))
+                                {
+                                }
+                                else if (member is Memory<byte> textMem && TryWriteXopBinary(writer, textMem, options))
+                                {
+                                }
+                                else if (Scalar.IsQualifiedName(p.ActualType))
                                 {
                                     WriteQualifiedNameText(writer, member, p.PropertyType, options,
                                         ref syntheticQNamePrefixIndex, optionsNs, null, instanceNs);
@@ -1150,6 +1175,12 @@ public static partial class XmlSerializer
             }
             return WriteStringStreamingAsync(writer, sink, s, cancellationToken);
         }
+        if (value is byte[] bytes && TryWriteXopBinary(writer, bytes, options))
+            return default;
+        if (value is ReadOnlyMemory<byte> rom && TryWriteXopBinary(writer, rom, options))
+            return default;
+        if (value is Memory<byte> mem && TryWriteXopBinary(writer, mem, options))
+            return default;
         if (Scalar.IsQualifiedName(actualType))
         {
             WriteQualifiedNameElementContent(writer, value, actualType, options);

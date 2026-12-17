@@ -76,7 +76,9 @@ public sealed class DefaultOptionsTests
             () => options.DefaultBufferSize = 4096,
             () => options.Namespaces = new XmlSerializerNamespaces(),
             () => options.ApplyDefaultValuesOnRead = true,
-            () => options.ReferenceHandler = XmlReferenceHandler.Preserve
+            () => options.ReferenceHandler = XmlReferenceHandler.Preserve,
+            () => options.XopResolver = new System.Text.Xml.Mtom.XmlInMemoryXopResolver(),
+            () => options.MtomThresholdBytes = 1024
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));
         foreach (var mutation in mutations) Assert.Throws<InvalidOperationException>(mutation);

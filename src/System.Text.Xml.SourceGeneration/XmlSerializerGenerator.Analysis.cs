@@ -698,8 +698,14 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol unwrappedPre = UnwrapNullable(type);
         if (unwrappedPre is INamedTypeSymbol convNamed && FindDirectAttributeOrSubclass(coreAssembly, convNamed, ConverterAttr) is not null)
             return Validate(coreAssembly, module, binding, convNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
-        if (IsScalar(coreAssembly, type))
+        if (IsScalar(coreAssembly, type) || IsStreamType(type))
         {
+            if (IsStreamType(type))
+            {
+                if (CanEmitType(binding, type)) return true;
+                reason = $"stream type '{type}' cannot be emitted with the expected globally bound identity";
+                return false;
+            }
             if (unwrappedPre is INamedTypeSymbol enumNamed && enumNamed.TypeKind == TypeKind.Enum)
             {
                 if (ValidateEnumType(coreAssembly, enumNamed) is { } enumError)
@@ -1442,7 +1448,7 @@ public sealed partial class XmlSerializerGenerator
             yield return convNamed;
             yield break;
         }
-        if (IsScalar(coreAssembly, type)) yield break;
+        if (IsScalar(coreAssembly, type) || IsStreamType(type)) yield break;
         if (type is IArrayTypeSymbol array) { foreach (var nested in ObjectTypes(coreAssembly, module, array.ElementType, collections, contextInferClosed)) yield return nested; yield break; }
         if (TryCollection(module, type, out var item, out _))
         {
@@ -1528,7 +1534,7 @@ public sealed partial class XmlSerializerGenerator
             if (string.Equals(kind, "Text", StringComparison.Ordinal))
             {
                 textCount++;
-                if (!IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as Text";
+                if (!IsScalar(coreAssembly, p.Type) && !IsStreamType(p.Type)) return $"property '{p.Name}' maps a non-scalar type as Text";
                 continue;
             }
             if (string.Equals(kind, "Element", StringComparison.Ordinal) &&
@@ -1594,6 +1600,15 @@ public sealed partial class XmlSerializerGenerator
         if (textCount > 0 && props.Any(p => string.Equals(PropertyFactsCache.Get(p, coreAssembly).Kind, "Element", StringComparison.Ordinal))) return "text and element mappings cannot be combined";
         return null;
     }
+
+    private static bool IsStreamType(ITypeSymbol type) =>
+        type is INamedTypeSymbol
+        {
+            Name: "Stream",
+            Arity: 0,
+            ContainingType: null,
+            ContainingNamespace: { Name: "IO", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+        };
 
     private static bool IsScalar(IAssemblySymbol coreAssembly, ITypeSymbol type)
     {

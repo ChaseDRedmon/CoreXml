@@ -762,7 +762,7 @@ public partial class XmlTypeInfo
                 HasRequiredProperties = true;
             if (p.HasDefaultValue)
                 HasExplicitDefaultValues = true;
-            if (p.Kind != XmlMemberKind.Element && !p.IsScalar)
+            if (p.Kind != XmlMemberKind.Element && !p.IsScalar && !(p.Kind == XmlMemberKind.Text && p.PropertyType == typeof(Stream)))
                 throw new NotSupportedException("Attribute and text members must have built-in scalar types.");
         }
         if (TextIndex >= 0 && members.Any(p => p.Kind == XmlMemberKind.Element))
