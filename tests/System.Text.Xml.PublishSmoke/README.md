@@ -208,23 +208,30 @@ Any tool-only roll-forward requires separate approval and installed-runtime chec
 changing the consumer runtime pin or cached tool configuration. Publication and execution
 are separate evidence. Issue #14 AC4 and broader #3/#6 acceptance remain open.
 
-## P6.4 End-to-End Trim & NativeAOT Gate (`AotGate.csproj`)
+## End-to-End Trim & NativeAOT Gate (`AotGate.csproj`)
 
 `AotGate.csproj` (`Cases/aot-gate.cs`) is a strict zero-warning (`TreatWarningsAsErrors=true`,
 `EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`, `ILLinkTreatWarningsAsErrors=true`,
-`IlcTreatWarningsAsErrors=true`) consumer exercising source-generated `XmlSerializerContext`
-paths across `System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`, and
-`System.Text.Xml.AspNetCore`:
+`IlcTreatWarningsAsErrors=true`) consumer exercising all AOT-compatible packages across `net10.0`
+and `net11.0` (`System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`,
+`System.Text.Xml.AspNetCore`, `System.Text.Xml.XPath`, `System.Text.Xml.Cryptography`,
+`System.Text.Xml.Schema`, `System.Text.Xml.Schematron`, `System.Text.Xml.Json`,
+`System.Text.Xml.Json.AspNetCore`, and on `net11.0`, `System.Text.Xml.Compression`):
 
 - Sync (`string`, `ReadOnlySpan<char>`, `UTF-8 byte[]`, `ReadOnlySpan<byte>`, `Stream`) and async
   (`PipeWriter`, `PipeReader`, `Stream`) round-trips covering wrapped and unwrapped collections
   (`List<T>`, `int[]`, `HashSet<string>`, `Dictionary<string, T>`), namespaces, attributes,
-  plain and `[Flags]` enums, Base64 `byte[]`, polymorphism (`WithDerivedTypes`), and custom
-  `XmlConverter<T>`.
+  plain and `[Flags]` enums, Base64 `byte[]`, polymorphism (`WithDerivedTypes`), custom
+  `XmlConverter<T>`, and C# 15 unions / closed hierarchies on `net11.0`.
 - `System.Net.Http.Xml` context overloads (`XmlContent.Create`, `ReadFromXmlAsync`,
-  `GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `DeleteFromXmlAsync`).
+  `ReadFromXmlAsAsyncEnumerable`, `GetFromXmlAsAsyncEnumerable`, `GetFromXmlAsync`,
+  `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `DeleteFromXmlAsync`).
 - `System.Text.Xml.AspNetCore` context formatters (`SystemTextXmlInputFormatter(context)`,
   `SystemTextXmlOutputFormatter(context)`, `AddSystemTextXmlFormatters(context)`).
+- `System.Text.Xml.XPath`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron` compilation and evaluation.
+- `System.Text.Xml.Cryptography` (`Utf8Canonicalizer`, `XmlSecurityPreflight`, `XmlEnvelopedSignature`, `XmlEncryption`).
+- `System.Text.Xml.Json` (`XmlJsonTranscoder.FromContext<T>`, `ForFhirR4Directory`) and `System.Text.Xml.Json.AspNetCore` (`FhirDirectoryBridge`).
+- `System.Text.Xml.Compression` (`net11.0` only: `ZstandardPipeWriter`, `ZstandardPipeReader`, `ZstdXmlDirectoryBuilder<TKey>`, `ZstdXmlDirectoryStore<TKey>`).
 
 After the Release solution builds, publish and run both profiles on each framework using fresh output directories.
 
@@ -254,7 +261,7 @@ python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/r
 python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/debug" "$HOME/.nuget/packages" -c Debug
 ```
 
-The script packs already built binaries into a local feed. It checks DLL paths and SHA-256 before restoring a separate consumer per SDK with an empty package cache and a source map restricted to local files. The generator belongs only in the analyzer directory. The four runtime assemblies in each output must match the selected framework assets. Each consumer compiles the shared `Cases/aot-gate.cs` source with package references, loads the CoreWCF behavior and runs the generated core, HTTP and MVC cases under the expected JIT runtime. This checks binding for CoreWCF. Use the separate CoreWCF solution for transport tests.
+The script packs already built binaries for all 13 packable packages into a local feed. It checks DLL paths, SHA-256 digests, symbol packages (`.snupkg`), packed `README.md` metadata (including zero relative markdown links), `DevelopmentDependency=true` on the source generator, `DOTNET-LICENSE.txt` on MIT/.NET Foundation packages, and serviced dependency groups on `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security` before restoring a separate consumer per SDK (12 packages on `net10.0`, all 13 including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`) with an empty package cache and a source map restricted to local files. The generator belongs only in the analyzer directory. Every runtime assembly in each output must match the selected framework assets. Each consumer compiles the shared `Cases/aot-gate.cs` source with package references, binds `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security`, and runs all cases under the expected JIT runtime. Use the separate CoreWCF solution for full transport tests.
 
 The verifier also checks the CoreWCF package dependency groups, then restores
 two additional consumers per SDK from empty caches. A plain SDK application

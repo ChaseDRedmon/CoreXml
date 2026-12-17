@@ -6,11 +6,23 @@ using System.Net.Http.Headers;
 using System.Net.Http.Xml;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.AspNetCore;
+#if NET11_0_OR_GREATER
+using System.Text.Xml.Compression;
+#endif
+using System.Text.Xml.Cryptography;
+using System.Text.Xml.Dom;
+using System.Text.Xml.Json;
+using System.Text.Xml.Json.AspNetCore;
+using System.Text.Xml.Schema;
+using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.XPath;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -45,6 +57,12 @@ internal static class AotGateProgram
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
+            VerifyXPathSchemaAndSchematron();
+            VerifyCryptographyRoundTrips();
+            await VerifyJsonAndAspNetCoreBridgeAsync();
+#if NET11_0_OR_GREATER
+            await VerifyCompressionNet11Async();
+#endif
 
             Console.WriteLine("PASS aot-gate");
             return 0;
@@ -221,6 +239,36 @@ internal static class AotGateProgram
         GateOrder? deleted = await client.DeleteFromXmlAsync<GateOrder>("orders/42", context);
         AssertOrderEqual(sample, deleted, "http-delete");
 
+        // Context-backed ReadFromXmlAsAsyncEnumerable and GetFromXmlAsAsyncEnumerable (AOT-safe overloads)
+        string listXml = "<List>"
+            + Serializer.Serialize(sample, new XmlRootOverride("Item", string.Empty), context)
+            + "</List>";
+        using (var listContent = new ByteArrayContent(Encoding.UTF8.GetBytes(listXml)))
+        {
+            listContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            int count = 0;
+            await foreach (GateOrder? item in listContent.ReadFromXmlAsAsyncEnumerable<GateOrder>(context))
+            {
+                AssertOrderEqual(sample, item, "http-async-enumerable-content");
+                count++;
+            }
+            Require(count == 1, $"Expected 1 item from ReadFromXmlAsAsyncEnumerable, got {count}");
+        }
+
+        using (var listPost = new ByteArrayContent(Encoding.UTF8.GetBytes(listXml)))
+        {
+            listPost.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            using HttpResponseMessage seed = await client.PostAsync("orders/list", listPost);
+            seed.EnsureSuccessStatusCode();
+        }
+        int clientCount = 0;
+        await foreach (GateOrder? item in client.GetFromXmlAsAsyncEnumerable<GateOrder>("orders/list", context))
+        {
+            AssertOrderEqual(sample, item, "http-async-enumerable-client");
+            clientCount++;
+        }
+        Require(clientCount == 1, $"Expected 1 item from GetFromXmlAsAsyncEnumerable, got {clientCount}");
+
         Console.WriteLine("  OK System.Net.Http.Xml context overloads");
     }
 
@@ -312,6 +360,232 @@ internal static class AotGateProgram
 
         Console.WriteLine("  OK System.Text.Xml.AspNetCore context formatters");
     }
+
+    private static void VerifyXPathSchemaAndSchematron()
+    {
+        // 1. System.Text.Xml.XPath
+        const string catalogXml = "<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"3\">pen</d:item><d:item price=\"12\">book</d:item><d:item price=\"25\">lamp</d:item></d:catalog>";
+        using XmlDocument doc = XmlDocument.Parse(catalogXml);
+        XmlXPathDocument xdoc = XmlXPathDocument.Create(doc);
+        var ns = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
+        XmlXPathExpression filterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", ns);
+        IReadOnlyList<XmlXPathNode> matched = filterExpr.EvaluateNodeSet(xdoc.RootNode);
+        Require(matched.Count == 2, $"XPath expected 2 matched items, got {matched.Count}");
+        double sum = XmlXPathExpression.Compile("sum(//d:item/@price)", ns).EvaluateNumber(xdoc.RootNode);
+        Require(Math.Abs(sum - 40.0) < 0.0001, $"XPath sum mismatch: {sum}");
+
+        // 2. System.Text.Xml.Schema
+        const string xsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:cat" xmlns:d="urn:stx:cat" elementFormDefault="qualified">
+              <xs:element name="catalog">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="item" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:simpleContent>
+                          <xs:extension base="xs:string">
+                            <xs:attribute name="price" type="xs:int" use="required"/>
+                          </xs:extension>
+                        </xs:simpleContent>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """;
+        XmlCompiledSchema compiledSchema = XmlCompiledSchema.Compile(xsd);
+        Require(compiledSchema.Validate(catalogXml).IsValid, "XSD valid document rejected");
+        Require(!compiledSchema.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"not-an-int\">x</d:item></d:catalog>").IsValid, "XSD invalid document accepted");
+
+        // 3. System.Text.Xml.Schematron
+        const string sch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+              <ns prefix="d" uri="urn:stx:cat"/>
+              <pattern id="p-price">
+                <rule context="d:item">
+                  <assert id="a-positive" test="number(@price) > 0">Price must be positive.</assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+        SchematronSchema compiledSch = SchematronSchema.Compile(sch);
+        Require(compiledSch.Validate(catalogXml).IsValid, "Schematron valid document rejected");
+        SchematronReport badSch = compiledSch.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
+        Require(!badSch.IsValid && badSch.Findings.Count == 1 && badSch.Findings[0].AssertionId == "a-positive", "Schematron failed assert mismatch");
+
+        Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifyCryptographyRoundTrips()
+    {
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256), "Expected RSA-SHA256 supported");
+        Require(!XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256), "Expected ECDSA-SHA256 unsupported");
+
+        GateOrder sample = CreateSampleOrder();
+        byte[] rawUtf8 = Serializer.SerializeToUtf8Bytes(sample, GateContext.Default);
+        byte[] c14n = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(rawUtf8);
+        byte[] digest = Utf8Canonicalizer.ComputeDigest(rawUtf8, XmlDigestAlgorithm.Sha256);
+        Require(c14n.Length > 0 && digest.Length == 32, "C14N/SHA-256 digest failed");
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using RSA rsa = RSA.Create(2048);
+        var certReq = new CertificateRequest("CN=aot-gate.example.invalid", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        certReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: true));
+        using X509Certificate2 cert = certReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        // 1. Enveloped XMLDSig sign -> preflight -> verify -> AOT context deserialize
+        XmlTargetSelector target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Order", "urn:stx:aot-gate"));
+        XmlSigningCredentials creds = XmlSigningCredentials.FromCertificate(cert);
+        byte[] signed = XmlEnvelopedSignature.SerializeAndSign(sample, target, creds, GateContext.Default);
+
+        XmlSecurityPreflightResult preflight = XmlSecurityPreflight.Analyze(
+            signed, target, signatureProfile: XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1);
+        Require(preflight.TargetLength > 0 && preflight.ReferenceCount == 1
+            && preflight.TargetName == new XmlExpandedName("Order", "urn:stx:aot-gate"),
+            "XmlSecurityPreflight returned unexpected summary");
+
+        var trustPolicy = new PinnedCertificateTrustPolicy([cert]);
+        using (VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(signed, target, trustPolicy))
+        {
+            GateOrder? verifiedOrder = verified.Deserialize<GateOrder>(GateContext.Default);
+            AssertOrderEqual(sample, verifiedOrder, "crypto-xmldsig");
+        }
+
+        // 2. XML Encryption 1.1 AES-256-GCM + RSA-OAEP-SHA256 encrypt -> decrypt -> AOT context deserialize
+        XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(cert, keyName: "aot-key");
+        byte[] encrypted = XmlEncryption.SerializeAndEncrypt(sample, recipient, GateContext.Default);
+        var decryptResolver = StaticRsaDecryptionKeyResolver.FromCertificate(cert, keyId: "aot-key");
+        XmlTargetSelector encSelector = XmlTargetSelector.ForElement(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace));
+        using (DecryptedXmlResult decrypted = XmlEncryption.Decrypt(encrypted, encSelector, decryptResolver))
+        {
+            GateOrder? decryptedOrder = decrypted.DeserializeDecrypted<GateOrder>(GateContext.Default);
+            AssertOrderEqual(sample, decryptedOrder, "crypto-xmlenc");
+        }
+
+        Console.WriteLine("  OK System.Text.Xml.Cryptography (C14N + Preflight + XMLDSig + XMLEnc)");
+    }
+
+    private static async Task VerifyJsonAndAspNetCoreBridgeAsync()
+    {
+        // 1. System.Text.Xml.Json schema/context-guided XML <-> JSON round-trip
+        var sampleLine = new GateLine { Sku = "SKU-42", Quantity = 3, Price = 19.95m };
+        byte[] sampleXml = Serializer.SerializeToUtf8Bytes(sampleLine, GateContext.Default);
+        XmlJsonTranscoder lineTranscoder = XmlJsonTranscoder.FromContext<GateLine>(GateContext.Default);
+        var jsonBuf = new ArrayBufferWriter<byte>();
+        lineTranscoder.XmlToJson(sampleXml, jsonBuf);
+        Require(jsonBuf.WrittenCount > 0 && Encoding.UTF8.GetString(jsonBuf.WrittenSpan).Contains("SKU-42", StringComparison.Ordinal),
+            "XmlJsonTranscoder FromContext XmlToJson mismatch");
+        var xmlBackBuf = new ArrayBufferWriter<byte>();
+        lineTranscoder.JsonToXml(jsonBuf.WrittenSpan, xmlBackBuf);
+        GateLine? roundTripped = Serializer.Deserialize<GateLine>(xmlBackBuf.WrittenSpan, GateContext.Default);
+        Require(roundTripped is { Sku: "SKU-42", Quantity: 3, Price: 19.95m }, "json-from-context round-trip mismatch");
+
+        // 2. System.Text.Xml.Json FHIR R4 directory profile + System.Text.Xml.Json.AspNetCore FhirDirectoryBridge
+        byte[] fhirXml = "<Organization xmlns=\"http://hl7.org/fhir\"><id value=\"org-1\"/><active value=\"true\"/><name value=\"Synthetic Clinic\"/></Organization>"u8.ToArray();
+        var bridge = new FhirDirectoryBridge();
+
+        var toJsonPipeIn = new Pipe();
+        await toJsonPipeIn.Writer.WriteAsync(fhirXml);
+        await toJsonPipeIn.Writer.CompleteAsync();
+        var toJsonPipeOut = new Pipe();
+        var httpToJson = new DefaultHttpContext();
+        httpToJson.Request.ContentType = "application/fhir+xml; charset=utf-8";
+        httpToJson.Request.Headers.Accept = "application/fhir+json";
+        httpToJson.Request.Body = toJsonPipeIn.Reader.AsStream();
+        httpToJson.Request.ContentLength = fhirXml.Length;
+        httpToJson.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(toJsonPipeIn.Reader));
+        httpToJson.Response.Body = toJsonPipeOut.Writer.AsStream();
+        httpToJson.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(toJsonPipeOut.Writer));
+        await bridge.TranscodeAsync(httpToJson);
+        await toJsonPipeOut.Writer.CompleteAsync();
+        await toJsonPipeIn.Reader.CompleteAsync();
+
+        byte[] fhirJson;
+        using (var ms = new MemoryStream())
+        {
+            await toJsonPipeOut.Reader.CopyToAsync(ms);
+            await toJsonPipeOut.Reader.CompleteAsync();
+            fhirJson = ms.ToArray();
+        }
+        string fhirJsonText = Encoding.UTF8.GetString(fhirJson);
+        Require(httpToJson.Response.StatusCode == 200
+            && fhirJsonText.Contains("\"resourceType\":\"Organization\"", StringComparison.Ordinal)
+            && fhirJsonText.Contains("\"Synthetic Clinic\"", StringComparison.Ordinal),
+            "FhirDirectoryBridge XML->JSON mismatch: " + fhirJsonText);
+
+        var toXmlPipeIn = new Pipe();
+        await toXmlPipeIn.Writer.WriteAsync(fhirJson);
+        await toXmlPipeIn.Writer.CompleteAsync();
+        var toXmlPipeOut = new Pipe();
+        var httpToXml = new DefaultHttpContext();
+        httpToXml.Request.ContentType = "application/fhir+json; charset=utf-8";
+        httpToXml.Request.Headers.Accept = "application/fhir+xml";
+        httpToXml.Request.Body = toXmlPipeIn.Reader.AsStream();
+        httpToXml.Request.ContentLength = fhirJson.Length;
+        httpToXml.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(toXmlPipeIn.Reader));
+        httpToXml.Response.Body = toXmlPipeOut.Writer.AsStream();
+        httpToXml.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(toXmlPipeOut.Writer));
+        await bridge.TranscodeAsync(httpToXml);
+        await toXmlPipeOut.Writer.CompleteAsync();
+        await toXmlPipeIn.Reader.CompleteAsync();
+
+        string fhirXmlBack;
+        using (var ms = new MemoryStream())
+        {
+            await toXmlPipeOut.Reader.CopyToAsync(ms);
+            await toXmlPipeOut.Reader.CompleteAsync();
+            fhirXmlBack = Encoding.UTF8.GetString(ms.ToArray());
+        }
+        Require(httpToXml.Response.StatusCode == 200
+            && fhirXmlBack.Contains("Synthetic Clinic", StringComparison.Ordinal)
+            && fhirXmlBack.Contains("http://hl7.org/fhir", StringComparison.Ordinal),
+            "FhirDirectoryBridge JSON->XML mismatch: " + fhirXmlBack);
+
+        Console.WriteLine("  OK System.Text.Xml.Json + System.Text.Xml.Json.AspNetCore");
+    }
+
+#if NET11_0_OR_GREATER
+    private static async Task VerifyCompressionNet11Async()
+    {
+        GateOrder sample = CreateSampleOrder();
+
+        // 1. ZstandardPipeWriter + ZstandardPipeReader streaming round-trip
+        var wire = new Pipe();
+        await using (var zstdWriter = new ZstandardPipeWriter(wire.Writer, leaveOpen: true))
+        {
+            await zstdWriter.SerializeAsync(sample, GateContext.Default);
+        }
+        await wire.Writer.CompleteAsync();
+
+        using (var zstdReader = new ZstandardPipeReader(wire.Reader, leaveOpen: true))
+        {
+            GateOrder? restored = await Serializer.DeserializeAsync<GateOrder>(zstdReader, GateContext.Default);
+            AssertOrderEqual(sample, restored, "compression-zstd-pipe");
+        }
+        await wire.Reader.CompleteAsync();
+
+        // 2. ZstdXmlDirectoryBuilder + ZstdXmlDirectoryStore precompressed frames
+        using var builder = new ZstdXmlDirectoryBuilder<string>("<Directory>"u8, "</Directory>"u8);
+        builder.Add("ord-42", sample, GateContext.Default);
+        using ZstdXmlDirectoryStore<string> store = builder.Build(version: 1);
+        Require(store.Count == 1 && store.CompressedBytes > 0, "ZstdXmlDirectoryStore empty");
+
+        var outPipe = new Pipe();
+        await store.WriteDecompressedAsync(outPipe.Writer);
+        await outPipe.Writer.CompleteAsync();
+        using var outMs = new MemoryStream();
+        await outPipe.Reader.CopyToAsync(outMs);
+        await outPipe.Reader.CompleteAsync();
+        string dirXml = Encoding.UTF8.GetString(outMs.ToArray());
+        Require(dirXml.StartsWith("<Directory>", StringComparison.Ordinal)
+            && dirXml.Contains("ORD-42", StringComparison.Ordinal)
+            && dirXml.EndsWith("</Directory>", StringComparison.Ordinal),
+            "ZstdXmlDirectoryStore decompressed output mismatch");
+
+        Console.WriteLine("  OK System.Text.Xml.Compression (Zstandard Pipe + DirectoryStore)");
+    }
+#endif
 
     private static async Task VerifyUnionContractsAsync()
     {
@@ -668,6 +942,7 @@ public sealed class GateLine
 }
 
 [XmlSerializable(typeof(GateOrder))]
+[XmlSerializable(typeof(GateLine))]
 public partial class GateContext : XmlSerializerContext;
 
 [XmlRoot("Shipment")]

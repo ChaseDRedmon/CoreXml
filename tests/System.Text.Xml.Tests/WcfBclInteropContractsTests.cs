@@ -1042,7 +1042,7 @@ public sealed partial class WcfBclInteropContractsTests
         Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NonDerivedIncludeInvalid)));
         Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DupIncludeInvalid)));
         Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DupTokenIncludeInvalid)));
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NullIncludeInvalid)));
+        Assert.Throws<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NullIncludeInvalid)));
         Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AbstractRootWithAbstractOnlyInclude)));
         Assert.Throws<ArgumentException>(() => new XmlTypeInfo(typeof(InterpVehicle), "InterpVehicle", () => new InterpVehicle(), [])
             .WithDerivedTypes([new("Unrelated", new XmlTypeInfo(typeof(UnrelatedTarget), "UnrelatedTarget", () => new UnrelatedTarget(), []))]));
