@@ -484,6 +484,7 @@ namespace System.Text.Xml.CoreWCF
                     DictionaryKeyPolicy = source.DictionaryKeyPolicy,
                     PropertyNamingPolicy = source.PropertyNamingPolicy,
                     PreserveInitOnlyPropertyDefaults = source.PreserveInitOnlyPropertyDefaults,
+                    ApplyDefaultValuesOnRead = source.ApplyDefaultValuesOnRead,
                     InferClosedTypePolymorphism = source.InferClosedTypePolymorphism,
                     XmlEdition = source.XmlEdition,
                     Namespaces = source.Namespaces?.Clone(),

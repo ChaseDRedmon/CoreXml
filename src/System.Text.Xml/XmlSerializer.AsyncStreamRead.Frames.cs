@@ -84,7 +84,7 @@ public static partial class XmlSerializer
         private void PushElementFrame(Type type, StreamingReadPlan? cachedPlan, StreamingPropertyPlan[]? parentProps, int parentPropSlot,
             XmlTypeInfo? rootInfo, ReadOnlySpan<byte> elemNsUtf8, bool isOperationRoot, int parentPropertyIndex,
             object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false,
-            XmlConverter? memberConverter = null)
+            XmlConverter? memberConverter = null, bool allowNil = true, XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
         {
             bool capture = false;
             if (cachedPlan is null || memberConverter is not null)
@@ -129,6 +129,8 @@ public static partial class XmlSerializer
 
             if (isNil)
             {
+                if (!allowNil)
+                    ThrowHelper.ThrowXmlProcessingException("The element does not allow xsi:nil because IsNullable is false.");
                 if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
                     ThrowHelper.ThrowXmlProcessingException($"Null cannot represent '{type}'.");
                 RejectAlternativeDiscriminator();
@@ -264,6 +266,8 @@ public static partial class XmlSerializer
                     colFrame.PopulateExisting = populateExisting;
                     colFrame.CollectionItemNameUtf8 = itemNameUtf8;
                     colFrame.CollectionItemNsUtf8 = itemNsUtf8;
+                    colFrame.CollectionItemRules = collectionItemRules;
+                    colFrame.CollectionNestingLevel = collectionNestingLevel;
                     return;
                 }
 
@@ -691,6 +695,32 @@ public static partial class XmlSerializer
                 {
                     if (!IsSeen(in frame, index))
                         ThrowHelper.ThrowXmlProcessingException($"Required constructor parameter member '{props[index].Name}' is missing.");
+                }
+            }
+
+            if (_options.ApplyDefaultValuesOnRead && info.HasExplicitDefaultValues)
+            {
+                int[]? ctorIndices = info.ConstructorParameterIndices;
+                for (int i = 0; i < props.Length; i++)
+                {
+                    if (IsSeen(in frame, i)) continue;
+                    XmlPropertyInfo p = props[i];
+                    if (!p.HasDefaultValue || p.IgnoreCondition == XmlIgnoreCondition.WhenReading) continue;
+                    if (frame.Gathered is not null)
+                    {
+                        bool isCtorParam = ctorIndices is not null && ctorIndices.Contains(i);
+                        if (isCtorParam || p.Set is not null)
+                        {
+                            frame.Gathered[i] = p.DefaultValue;
+                            if (!isCtorParam) frame.AssignmentOrder!.Add(i);
+                            MarkSeen(ref frame, i);
+                        }
+                    }
+                    else if (p.Set is not null)
+                    {
+                        p.Set(frame.Instance!, p.DefaultValue);
+                        MarkSeen(ref frame, i);
+                    }
                 }
             }
 

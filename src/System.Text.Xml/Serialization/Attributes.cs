@@ -138,6 +138,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool InferClosedTypePolymorphism { get; set; }
     /// <summary>Preserves constructor/property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve legacy XML seed-overwrite behavior.</summary>
     public bool PreserveInitOnlyPropertyDefaults { get; set; }
+    /// <summary>Applies <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members on deserialization; defaults to false.</summary>
+    public bool ApplyDefaultValuesOnRead { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
@@ -160,13 +162,43 @@ public sealed class XmlElementAttribute(string name) : Attribute
     public bool IsUnwrapped { get; set; }
 }
 
+/// <summary>Overrides the XML wire name emitted and accepted for an enumeration member.</summary>
+[AttributeUsage(AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlEnumAttribute : Attribute
+{
+    public XmlEnumAttribute() { }
+    public XmlEnumAttribute(string? name) => Name = name;
+    public string? Name { get; set; }
+}
+
+/// <summary>Configures the outer XML element name, namespace, and nullability of a collection member.</summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlArrayAttribute : Attribute
+{
+    public XmlArrayAttribute() { }
+    public XmlArrayAttribute(string? elementName) => ElementName = elementName;
+    public string? ElementName { get; set; }
+    public string? Namespace { get; set; }
+    public bool IsNullable { get; set; } = true;
+}
+
+/// <summary>Configures collection item element name, namespace, concrete type, nullability, and nesting level.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = true)]
 public sealed class XmlArrayItemAttribute : Attribute
 {
     public XmlArrayItemAttribute() { }
     public XmlArrayItemAttribute(string? elementName) => ElementName = elementName;
+    public XmlArrayItemAttribute(Type? type) => Type = type;
+    public XmlArrayItemAttribute(string? elementName, Type? type)
+    {
+        ElementName = elementName;
+        Type = type;
+    }
     public string? ElementName { get; set; }
     public string? Namespace { get; set; }
+    public Type? Type { get; set; }
+    public bool IsNullable { get; set; } = true;
+    public int NestingLevel { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface, AllowMultiple = true)]

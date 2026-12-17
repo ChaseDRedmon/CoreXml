@@ -121,6 +121,8 @@ public static partial class XmlSerializer
             public int UnwrappedStart;
             public byte[]? CollectionItemNameUtf8;
             public byte[]? CollectionItemNsUtf8;
+            public XmlCollectionItemRule[]? CollectionItemRules;
+            public int CollectionNestingLevel;
             public object? EntryKey;
             public bool EntryValueSeen;
             public int SkipDepth;
@@ -724,14 +726,15 @@ public static partial class XmlSerializer
                     StreamingReadPlan? popPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
                     PushElementFrame(typeof(List<int>), popPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
                         isOperationRoot: false, parentPropertyIndex: -1, existingCollection: target, populateExisting: true,
-                        itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8);
+                        itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, collectionItemRules: p.CollectionItemRules, collectionNestingLevel: 0);
                     return;
                 }
 
                 StreamingReadPlan? childPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
                 PushElementFrame(p.PropertyType, childPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
                     isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
-                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, memberConverter: p.Converter);
+                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8, memberConverter: p.Converter,
+                    allowNil: p.IsCollectionNullable, collectionItemRules: p.CollectionItemRules, collectionNestingLevel: 0);
                 return;
             }
 
@@ -765,20 +768,44 @@ public static partial class XmlSerializer
         private void HandleCollectionItemStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
         {
             ref ReadFrame parent = ref _frames[parentIdx];
-            ReadOnlySpan<byte> expectedItemName = parent.CollectionItemNameUtf8 ?? s_defaultItemUtf8;
-            ReadOnlySpan<byte> expectedItemNs = parent.CollectionItemNsUtf8 is not null ? parent.CollectionItemNsUtf8 : ReadOnlySpan<byte>.Empty;
-            if (!localUtf8.SequenceEqual(expectedItemName) || !nsUtf8.SequenceEqual(expectedItemNs))
+            if (parent.CollectionItemRules is null)
+            {
+                ReadOnlySpan<byte> expectedItemName = parent.CollectionItemNameUtf8 ?? s_defaultItemUtf8;
+                ReadOnlySpan<byte> expectedItemNs = parent.CollectionItemNsUtf8 is not null ? parent.CollectionItemNsUtf8 : ReadOnlySpan<byte>.Empty;
+                if (!localUtf8.SequenceEqual(expectedItemName) || !nsUtf8.SequenceEqual(expectedItemNs))
+                {
+                    if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+                        ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                    ref ReadFrame skip = ref PushFrameSlot();
+                    skip.Kind = FrameKind.Skip;
+                    skip.SkipDepth = 1;
+                    return;
+                }
+                Type itemType = parent.Collection!.ItemType!;
+                PushElementFrame(itemType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+                    existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+                return;
+            }
+
+            string localStr = Encoding.UTF8.GetString(localUtf8);
+            string nsStr = nsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsUtf8);
+            string? fallbackName = parent.CollectionItemNameUtf8 is null ? null : Encoding.UTF8.GetString(parent.CollectionItemNameUtf8);
+            string? fallbackNs = parent.CollectionItemNsUtf8 is null ? null : (parent.CollectionItemNsUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(parent.CollectionItemNsUtf8));
+            XmlCollectionItemRule[] rules = parent.CollectionItemRules;
+            int nextLevel = parent.CollectionNestingLevel + 1;
+            if (!TryMatchCollectionItemForRead(localStr, nsStr, parent.Collection!.ItemType!, fallbackName, fallbackNs,
+                rules, parent.CollectionNestingLevel, _options, out Type matchedItemType, out bool itemAllowNil))
             {
                 if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
-                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{nsStr}}}{localStr}'.");
                 ref ReadFrame skip = ref PushFrameSlot();
                 skip.Kind = FrameKind.Skip;
                 skip.SkipDepth = 1;
                 return;
             }
-            Type itemType = parent.Collection!.ItemType!;
-            PushElementFrame(itemType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
-                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+            PushElementFrame(matchedItemType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null,
+                allowNil: itemAllowNil, collectionItemRules: rules, collectionNestingLevel: nextLevel);
         }
 
         private void HandleDictionaryEntryStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)

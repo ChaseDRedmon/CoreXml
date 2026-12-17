@@ -343,7 +343,13 @@ System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Order.get -> int
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.PropertyType.get -> System.Type!
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Set.get -> System.Action<object!, object?>?
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ShouldSerialize.get -> System.Func<object!, object?, bool>?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.DefaultValue.get -> object?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.HasDefaultValue.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IsCollectionNullable.get -> bool
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elementName, string? namespaceUri = null) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elementName, string? namespaceUri, System.Type? itemType, bool isNullable = true, int nestingLevel = 0) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithCollectionNullability(bool isNullable) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithDefaultValue(object? defaultValue) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithUnwrappedCollection() -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind = System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, string! namespaceUri = "", bool isRequired = false) -> void
 System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order) -> void
@@ -389,13 +395,35 @@ System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootNa
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling, System.Func<object?[]!, T>! createObjectWithArgs, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! constructorParameters, System.Collections.Generic.IEnumerable<object?>! constructorParameterDefaults) -> void
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling, System.Func<object?[]!, T>! createObjectWithArgs, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! constructorParameters, System.Collections.Generic.IEnumerable<object?>! constructorParameterDefaults, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! requiredConstructorParameters) -> void
 System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver
+System.Text.Xml.Serialization.XmlArrayAttribute
+System.Text.Xml.Serialization.XmlArrayAttribute.ElementName.get -> string?
+System.Text.Xml.Serialization.XmlArrayAttribute.ElementName.set -> void
+System.Text.Xml.Serialization.XmlArrayAttribute.IsNullable.get -> bool
+System.Text.Xml.Serialization.XmlArrayAttribute.IsNullable.set -> void
+System.Text.Xml.Serialization.XmlArrayAttribute.Namespace.get -> string?
+System.Text.Xml.Serialization.XmlArrayAttribute.Namespace.set -> void
+System.Text.Xml.Serialization.XmlArrayAttribute.XmlArrayAttribute() -> void
+System.Text.Xml.Serialization.XmlArrayAttribute.XmlArrayAttribute(string? elementName) -> void
 System.Text.Xml.Serialization.XmlArrayItemAttribute
 System.Text.Xml.Serialization.XmlArrayItemAttribute.ElementName.get -> string?
 System.Text.Xml.Serialization.XmlArrayItemAttribute.ElementName.set -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.IsNullable.get -> bool
+System.Text.Xml.Serialization.XmlArrayItemAttribute.IsNullable.set -> void
 System.Text.Xml.Serialization.XmlArrayItemAttribute.Namespace.get -> string?
 System.Text.Xml.Serialization.XmlArrayItemAttribute.Namespace.set -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.NestingLevel.get -> int
+System.Text.Xml.Serialization.XmlArrayItemAttribute.NestingLevel.set -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.Type.get -> System.Type?
+System.Text.Xml.Serialization.XmlArrayItemAttribute.Type.set -> void
 System.Text.Xml.Serialization.XmlArrayItemAttribute.XmlArrayItemAttribute() -> void
 System.Text.Xml.Serialization.XmlArrayItemAttribute.XmlArrayItemAttribute(string? elementName) -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.XmlArrayItemAttribute(string? elementName, System.Type? type) -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.XmlArrayItemAttribute(System.Type? type) -> void
+System.Text.Xml.Serialization.XmlEnumAttribute
+System.Text.Xml.Serialization.XmlEnumAttribute.Name.get -> string?
+System.Text.Xml.Serialization.XmlEnumAttribute.Name.set -> void
+System.Text.Xml.Serialization.XmlEnumAttribute.XmlEnumAttribute() -> void
+System.Text.Xml.Serialization.XmlEnumAttribute.XmlEnumAttribute(string? name) -> void
 System.Text.Xml.Serialization.XmlAttributeAttribute
 System.Text.Xml.Serialization.XmlAttributeAttribute.Name.get -> string!
 System.Text.Xml.Serialization.XmlAttributeAttribute.Namespace.get -> string!
@@ -498,6 +526,8 @@ System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.get
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.InferClosedTypePolymorphism.get -> bool
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.InferClosedTypePolymorphism.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.ApplyDefaultValuesOnRead.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.ApplyDefaultValuesOnRead.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PreserveInitOnlyPropertyDefaults.get -> bool
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PreserveInitOnlyPropertyDefaults.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.get -> long
@@ -903,6 +933,8 @@ System.Text.Xml.XmlSerializerOptions.IndentSize.get -> int
 System.Text.Xml.XmlSerializerOptions.IndentSize.set -> void
 System.Text.Xml.XmlSerializerOptions.InferClosedTypePolymorphism.get -> bool
 System.Text.Xml.XmlSerializerOptions.InferClosedTypePolymorphism.set -> void
+System.Text.Xml.XmlSerializerOptions.ApplyDefaultValuesOnRead.get -> bool
+System.Text.Xml.XmlSerializerOptions.ApplyDefaultValuesOnRead.set -> void
 System.Text.Xml.XmlSerializerOptions.PreserveInitOnlyPropertyDefaults.get -> bool
 System.Text.Xml.XmlSerializerOptions.PreserveInitOnlyPropertyDefaults.set -> void
 System.Text.Xml.XmlSerializerOptions.IsReadOnly.get -> bool

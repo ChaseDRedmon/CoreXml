@@ -244,6 +244,8 @@ public sealed partial class XmlSerializerGenerator
             return elemName;
         if (Find(coreAssembly, property, Attribute)?.ConstructorArguments.FirstOrDefault().Value is string attrName)
             return attrName;
+        if (PropertyFactsCache.Get(property, coreAssembly).ArrayElementName is { Length: > 0 } arrayName)
+            return arrayName;
         if (Find(coreAssembly, property, Text) is not null)
             return property.Name;
         int? policy = GetKnownNamingPolicyAttribute(coreAssembly, property, out _)
@@ -261,6 +263,8 @@ public sealed partial class XmlSerializerGenerator
     {
         if (Find(coreAssembly, field, Element)?.ConstructorArguments.FirstOrDefault().Value is string elemName)
             return elemName;
+        if (TryGetFieldArrayInfo(coreAssembly, field, out string? arrName, out _, out _, out _) && arrName is { Length: > 0 })
+            return arrName;
         if (!isIncluded)
             return FieldName(coreAssembly, field);
         int? policy = GetKnownNamingPolicyAttribute(coreAssembly, field, out _)
@@ -309,6 +313,8 @@ public sealed partial class XmlSerializerGenerator
         {
             if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null) return true;
             if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null) return true;
+            if (HasDefaultValueAttr(p)) return true;
+            if (HasComplexArrayRules(PropertyFactsCache.Get(p, coreAssembly))) return true;
             if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type)) return true;
         }
         foreach (var f in AllMappedFields(coreAssembly, model))
@@ -316,6 +322,10 @@ public sealed partial class XmlSerializerGenerator
             if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null) return true;
             if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null) return true;
             if (FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
+            if (HasDefaultValueAttr(f)) return true;
+            if (!GetFieldArrayNullability(coreAssembly, f)) return true;
+            var fRules = GetMemberArrayItemRules(coreAssembly, f);
+            if (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0))) return true;
             if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type)) return true;
         }
         return false;

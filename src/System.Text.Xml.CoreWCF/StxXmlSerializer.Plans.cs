@@ -86,6 +86,10 @@ namespace System.Text.Xml.CoreWCF
 
             foreach (XmlPropertyInfo p in info.Properties)
             {
+                if (p.HasDefaultValue || !p.IsCollectionNullable || !string.IsNullOrEmpty(p.CollectionItemNamespace))
+                {
+                    return false;
+                }
                 if (p.Kind == XmlMemberKind.Element)
                 {
                     if (mode == PartFastMode.ExactNamespaceMatch)

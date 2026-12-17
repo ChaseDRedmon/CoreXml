@@ -156,9 +156,58 @@ internal static class Scalar
             return ((TimeOnly)value).TryFormat(destination, out written, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
         if (actualType == typeof(XmlHexBinary))
             return Convert.TryToHexString(((XmlHexBinary)value).Bytes.Span, destination, out written);
+        if (actualType.IsEnum)
+            return TryFormatEnumAsciiUtf8(value, actualType, destination, out written);
         if (NumericCompat.TryFormatAsciiUtf8(value, actualType, destination, out written))
             return true;
         written = 0;
+        return false;
+    }
+
+    internal static bool TryFormatEnumAsciiUtf8(object value, Type enumType, Span<byte> destination, out int written)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits)
+            {
+                byte[]? utf8 = safeAscii[i];
+                if (utf8 is not null && utf8.Length <= destination.Length)
+                {
+                    utf8.CopyTo(destination);
+                    written = utf8.Length;
+                    return true;
+                }
+                written = 0;
+                return false;
+            }
+        }
+        written = 0;
+        return false;
+    }
+
+    internal static bool TryParseEnumUtf8(ReadOnlySpan<byte> utf8, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            parsed = null;
+            return false;
+        }
+        byte[][] utf8Names = contract.Utf8Names;
+        for (int i = 0; i < utf8Names.Length; i++)
+        {
+            if (utf8.SequenceEqual(utf8Names[i]))
+            {
+                parsed = contract.BoxedValues[i];
+                return true;
+            }
+        }
+        parsed = null;
         return false;
     }
 
@@ -274,7 +323,7 @@ internal static class Scalar
             // Exact member name only: no trimming, no numbers, no commas (stock-observed).
             // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
             for (int i = 0; i < names.Length; i++)
-                if (string.Equals(text, names[i], StringComparison.Ordinal)) return Enum.ToObject(enumType, values[i]);
+                if (string.Equals(text, names[i], StringComparison.Ordinal)) return contract.BoxedValues[i];
             ThrowInvalidEnumInput($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
         }
 
@@ -318,6 +367,9 @@ internal static class Scalar
     {
         public string[] Names { get; }
         public long[] Values { get; }
+        public object[] BoxedValues { get; }
+        public byte[][] Utf8Names { get; }
+        public byte[]?[] SafeAsciiUtf8Names { get; }
         public bool IsFlags { get; }
         public string WriteDisplay { get; }
         public string? OversizedMessage { get; }
@@ -332,16 +384,38 @@ internal static class Scalar
             // (oracle runs 6-7). Enum.GetNames sorts by underlying value and gives no tie guarantee for
             // equal-valued aliases, so literal fields are collected directly; GetFields returns them in
             // metadata order.
+            bool isFlags = Attribute.IsDefined(enumType, typeof(FlagsAttribute), inherit: false);
             var names = new List<string>();
             var values = new List<long>(16);
+            var boxedValues = new List<object>(16);
+            var utf8Names = new List<byte[]>(16);
+            var safeAsciiUtf8Names = new List<byte[]?>(16);
+            var seenNames = new HashSet<string>(StringComparer.Ordinal);
             string? oversized = null;
             foreach (FieldInfo field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
             {
                 if (!field.IsLiteral) continue;
-                names.Add(field.Name);
+                var stxEnumAttr = field.GetCustomAttribute<Serialization.XmlEnumAttribute>(inherit: false);
+                var bclEnumAttr = field.GetCustomAttribute<System.Xml.Serialization.XmlEnumAttribute>(inherit: false);
+                if (stxEnumAttr is not null && bclEnumAttr is not null)
+                    ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{field.Name}' cannot declare both System.Text.Xml.Serialization.XmlEnumAttribute and System.Xml.Serialization.XmlEnumAttribute.");
+                string wireName = stxEnumAttr is not null
+                    ? (stxEnumAttr.Name ?? field.Name)
+                    : bclEnumAttr is not null
+                        ? (bclEnumAttr.Name ?? field.Name)
+                        : field.Name;
+                ValidateEnumWireName(enumType, field.Name, wireName, isFlags);
+                if (!seenNames.Add(wireName))
+                    ThrowHelper.ThrowInvalidOperationException($"Enum '{enumType.Name}' declares duplicate XML wire name '{wireName}'.");
+                names.Add(wireName);
+                byte[] utf8 = Encoding.UTF8.GetBytes(wireName);
+                utf8Names.Add(utf8);
+                safeAsciiUtf8Names.Add(IsXmlSafeAscii(utf8) ? utf8 : null);
                 try
                 {
-                    values.Add(Convert.ToInt64(field.GetRawConstantValue(), CultureInfo.InvariantCulture));
+                    long raw = Convert.ToInt64(field.GetRawConstantValue(), CultureInfo.InvariantCulture);
+                    values.Add(raw);
+                    boxedValues.Add(Enum.ToObject(enumType, raw));
                 }
                 catch (OverflowException ex)
                 {
@@ -351,17 +425,54 @@ internal static class Scalar
                     // message is captured once here and re-thrown with identical type and text.
                     oversized ??= ex.Message;
                     values.Add(0); // placeholder; the rejection fires before any value use
+                    boxedValues.Add(Enum.ToObject(enumType, 0));
                 }
             }
             Names = names.ToArray();
             Values = values.ToArray();
-            IsFlags = Attribute.IsDefined(enumType, typeof(FlagsAttribute), inherit: false);
+            BoxedValues = boxedValues.ToArray();
+            Utf8Names = utf8Names.ToArray();
+            SafeAsciiUtf8Names = safeAsciiUtf8Names.ToArray();
+            IsFlags = isFlags;
             // Stock message type displays (oracle runs 4-5): writes use the dot-separated full name
             // ("Ns.Plain"; nested "Outer.Inner"); flags reads prepend C# symbol display "global::";
             // ordinary reads keep the bare type name at their throw site. '+' becomes '.' in both forms.
             WriteDisplay = (enumType.FullName ?? enumType.Name).Replace('+', '.');
             OversizedMessage = oversized;
             ZeroBox = Enum.ToObject(enumType, 0);
+        }
+
+        private static void ValidateEnumWireName(Type enumType, string fieldName, string wireName, bool isFlags)
+        {
+            for (int i = 0; i < wireName.Length; i++)
+            {
+                char c = wireName[i];
+                if (isFlags && char.IsWhiteSpace(c))
+                    ThrowHelper.ThrowInvalidOperationException($"Flags enum member '{enumType.Name}.{fieldName}' cannot use whitespace in [XmlEnum] wire name '{wireName}'.");
+                if (char.IsHighSurrogate(c))
+                {
+                    if (i + 1 >= wireName.Length || !char.IsLowSurrogate(wireName[i + 1]))
+                        ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an unpaired surrogate in [XmlEnum] wire name.");
+                    int scalar = char.ConvertToUtf32(c, wireName[++i]);
+                    if (!Utf8XmlPrimitives.IsXmlChar(scalar))
+                        ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an invalid XML character in [XmlEnum] wire name.");
+                }
+                else if (char.IsLowSurrogate(c) || !Utf8XmlPrimitives.IsXmlChar(c))
+                {
+                    ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an invalid XML character in [XmlEnum] wire name.");
+                }
+            }
+        }
+
+        private static bool IsXmlSafeAscii(byte[] utf8)
+        {
+            for (int i = 0; i < utf8.Length; i++)
+            {
+                byte b = utf8[i];
+                if (b < 0x20 || b > 0x7E || b is (byte)'&' or (byte)'<' or (byte)'>' or (byte)'"' or (byte)'\'')
+                    return false;
+            }
+            return true;
         }
     }
 

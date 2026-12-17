@@ -242,6 +242,8 @@ public static partial class XmlSerializer
                     return gv;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
+            if (actual.IsEnum && Scalar.TryParseEnumUtf8(utf8, actual, out object? enumVal))
+                return enumVal;
             return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
         }
 

@@ -194,6 +194,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 "STXG007" => InvalidClosedHierarchy,
                 "STXG008" => RedundantClosedInference,
                 "STXG009" => InvalidOpenGenericDerived,
+                "STXG010" => InvalidEnumWireName,
                 _ => InvalidContext
             };
             Location loc;
@@ -538,7 +539,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth",
         "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling",
         "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters",
-        "RespectNullableAnnotations", "InferClosedTypePolymorphism", "PreserveInitOnlyPropertyDefaults", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "PropertyNamingPolicy",
+        "RespectNullableAnnotations", "InferClosedTypePolymorphism", "PreserveInitOnlyPropertyDefaults", "ApplyDefaultValuesOnRead", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "PropertyNamingPolicy",
         "IndentCharacter", "IndentSize", "NewLine", "XmlEdition",
     ];
 
@@ -561,7 +562,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" or "PreserveInitOnlyPropertyDefaults" => value is bool flag ? flag ? "true" : "false" : null,
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" or "PreserveInitOnlyPropertyDefaults" or "ApplyDefaultValuesOnRead" => value is bool flag ? flag ? "true" : "false" : null,
                     "IndentCharacter" => argument.Value.Kind == TypedConstantKind.Primitive && value is char character && character is ' ' or '\t' ? SymbolDisplay.FormatLiteral(character, true) : null,
                     "IndentSize" => argument.Value.Kind == TypedConstantKind.Primitive && value is int size && size is >= 0 and <= 127 ? size.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "NewLine" => argument.Value.Kind == TypedConstantKind.Primitive && value is string newline && newline is "\n" or "\r\n" ? Literal(newline) : null,
@@ -586,7 +587,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 if (literal is not null) { if (literal.Length != 0) assignments.Add(name + " = " + literal); continue; }
                 string expected = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" or "PreserveInitOnlyPropertyDefaults" => "a Boolean constant",
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" or "PreserveInitOnlyPropertyDefaults" or "ApplyDefaultValuesOnRead" => "a Boolean constant",
                     "IndentCharacter" => "a space or horizontal tab character constant",
                     "IndentSize" => "an integer constant from 0 through 127",
                     "NewLine" => "a non-null LF or CRLF string constant",

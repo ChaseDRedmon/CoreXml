@@ -12,6 +12,13 @@ public interface IXmlTypeInfoResolver
     XmlTypeInfo? GetTypeInfo(Type type);
 }
 
+internal sealed record XmlCollectionItemRule(
+    string? ElementName,
+    string? NamespaceUri,
+    Type? ItemType,
+    bool IsNullable,
+    int NestingLevel);
+
 public sealed class XmlPropertyInfo
 {
     public XmlPropertyInfo(string name,
@@ -114,8 +121,23 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsNullableValueType;
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
+    internal XmlCollectionItemRule[]? CollectionItemRules { get; }
+    public bool HasDefaultValue { get; }
+    public object? DefaultValue { get; }
+    public bool IsCollectionNullable { get; } = true;
 
-    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection, XmlConverter? converter, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null)
+    private XmlPropertyInfo(
+        XmlPropertyInfo source,
+        string? collectionItemName,
+        string? collectionItemNamespace,
+        bool isUnwrappedCollection,
+        XmlConverter? converter,
+        Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null,
+        bool? hasDefaultValue = null,
+        object? defaultValue = null,
+        Func<object, bool>? defaultValueTest = null,
+        bool? isCollectionNullable = null,
+        XmlCollectionItemRule[]? collectionItemRules = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -133,13 +155,75 @@ public sealed class XmlPropertyInfo
         IsSetNullable = source.IsSetNullable;
         IgnoreCondition = source.IgnoreCondition;
         ObjectCreationHandling = source.ObjectCreationHandling;
-        DefaultValueTest = source.DefaultValueTest;
+        HasDefaultValue = hasDefaultValue ?? source.HasDefaultValue;
+        DefaultValue = hasDefaultValue.HasValue ? defaultValue : source.DefaultValue;
+        DefaultValueTest = defaultValueTest ?? source.DefaultValueTest;
         ClrProperty = source.ClrProperty;
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
+        IsCollectionNullable = isCollectionNullable ?? source.IsCollectionNullable;
+        CollectionItemRules = collectionItemRules ?? source.CollectionItemRules;
         IsUnwrappedCollection = isUnwrappedCollection;
         Converter = converter;
         AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
+    }
+
+    /// <summary>Returns an immutable copy configured with an explicit default value used by <see cref="XmlIgnoreCondition.WhenWritingDefault"/> and <see cref="XmlSerializerOptions.ApplyDefaultValuesOnRead"/>.</summary>
+    public XmlPropertyInfo WithDefaultValue(object? defaultValue)
+    {
+        object? normalized = NormalizeDefaultValue(defaultValue, PropertyType, ActualType);
+        Func<object, bool> test = normalized is null
+            ? static v => v is null
+            : ActualType == typeof(string)
+                ? v => v is string s && string.Equals(s, (string)normalized, StringComparison.Ordinal)
+                : v => Equals(normalized, v);
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter,
+            hasDefaultValue: true, defaultValue: normalized, defaultValueTest: test);
+    }
+
+    private static object? NormalizeDefaultValue(object? defaultValue, Type propertyType, Type actualType)
+    {
+        if (defaultValue is null)
+        {
+            if (propertyType.IsValueType && Nullable.GetUnderlyingType(propertyType) is null)
+                throw new ArgumentException($"Null cannot be used as a default value for non-nullable value type '{propertyType}'.", nameof(defaultValue));
+            return null;
+        }
+        if (actualType.IsInstanceOfType(defaultValue))
+            return defaultValue;
+        if (actualType.IsEnum)
+        {
+            if (defaultValue is string enumStr)
+                return Scalar.ParseEnum(enumStr, actualType);
+            if (defaultValue is sbyte or byte or short or ushort or int or uint or long or ulong)
+                return Enum.ToObject(actualType, defaultValue);
+        }
+        if (defaultValue is IConvertible &&
+            (actualType == typeof(sbyte) || actualType == typeof(byte) || actualType == typeof(short) || actualType == typeof(ushort) ||
+             actualType == typeof(int) || actualType == typeof(uint) || actualType == typeof(long) || actualType == typeof(ulong) ||
+             actualType == typeof(float) || actualType == typeof(double) || actualType == typeof(decimal) || actualType == typeof(bool) || actualType == typeof(char)))
+        {
+            try
+            {
+                return Convert.ChangeType(defaultValue, actualType, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+            {
+                throw new ArgumentException($"Default value '{defaultValue}' cannot be converted to '{propertyType}'.", nameof(defaultValue), ex);
+            }
+        }
+        throw new ArgumentException($"Default value of type '{defaultValue.GetType()}' is not assignable to '{propertyType}'.", nameof(defaultValue));
+    }
+
+    /// <summary>Returns an immutable copy configuring whether a null collection container emits <c>xsi:nil="true"</c> (when <see langword="true"/>) or is omitted/disallowed (when <see langword="false"/>).</summary>
+    public XmlPropertyInfo WithCollectionNullability(bool isNullable)
+    {
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Collection nullability requires an element member.");
+        if (IsUnwrappedCollection)
+            throw new NotSupportedException("Unwrapped collections cannot configure outer array nullability.");
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter,
+            isCollectionNullable: isNullable);
     }
 
     /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
@@ -156,13 +240,46 @@ public sealed class XmlPropertyInfo
         return new(this, elementName, namespaceUri, isUnwrappedCollection: false, Converter);
     }
 
+    /// <summary>Returns an immutable copy adding a collection item rule with optional concrete type, nullability, and jagged nesting level.</summary>
+    public XmlPropertyInfo WithCollectionItem(string? elementName, string? namespaceUri, Type? itemType, bool isNullable = true, int nestingLevel = 0)
+    {
+        if (IsUnwrappedCollection)
+            throw new NotSupportedException("Unwrapped collections cannot also specify collection item rules.");
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Collection item mapping requires an element member.");
+        ArgumentOutOfRangeException.ThrowIfNegative(nestingLevel);
+        string? normalizedName = string.IsNullOrEmpty(elementName) ? null : elementName;
+        if (normalizedName is not null && !XmlNameCharacters.IsNCName(normalizedName.AsSpan()))
+            XmlNameValidation.VerifyFourthEditionNCName(normalizedName);
+        if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+            throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
+        var rule = new XmlCollectionItemRule(normalizedName, namespaceUri, itemType, isNullable, nestingLevel);
+        XmlCollectionItemRule[] existing = CollectionItemRules ?? [];
+        for (int i = 0; i < existing.Length; i++)
+        {
+            if (existing[i].NestingLevel != nestingLevel) continue;
+            if (existing[i].ItemType == itemType)
+                throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Duplicate collection item rule for nesting level {nestingLevel} and type '{itemType?.Name ?? "(default)"}'."));
+            if (normalizedName is not null && existing[i].ElementName is not null &&
+                string.Equals(existing[i].ElementName, normalizedName, StringComparison.Ordinal) &&
+                string.Equals(existing[i].NamespaceUri ?? string.Empty, namespaceUri ?? string.Empty, StringComparison.Ordinal))
+                throw new InvalidOperationException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Duplicate collection item element name '{normalizedName}' at nesting level {nestingLevel}."));
+        }
+        var nextRules = new XmlCollectionItemRule[existing.Length + 1];
+        Array.Copy(existing, nextRules, existing.Length);
+        nextRules[existing.Length] = rule;
+        string? nextItemName = nestingLevel == 0 && itemType is null ? (normalizedName ?? CollectionItemName) : CollectionItemName;
+        string? nextItemNs = nestingLevel == 0 && itemType is null ? (namespaceUri ?? CollectionItemNamespace) : CollectionItemNamespace;
+        return new(this, nextItemName, nextItemNs, isUnwrappedCollection: false, Converter, collectionItemRules: nextRules);
+    }
+
     /// <summary>Returns an immutable copy configured to serialize and deserialize a non-dictionary collection as unwrapped repeated sibling elements.</summary>
     public XmlPropertyInfo WithUnwrappedCollection()
     {
         if (Kind != XmlMemberKind.Element)
             throw new NotSupportedException("Unwrapped collection mapping requires an element member.");
-        if (CollectionItemName is not null || CollectionItemNamespace is not null)
-            throw new NotSupportedException("Unwrapped collections cannot also specify a collection item name or namespace.");
+        if (CollectionItemName is not null || CollectionItemNamespace is not null || !IsCollectionNullable || CollectionItemRules is not null)
+            throw new NotSupportedException("Unwrapped collections cannot also specify collection item or array nullability rules.");
         if (IsScalar)
             throw new NotSupportedException("Unwrapped collection mapping requires a non-dictionary collection type.");
         return new(this, null, null, isUnwrappedCollection: true, Converter);
@@ -298,6 +415,7 @@ public partial class XmlTypeInfo
     internal readonly bool HasAttributes;
     internal readonly bool HasPopulateProperties;
     internal readonly bool HasRequiredProperties;
+    internal readonly bool HasExplicitDefaultValues;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
@@ -443,6 +561,7 @@ public partial class XmlTypeInfo
         HasAttributes = source.HasAttributes;
         HasPopulateProperties = source.HasPopulateProperties;
         HasRequiredProperties = source.HasRequiredProperties;
+        HasExplicitDefaultValues = source.HasExplicitDefaultValues;
         TextIndex = source.TextIndex;
         PolymorphicBase = source.PolymorphicBase;
         DerivedTypes = source.DerivedTypes;
@@ -491,6 +610,7 @@ public partial class XmlTypeInfo
         HasAttributes = definition.HasAttributes;
         HasPopulateProperties = definition.HasPopulateProperties;
         HasRequiredProperties = definition.HasRequiredProperties;
+        HasExplicitDefaultValues = definition.HasExplicitDefaultValues;
         TextIndex = definition.TextIndex;
         OnSerializing = definition.OnSerializing;
         OnSerialized = definition.OnSerialized;
@@ -569,6 +689,8 @@ public partial class XmlTypeInfo
                 HasPopulateProperties = true;
             if (p.IsRequired)
                 HasRequiredProperties = true;
+            if (p.HasDefaultValue)
+                HasExplicitDefaultValues = true;
             if (p.Kind != XmlMemberKind.Element && !p.IsScalar)
                 throw new NotSupportedException("Attribute and text members must have built-in scalar types.");
         }
