@@ -34,6 +34,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <InternalsVisibleTo Include="XmlConformance" />
+    <InternalsVisibleTo Include="System.Text.Xml.Benchmarks" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Remove="DOTNET-LICENSE.txt" />
     <None Include="DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />

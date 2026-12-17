@@ -117,6 +117,24 @@ if (args.Length > 0 && string.Equals(args[0], "--bdn", StringComparison.Ordinal)
 #endif
 }
 
+#if !STX_PACKAGE_BENCH
+if (args.Length > 0 && string.Equals(args[0], "--simd-verify", StringComparison.Ordinal))
+{
+    P4Performance.SimdKernelMicrobenchmarks.Verify();
+    return;
+}
+
+if (args.Length > 0 && string.Equals(args[0], "--simd-bdn", StringComparison.Ordinal))
+{
+#if DEBUG
+    throw new InvalidOperationException("BenchmarkDotNet measurements require a Release build.");
+#else
+    Environment.ExitCode = P4Performance.SimdKernelMicrobenchmarks.Run(args[1..]);
+    return;
+#endif
+}
+#endif
+
 if (args.Length > 0 && string.Equals(args[0], "--verify-generated-utf8", StringComparison.Ordinal))
 {
     GeneratedUtf8Verification.Run(args[1..]);

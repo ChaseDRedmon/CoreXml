@@ -19,9 +19,13 @@
     <Compile Include="../../tools/Shared/CoreXmlFrameworkReader.cs" Link="Shared/CoreXmlFrameworkReader.cs" />
     <!-- Process-environment opt-in reaches BenchmarkDotNet's rebuilt child projects. -->
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' == ''" />
+    <ProjectReference Include="../../src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' == ''" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' == ''" />
     <ProjectReference Include="../System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' != ''">
+    <DefineConstants>$(DefineConstants);STX_PACKAGE_BENCH</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' != ''">
     <PackageReference Include="System.Text.Xml" Version="[$(STX_BENCHMARK_PACKAGE_VERSION)]" />
     <PackageReference Include="System.Text.Xml.SourceGeneration" Version="[$(STX_BENCHMARK_PACKAGE_VERSION)]" PrivateAssets="all" />
