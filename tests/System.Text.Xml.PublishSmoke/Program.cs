@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
@@ -33,6 +34,9 @@ internal static class Program
                     break;
                 case "generated-namespaces":
                     GeneratedNamespacesAndQName();
+                    break;
+                case "generated-p18-2":
+                    GeneratedEnumDefaultArray();
                     break;
                 case "missing-contract":
                     MissingContract();
@@ -141,6 +145,26 @@ internal static class Program
         Require(back!.Namespaces is not null && back.Namespaces.TryGetNamespace("hl7", out string? u) && u == hl7, "NamespaceDeclarations round-trip mismatch");
     }
 
+    private static void GeneratedEnumDefaultArray()
+    {
+        var ctx = new P18Part2SmokeContext();
+        var model = new P18Part2SmokeDoc
+        {
+            Status = P18SmokeStatus.InProgress,
+            Priority = 5, // matches [DefaultValue(5)] -> omitted
+            Matrix = [[1, 2], [3]],
+            Items = [new P18SmokeDerivedA { Label = "A" }]
+        };
+        string xml = Serializer.Serialize(model, ctx);
+        Require(xml.Contains("<Status>in-progress</Status>", StringComparison.Ordinal), "XmlEnum wire mismatch: " + xml);
+        Require(!xml.Contains("<Priority>", StringComparison.Ordinal), "DefaultValue omission mismatch: " + xml);
+        Require(xml.Contains("<Row><Cell>1</Cell><Cell>2</Cell></Row>", StringComparison.Ordinal), "Jagged array mismatch: " + xml);
+        Require(xml.Contains("<ItemA><Label>A</Label></ItemA>", StringComparison.Ordinal), "Typed array item mismatch: " + xml);
+        var back = Serializer.Deserialize<P18Part2SmokeDoc>(xml, ctx);
+        Require(back is not null && back.Status == P18SmokeStatus.InProgress && back.Priority == 5, "DefaultValue read hydration mismatch");
+        Require(back!.Matrix is { Length: 2 } && back.Matrix[0][1] == 2 && back.Items is [P18SmokeDerivedA { Label: "A" }], "Array round-trip mismatch");
+    }
+
     private static void MissingContract()
     {
         var options = new XmlSerializerOptions { TypeInfoResolver = new SmokeContext() };
@@ -227,3 +251,37 @@ public sealed class NamespaceSmokeDocument
 
 [XmlSerializable(typeof(NamespaceSmokeDocument))]
 public partial class NamespaceSmokeContext : XmlSerializerContext;
+
+public enum P18SmokeStatus
+{
+    Unknown = 0,
+    [XmlEnum("in-progress")]
+    InProgress = 1,
+    [XmlEnum("done")]
+    Done = 2
+}
+
+public abstract class P18SmokeBase { public string? Label { get; set; } }
+public sealed class P18SmokeDerivedA : P18SmokeBase;
+
+[XmlRoot("P18Smoke")]
+public sealed class P18Part2SmokeDoc
+{
+    public P18SmokeStatus Status { get; set; }
+
+    [DefaultValue(5)]
+    public int Priority { get; set; }
+
+    [XmlArray("Matrix")]
+    [XmlArrayItem("Row", NestingLevel = 0)]
+    [XmlArrayItem("Cell", NestingLevel = 1)]
+    public int[][]? Matrix { get; set; }
+
+    [XmlArray("Items")]
+    [XmlArrayItem("ItemA", typeof(P18SmokeDerivedA))]
+    public P18SmokeBase[]? Items { get; set; }
+}
+
+[XmlSourceGenerationOptions(DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault, ApplyDefaultValuesOnRead = true)]
+[XmlSerializable(typeof(P18Part2SmokeDoc))]
+public partial class P18Part2SmokeContext : XmlSerializerContext;

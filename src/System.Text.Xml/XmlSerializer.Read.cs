@@ -329,11 +329,13 @@ public static partial class XmlSerializer
 
     private static object? ReadElement(CoreXmlReader reader, ref long? namespaceBudget, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
         string? collectionItemName = null, string? collectionItemNamespace = null, bool isOperationRoot = false, XmlConverter? memberConverter = null,
-        string? defaultElementNamespace = null)
+        string? defaultElementNamespace = null, bool allowNil = true, XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
     {
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && Scalar.ParseBoolean(nil))
         {
+            if (!allowNil)
+                ThrowError(reader, "The element does not allow xsi:nil because IsNullable is false.");
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             {
                 if (TryResolveUnionInfoNoThrow(type, options, rootInfo, out XmlTypeInfo? nilUnionInfo) && nilUnionInfo is not null)
@@ -397,7 +399,7 @@ public static partial class XmlSerializer
         {
             if (shape.IsAsyncEnumerable)
                 ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
-            return ReadCollection(reader, ref namespaceBudget, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace, defaultElementNamespace: defaultElementNamespace);
+            return ReadCollection(reader, ref namespaceBudget, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace, defaultElementNamespace: defaultElementNamespace, collectionItemRules: collectionItemRules, collectionNestingLevel: collectionNestingLevel);
         }
         if (!participatingRoot && options.UsesNestedDiscriminator && type != typeof(object))
         {
@@ -680,7 +682,7 @@ public static partial class XmlSerializer
                                 string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? memberNs : null);
-                                ReadCollection(reader, ref namespaceBudget, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs, defaultElementNamespace);
+                                ReadCollection(reader, ref namespaceBudget, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs, defaultElementNamespace, p.CollectionItemRules, 0);
                                 seen.Mark(index);
                             }
                             else
@@ -688,7 +690,7 @@ public static partial class XmlSerializer
                                 string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? memberNs : null);
-                                Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter, defaultElementNamespace: defaultElementNamespace), reader, options, ref seen, index, gathered, assignmentOrder);
+                                Assign(value, p, ReadElement(reader, ref namespaceBudget, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter, defaultElementNamespace: defaultElementNamespace, allowNil: p.IsCollectionNullable, collectionItemRules: p.CollectionItemRules, collectionNestingLevel: 0), reader, options, ref seen, index, gathered, assignmentOrder);
                             }
                         }
                         else if (wildcards is { HasElements: true })
@@ -814,6 +816,32 @@ public static partial class XmlSerializer
         if (options.RespectRequiredConstructorParameters)
             foreach (int index in info.RequiredConstructorParameterIndices)
                 if (!seen[index]) ThrowError(reader, $"Required constructor parameter member '{info.Properties[index].Name}' is missing.");
+        if (options.ApplyDefaultValuesOnRead && info.HasExplicitDefaultValues)
+        {
+            var props = info.PropertyArray;
+            var ctorIndices = info.ConstructorParameterIndices;
+            for (int i = 0; i < props.Length; i++)
+            {
+                if (seen[i]) continue;
+                var p = props[i];
+                if (!p.HasDefaultValue || p.IgnoreCondition == XmlIgnoreCondition.WhenReading) continue;
+                if (gathered is not null)
+                {
+                    bool isCtorParam = ctorIndices is not null && ctorIndices.Contains(i);
+                    if (isCtorParam || p.Set is not null)
+                    {
+                        gathered[i] = p.DefaultValue;
+                        if (!isCtorParam) assignmentOrder!.Add(i);
+                        seen.Mark(i);
+                    }
+                }
+                else if (p.Set is not null)
+                {
+                    p.Set(value!, p.DefaultValue);
+                    seen.Mark(i);
+                }
+            }
+        }
         if (gathered is not null)
         {
             var indices = info.ConstructorParameterIndices!;
@@ -869,7 +897,8 @@ public static partial class XmlSerializer
     }
 
     private static object ReadCollection(CoreXmlReader reader, ref long? namespaceBudget, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,
-        string? collectionItemName = null, string? collectionItemNamespace = null, string? defaultElementNamespace = null)
+        string? collectionItemName = null, string? collectionItemNamespace = null, string? defaultElementNamespace = null,
+        XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         var target = existing ?? shape.Create!();
@@ -885,17 +914,15 @@ public static partial class XmlSerializer
                 if (content == CoreXmlNodeType.EndElement)
                     break;
                 if (content != CoreXmlNodeType.Element) ThrowError(reader, "Expected a collection item.");
-                string expected = shape.IsDictionary ? "Entry" : (collectionItemName ?? "Item");
-                string expectedNs = shape.IsDictionary ? "" : (collectionItemNamespace ?? "");
-                if (!string.Equals(reader.LocalName, expected, StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, expectedNs, StringComparison.Ordinal))
-                {
-                    Unknown(reader, options);
-                    reader.Skip();
-                    ThrowIfReaderFailed(reader);
-                    continue;
-                }
                 if (shape.IsDictionary)
                 {
+                    if (!string.Equals(reader.LocalName, "Entry", StringComparison.Ordinal) || reader.NamespaceURI.Length != 0)
+                    {
+                        Unknown(reader, options);
+                        reader.Skip();
+                        ThrowIfReaderFailed(reader);
+                        continue;
+                    }
                     var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
                     ValidateAttributes(reader, options, allowKey: true, allowNil: false);
                     Type keyType = shape.KeyType ?? typeof(string);
@@ -923,7 +950,18 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    var item = ReadElement(reader, ref namespaceBudget, shape.ItemType!, options, rootInfo, defaultElementNamespace: defaultElementNamespace);
+                    if (!TryMatchCollectionItemForRead(reader.LocalName, reader.NamespaceURI, shape.ItemType!,
+                        collectionItemName, collectionItemNamespace, collectionItemRules, collectionNestingLevel, options,
+                        out Type targetItemType, out bool itemAllowNil))
+                    {
+                        Unknown(reader, options);
+                        reader.Skip();
+                        ThrowIfReaderFailed(reader);
+                        continue;
+                    }
+                    var item = ReadElement(reader, ref namespaceBudget, targetItemType, options, rootInfo,
+                        defaultElementNamespace: defaultElementNamespace, allowNil: itemAllowNil,
+                        collectionItemRules: collectionItemRules, collectionNestingLevel: collectionNestingLevel + 1);
                     if (shape.Add is { } add) add(target, item);
                     else ((IList)target).Add(item);
                 }

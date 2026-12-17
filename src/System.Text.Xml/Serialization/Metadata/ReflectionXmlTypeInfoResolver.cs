@@ -227,7 +227,21 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             bool required = p.IsDefined(typeof(XmlRequiredAttribute)) || isCSharpRequired;
             var element = p.GetCustomAttribute<XmlElementAttribute>();
             var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
-            var arrayItem = p.GetCustomAttribute<XmlArrayItemAttribute>();
+            var stxArray = p.GetCustomAttribute<XmlArrayAttribute>();
+            var bclArray = p.GetCustomAttribute<System.Xml.Serialization.XmlArrayAttribute>();
+            if (stxArray is not null && bclArray is not null)
+                throw new InvalidOperationException($"Property '{p.Name}' cannot declare both System.Text.Xml.Serialization.XmlArrayAttribute and System.Xml.Serialization.XmlArrayAttribute.");
+            bool hasArrayAttr = stxArray is not null || bclArray is not null;
+            string? arrayElementName = stxArray is not null
+                ? (string.IsNullOrEmpty(stxArray.ElementName) ? null : stxArray.ElementName)
+                : bclArray is not null
+                    ? (string.IsNullOrEmpty(bclArray.ElementName) ? null : bclArray.ElementName)
+                    : null;
+            string? arrayNamespace = stxArray is not null ? stxArray.Namespace : bclArray?.Namespace;
+            bool arrayIsNullable = stxArray is not null ? stxArray.IsNullable : (bclArray is not null ? bclArray.IsNullable : true);
+            var stxArrayItems = p.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
+            var bclArrayItems = p.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
+            bool hasArrayItems = stxArrayItems.Length > 0 || bclArrayItems.Length > 0;
             bool text = p.IsDefined(typeof(XmlTextAttribute));
             XmlIgnoreCondition? ignoreCondition = memberIgnoreCondition;
             if (ignoreCondition is null && typeIgnoreCondition is { } typeCond)
@@ -249,8 +263,8 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (ignored && creation == XmlObjectCreationHandling.Populate)
                 throw new NotSupportedException("An ignored property cannot request Populate.");
             if (ignored) continue;
-            if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1 ||
-                (arrayItem is not null && (attribute is not null || text || element?.IsUnwrapped == true)))
+            if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) + (hasArrayAttr ? 1 : 0) > 1 ||
+                (hasArrayItems && (attribute is not null || text || element?.IsUnwrapped == true)))
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
             bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
             bool isInitOnly = IsInitOnly(p);
@@ -279,16 +293,19 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     catch (Exception ex) { throw new TargetInvocationException(ex); }
                 };
             }
-            string memberName = element?.Name ?? attribute?.Name ?? (text ? p.Name : ResolveImplicitMemberName(p, typeNamingPolicy, propertyNamingPolicy));
+            string memberName = element?.Name ?? attribute?.Name ?? arrayElementName ?? (text ? p.Name : ResolveImplicitMemberName(p, typeNamingPolicy, propertyNamingPolicy));
             var propertyInfo = new XmlPropertyInfo(memberName, p.PropertyType,
                 get, set,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
-                element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
+                element?.Namespace ?? attribute?.Namespace ?? arrayNamespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation);
             propertyInfo.ClrProperty = p;
-            if (arrayItem is not null)
-                propertyInfo = propertyInfo.WithCollectionItem(arrayItem.ElementName, arrayItem.Namespace);
+            if (hasArrayAttr && !arrayIsNullable)
+                propertyInfo = propertyInfo.WithCollectionNullability(false);
+            propertyInfo = ApplyArrayItems(propertyInfo, stxArrayItems, bclArrayItems);
+            if (p.GetCustomAttribute<System.ComponentModel.DefaultValueAttribute>(inherit: false) is { } defaultAttr)
+                propertyInfo = propertyInfo.WithDefaultValue(defaultAttr.Value);
             if (element?.IsUnwrapped == true)
             {
                 var shape = CollectionShape.Inspect(p.PropertyType);
@@ -318,13 +335,24 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 fieldIgnoreCondition = typeCond == XmlIgnoreCondition.WhenWritingNull && !fieldCanBeNull ? XmlIgnoreCondition.Never : typeCond;
             if (fieldIgnoreCondition == XmlIgnoreCondition.Always)
                 continue;
+            var fieldStxArray = field.GetCustomAttribute<XmlArrayAttribute>();
+            var fieldBclArray = field.GetCustomAttribute<System.Xml.Serialization.XmlArrayAttribute>();
+            if (fieldStxArray is not null && fieldBclArray is not null)
+                throw new InvalidOperationException($"Field '{field.Name}' cannot declare both System.Text.Xml.Serialization.XmlArrayAttribute and System.Xml.Serialization.XmlArrayAttribute.");
             var mappings = field.GetCustomAttributesData().Where(a => a.AttributeType == typeof(XmlElementAttribute)).ToArray();
+            if (mappings.Length > 0 && (fieldStxArray is not null || fieldBclArray is not null))
+                throw new InvalidOperationException($"Conflicting XML mapping on field '{field.Name}'.");
             string name;
             string ns;
-            if (mappings.Length == 0 && isIncludedMember)
+            if (mappings.Length == 0 && (isIncludedMember || fieldStxArray is not null || fieldBclArray is not null))
             {
-                name = ResolveImplicitMemberName(field, typeNamingPolicy, propertyNamingPolicy);
-                ns = "";
+                string? fieldArrayName = fieldStxArray is not null
+                    ? (string.IsNullOrEmpty(fieldStxArray.ElementName) ? null : fieldStxArray.ElementName)
+                    : fieldBclArray is not null
+                        ? (string.IsNullOrEmpty(fieldBclArray.ElementName) ? null : fieldBclArray.ElementName)
+                        : null;
+                name = fieldArrayName ?? ResolveImplicitMemberName(field, typeNamingPolicy, propertyNamingPolicy);
+                ns = (fieldStxArray is not null ? fieldStxArray.Namespace : fieldBclArray?.Namespace) ?? "";
             }
             else
             {
@@ -363,9 +391,13 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 fieldCanBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 fieldCanBeNull && nullable?.WriteState != NullabilityState.NotNull,
                 fieldIgnoreCondition);
-            var fieldArrayItem = field.GetCustomAttribute<XmlArrayItemAttribute>();
-            if (fieldArrayItem is not null)
-                fieldProp = fieldProp.WithCollectionItem(fieldArrayItem.ElementName, fieldArrayItem.Namespace);
+            var fieldStxArrayItems = field.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
+            var fieldBclArrayItems = field.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
+            fieldProp = ApplyArrayItems(fieldProp, fieldStxArrayItems, fieldBclArrayItems);
+            if ((fieldStxArray is not null && !fieldStxArray.IsNullable) || (fieldBclArray is not null && !fieldBclArray.IsNullable))
+                fieldProp = fieldProp.WithCollectionNullability(false);
+            if (field.GetCustomAttribute<System.ComponentModel.DefaultValueAttribute>(inherit: false) is { } fieldDefaultAttr)
+                fieldProp = fieldProp.WithDefaultValue(fieldDefaultAttr.Value);
             XmlConverter? fieldConverter = XmlConverterResolver.ResolveForMember(field, field.FieldType, options ?? XmlSerializerOptions.Default);
             if (fieldConverter is not null)
                 fieldProp = fieldProp.WithConverter(fieldConverter);
@@ -554,6 +586,34 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             info = info.WithExtensionData(extensionDataField.FieldType, extGet, extSet);
         }
         return info;
+    }
+
+    private static XmlPropertyInfo ApplyArrayItems(
+        XmlPropertyInfo propertyInfo,
+        XmlArrayItemAttribute[] stxItems,
+        System.Xml.Serialization.XmlArrayItemAttribute[] bclItems)
+    {
+        if (stxItems.Length > 0)
+        {
+            if (stxItems.Length == 1 &&
+                stxItems[0].Type is null && stxItems[0].IsNullable && stxItems[0].NestingLevel == 0)
+            {
+                return propertyInfo.WithCollectionItem(stxItems[0].ElementName, stxItems[0].Namespace);
+            }
+            for (int i = 0; i < stxItems.Length; i++)
+            {
+                var a = stxItems[i];
+                propertyInfo = propertyInfo.WithCollectionItem(a.ElementName, a.Namespace, a.Type, a.IsNullable, a.NestingLevel);
+            }
+            return propertyInfo;
+        }
+        for (int i = 0; i < bclItems.Length; i++)
+        {
+            var a = bclItems[i];
+            string? elemName = string.IsNullOrEmpty(a.ElementName) ? null : a.ElementName;
+            propertyInfo = propertyInfo.WithCollectionItem(elemName, a.Namespace, a.Type, a.IsNullable, a.NestingLevel);
+        }
+        return propertyInfo;
     }
 
     private static bool IsNamespaceDeclarationsMember(MemberInfo member) =>

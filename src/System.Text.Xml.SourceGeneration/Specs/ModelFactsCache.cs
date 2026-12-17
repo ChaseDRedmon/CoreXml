@@ -451,6 +451,20 @@ internal sealed class ModelCoreFacts
 /// Single-pass attribute and mapping facts for an <see cref="IPropertySymbol"/>, cached weakly on the property.
 /// Eliminates 10–15 redundant <c>Find(coreAssembly, property, ...)</c> override-chain walks per property.
 /// </summary>
+internal readonly struct GeneratedArrayItemRule(
+    string? elementName,
+    string? namespaceUri,
+    ITypeSymbol? itemType,
+    bool isNullable,
+    int nestingLevel)
+{
+    public string? ElementName { get; } = elementName;
+    public string? NamespaceUri { get; } = namespaceUri;
+    public ITypeSymbol? ItemType { get; } = itemType;
+    public bool IsNullable { get; } = isNullable;
+    public int NestingLevel { get; } = nestingLevel;
+}
+
 internal sealed class PropertyFacts
 {
     public AttributeData? ElementAttr { get; }
@@ -470,6 +484,11 @@ internal sealed class PropertyFacts
     public bool HasArrayItem { get; }
     public string? ArrayItemElementName { get; }
     public string? ArrayItemNamespace { get; }
+    public bool HasArrayAttribute { get; }
+    public bool HasDualArrayAttribute { get; }
+    public string? ArrayElementName { get; }
+    public bool ArrayIsNullable { get; }
+    public GeneratedArrayItemRule[] ArrayItemRules { get; }
     public bool IsUnwrapped { get; }
     public int MappingAttributeCount { get; }
     public bool IsRequiredAttr => RequiredAttr is not null;
@@ -492,6 +511,11 @@ internal sealed class PropertyFacts
         bool hasArrayItem,
         string? arrayItemElementName,
         string? arrayItemNamespace,
+        bool hasArrayAttribute,
+        bool hasDualArrayAttribute,
+        string? arrayElementName,
+        bool arrayIsNullable,
+        GeneratedArrayItemRule[] arrayItemRules,
         bool isUnwrapped,
         int mappingAttributeCount,
         int order)
@@ -512,6 +536,11 @@ internal sealed class PropertyFacts
         HasArrayItem = hasArrayItem;
         ArrayItemElementName = arrayItemElementName;
         ArrayItemNamespace = arrayItemNamespace;
+        HasArrayAttribute = hasArrayAttribute;
+        HasDualArrayAttribute = hasDualArrayAttribute;
+        ArrayElementName = arrayElementName;
+        ArrayIsNullable = arrayIsNullable;
+        ArrayItemRules = arrayItemRules;
         IsUnwrapped = isUnwrapped;
         MappingAttributeCount = mappingAttributeCount;
         Order = order;
@@ -526,6 +555,7 @@ internal sealed class PropertyFacts
         var ignoreType = core.GetType("System.Text.Xml.Serialization.XmlIgnoreAttribute");
         var requiredType = core.GetType("System.Text.Xml.Serialization.XmlRequiredAttribute");
         var orderType = core.GetType("System.Text.Xml.Serialization.XmlPropertyOrderAttribute");
+        var arrayType = core.GetType("System.Text.Xml.Serialization.XmlArrayAttribute");
         var arrayItemType = core.GetType("System.Text.Xml.Serialization.XmlArrayItemAttribute");
         var creationType = core.GetType("System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute");
 
@@ -535,12 +565,17 @@ internal sealed class PropertyFacts
         AttributeData? ignoreAttr = null;
         AttributeData? requiredAttr = null;
         AttributeData? orderAttr = null;
+        AttributeData? stxArrayAttr = null;
+        AttributeData? bclArrayAttr = null;
         AttributeData? arrayItemAttr = null;
+        List<GeneratedArrayItemRule>? stxArrayItemRulesList = null;
+        List<GeneratedArrayItemRule>? bclArrayItemRulesList = null;
         AttributeData? creationAttr = null;
 
         for (IPropertySymbol? current = property; current is not null; current = current.OverriddenProperty)
         {
             var attrs = current.GetAttributes();
+            bool collectedArrayItemsOnDerived = stxArrayItemRulesList is not null || bclArrayItemRulesList is not null;
             for (int i = 0; i < attrs.Length; i++)
             {
                 var a = attrs[i];
@@ -558,8 +593,20 @@ internal sealed class PropertyFacts
                     requiredAttr = a;
                 else if (orderAttr is null && orderType is not null && SymbolEqualityComparer.Default.Equals(cls, orderType))
                     orderAttr = a;
-                else if (arrayItemAttr is null && arrayItemType is not null && SymbolEqualityComparer.Default.Equals(cls, arrayItemType))
-                    arrayItemAttr = a;
+                else if (stxArrayAttr is null && arrayType is not null && SymbolEqualityComparer.Default.Equals(cls, arrayType))
+                    stxArrayAttr = a;
+                else if (bclArrayAttr is null && IsBclXmlSerializationAttr(cls, "XmlArrayAttribute"))
+                    bclArrayAttr = a;
+                else if (!collectedArrayItemsOnDerived && arrayItemType is not null && SymbolEqualityComparer.Default.Equals(cls, arrayItemType))
+                {
+                    arrayItemAttr ??= a;
+                    (stxArrayItemRulesList ??= new List<GeneratedArrayItemRule>(2)).Add(ParseArrayItemAttribute(a));
+                }
+                else if (!collectedArrayItemsOnDerived && IsBclXmlSerializationAttr(cls, "XmlArrayItemAttribute"))
+                {
+                    arrayItemAttr ??= a;
+                    (bclArrayItemRulesList ??= new List<GeneratedArrayItemRule>(2)).Add(ParseArrayItemAttribute(a));
+                }
                 else if (creationAttr is null && creationType is not null && SymbolEqualityComparer.Default.Equals(cls, creationType))
                     creationAttr = a;
             }
@@ -602,10 +649,31 @@ internal sealed class PropertyFacts
                     ? "Attribute"
                     : "Element";
 
+        bool hasArrayAttr = stxArrayAttr is not null || bclArrayAttr is not null;
+        bool hasDualArrayAttr = stxArrayAttr is not null && bclArrayAttr is not null;
+        AttributeData? arrayAttr = stxArrayAttr ?? bclArrayAttr;
+        string? arrayElemName = null;
+        string? arrayNs = null;
+        bool arrayIsNullable = stxArrayAttr is not null || bclArrayAttr is null; // STX defaults true, BCL defaults false
+        if (arrayAttr is not null)
+        {
+            if (arrayAttr.ConstructorArguments.Length == 1 && arrayAttr.ConstructorArguments[0].Value is string acName && acName.Length > 0)
+                arrayElemName = acName;
+            foreach (var arg in arrayAttr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal) && arg.Value.Value is string aen && aen.Length > 0)
+                    arrayElemName = aen;
+                else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
+                    arrayNs = arg.Value.Value as string;
+                else if (string.Equals(arg.Key, "IsNullable", StringComparison.Ordinal) && arg.Value.Value is bool an)
+                    arrayIsNullable = an;
+            }
+        }
+
         var nameSource = string.Equals(kind, "Attribute", StringComparison.Ordinal) ? attributeAttr : elementAttr;
         string memberName = nameSource is { ConstructorArguments.Length: > 0 } && nameSource.ConstructorArguments[0].Value is string mn
             ? mn
-            : property.Name;
+            : (string.Equals(kind, "Element", StringComparison.Ordinal) && arrayElemName is not null ? arrayElemName : property.Name);
         string ns = "";
         if (nameSource is not null)
         {
@@ -618,20 +686,23 @@ internal sealed class PropertyFacts
                 }
             }
         }
+        else if (string.Equals(kind, "Element", StringComparison.Ordinal) && arrayNs is not null)
+        {
+            ns = arrayNs;
+        }
 
-        bool hasArrayItem = arrayItemAttr is not null;
+        List<GeneratedArrayItemRule>? activeArrayItemRulesList = stxArrayItemRulesList ?? bclArrayItemRulesList;
+        GeneratedArrayItemRule[] arrayItemRules = activeArrayItemRulesList is null ? [] : activeArrayItemRulesList.ToArray();
+        bool hasArrayItem = arrayItemRules.Length > 0;
         string? arrayItemElementName = null;
         string? arrayItemNs = null;
-        if (arrayItemAttr is not null)
+        for (int i = 0; i < arrayItemRules.Length; i++)
         {
-            if (arrayItemAttr.ConstructorArguments.Length == 1 && arrayItemAttr.ConstructorArguments[0].Value is string ctorName)
-                arrayItemElementName = ctorName;
-            foreach (var arg in arrayItemAttr.NamedArguments)
+            if (arrayItemRules[i].NestingLevel == 0 && arrayItemRules[i].ItemType is null)
             {
-                if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal))
-                    arrayItemElementName = arg.Value.Value as string;
-                else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
-                    arrayItemNs = arg.Value.Value as string;
+                arrayItemElementName = arrayItemRules[i].ElementName;
+                arrayItemNs = arrayItemRules[i].NamespaceUri;
+                break;
             }
         }
 
@@ -648,7 +719,7 @@ internal sealed class PropertyFacts
             }
         }
 
-        int mappingCount = (elementAttr is not null ? 1 : 0) + (attributeAttr is not null ? 1 : 0) + (textAttr is not null ? 1 : 0);
+        int mappingCount = (elementAttr is not null ? 1 : 0) + (attributeAttr is not null ? 1 : 0) + (textAttr is not null ? 1 : 0) + (hasArrayAttr ? 1 : 0);
         int order = orderAttr is { ConstructorArguments.Length: 1 } && orderAttr.ConstructorArguments[0].Value is int ord ? ord : 0;
 
         return new PropertyFacts(
@@ -668,10 +739,64 @@ internal sealed class PropertyFacts
             hasArrayItem,
             arrayItemElementName,
             arrayItemNs,
+            hasArrayAttr,
+            hasDualArrayAttr,
+            arrayElemName,
+            arrayIsNullable,
+            arrayItemRules,
             isUnwrapped,
             mappingCount,
             order);
     }
+
+    internal static GeneratedArrayItemRule ParseArrayItemAttribute(AttributeData attr)
+    {
+        string? elemName = null;
+        string? ns = null;
+        ITypeSymbol? itemType = null;
+        bool isNullable = true;
+        int nestingLevel = 0;
+
+        if (attr.ConstructorArguments.Length == 1)
+        {
+            if (attr.ConstructorArguments[0].Value is string s) elemName = s;
+            else if (attr.ConstructorArguments[0].Value is ITypeSymbol t) itemType = t;
+        }
+        else if (attr.ConstructorArguments.Length == 2)
+        {
+            if (attr.ConstructorArguments[0].Value is string s) elemName = s;
+            if (attr.ConstructorArguments[1].Value is ITypeSymbol t) itemType = t;
+        }
+
+        foreach (var arg in attr.NamedArguments)
+        {
+            if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal))
+                elemName = arg.Value.Value as string;
+            else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
+                ns = arg.Value.Value as string;
+            else if (string.Equals(arg.Key, "Type", StringComparison.Ordinal))
+                itemType = arg.Value.Value as ITypeSymbol;
+            else if (string.Equals(arg.Key, "IsNullable", StringComparison.Ordinal) && arg.Value.Value is bool n)
+                isNullable = n;
+            else if (string.Equals(arg.Key, "NestingLevel", StringComparison.Ordinal) && arg.Value.Value is int lvl)
+                nestingLevel = lvl;
+        }
+
+        if (elemName is { Length: 0 }) elemName = null;
+        return new GeneratedArrayItemRule(elemName, ns, itemType, isNullable, nestingLevel);
+    }
+
+    private static bool IsBclXmlSerializationAttr(INamedTypeSymbol cls, string metadataName) =>
+        string.Equals(cls.MetadataName, metadataName, StringComparison.Ordinal) &&
+        cls.ContainingNamespace is
+        {
+            Name: "Serialization",
+            ContainingNamespace:
+            {
+                Name: "Xml",
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            }
+        };
 }
 
 internal static class PropertyFactsCache

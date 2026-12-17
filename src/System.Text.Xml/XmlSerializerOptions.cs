@@ -16,7 +16,7 @@ public sealed class XmlSerializerOptions
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
-    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults;
+    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults, _applyDefaultValuesOnRead;
     private DiscriminatorName? _typeDiscriminator;
     private int _maxDepth = 64;
     private int _defaultBufferSize = 16 * 1024;
@@ -103,6 +103,7 @@ public sealed class XmlSerializerOptions
         _typeDiscriminator = options._typeDiscriminator;
         _inferClosedTypePolymorphism = options._inferClosedTypePolymorphism;
         _preserveInitOnlyPropertyDefaults = options._preserveInitOnlyPropertyDefaults;
+        _applyDefaultValuesOnRead = options._applyDefaultValuesOnRead;
         _maxDepth = options._maxDepth;
         _defaultBufferSize = options._defaultBufferSize;
         _maxCharactersInDocument = options._maxCharactersInDocument;
@@ -254,6 +255,8 @@ public sealed class XmlSerializerOptions
     public bool InferClosedTypePolymorphism { get => _inferClosedTypePolymorphism; set { VerifyMutable(); _inferClosedTypePolymorphism = value; } }
     /// <summary>Preserves constructor and property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve existing XML wire behavior.</summary>
     public bool PreserveInitOnlyPropertyDefaults { get => _preserveInitOnlyPropertyDefaults; set { VerifyMutable(); _preserveInitOnlyPropertyDefaults = value; } }
+    /// <summary>Applies declared <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members during deserialization; defaults to false.</summary>
+    public bool ApplyDefaultValuesOnRead { get => _applyDefaultValuesOnRead; set { VerifyMutable(); _applyDefaultValuesOnRead = value; } }
     public int MaxDepth
     {
         get => _maxDepth;

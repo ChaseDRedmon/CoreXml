@@ -333,6 +333,7 @@ internal static partial class ReflectionFastRead
     {
         plan = null;
         if (options.Converters.Count != 0 ||
+            options.ApplyDefaultValuesOnRead ||
             options.PropertyNameCaseInsensitive ||
             options.UseXsiTypeDiscriminator ||
             options.UseCollectionPropertyNameAsItemName ||
@@ -446,7 +447,7 @@ internal static partial class ReflectionFastRead
                 XmlPropertyInfo p = props[i];
                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading) return null;
                 if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) return null;
-                if (p.Converter is not null) return null;
+                if (p.Converter is not null || !p.IsCollectionNullable || p.CollectionItemRules is not null) return null;
                 if (p.Set is null) return null;
 
                 PropertyInfo? autoProp = ResolvePureAutoSetter(type, p);

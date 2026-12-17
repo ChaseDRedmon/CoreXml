@@ -42,16 +42,48 @@ public sealed partial class XmlSerializerGenerator
         if (model.IsGenericType && !closedGenericAllowed.Contains(model)) return;
         foreach (var property in ReadableProperties(coreAssembly, model))
             if (GetKind(coreAssembly, property) is not null && FindDirectAttributeOrSubclass(coreAssembly, property, ConverterAttr) is null)
-                foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model], contextInferClosed))
-                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+            {
+                var pf = PropertyFactsCache.Get(property, coreAssembly);
+                bool skipAbstractCollectionItem = HasLevel0TypedArrayItemRules(pf);
+                if (skipAbstractCollectionItem)
+                {
+                    if (property.Type is INamedTypeSymbol colNamed && TryCollection(module, colNamed, out _, out _))
+                        collections[model].Add(CollectionType(module, colNamed).ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                }
+                else
+                {
+                    foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model], contextInferClosed))
+                        AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                }
+                for (int r = 0; r < pf.ArrayItemRules.Length; r++)
+                {
+                    if (pf.ArrayItemRules[r].ItemType is { } ruleType)
+                    {
+                        foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                    }
+                }
+            }
         foreach (var field in MappedFields(coreAssembly, model))
             if (FindDirectAttributeOrSubclass(coreAssembly, field, ConverterAttr) is null)
+            {
                 foreach (var nested in ObjectTypes(coreAssembly, module, field.Type, collections[model], contextInferClosed))
                     AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                foreach (var rule in GetMemberArrayItemRules(coreAssembly, field))
+                    if (rule.ItemType is { } ruleType)
+                        foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+            }
         foreach (var field in IncludedFields(coreAssembly, model))
             if (FindDirectAttributeOrSubclass(coreAssembly, field, ConverterAttr) is null)
+            {
                 foreach (var nested in ObjectTypes(coreAssembly, module, field.Type, collections[model], contextInferClosed))
                     AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                foreach (var rule in GetMemberArrayItemRules(coreAssembly, field))
+                    if (rule.ItemType is { } ruleType)
+                        foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+            }
     }
 
     private static bool Validate(
@@ -225,6 +257,21 @@ public sealed partial class XmlSerializerGenerator
                         { reason = $"property '{property.Name}' type cannot be emitted with the expected globally bound identity"; break; }
                         continue;
                     }
+                    if (HasDefaultValueAttr(property))
+                    {
+                        if (!CanEmitDefaultValueMetadata(coreAssembly))
+                        { reason = $"property '{property.Name}' has [DefaultValue] on a core assembly without WithDefaultValue"; break; }
+                        if (TryFormatDefaultValueExpression(property, property.Type, out string? defaultErr) is null && defaultErr is not null)
+                        { reason = $"property '{property.Name}': {defaultErr}"; break; }
+                    }
+                    if (ValidateArrayAndItemRules(coreAssembly, module, binding, property, GetKind(coreAssembly, property) ?? "", diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy) is { } arrErr)
+                    { reason = arrErr; break; }
+                    if (HasLevel0TypedArrayItemRules(PropertyFactsCache.Get(property, coreAssembly)))
+                    {
+                        if (!CanEmitType(binding, property.Type))
+                        { reason = $"property '{property.Name}' type cannot be emitted with the expected globally bound identity"; break; }
+                        continue;
+                    }
                     bool propTypeHasConverter = UnwrapNullable(property.Type) is INamedTypeSymbol propTypeNamed &&
                         FindDirectAttributeOrSubclass(coreAssembly, propTypeNamed, ConverterAttr) is not null;
                     if (!propTypeHasConverter && string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal) && CanEmitOpaqueElement(coreAssembly, module, binding, property.Type)) continue;
@@ -242,6 +289,15 @@ public sealed partial class XmlSerializerGenerator
                     if (fIgnoreErr is not null) { reason = fIgnoreErr; break; }
                     _ = ResolveConverterInstantiationExpression(coreAssembly, binding, f, f.Type, out _, out string? fConvErr);
                     if (fConvErr is not null) { reason = $"field '{f.Name}': {fConvErr}"; break; }
+                    if (HasDefaultValueAttr(f))
+                    {
+                        if (!CanEmitDefaultValueMetadata(coreAssembly))
+                        { reason = $"field '{f.Name}' has [DefaultValue] on a core assembly without WithDefaultValue"; break; }
+                        if (TryFormatDefaultValueExpression(f, f.Type, out string? fDefErr) is null && fDefErr is not null)
+                        { reason = $"field '{f.Name}': {fDefErr}"; break; }
+                    }
+                    if (ValidateFieldArrayAndItemRules(coreAssembly, module, binding, f, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy) is { } fArrErr)
+                    { reason = fArrErr; break; }
                 }
             }
             bool useFifthEditionNames = SupportsFifthEditionNames(coreAssembly, binding);
@@ -534,6 +590,15 @@ public sealed partial class XmlSerializerGenerator
             return Validate(coreAssembly, module, binding, convNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
         if (IsScalar(coreAssembly, type))
         {
+            if (unwrappedPre is INamedTypeSymbol enumNamed && enumNamed.TypeKind == TypeKind.Enum)
+            {
+                if (ValidateEnumType(coreAssembly, enumNamed) is { } enumError)
+                {
+                    diagnostics.Report(InvalidEnumWireName, enumNamed.Locations.FirstOrDefault(), enumNamed.ToDisplayString(), enumError, enumNamed);
+                    reason = enumError;
+                    return false;
+                }
+            }
             if (CanEmitType(binding, type)) return true;
             reason = $"scalar type '{type}' cannot be emitted with the expected globally bound identity";
             return false;

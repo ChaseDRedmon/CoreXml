@@ -635,7 +635,8 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < props.Length; i++)
             {
                 XmlPropertyInfo p = props[i];
-                if (p.ShouldSerialize is not null || p.DefaultValueTest is not null || p.Converter is not null) return null;
+                if (p.ShouldSerialize is not null || p.DefaultValueTest is not null || p.HasDefaultValue ||
+                    !p.IsCollectionNullable || p.CollectionItemRules is not null || p.Converter is not null) return null;
                 if (p.IgnoreCondition is not null) return null;
                 if (p.IsRequired)
                 {

@@ -24,13 +24,22 @@ public static partial class XmlSerializer
         {
             if (property.Kind != XmlMemberKind.Text) Internal.XmlNameValidation.VerifyFourthEditionNCName(property.Name);
             if (property.CollectionItemName is { } itemName) Internal.XmlNameValidation.VerifyFourthEditionNCName(itemName);
+            if (property.CollectionItemRules is { } rules)
+            {
+                for (int i = 0; i < rules.Length; i++)
+                {
+                    if (rules[i].ElementName is { } ruleName)
+                        Internal.XmlNameValidation.VerifyFourthEditionNCName(ruleName);
+                }
+            }
         }
     }
 
     private static void WriteElementCore(CoreXmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
         string? collectionItemName = null, string? collectionItemNamespace = null, XmlConverter? memberConverter = null,
-        string? defaultElementNamespace = null, bool omitStartEndElement = false, XmlSerializerNamespaces? rootOverrideNamespaces = null)
+        string? defaultElementNamespace = null, bool omitStartEndElement = false, XmlSerializerNamespaces? rootOverrideNamespaces = null,
+        XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
     {
         if (depth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
@@ -198,22 +207,53 @@ public static partial class XmlSerializer
                     {
                         if (shape.IsAsyncEnumerable)
                             ThrowHelper.ThrowNotSupportedException("Synchronous serialization does not support IAsyncEnumerable<T>. Use SerializeAsync or SerializeAsyncEnumerable.");
-                        string itemElementName = collectionItemName ?? "Item";
-                        string itemElementNamespace = collectionItemNamespace ?? "";
-                        if (!shape.ItemType.IsValueType && value is object[] array)
+                        if (collectionItemRules is null)
                         {
-                            for (int i = 0; i < array.Length; i++)
+                            string itemElementName = collectionItemName ?? "Item";
+                            string itemElementNamespace = collectionItemNamespace ?? "";
+                            if (!shape.ItemType.IsValueType && value is object[] array)
                             {
-                                WriteElement(writer, itemElementName, itemElementNamespace, array[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
-                                wroteChild = true;
+                                for (int i = 0; i < array.Length; i++)
+                                {
+                                    WriteElement(writer, itemElementName, itemElementNamespace, array[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
+                                    wroteChild = true;
+                                }
+                            }
+                            else
+                            {
+                                foreach (var item in (IEnumerable)value)
+                                {
+                                    WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
+                                    wroteChild = true;
+                                }
                             }
                         }
                         else
                         {
-                            foreach (var item in (IEnumerable)value)
+                            int nextLevel = collectionNestingLevel + 1;
+                            if (!shape.ItemType.IsValueType && value is object[] array)
                             {
-                                WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
-                                wroteChild = true;
+                                for (int i = 0; i < array.Length; i++)
+                                {
+                                    ResolveCollectionItemForWrite(array[i], shape.ItemType, collectionItemName, collectionItemNamespace,
+                                        collectionItemRules, collectionNestingLevel, options, out string elemName, out string elemNs, out Type elemType, out bool skipNull);
+                                    if (skipNull) continue;
+                                    WriteElementCore(writer, elemName, elemNs, array[i], elemType, options, active, depth + 1, rootInfo, layoutContent,
+                                        defaultElementNamespace: defaultElementNamespace, collectionItemRules: collectionItemRules, collectionNestingLevel: nextLevel);
+                                    wroteChild = true;
+                                }
+                            }
+                            else
+                            {
+                                foreach (var item in (IEnumerable)value)
+                                {
+                                    ResolveCollectionItemForWrite(item, shape.ItemType, collectionItemName, collectionItemNamespace,
+                                        collectionItemRules, collectionNestingLevel, options, out string elemName, out string elemNs, out Type elemType, out bool skipNull);
+                                    if (skipNull) continue;
+                                    WriteElementCore(writer, elemName, elemNs, item, elemType, options, active, depth + 1, rootInfo, layoutContent,
+                                        defaultElementNamespace: defaultElementNamespace, collectionItemRules: collectionItemRules, collectionNestingLevel: nextLevel);
+                                    wroteChild = true;
+                                }
                             }
                         }
                     }
@@ -423,12 +463,13 @@ public static partial class XmlSerializer
             }
             else
             {
-                if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                if (member is null && !p.IsRequired && (!p.IsCollectionNullable || (p.IgnoreCondition is null && options.IgnoreNullValues))) continue;
                 string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? memberNs : null);
                 WriteElementCore(writer, p.Name, memberNs, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent,
-                    collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter, defaultElementNamespace: defaultElementNamespace);
+                    collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter, defaultElementNamespace: defaultElementNamespace,
+                    collectionItemRules: p.CollectionItemRules, collectionNestingLevel: 0);
                 wroteChild = true;
             }
         }
@@ -480,7 +521,7 @@ public static partial class XmlSerializer
             WriteBase64Memory(writer, mem);
             return;
         }
-        if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter && !actualType.IsEnum)
+        if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter)
         {
             Span<byte> buf = stackalloc byte[64];
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
@@ -642,9 +683,23 @@ public static partial class XmlSerializer
             condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull)
         {
             bool canBeNull = !property.PropertyType.IsValueType || Nullable.GetUnderlyingType(property.PropertyType) is not null;
-            if (member is null && canBeNull) return false;
-            if (member is not null && !canBeNull && condition == XmlIgnoreCondition.WhenWritingDefault &&
-                IsDefaultMemberValue(property, member, options)) return false;
+            if (condition == XmlIgnoreCondition.WhenWritingDefault && property.HasDefaultValue)
+            {
+                if (member is null)
+                {
+                    if (property.DefaultValue is null) return false;
+                }
+                else if (property.DefaultValueTest!(member))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                if (member is null && canBeNull) return false;
+                if (member is not null && !canBeNull && condition == XmlIgnoreCondition.WhenWritingDefault &&
+                    IsDefaultMemberValue(property, member, options)) return false;
+            }
         }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
             (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && (property.IgnoreCondition is not null || !options.IgnoreNullValues)))
