@@ -34,7 +34,13 @@ public sealed class P23TextScalarEncodingTests
         Assert.Equal(string.Empty, XmlWhitespace.Collapse(" \t\r\n "));
         Assert.Equal("a b c", XmlWhitespace.Collapse(" \t a \r\n\t  b\nc \t "));
 
-        // Exercise pooled (>256 chars) collapse path.
+        // Exercise pooled (>256 chars) collapse path and vectorized fast-path checks (>64 chars).
+        string longAlreadyCollapsed = new string('a', 80) + " " + new string('b', 80);
+        Assert.Same(longAlreadyCollapsed, XmlWhitespace.Collapse(longAlreadyCollapsed));
+        Assert.Equal(longAlreadyCollapsed, XmlWhitespace.Collapse("  " + longAlreadyCollapsed + "\t\n"));
+        Assert.Equal(longAlreadyCollapsed, XmlWhitespace.Collapse(new string('a', 80) + "  " + new string('b', 80)));
+        Assert.Equal(longAlreadyCollapsed, XmlWhitespace.Collapse(new string('a', 80) + "\t" + new string('b', 80)));
+
         string longInput = "  " + new string('x', 200) + "\t\r\n  " + new string('y', 120) + "  ";
         string longExpected = new string('x', 200) + " " + new string('y', 120);
         Assert.Equal(longExpected, XmlWhitespace.Collapse(longInput));
