@@ -64,10 +64,7 @@ public sealed class XmlSerializerOptions
 
     private static class ReflectionDiscoveryPolicy
     {
-        internal static readonly bool Enabled;
-
-        // An explicit initializer prevents policy reads before the first actual policy use.
-        static ReflectionDiscoveryPolicy() => Enabled =
+        internal static readonly bool Enabled =
             !AppContext.TryGetSwitch("System.Text.Xml.Serialization.EnableReflectionContractDiscovery", out bool enabled) || enabled;
     }
 

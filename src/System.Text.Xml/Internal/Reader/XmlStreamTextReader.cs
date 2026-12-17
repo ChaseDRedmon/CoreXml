@@ -717,97 +717,107 @@ internal sealed class XmlStreamTextReader : TextReader
         // Longest private Core alias: x-unicode-1-1-utf-8 (19 ASCII characters).
         int maxEncodingNameLength = allowAdditional ? 64 : (_historicalExperimentalSemantics ? 15 : 19);
         // Bound normalization even when the declaration contains an untrusted long name.
-        switch (name is not null && name.Length > maxEncodingNameLength ? string.Empty : name?.ToLowerInvariant())
+        if (name is null)
         {
-            case null:
-                if (_kind is Kind.Utf32Le or Kind.Utf32Be || _isEbcdicSignature || (!_bom && _kind != Kind.Utf8))
-                    Fail("This byte signature requires an explicit encoding declaration.");
-                requested = _kind;
-                break;
-            case "utf-16":
-                if (!_bom || _kind is not (Kind.Utf16Le or Kind.Utf16Be))
-                    Fail("Generic UTF-16 requires a matching byte-order mark.");
-                requested = _kind;
-                break;
-            // Native CheckEncoding preserves detected UTF-16 order for UCS-2 names.
-            // Unlike generic utf-16 above, these aliases also admit its no-BOM signature.
-            case "ucs-2" when !_historicalExperimentalSemantics:
-            case "iso-10646-ucs-2" when !_historicalExperimentalSemantics:
-                if (_kind is not (Kind.Utf16Le or Kind.Utf16Be) &&
-                    (!unsupportedPublicDeclaration || authoritativeSignature))
-                    Fail("UCS-2 declaration contradicts the byte signature.");
-                requested = _kind;
-                break;
-            case "ucs-4" when !_historicalExperimentalSemantics:
-            case "utf-32":
-            case "iso-10646-ucs-4":
-                if (_kind is not (Kind.Utf32Le or Kind.Utf32Be) &&
-                    (!unsupportedPublicDeclaration || authoritativeSignature))
-                    Fail("UTF-32 declaration contradicts the byte signature.");
-                requested = _kind;
-                break;
-            case "unicode-1-1-utf-8" when !_historicalExperimentalSemantics:
-            case "unicode-2-0-utf-8" when !_historicalExperimentalSemantics:
-            case "x-unicode-1-1-utf-8" when !_historicalExperimentalSemantics:
-            case "x-unicode-2-0-utf-8" when !_historicalExperimentalSemantics:
-            case "utf-8": requested = Kind.Utf8; break;
-            case "unicode" when !_historicalExperimentalSemantics:
-            case "utf-16le": requested = Kind.Utf16Le; break;
-            case "unicodefffe" when !_historicalExperimentalSemantics:
-            case "utf-16be": requested = Kind.Utf16Be; break;
-            case "utf-32le": requested = Kind.Utf32Le; break;
-            case "utf-32be": requested = Kind.Utf32Be; break;
-            case "iso-ir-100" when !_historicalExperimentalSemantics:
-            case "iso8859-1" when !_historicalExperimentalSemantics:
-            case "iso-8859-1":
-            case "iso_8859-1":
-            case "latin1":
-            case "l1":
-            case "ibm819":
-            case "cp819":
-            case "csisolatin1": requested = Kind.Latin1; break;
-            case "windows-1252":
-            case "cp1252":
-                requested = Kind.Windows1252; break;
-            case "ansi_x3.4-1968" when !_historicalExperimentalSemantics:
-            case "ansi_x3.4-1986" when !_historicalExperimentalSemantics:
-            case "cp367" when !_historicalExperimentalSemantics:
-            case "csascii" when !_historicalExperimentalSemantics:
-            case "ibm367" when !_historicalExperimentalSemantics:
-            case "iso-ir-6" when !_historicalExperimentalSemantics:
-            case "iso646-us" when !_historicalExperimentalSemantics:
-            case "us" when !_historicalExperimentalSemantics:
-            case "us-ascii":
-            case "ascii": requested = Kind.Ascii; break;
-            default:
-                if (allowAdditional && name is not null)
-                {
-                    Encoding? resolved = XmlEncoding.ResolveXmlEncoding(name, _encodingProvider);
-                    if (resolved is not null)
+            if (_kind is Kind.Utf32Le or Kind.Utf32Be || _isEbcdicSignature || (!_bom && _kind != Kind.Utf8))
+                Fail("This byte signature requires an explicit encoding declaration.");
+            requested = _kind;
+        }
+        else
+        {
+            Span<char> lowerBuf = stackalloc char[64];
+            ReadOnlySpan<char> normalized = name.Length <= maxEncodingNameLength &&
+                Ascii.ToLower(name, lowerBuf, out int written) == OperationStatus.Done
+                ? lowerBuf[..written]
+                : ReadOnlySpan<char>.Empty;
+
+            switch (normalized)
+            {
+                case "utf-16":
+                    if (!_bom || _kind is not (Kind.Utf16Le or Kind.Utf16Be))
+                        Fail("Generic UTF-16 requires a matching byte-order mark.");
+                    requested = _kind;
+                    break;
+                // Native CheckEncoding preserves detected UTF-16 order for UCS-2 names.
+                // Unlike generic utf-16 above, these aliases also admit its no-BOM signature.
+                case "ucs-2" when !_historicalExperimentalSemantics:
+                case "iso-10646-ucs-2" when !_historicalExperimentalSemantics:
+                    if (_kind is not (Kind.Utf16Le or Kind.Utf16Be) &&
+                        (!unsupportedPublicDeclaration || authoritativeSignature))
+                        Fail("UCS-2 declaration contradicts the byte signature.");
+                    requested = _kind;
+                    break;
+                case "ucs-4" when !_historicalExperimentalSemantics:
+                case "utf-32":
+                case "iso-10646-ucs-4":
+                    if (_kind is not (Kind.Utf32Le or Kind.Utf32Be) &&
+                        (!unsupportedPublicDeclaration || authoritativeSignature))
+                        Fail("UTF-32 declaration contradicts the byte signature.");
+                    requested = _kind;
+                    break;
+                case "unicode-1-1-utf-8" when !_historicalExperimentalSemantics:
+                case "unicode-2-0-utf-8" when !_historicalExperimentalSemantics:
+                case "x-unicode-1-1-utf-8" when !_historicalExperimentalSemantics:
+                case "x-unicode-2-0-utf-8" when !_historicalExperimentalSemantics:
+                case "utf-8": requested = Kind.Utf8; break;
+                case "unicode" when !_historicalExperimentalSemantics:
+                case "utf-16le": requested = Kind.Utf16Le; break;
+                case "unicodefffe" when !_historicalExperimentalSemantics:
+                case "utf-16be": requested = Kind.Utf16Be; break;
+                case "utf-32le": requested = Kind.Utf32Le; break;
+                case "utf-32be": requested = Kind.Utf32Be; break;
+                case "iso-ir-100" when !_historicalExperimentalSemantics:
+                case "iso8859-1" when !_historicalExperimentalSemantics:
+                case "iso-8859-1":
+                case "iso_8859-1":
+                case "latin1":
+                case "l1":
+                case "ibm819":
+                case "cp819":
+                case "csisolatin1": requested = Kind.Latin1; break;
+                case "windows-1252":
+                case "cp1252":
+                    requested = Kind.Windows1252; break;
+                case "ansi_x3.4-1968" when !_historicalExperimentalSemantics:
+                case "ansi_x3.4-1986" when !_historicalExperimentalSemantics:
+                case "cp367" when !_historicalExperimentalSemantics:
+                case "csascii" when !_historicalExperimentalSemantics:
+                case "ibm367" when !_historicalExperimentalSemantics:
+                case "iso-ir-6" when !_historicalExperimentalSemantics:
+                case "iso646-us" when !_historicalExperimentalSemantics:
+                case "us" when !_historicalExperimentalSemantics:
+                case "us-ascii":
+                case "ascii": requested = Kind.Ascii; break;
+                default:
+                    if (allowAdditional)
                     {
-                        if (_isEbcdicSignature)
+                        Encoding? resolved = XmlEncoding.ResolveXmlEncoding(name, _encodingProvider);
+                        if (resolved is not null)
                         {
-                            if (!XmlEncoding.IsEbcdicCompatibleForXmlDecl(resolved))
+                            if (_isEbcdicSignature)
+                            {
+                                if (!XmlEncoding.IsEbcdicCompatibleForXmlDecl(resolved))
+                                    Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+                            }
+                            else if (authoritativeSignature)
+                            {
+                                if (_encoding is null || resolved.CodePage != _encoding.CodePage)
+                                    Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+                            }
+                            else if (!XmlEncoding.IsAsciiCompatibleForXmlDecl(resolved))
+                            {
                                 Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+                            }
+                            requested = Kind.Custom;
+                            customEncoding = resolved;
+                            break;
                         }
-                        else if (authoritativeSignature)
-                        {
-                            if (_encoding is null || resolved.CodePage != _encoding.CodePage)
-                                Fail("XML encoding declaration contradicts the byte-order mark or signature.");
-                        }
-                        else if (!XmlEncoding.IsAsciiCompatibleForXmlDecl(resolved))
-                        {
-                            Fail("XML encoding declaration contradicts the byte-order mark or signature.");
-                        }
-                        requested = Kind.Custom;
-                        customEncoding = resolved;
-                        break;
                     }
-                }
-                if (unsupportedPublicDeclaration) break;
-                _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
-                    (name is { Length: > 64 } ? name[..64] + "..." : name));
-                return;
+                    if (unsupportedPublicDeclaration) break;
+                    _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
+                        (name.Length > 64 ? name[..64] + "..." : name));
+                    return;
+            }
         }
         if (customEncoding is not null)
         {

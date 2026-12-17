@@ -184,27 +184,18 @@ public static partial class XmlSerializer
             !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
         {
             var info = rootInfo ?? options.GetTypeInfoCore(type);
-            bool hasNullable = info.Properties.Any(p => p.PropertyType == typeof(string) ||
-                p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?) ||
-                p.PropertyType == typeof(long?) || p.PropertyType == typeof(decimal?));
+            bool hasNullable = info.HasDirectNullableProperty;
             if (info.Type == type && info.SerializeHandler is { } handler &&
                 (!hasNullable || !options.RespectNullableAnnotations) &&
-                (!options.WriteIndented || (info.RootName.Namespace.Length == 0 && info.Properties.All(p =>
-                    p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 &&
-                    (p.PropertyType == typeof(int) || p.PropertyType == typeof(bool) ||
-                     p.PropertyType == typeof(long) || p.PropertyType == typeof(decimal))))))
+                (!options.WriteIndented || info.IsFlatIndentedDirectEligible))
             {
                 VerifySelectedEditionName(info.RootName.Name, options);
                 VerifySelectedEditionMemberNames(info, options);
                 bool defaultNamespace = info.RootName.Namespace.Length != 0;
-                int maxNameLength = hasNullable ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
+                int maxNameLength = Math.Max(info.RootName.Name.Length, info.DirectMaxPropertyNameLength);
+                if (hasNullable) maxNameLength = Math.Max(maxNameLength, "xmlns:xsi".Length);
                 if (defaultNamespace) maxNameLength = Math.Max(maxNameLength, "xmlns".Length);
-                int attributeCount = 0;
-                foreach (var property in info.Properties)
-                {
-                    maxNameLength = Math.Max(maxNameLength, property.Name.Length);
-                    if (property.Kind == XmlMemberKind.Attribute) attributeCount++;
-                }
+                int attributeCount = info.DirectAttributeCount;
                 var buffer = new ArrayBufferWriter<byte>();
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
                     maxAttributes: Math.Max(attributeCount, hasNullable ? 2 : 0) + (defaultNamespace ? 1 : 0), maxDocumentBytes: long.MaxValue,

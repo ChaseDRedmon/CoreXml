@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -280,7 +281,7 @@ public static partial class XmlSerializer
     // Do not advance: nil and object binding have different next-node error ordering.
     private static bool DrainWhitespaceChunks(CoreXmlReader reader, ref char[]? buffer, bool whitespace = true)
     {
-        buffer ??= new char[1024];
+        buffer ??= ArrayPool<char>.Shared.Rent(1024);
         int count;
         while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
             if (whitespace) whitespace = IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count));
@@ -302,37 +303,44 @@ public static partial class XmlSerializer
         if (empty) return true;
         bool whitespace = true;
         char[]? buffer = null;
-        while (hasContent)
+        try
         {
-            switch (reader.NodeType)
+            while (hasContent)
             {
-                case CoreXmlNodeType.EndElement:
-                    // Match ReadElementContentAsString: reader failure past the close wins.
-                    reader.Read();
-                    ThrowIfReaderFailed(reader);
-                    return whitespace;
-                case CoreXmlNodeType.Element:
-                    ThrowError(reader, "A nil element must not contain child elements.");
-                    break;
-                case CoreXmlNodeType.Text:
-                case CoreXmlNodeType.CDATA:
-                case CoreXmlNodeType.Whitespace:
-                case CoreXmlNodeType.SignificantWhitespace:
-                    whitespace = DrainWhitespaceChunks(reader, ref buffer, whitespace);
-                    break;
-                case CoreXmlNodeType.Comment:
-                case CoreXmlNodeType.ProcessingInstruction:
-                    break;
-                default:
-                    ThrowError(reader, "Unexpected node in a nil element.");
-                    break;
+                switch (reader.NodeType)
+                {
+                    case CoreXmlNodeType.EndElement:
+                        // Match ReadElementContentAsString: reader failure past the close wins.
+                        reader.Read();
+                        ThrowIfReaderFailed(reader);
+                        return whitespace;
+                    case CoreXmlNodeType.Element:
+                        ThrowError(reader, "A nil element must not contain child elements.");
+                        break;
+                    case CoreXmlNodeType.Text:
+                    case CoreXmlNodeType.CDATA:
+                    case CoreXmlNodeType.Whitespace:
+                    case CoreXmlNodeType.SignificantWhitespace:
+                        whitespace = DrainWhitespaceChunks(reader, ref buffer, whitespace);
+                        break;
+                    case CoreXmlNodeType.Comment:
+                    case CoreXmlNodeType.ProcessingInstruction:
+                        break;
+                    default:
+                        ThrowError(reader, "Unexpected node in a nil element.");
+                        break;
+                }
+                // Drain all values and parse later nodes even after finding non-S text.
+                hasContent = reader.Read();
+                ThrowIfReaderFailed(reader);
             }
-            // Drain all values and parse later nodes even after finding non-S text.
-            hasContent = reader.Read();
-            ThrowIfReaderFailed(reader);
+            ThrowError(reader, "Unexpected end of XML.");
+            return false;
         }
-        ThrowError(reader, "Unexpected end of XML.");
-        return false;
+        finally
+        {
+            if (buffer is not null) ArrayPool<char>.Shared.Return(buffer);
+        }
     }
 
     private static object? ReadElement(CoreXmlReader reader, ref long? namespaceBudget, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
@@ -932,7 +940,7 @@ public static partial class XmlSerializer
                                 reader.CanReadValueChunk)
                             {
                                 // Consume the current text value through the reader's guarded chunk path.
-                                valueBuffer ??= new char[1024];
+                                valueBuffer ??= ArrayPool<char>.Shared.Rent(1024);
                                 int count;
                                 while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
                                     text.Append(valueBuffer, 0, count);
@@ -1018,6 +1026,7 @@ public static partial class XmlSerializer
         finally
         {
             binary.Dispose();
+            if (valueBuffer is not null) ArrayPool<char>.Shared.Return(valueBuffer);
         }
         if (info.HasRequiredProperties)
         {
@@ -1128,102 +1137,109 @@ public static partial class XmlSerializer
         StringBuilder? textBuilder = null;
         char[]? valueBuffer = null;
 
-        while (reader.NodeType != CoreXmlNodeType.EndElement)
+        try
         {
-            ThrowIfReaderFailed(reader);
-            switch (reader.NodeType)
+            while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
-                case CoreXmlNodeType.Text:
-                case CoreXmlNodeType.Whitespace:
-                case CoreXmlNodeType.SignificantWhitespace:
+                ThrowIfReaderFailed(reader);
+                switch (reader.NodeType)
                 {
-                    if (reader.NodeType == CoreXmlNodeType.Text && reader.CanReadValueChunk)
+                    case CoreXmlNodeType.Text:
+                    case CoreXmlNodeType.Whitespace:
+                    case CoreXmlNodeType.SignificantWhitespace:
                     {
-                        valueBuffer ??= new char[1024];
-                        int count;
-                        while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
-                            AppendPendingTextSpan(valueBuffer.AsSpan(0, count), ref singleText, ref textBuilder);
+                        if (reader.NodeType == CoreXmlNodeType.Text && reader.CanReadValueChunk)
+                        {
+                            valueBuffer ??= ArrayPool<char>.Shared.Rent(1024);
+                            int count;
+                            while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                                AppendPendingTextSpan(valueBuffer.AsSpan(0, count), ref singleText, ref textBuilder);
+                        }
+                        else
+                        {
+                            AppendPendingText(reader.Value, ref singleText, ref textBuilder);
+                        }
+                        AdvanceRequired(reader);
+                        break;
                     }
-                    else
-                    {
-                        AppendPendingText(reader.Value, ref singleText, ref textBuilder);
-                    }
-                    AdvanceRequired(reader);
-                    break;
-                }
 
-                case CoreXmlNodeType.CDATA:
-                {
-                    string cdata = reader.Value;
-                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                    case CoreXmlNodeType.CDATA:
+                    {
+                        string cdata = reader.Value;
+                        if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                        {
+                            FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                            mixedContent.AddItem(builder, new Nodes.XmlCDataNode(cdata, trusted: true));
+                        }
+                        else
+                        {
+                            AppendPendingText(cdata, ref singleText, ref textBuilder);
+                        }
+                        AdvanceRequired(reader);
+                        break;
+                    }
+
+                    case CoreXmlNodeType.Comment:
+                    {
+                        if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                        {
+                            FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                            mixedContent.AddItem(builder, new Nodes.XmlCommentNode(reader.Value, trusted: true));
+                        }
+                        AdvanceRequired(reader);
+                        break;
+                    }
+
+                    case CoreXmlNodeType.ProcessingInstruction:
+                    {
+                        if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                        {
+                            FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                            mixedContent.AddItem(builder, new Nodes.XmlProcessingInstructionNode(reader.Name, reader.Value, trusted: true));
+                        }
+                        AdvanceRequired(reader);
+                        break;
+                    }
+
+                    case CoreXmlNodeType.Element:
                     {
                         FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
-                        mixedContent.AddItem(builder, new Nodes.XmlCDataNode(cdata, trusted: true));
+                        if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                        {
+                            Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
+                            mixedContent.AddItem(builder, snapshot);
+                        }
+                        else if (mixedContent.TryMatchRead(reader.LocalName, reader.NamespaceURI, defaultElementNamespace, options.PropertyNameCaseInsensitive, out XmlChoiceBranch? branch))
+                        {
+                            object? child = ReadElement(reader, ref namespaceBudget, branch!.Type, options, rootInfo,
+                                defaultElementNamespace: defaultElementNamespace, allowNil: branch.IsNullable,
+                                refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable);
+                            if (child is not null)
+                                mixedContent.AddItem(builder, child);
+                        }
+                        else if (mixedContent.AllowsAnyElement)
+                        {
+                            Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
+                            mixedContent.AddItem(builder, snapshot);
+                        }
+                        else
+                        {
+                            Unknown(reader, unmapped);
+                            reader.Skip();
+                            ThrowIfReaderFailed(reader);
+                        }
+                        break;
                     }
-                    else
-                    {
-                        AppendPendingText(cdata, ref singleText, ref textBuilder);
-                    }
-                    AdvanceRequired(reader);
-                    break;
-                }
 
-                case CoreXmlNodeType.Comment:
-                {
-                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
-                    {
-                        FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
-                        mixedContent.AddItem(builder, new Nodes.XmlCommentNode(reader.Value, trusted: true));
-                    }
-                    AdvanceRequired(reader);
-                    break;
+                    default:
+                        AdvanceRequired(reader);
+                        break;
                 }
-
-                case CoreXmlNodeType.ProcessingInstruction:
-                {
-                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
-                    {
-                        FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
-                        mixedContent.AddItem(builder, new Nodes.XmlProcessingInstructionNode(reader.Name, reader.Value, trusted: true));
-                    }
-                    AdvanceRequired(reader);
-                    break;
-                }
-
-                case CoreXmlNodeType.Element:
-                {
-                    FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
-                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
-                    {
-                        Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
-                        mixedContent.AddItem(builder, snapshot);
-                    }
-                    else if (mixedContent.TryMatchRead(reader.LocalName, reader.NamespaceURI, defaultElementNamespace, options.PropertyNameCaseInsensitive, out XmlChoiceBranch? branch))
-                    {
-                        object? child = ReadElement(reader, ref namespaceBudget, branch!.Type, options, rootInfo,
-                            defaultElementNamespace: defaultElementNamespace, allowNil: branch.IsNullable,
-                            refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable);
-                        if (child is not null)
-                            mixedContent.AddItem(builder, child);
-                    }
-                    else if (mixedContent.AllowsAnyElement)
-                    {
-                        Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
-                        mixedContent.AddItem(builder, snapshot);
-                    }
-                    else
-                    {
-                        Unknown(reader, unmapped);
-                        reader.Skip();
-                        ThrowIfReaderFailed(reader);
-                    }
-                    break;
-                }
-
-                default:
-                    AdvanceRequired(reader);
-                    break;
             }
+        }
+        finally
+        {
+            if (valueBuffer is not null) ArrayPool<char>.Shared.Return(valueBuffer);
         }
 
         ThrowIfReaderFailed(reader);

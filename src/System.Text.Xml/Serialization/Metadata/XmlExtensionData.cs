@@ -331,9 +331,19 @@ internal sealed class XmlExtensionDataInfo
     {
         if (isNil && !element.HasElements && element.Value.Length == 0)
             return null;
-        if (!element.HasElements && !element.Attributes().Any(static a => !a.IsNamespaceDeclaration))
+        if (!element.HasElements && !HasNonNamespaceAttributes(element))
             return element.Value;
         return element;
+    }
+
+    private static bool HasNonNamespaceAttributes(XElement element)
+    {
+        foreach (XAttribute attr in element.Attributes())
+        {
+            if (!attr.IsNamespaceDeclaration)
+                return true;
+        }
+        return false;
     }
 
     internal void WriteAttributes(CoreXmlWriter writer, object instance, XmlTypeInfo ownerInfo)

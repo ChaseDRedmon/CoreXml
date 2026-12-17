@@ -244,9 +244,46 @@ public sealed partial class XmlSerializerGenerator
         return "collection item type '" + itemType.ToDisplayString() + "' is not a supported scalar or registered model";
     }
 
+    private static readonly System.Buffers.SearchValues<char> s_xmlAttrEscapeChars = System.Buffers.SearchValues.Create("&\"<>");
+
     /// <summary>XML-escape the characters that are significant inside an attribute value (a namespace URI).</summary>
-    private static string EscapeXmlAttribute(string s) =>
-        s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+    private static string EscapeXmlAttribute(string s)
+    {
+        int first = s.AsSpan().IndexOfAny(s_xmlAttrEscapeChars);
+        if (first < 0)
+            return s;
+
+        ReadOnlySpan<char> src = s.AsSpan();
+        int extra = 0;
+        for (int i = first; i < src.Length; i++)
+        {
+            extra += src[i] switch
+            {
+                '&' => 4,
+                '"' => 5,
+                '<' or '>' => 3,
+                _ => 0,
+            };
+        }
+
+        return string.Create(src.Length + extra, (s, first), static (dst, state) =>
+        {
+            ReadOnlySpan<char> input = state.s.AsSpan();
+            input[..state.first].CopyTo(dst);
+            int w = state.first;
+            for (int i = state.first; i < input.Length; i++)
+            {
+                switch (input[i])
+                {
+                    case '&': "&amp;".CopyTo(dst[w..]); w += 5; break;
+                    case '"': "&quot;".CopyTo(dst[w..]); w += 6; break;
+                    case '<': "&lt;".CopyTo(dst[w..]); w += 4; break;
+                    case '>': "&gt;".CopyTo(dst[w..]); w += 4; break;
+                    default: dst[w++] = input[i]; break;
+                }
+            }
+        });
+    }
 
     /// <summary>C# string literal for a self-closing xsi:nil element, matching the reflection writer's byte-for-byte output.
     /// When the element belongs to a namespace the default-namespace declaration is appended after the xsi declaration,
