@@ -1546,3 +1546,33 @@ System.Text.Xml.Utf8XmlReader.TryReadScalarElement(System.Text.Xml.XmlScalarElem
 System.Text.Xml.Utf8XmlWriter.FinishStartAttributeUtf8(System.Text.Xml.XmlEncodedText name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.WriteAttributeElement(System.Text.Xml.XmlEncodedText elementName, System.Text.Xml.XmlEncodedText attributeName, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.XmlRootOverride
+System.Text.Xml.XmlRootOverride.DefaultElementNamespace.get -> string?
+System.Text.Xml.XmlRootOverride.DefaultElementNamespace.init -> void
+System.Text.Xml.XmlRootOverride.Equals(System.Text.Xml.XmlRootOverride other) -> bool
+System.Text.Xml.XmlRootOverride.IsDefault.get -> bool
+System.Text.Xml.XmlRootOverride.OmitRootElement.get -> bool
+System.Text.Xml.XmlRootOverride.OmitRootElement.init -> void
+System.Text.Xml.XmlRootOverride.RootName.get -> string?
+System.Text.Xml.XmlRootOverride.RootName.init -> void
+System.Text.Xml.XmlRootOverride.RootNamespace.get -> string?
+System.Text.Xml.XmlRootOverride.RootNamespace.init -> void
+System.Text.Xml.XmlRootOverride.XmlRootOverride() -> void
+System.Text.Xml.XmlRootOverride.XmlRootOverride(string? rootName = null, string? rootNamespace = null, string? defaultElementNamespace = null, bool omitRootElement = false) -> void
+~override System.Text.Xml.XmlRootOverride.Equals(object obj) -> bool
+override System.Text.Xml.XmlRootOverride.GetHashCode() -> int
+~override System.Text.Xml.XmlRootOverride.ToString() -> string
+static System.Text.Xml.XmlRootOverride.operator !=(System.Text.Xml.XmlRootOverride left, System.Text.Xml.XmlRootOverride right) -> bool
+static System.Text.Xml.XmlRootOverride.operator ==(System.Text.Xml.XmlRootOverride left, System.Text.Xml.XmlRootOverride right) -> bool
+static System.Text.Xml.XmlSerializer.Deserialize(System.Text.Xml.CoreXmlReader! reader, System.Type! returnType, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.Text.Xml.CoreXmlReader! reader, System.Type! returnType, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(string! xml, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(string! xml, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.Serialize(System.Text.Xml.CoreXmlWriter! writer, object? value, System.Type! inputType, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+static System.Text.Xml.XmlSerializer.Serialize(System.Text.Xml.CoreXmlWriter! writer, object? value, System.Type! inputType, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.Serialization.XmlSerializerContext! context) -> string!
+static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.XmlRootOverride rootOverride, System.Text.Xml.XmlSerializerOptions? options = null) -> string!
