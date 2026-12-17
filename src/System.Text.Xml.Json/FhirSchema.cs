@@ -35,97 +35,104 @@ internal static class FhirSchema
         new("id"), new("meta", FhirKind.Meta), new("implicitRules"), new("language"),
         new("text", FhirKind.Narrative), new("contained", FhirKind.Resource, true), s_extension,
     ];
-    private static readonly Dictionary<FhirKind, FhirField[]> s_members = new()
+    private static readonly FhirField[]?[] s_members = BuildMembers();
+
+    private static FhirField[]?[] BuildMembers()
     {
-        [FhirKind.Bundle] =
+        var table = new FhirField[]?[(int)FhirKind.Period + 1];
+        table[(int)FhirKind.Bundle] =
         [
             new("id"), new("meta", FhirKind.Meta), new("implicitRules"), new("language"),
             new("identifier", FhirKind.Identifier), new("type"), new("timestamp"), new("total", FhirKind.Unsigned),
             new("link", FhirKind.Link, true), new("entry", FhirKind.Entry, true),
-        ],
-        [FhirKind.Entry] =
+        ];
+        table[(int)FhirKind.Entry] =
         [
             s_id, s_extension, new("link", FhirKind.Link, true), new("fullUrl"),
             new("resource", FhirKind.Resource), new("search", FhirKind.Search),
-        ],
-        [FhirKind.Search] = [s_id, s_extension, new("mode"), new("score", FhirKind.Decimal)],
-        [FhirKind.Link] = [s_id, s_extension, new("relation"), new("url")],
-        [FhirKind.Organization] =
+        ];
+        table[(int)FhirKind.Search] = [s_id, s_extension, new("mode"), new("score", FhirKind.Decimal)];
+        table[(int)FhirKind.Link] = [s_id, s_extension, new("relation"), new("url")];
+        table[(int)FhirKind.Organization] =
         [
             ..s_domain, new("identifier", FhirKind.Identifier, true), new("active", FhirKind.Boolean),
             new("type", FhirKind.Concept, true), new("name"), new("alias", repeats: true),
             new("telecom", FhirKind.Contact, true), new("address", FhirKind.Address, true),
             new("partOf", FhirKind.Reference), new("contact", FhirKind.OrganizationContact, true),
             new("endpoint", FhirKind.Reference, true),
-        ],
-        [FhirKind.OrganizationContact] =
+        ];
+        table[(int)FhirKind.OrganizationContact] =
         [
             s_id, s_extension, new("purpose", FhirKind.Concept), new("name", FhirKind.HumanName),
             new("telecom", FhirKind.Contact, true), new("address", FhirKind.Address),
-        ],
-        [FhirKind.Endpoint] =
+        ];
+        table[(int)FhirKind.Endpoint] =
         [
             ..s_domain, new("identifier", FhirKind.Identifier, true), new("status"), new("connectionType", FhirKind.Coding),
             new("name"), new("managingOrganization", FhirKind.Reference), new("contact", FhirKind.Contact, true),
             new("period", FhirKind.Period), new("payloadType", FhirKind.Concept, true),
             new("payloadMimeType", repeats: true),
             new("address"), new("header", repeats: true),
-        ],
-        [FhirKind.Location] =
+        ];
+        table[(int)FhirKind.Location] =
         [
             ..s_domain, new("identifier", FhirKind.Identifier, true), new("status"), new("operationalStatus", FhirKind.Coding),
             new("name"), new("alias", repeats: true), new("description"), new("mode"), new("type", FhirKind.Concept, true),
             new("telecom", FhirKind.Contact, true), new("address", FhirKind.Address), new("physicalType", FhirKind.Concept),
             new("position", FhirKind.Position), new("managingOrganization", FhirKind.Reference),
             new("partOf", FhirKind.Reference), new("availabilityExceptions"), new("endpoint", FhirKind.Reference, true),
-        ],
-        [FhirKind.Meta] =
+        ];
+        table[(int)FhirKind.Meta] =
         [
             s_id, s_extension, new("versionId"), new("lastUpdated"), new("source"), new("profile", repeats: true),
             new("security", FhirKind.Coding, true), new("tag", FhirKind.Coding, true),
-        ],
-        [FhirKind.Narrative] = [s_id, s_extension, new("status"), new("div", FhirKind.Xhtml)],
-        [FhirKind.Identifier] =
+        ];
+        table[(int)FhirKind.Narrative] = [s_id, s_extension, new("status"), new("div", FhirKind.Xhtml)];
+        table[(int)FhirKind.Identifier] =
         [
             s_id, s_extension, new("use"), new("type", FhirKind.Concept), new("system"), new("value"), new("assigner", FhirKind.Reference),
-        ],
-        [FhirKind.Period] = [s_id, s_extension, new("start"), new("end")],
-        [FhirKind.HumanName] =
+        ];
+        table[(int)FhirKind.Period] = [s_id, s_extension, new("start"), new("end")];
+        table[(int)FhirKind.HumanName] =
         [
             s_id, s_extension, new("use"), new("text"), new("family"), new("given", repeats: true),
             new("prefix", repeats: true), new("suffix", repeats: true), new("period", FhirKind.Period),
-        ],
-        [FhirKind.Contact] = [s_id, s_extension, new("system"), new("value"), new("use"), new("rank", FhirKind.Unsigned)],
-        [FhirKind.Address] =
+        ];
+        table[(int)FhirKind.Contact] = [s_id, s_extension, new("system"), new("value"), new("use"), new("rank", FhirKind.Unsigned)];
+        table[(int)FhirKind.Address] =
         [
             s_id, s_extension, new("use"), new("type"), new("text"), new("line", repeats: true),
             new("city"), new("district"), new("state"), new("postalCode"), new("country"),
-        ],
-        [FhirKind.Reference] =
+        ];
+        table[(int)FhirKind.Reference] =
         [
             s_id, s_extension, new("reference"), new("type"), new("identifier", FhirKind.Identifier), new("display"),
-        ],
-        [FhirKind.Concept] = [s_id, s_extension, new("coding", FhirKind.Coding, true), new("text")],
-        [FhirKind.Coding] =
+        ];
+        table[(int)FhirKind.Concept] = [s_id, s_extension, new("coding", FhirKind.Coding, true), new("text")];
+        table[(int)FhirKind.Coding] =
         [
             s_id, s_extension, new("system"), new("version"), new("code"), new("display"), new("userSelected", FhirKind.Boolean),
-        ],
-        [FhirKind.Position] =
+        ];
+        table[(int)FhirKind.Position] =
         [
             s_id, s_extension, new("longitude", FhirKind.Decimal), new("latitude", FhirKind.Decimal), new("altitude", FhirKind.Decimal),
-        ],
-        [FhirKind.Extension] =
+        ];
+        table[(int)FhirKind.Extension] =
         [
             s_id, new("url", FhirKind.Attribute), s_extension, new("valueString"), new("valueCode"),
             new("valueUri"), new("valueUrl"), new("valueBoolean", FhirKind.Boolean), new("valueId"), new("valueDate"),
             new("valueDateTime"), new("valueDecimal", FhirKind.Decimal), new("valueInteger", FhirKind.Integer),
             new("valueUnsignedInt", FhirKind.Unsigned), new("valueCodeableConcept", FhirKind.Concept),
             new("valueCoding", FhirKind.Coding), new("valueReference", FhirKind.Reference),
-        ],
-        [FhirKind.PrimitiveInfo] = [s_id, s_extension],
-    };
+        ];
+        table[(int)FhirKind.PrimitiveInfo] = [s_id, s_extension];
+        return table;
+    }
 
-    internal static FhirField[] Members(FhirKind kind) => s_members[kind];
+    internal static FhirField[] Members(FhirKind kind) =>
+        (uint)kind < (uint)s_members.Length && s_members[(int)kind] is { } members
+            ? members
+            : throw new KeyNotFoundException($"Unknown FHIR kind '{kind}'.");
 
     internal static FhirKind Resource(string name) => name switch
     {

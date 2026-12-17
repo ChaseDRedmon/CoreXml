@@ -1120,23 +1120,26 @@ internal sealed class XmlByteReader : CoreXmlReader
             if (stage > 0 && i == beforeWs) RequireFallback("Whitespace required between declaration attributes.");
             int nameStart = i;
             while (i < len && char.IsAsciiLetter(content[i])) i++;
-            string name = content.Substring(nameStart, i - nameStart);
-            if (name.Length == 0) RequireFallback("Invalid XML declaration.");
+            ReadOnlySpan<char> nameSpan = content.AsSpan(nameStart, i - nameStart);
+            if (nameSpan.IsEmpty) RequireFallback("Invalid XML declaration.");
 
+            string name;
             if (stage == 0)
             {
-                if (!string.Equals(name, "version", StringComparison.Ordinal)) RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
+                if (nameSpan is not "version") RequireFallback("Invalid XML declaration attribute: '" + nameSpan.ToString() + "'.");
+                name = "version";
                 stage = 1;
             }
             else if (stage == 1)
             {
-                if (string.Equals(name, "encoding", StringComparison.Ordinal)) stage = 2;
-                else if (string.Equals(name, "standalone", StringComparison.Ordinal)) stage = 3;
-                else RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
+                if (nameSpan is "encoding") { name = "encoding"; stage = 2; }
+                else if (nameSpan is "standalone") { name = "standalone"; stage = 3; }
+                else { RequireFallback("Invalid XML declaration attribute: '" + nameSpan.ToString() + "'."); return; }
             }
             else
             {
-                if (!string.Equals(name, "standalone", StringComparison.Ordinal)) RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
+                if (nameSpan is not "standalone") RequireFallback("Invalid XML declaration attribute: '" + nameSpan.ToString() + "'.");
+                name = "standalone";
                 stage = 3;
             }
 
@@ -1157,9 +1160,19 @@ internal sealed class XmlByteReader : CoreXmlReader
                 i++;
             }
             if (i >= len) RequireFallback("Invalid XML declaration.");
-            string value = content.Substring(valueStart, i - valueStart);
+            ReadOnlySpan<char> valueSpan = content.AsSpan(valueStart, i - valueStart);
+            string value = valueSpan switch
+            {
+                "1.0" => "1.0",
+                "utf-8" => "utf-8",
+                "UTF-8" => "UTF-8",
+                "yes" => "yes",
+                "no" => "no",
+                _ => valueSpan.ToString(),
+            };
             i++;
-            _attributes.Add(new AttributeInfo(_nameTable.Add(name), _nameTable.Add(name), string.Empty, string.Empty, value, quote, _nodeStartPos));
+            string atomName = _nameTable.Add(name);
+            _attributes.Add(new AttributeInfo(atomName, atomName, string.Empty, string.Empty, value, quote, _nodeStartPos));
         }
 
         if (stage == 0) RequireFallback("Invalid XML version.");

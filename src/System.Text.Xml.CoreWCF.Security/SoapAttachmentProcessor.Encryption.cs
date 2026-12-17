@@ -146,17 +146,21 @@ public static partial class SoapAttachmentProcessor
                         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
 
                     string headerBlock = Encoding.UTF8.GetString(plainSpan[..splitIdx]);
-                    string[] lines = headerBlock.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-                    if (lines.Length > limits.MaxHeadersPerPart)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_HEADERS");
-
-                    for (int i = 0; i < lines.Length; i++)
+                    ReadOnlySpan<char> blockSpan = headerBlock.AsSpan();
+                    int headerCount = 0;
+                    foreach (Range range in blockSpan.Split("\r\n"))
                     {
-                        int colon = lines[i].IndexOf(':');
+                        ReadOnlySpan<char> line = blockSpan[range];
+                        if (line.IsEmpty)
+                            continue;
+                        if (++headerCount > limits.MaxHeadersPerPart)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_HEADERS");
+
+                        int colon = line.IndexOf(':');
                         if (colon <= 0)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
-                        string hName = lines[i][..colon].Trim();
-                        string hVal = lines[i][(colon + 1)..].Trim();
+                        string hName = line[..colon].Trim().ToString();
+                        string hVal = line[(colon + 1)..].Trim().ToString();
                         restoredHeaders[hName] = hVal;
                     }
                     contentOffset = splitIdx + 4;
