@@ -337,6 +337,12 @@ public static partial class XmlSerializer
                 }
             }
 
+            public void Clear()
+            {
+                Length = 0;
+                ReturnPages(0);
+            }
+
             public void Dispose()
             {
                 ReturnPages(0);

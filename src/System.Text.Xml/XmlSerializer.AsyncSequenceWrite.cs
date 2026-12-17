@@ -165,9 +165,11 @@ public static partial class XmlSerializer
                     if (sink.IsCompleted) return;
                     cancellationToken.ThrowIfCancellationRequested();
                     T item = enumerator.Current;
-                    await WriteElementStreamingAsync(writer, sink, "Item", "", item, typeof(T),
-                        options, active: null, depth: 1, rootInfo: itemTypeInfo, layoutBefore: layoutContent,
-                        discriminator: null, participatingRoot: false, collectionItemName: null, collectionItemNamespace: null,
+                    PreparedStreamingRoot itemRoot = PrepareStreamingRoot(item, typeof(T), options, itemTypeInfo, cancellationToken);
+                    await WriteElementStreamingAsync(writer, sink, "Item", "", item, itemRoot.EffectiveType,
+                        options, active: null, depth: 1, rootInfo: itemRoot.RootInfo, layoutBefore: layoutContent,
+                        discriminator: itemRoot.Discriminator, participatingRoot: itemRoot.Participating,
+                        collectionItemName: null, collectionItemNamespace: null,
                         cancellationToken, refResolver: refResolver).ConfigureAwait(false);
                     if (sink.IsCompleted) return;
                     wroteAny = true;

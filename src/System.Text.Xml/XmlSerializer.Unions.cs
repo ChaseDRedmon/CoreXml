@@ -189,7 +189,7 @@ public static partial class XmlSerializer
 
             foreach (XmlPropertyInfo prop in info.PropertyArray)
             {
-                if (prop.Kind == XmlMemberKind.Element && Visit(prop.PropertyType, null))
+                if (prop.Kind == XmlMemberKind.Element && Visit(prop.AsyncReadShape?.ItemType ?? prop.PropertyType, null))
                     return true;
             }
 
@@ -469,20 +469,20 @@ public static partial class XmlSerializer
         return null;
     }
 
-    private static object ReadUnion(CoreXmlReader reader, ref long? namespaceBudget, XmlTypeInfo unionInfo, XmlSerializerOptions options, string? defaultElementNamespace = null, XmlReferenceResolver? refResolver = null, string? refId = null)
+    private static object ReadUnion(CoreXmlReader reader, ref long? namespaceBudget, XmlTypeInfo unionInfo, XmlSerializerOptions options, string? defaultElementNamespace = null, XmlReferenceResolver? refResolver = null, string? refId = null, bool allowAsyncEnumerable = false)
     {
         XmlUnionMetadata meta = unionInfo.UnionMetadata!;
         ResolvedUnionContract resolved = meta.Resolve(options);
 
         object result;
         if (meta.FSharpPlan is { } fsPlan)
-            result = ReadFSharpUnion(reader, ref namespaceBudget, fsPlan, resolved, options, defaultElementNamespace, refResolver, refId);
+            result = ReadFSharpUnion(reader, ref namespaceBudget, fsPlan, resolved, options, defaultElementNamespace, refResolver, refId, allowAsyncEnumerable);
         else if (resolved.ActiveClassifier is not null)
-            result = ReadUnionWithClassifier(reader, unionInfo, meta, resolved, options, defaultElementNamespace, refResolver);
+            result = ReadUnionWithClassifier(reader, unionInfo, meta, resolved, options, defaultElementNamespace, refResolver, allowAsyncEnumerable);
         else if (resolved.Representation == XmlUnionRepresentation.DiscriminatorAttribute)
-            result = ReadUnionWithDiscriminatorAttribute(reader, ref namespaceBudget, unionInfo, meta, resolved, options, defaultElementNamespace, refResolver);
+            result = ReadUnionWithDiscriminatorAttribute(reader, ref namespaceBudget, unionInfo, meta, resolved, options, defaultElementNamespace, refResolver, allowAsyncEnumerable);
         else
-            result = ReadUnionTagged(reader, ref namespaceBudget, unionInfo, meta, resolved, options, defaultElementNamespace, refResolver, refId);
+            result = ReadUnionTagged(reader, ref namespaceBudget, unionInfo, meta, resolved, options, defaultElementNamespace, refResolver, refId, allowAsyncEnumerable);
 
         if (!unionInfo.Type.IsValueType && refResolver is not null && refId is not null &&
             !(meta.FSharpPlan is null && resolved.ActiveClassifier is null && resolved.Representation == XmlUnionRepresentation.Tagged))
@@ -522,7 +522,8 @@ public static partial class XmlSerializer
         XmlSerializerOptions options,
         string? defaultElementNamespace = null,
         XmlReferenceResolver? refResolver = null,
-        string? refId = null)
+        string? refId = null,
+        bool allowAsyncEnumerable = false)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true, allowRefId: refResolver is not null && refId is not null);
         if (reader.IsEmptyElement)
@@ -556,7 +557,7 @@ public static partial class XmlSerializer
                 ThrowError(reader, $"Unknown union case element '{{{reader.NamespaceURI}}}{reader.LocalName}' for '{unionInfo.Type}'.");
 
             matchedCase = candidate;
-            caseValue = ReadUnionCaseElement(reader, ref namespaceBudget, candidate!, options, defaultElementNamespace, refResolver);
+            caseValue = ReadUnionCaseElement(reader, ref namespaceBudget, candidate!, options, defaultElementNamespace, refResolver, allowAsyncEnumerable);
         }
 
         if (matchedCase is null)
@@ -570,7 +571,7 @@ public static partial class XmlSerializer
         return constructed;
     }
 
-    private static object? ReadUnionCaseElement(CoreXmlReader reader, ref long? namespaceBudget, XmlUnionCaseInfo caseInfo, XmlSerializerOptions options, string? defaultElementNamespace = null, XmlReferenceResolver? refResolver = null)
+    private static object? ReadUnionCaseElement(CoreXmlReader reader, ref long? namespaceBudget, XmlUnionCaseInfo caseInfo, XmlSerializerOptions options, string? defaultElementNamespace = null, XmlReferenceResolver? refResolver = null, bool allowAsyncEnumerable = false)
     {
         string? nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && Scalar.ParseBoolean(nil))
@@ -583,7 +584,7 @@ public static partial class XmlSerializer
             return null;
         }
 
-        return ReadElement(reader, ref namespaceBudget, caseInfo.CaseType, options, rootInfo: null, participatingRoot: false, isOperationRoot: true, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
+        return ReadElement(reader, ref namespaceBudget, caseInfo.CaseType, options, rootInfo: null, participatingRoot: false, isOperationRoot: true, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable);
     }
 
     private static object ReadUnionWithDiscriminatorAttribute(
@@ -594,7 +595,8 @@ public static partial class XmlSerializer
         ResolvedUnionContract resolved,
         XmlSerializerOptions options,
         string? defaultElementNamespace = null,
-        XmlReferenceResolver? refResolver = null)
+        XmlReferenceResolver? refResolver = null,
+        bool allowAsyncEnumerable = false)
     {
         string? token = resolved.DiscriminatorNamespace.Length > 0
             ? reader.GetAttribute(resolved.DiscriminatorAttributeName, resolved.DiscriminatorNamespace)
@@ -614,7 +616,8 @@ public static partial class XmlSerializer
             ignoredDiscriminatorName: resolved.DiscriminatorAttributeName,
             ignoredDiscriminatorNs: resolved.DiscriminatorNamespace,
             defaultElementNamespace: defaultElementNamespace,
-            refResolver: refResolver);
+            refResolver: refResolver,
+            allowAsyncEnumerable: allowAsyncEnumerable);
         return meta.Constructor!(caseInfo.CaseType, caseValue);
     }
 
@@ -625,7 +628,8 @@ public static partial class XmlSerializer
         ResolvedUnionContract resolved,
         XmlSerializerOptions options,
         string? defaultElementNamespace = null,
-        XmlReferenceResolver? refResolver = null)
+        XmlReferenceResolver? refResolver = null,
+        bool allowAsyncEnumerable = false)
     {
         // Classifier replay through ReadSubtree cannot supply bindings used
         // only by opaque QName values. Disable detached member capture for the
@@ -662,7 +666,7 @@ public static partial class XmlSerializer
             }
             if (replay.NodeType != CoreXmlNodeType.Element)
                 ThrowError(replay, $"Expected case child element inside union '{unionInfo.RootName.Name}'.");
-            caseValue = ReadUnionCaseElement(replay, ref namespaceBudget, caseInfo!, options, defaultElementNamespace, refResolver);
+            caseValue = ReadUnionCaseElement(replay, ref namespaceBudget, caseInfo!, options, defaultElementNamespace, refResolver, allowAsyncEnumerable);
             while (replay.NodeType != CoreXmlNodeType.EndElement)
             {
                 if (replay.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
@@ -681,7 +685,7 @@ public static partial class XmlSerializer
             Type actualCaseType = Nullable.GetUnderlyingType(caseInfo!.CaseType) ?? caseInfo.CaseType;
             string? discName = resolved.Representation == XmlUnionRepresentation.DiscriminatorAttribute ? resolved.DiscriminatorAttributeName : null;
             string? discNs = resolved.Representation == XmlUnionRepresentation.DiscriminatorAttribute ? resolved.DiscriminatorNamespace : null;
-            caseValue = ReadDirectUnionCaseElement(replay, ref namespaceBudget, caseInfo.CaseType, actualCaseType, options, discName, discNs, defaultElementNamespace, refResolver);
+            caseValue = ReadDirectUnionCaseElement(replay, ref namespaceBudget, caseInfo.CaseType, actualCaseType, options, discName, discNs, defaultElementNamespace, refResolver, allowAsyncEnumerable);
         }
 
         return meta.Constructor!(caseInfo!.CaseType, caseValue);
@@ -790,7 +794,8 @@ public static partial class XmlSerializer
         string? ignoredDiscriminatorName,
         string? ignoredDiscriminatorNs,
         string? defaultElementNamespace = null,
-        XmlReferenceResolver? refResolver = null)
+        XmlReferenceResolver? refResolver = null,
+        bool allowAsyncEnumerable = false)
     {
         if (options.FindConverter(declaredCaseType, rootInfo: null) is { } converter)
         {
@@ -849,7 +854,7 @@ public static partial class XmlSerializer
              (options.UseXsiTypeDiscriminator && string.Equals(ignoredDiscriminatorNs, Xsi, StringComparison.Ordinal)));
 
         return ReadObject(reader, ref namespaceBudget, actualCaseType, options, rootInfo: null, participatingRoot: isStandardDisc, isOperationRoot: true,
-            ignoredAttributeName: ignoredDiscriminatorName, ignoredAttributeNs: ignoredDiscriminatorNs, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
+            ignoredAttributeName: ignoredDiscriminatorName, ignoredAttributeNs: ignoredDiscriminatorNs, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable);
     }
 
     private static object ReadFSharpUnion(
@@ -860,7 +865,8 @@ public static partial class XmlSerializer
         XmlSerializerOptions options,
         string? defaultElementNamespace = null,
         XmlReferenceResolver? refResolver = null,
-        string? refId = null)
+        string? refId = null,
+        bool allowAsyncEnumerable = false)
     {
         if (resolved.Representation == XmlUnionRepresentation.Tagged)
         {
@@ -901,7 +907,7 @@ public static partial class XmlSerializer
                     ThrowError(reader, $"Unknown F# union case '{{{reader.NamespaceURI}}}{reader.LocalName}' for '{plan.UnionType}'.");
                 }
 
-                result = ReadFSharpCaseElement(reader, ref namespaceBudget, casePlan, options, ignoredDiscriminatorName: null, ignoredDiscriminatorNs: null, defaultElementNamespace, refResolver);
+                result = ReadFSharpCaseElement(reader, ref namespaceBudget, casePlan, options, ignoredDiscriminatorName: null, ignoredDiscriminatorNs: null, defaultElementNamespace, refResolver, allowAsyncEnumerable);
             }
 
             if (result is null)
@@ -922,7 +928,7 @@ public static partial class XmlSerializer
             ThrowError(reader, $"Unknown F# union case discriminator '{token}' for '{plan.UnionType}'.");
 
         return ReadFSharpCaseElement(reader, ref namespaceBudget, matchedCase!, options,
-            resolved.DiscriminatorAttributeName, resolved.DiscriminatorNamespace, defaultElementNamespace, refResolver);
+            resolved.DiscriminatorAttributeName, resolved.DiscriminatorNamespace, defaultElementNamespace, refResolver, allowAsyncEnumerable);
     }
 
     private static object ReadFSharpCaseElement(
@@ -933,7 +939,8 @@ public static partial class XmlSerializer
         string? ignoredDiscriminatorName,
         string? ignoredDiscriminatorNs,
         string? defaultElementNamespace = null,
-        XmlReferenceResolver? refResolver = null)
+        XmlReferenceResolver? refResolver = null,
+        bool allowAsyncEnumerable = false)
     {
         object?[] fieldValues = casePlan.Fields.Length == 0 ? [] : new object?[casePlan.Fields.Length];
         StringComparison nameComp = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -1021,7 +1028,7 @@ public static partial class XmlSerializer
 
             if (matchedIdx >= 0)
             {
-                fieldValues[matchedIdx] = ReadElement(reader, ref namespaceBudget, casePlan.Fields[matchedIdx].FieldType, options, rootInfo: null, isOperationRoot: true, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
+                fieldValues[matchedIdx] = ReadElement(reader, ref namespaceBudget, casePlan.Fields[matchedIdx].FieldType, options, rootInfo: null, isOperationRoot: true, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable);
             }
             else if (options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
             {
@@ -1105,11 +1112,11 @@ public static partial class XmlSerializer
             // The union replay buffer contains UTF-8 from the transport decoder.
             using var text = new StreamReader(ms, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
             using CoreXmlReader decoded = options.CreateReader(text);
-            return ReadRoot(decoded, returnType, options, rootInfo);
+            return ReadRootCore(decoded, returnType, options, rootInfo, allowAsyncEnumerable: true);
         }
         using var utf8 = xml is XmlUtf8TransportStream ? XmlUtf8TransportStream.Borrow(ms) : null;
         using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
-        return ReadRoot(reader, returnType, options, rootInfo);
+        return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 
     private static async ValueTask<object?> DeserializeUnionFromPipeAsync(
@@ -1156,6 +1163,6 @@ public static partial class XmlSerializer
         cancellationToken.ThrowIfCancellationRequested();
         using var utf8 = utf8Transport ? XmlUtf8TransportStream.Borrow(ms) : null;
         using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
-        return ReadRoot(reader, returnType, options, rootInfo);
+        return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 }
