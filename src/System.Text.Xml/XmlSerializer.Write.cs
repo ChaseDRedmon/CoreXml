@@ -29,7 +29,8 @@ public static partial class XmlSerializer
 
     private static void WriteElementCore(CoreXmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
-        string? collectionItemName = null, string? collectionItemNamespace = null, XmlConverter? memberConverter = null)
+        string? collectionItemName = null, string? collectionItemNamespace = null, XmlConverter? memberConverter = null,
+        string? defaultElementNamespace = null, bool omitStartEndElement = false)
     {
         if (depth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
@@ -66,10 +67,10 @@ public static partial class XmlSerializer
             && active.Contains(value)
             && resolvedConverter is null
             && !isScalar;
-        if (layoutBefore) WriteLayout(writer, depth, options);
+        if (layoutBefore && !omitStartEndElement) WriteLayout(writer, depth, options);
         if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
-            value = snapshot.WriteStart(writer, name, ns, depth, options);
-        else
+            value = snapshot.WriteStart(writer, name, ns, depth, options, writeStartElement: !omitStartEndElement);
+        else if (!omitStartEndElement)
             writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
         {
@@ -80,7 +81,7 @@ public static partial class XmlSerializer
             if (type.IsValueType && actualType == type)
                 ThrowHelper.ThrowInvalidOperationException($"Null cannot represent '{type}'.");
             writer.WriteAttributeString("xsi", "nil", Xsi, "true");
-            writer.WriteEndElement();
+            if (!omitStartEndElement) writer.WriteEndElement();
             return;
         }
         if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
@@ -173,7 +174,7 @@ public static partial class XmlSerializer
                         {
                             foreach (DictionaryEntry item in dictionary)
                             {
-                                WriteDictionaryEntry(writer, item.Key, dictKeyType, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
+                                WriteDictionaryEntry(writer, item.Key, dictKeyType, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys, defaultElementNamespace);
                                 wroteChild = true;
                             }
                         }
@@ -181,7 +182,7 @@ public static partial class XmlSerializer
                         {
                             foreach (var item in shape.DictionaryEntries!(value))
                             {
-                                WriteDictionaryEntry(writer, item.Key, dictKeyType, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
+                                WriteDictionaryEntry(writer, item.Key, dictKeyType, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys, defaultElementNamespace);
                                 wroteChild = true;
                             }
                         }
@@ -196,7 +197,7 @@ public static partial class XmlSerializer
                         {
                             for (int i = 0; i < array.Length; i++)
                             {
-                                WriteElement(writer, itemElementName, itemElementNamespace, array[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                                WriteElement(writer, itemElementName, itemElementNamespace, array[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
                                 wroteChild = true;
                             }
                         }
@@ -204,7 +205,7 @@ public static partial class XmlSerializer
                         {
                             foreach (var item in (IEnumerable)value)
                             {
-                                WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                                WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
                                 wroteChild = true;
                             }
                         }
@@ -220,7 +221,7 @@ public static partial class XmlSerializer
                             active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                             addedToActive = active.Add(value);
                         }
-                        WriteUnionContent(writer, value, info, options, active, depth, ref layoutContent, ref wroteChild);
+                        WriteUnionContent(writer, value, info, options, active, depth, ref layoutContent, ref wroteChild, defaultElementNamespace);
                     }
                     else
                     {
@@ -230,14 +231,14 @@ public static partial class XmlSerializer
                         addedToActive = active.Add(value);
                     }
                     if (participatingRoot) rootInfo = null;
-                    WriteObjectBody(writer, value, info, options, active, depth, rootInfo, options.Converters.Count != 0, ref layoutContent, ref wroteChild);
+                    WriteObjectBody(writer, value, info, options, active, depth, rootInfo, options.Converters.Count != 0, ref layoutContent, ref wroteChild, defaultElementNamespace);
                     }
                 }
             }
             finally { if (addedToActive) active!.Remove(value); }
         }
-        if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
-        writer.WriteEndElement();
+        if (layoutContent && wroteChild && !omitStartEndElement) WriteLayout(writer, depth, options);
+        if (!omitStartEndElement) writer.WriteEndElement();
     }
 
     private static void WriteObjectBody(
@@ -250,7 +251,8 @@ public static partial class XmlSerializer
         XmlTypeInfo? rootInfo,
         bool hasConverters,
         ref bool layoutContent,
-        ref bool wroteChild)
+        ref bool wroteChild,
+        string? defaultElementNamespace = null)
     {
         layoutContent = options.WriteIndented && info.TextIndex < 0;
         info.OnSerializing?.Invoke(value);
@@ -339,7 +341,8 @@ public static partial class XmlSerializer
                 VerifySelectedEditionName(p.Name, options);
                 if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                 if (layoutContent) WriteLayout(writer, depth + 1, options);
-                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
+                writer.WriteStartElement(p.Name, memberNs);
                 WriteScalarElementContent(writer, member, p.ActualType);
                 writer.WriteEndElement();
                 wroteChild = true;
@@ -374,11 +377,12 @@ public static partial class XmlSerializer
                 }
                 try
                 {
+                    string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
                     if (!unwrappedShape.ItemType.IsValueType && member is object[] unwrappedArray)
                     {
                         for (int u = 0; u < unwrappedArray.Length; u++)
                         {
-                            WriteElement(writer, p.Name, p.NamespaceUri, unwrappedArray[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                            WriteElement(writer, p.Name, memberNs, unwrappedArray[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
                             wroteChild = true;
                         }
                     }
@@ -386,7 +390,7 @@ public static partial class XmlSerializer
                     {
                         foreach (var item in (IEnumerable)member)
                         {
-                            WriteElement(writer, p.Name, p.NamespaceUri, item, unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                            WriteElement(writer, p.Name, memberNs, item, unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
                             wroteChild = true;
                         }
                     }
@@ -396,10 +400,11 @@ public static partial class XmlSerializer
             else
             {
                 if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
-                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                WriteElementCore(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent,
-                    collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter);
+                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? memberNs : null);
+                WriteElementCore(writer, p.Name, memberNs, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent,
+                    collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter, defaultElementNamespace: defaultElementNamespace);
                 wroteChild = true;
             }
         }
@@ -482,7 +487,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk);
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
         GC.KeepAlive(memory);
     }
@@ -500,7 +505,7 @@ public static partial class XmlSerializer
 
     private static void WriteDictionaryEntry(CoreXmlWriter writer, object rawKey, Type keyType, object? entryValue, Type valueType,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutContent,
-        XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
+        XmlNamingPolicy? keyPolicy, HashSet<string>? keys, string? defaultElementNamespace = null)
     {
         if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
         if (keyType == typeof(string) && keyPolicy is null)
@@ -530,7 +535,7 @@ public static partial class XmlSerializer
             writer.WriteStartElement("Entry", "");
             writer.WriteAttributeString("key", attrKey);
         }
-        WriteElement(writer, "Value", "", entryValue, valueType, options, active, depth + 2, rootInfo, layoutContent);
+        WriteElement(writer, "Value", "", entryValue, valueType, options, active, depth + 2, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace);
         if (layoutContent) WriteLayout(writer, depth + 1, options);
         writer.WriteEndElement();
     }
