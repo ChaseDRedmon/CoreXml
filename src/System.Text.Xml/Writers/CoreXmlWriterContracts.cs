@@ -16,11 +16,12 @@ public sealed class CoreXmlWriterSettings
     internal CoreXmlWriterSettings(Encoding encoding, Xml10Edition xmlEdition,
         bool omitXmlDeclaration, bool indent, bool checkCharacters, bool closeOutput,
         CoreXmlNewLineHandling newLineHandling, CoreXmlConformanceLevel conformanceLevel,
-        bool async = false)
+        bool async = false, XmlVersion xmlVersion = XmlVersion.Xml10)
     {
         ArgumentNullException.ThrowIfNull(encoding);
         _encoding = (Encoding)encoding.Clone();
         XmlEdition = xmlEdition;
+        XmlVersion = xmlVersion;
         OmitXmlDeclaration = omitXmlDeclaration;
         Indent = indent;
         CheckCharacters = checkCharacters;
@@ -32,6 +33,7 @@ public sealed class CoreXmlWriterSettings
 
     public Encoding Encoding => (Encoding)_encoding.Clone();
     public Xml10Edition XmlEdition { get; }
+    public XmlVersion XmlVersion { get; }
     public bool OmitXmlDeclaration { get; }
     public bool Indent { get; }
     public bool CheckCharacters { get; }

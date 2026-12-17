@@ -543,7 +543,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling",
         "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters",
         "RespectNullableAnnotations", "InferClosedTypePolymorphism", "PreserveInitOnlyPropertyDefaults", "ApplyDefaultValuesOnRead", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "PropertyNamingPolicy",
-        "IndentCharacter", "IndentSize", "NewLine", "XmlEdition",
+        "IndentCharacter", "IndentSize", "NewLine", "XmlEdition", "XmlVersion",
     ];
 
     private static readonly string[] s_knownNamingPolicyNames =
@@ -559,7 +559,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             foreach (string name in s_runtimeSettingNames)
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, name, StringComparison.Ordinal));
-                if (argument.Key is null && !(string.Equals(name, "XmlEdition", StringComparison.Ordinal) &&
+                if (argument.Key is null && !((string.Equals(name, "XmlEdition", StringComparison.Ordinal) || string.Equals(name, "XmlVersion", StringComparison.Ordinal)) &&
                     attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax editionSyntax &&
                     editionSyntax.ArgumentList?.Arguments.Any(a => string.Equals(a.NameEquals?.Name.Identifier.ValueText, name, StringComparison.Ordinal)) == true)) continue;
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
@@ -575,6 +575,10 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                         SymbolEqualityComparer.Default.Equals(argument.Value.Type, attrCore?.GetType("System.Text.Xml.Xml10Edition")) &&
                         value is int edition && edition is 4 or 5
                         ? "global::System.Text.Xml.Xml10Edition." + (edition == 4 ? "Fourth" : "Fifth") : null,
+                    "XmlVersion" => argument.Value.Kind == TypedConstantKind.Enum &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attrCore?.GetType("System.Text.Xml.XmlVersion")) &&
+                        value is int version && version is 0 or 1
+                        ? "global::System.Text.Xml.XmlVersion." + (version == 0 ? "Xml10" : "Xml11") : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
                     "DefaultIgnoreCondition" => argument.Value.Kind == TypedConstantKind.Enum &&
                         SymbolEqualityComparer.Default.Equals(argument.Value.Type, attrCore?.GetType("System.Text.Xml.Serialization.XmlIgnoreCondition")) &&
@@ -596,6 +600,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                     "NewLine" => "a non-null LF or CRLF string constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
                     "XmlEdition" => "Fourth (4) or Fifth (5)",
+                    "XmlVersion" => "Xml10 (0) or Xml11 (1)",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     "DefaultIgnoreCondition" => "Never (0), WhenWritingDefault (2) or WhenWritingNull (3)",
                     "DictionaryKeyPolicy" or "PropertyNamingPolicy" => "Unspecified (0), CamelCase (1), SnakeCaseLower (2), SnakeCaseUpper (3), KebabCaseLower (4), KebabCaseUpper (5) or PascalCase (6)",
@@ -608,6 +613,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
         }
         foreach (var attribute in settings)
+        {
             if (attribute.NamedArguments.Any(a => string.Equals(a.Key, "IgnoreNullValues", StringComparison.Ordinal) && a.Value.Value is true) &&
                 attribute.NamedArguments.Any(a => string.Equals(a.Key, "DefaultIgnoreCondition", StringComparison.Ordinal) && a.Value.Value is int condition && condition is 2 or 3))
             {
@@ -615,6 +621,14 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                     "IgnoreNullValues=true cannot be combined with a non-Never DefaultIgnoreCondition.");
                 invalid = true;
             }
+            if (attribute.NamedArguments.Any(a => string.Equals(a.Key, "XmlVersion", StringComparison.Ordinal) && a.Value.Value is 1) &&
+                attribute.NamedArguments.Any(a => string.Equals(a.Key, "XmlEdition", StringComparison.Ordinal) && a.Value.Value is 4))
+            {
+                diagnostics.Report(InvalidRuntimeSetting, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                    "XmlVersion=Xml11 cannot be combined with XmlEdition=Fourth.");
+                invalid = true;
+            }
+        }
         return invalid ? null : string.Join(", ", assignments);
     }
 

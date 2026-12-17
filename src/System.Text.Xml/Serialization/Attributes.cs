@@ -112,6 +112,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public XmlSourceGenerationMode GenerationMode { get; set; }
     /// <summary>Sets the default options' XML edition; supplied runtime options remain authoritative.</summary>
     public Xml10Edition XmlEdition { get; set; } = Xml10Edition.Fifth;
+    /// <summary>Sets the default options' XML version (<see cref="XmlVersion.Xml10"/> or <see cref="XmlVersion.Xml11"/>); supplied runtime options remain authoritative.</summary>
+    public XmlVersion XmlVersion { get; set; } = XmlVersion.Xml10;
     public XmlKnownNamingPolicy DictionaryKeyPolicy { get; set; }
     /// <summary>Transforms implicit XML member local names across the generated context unless overridden by explicit names or <see cref="XmlNamingPolicyAttribute"/>.</summary>
     public XmlKnownNamingPolicy PropertyNamingPolicy { get; set; }
@@ -415,7 +417,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Options.PreservesReferences || Options.XopResolver is not null || (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0))
+        if (Options.IsXml11 || Options.PreservesReferences || Options.XopResolver is not null || (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0))
         {
             value = null;
             return false;

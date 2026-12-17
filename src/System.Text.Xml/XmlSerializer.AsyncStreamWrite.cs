@@ -174,7 +174,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
+        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
         {
             if (rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext streamingContext &&
@@ -249,7 +249,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
+        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {
@@ -294,6 +294,8 @@ public static partial class XmlSerializer
         try
         {
             var writer = CoreUtf8XmlWriter.Create(sink, options);
+            if (options.IsXml11)
+                writer.WriteStartDocument();
             await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, value, root.EffectiveType,
                 options, null, 0, root.RootInfo, false, root.Discriminator, root.Participating, null, null, cancellationToken).ConfigureAwait(false);
             if (sink.IsCompleted) return;

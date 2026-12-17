@@ -488,7 +488,12 @@ public static partial class XmlSerializer
             for (int i = _nsBindings.Count - 1; i >= 0; i--)
             {
                 if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
-                    return _nsBindings[i].UriUtf8;
+                {
+                    byte[] uri = _nsBindings[i].UriUtf8;
+                    if (_options.IsXml11 && !prefixUtf8.IsEmpty && uri.Length == 0)
+                        ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+                    return uri;
+                }
             }
             if (prefixUtf8.IsEmpty) return [];
             ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
@@ -505,7 +510,12 @@ public static partial class XmlSerializer
             for (int i = _nsBindings.Count - 1; i >= 0; i--)
             {
                 if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
-                    return _nsBindings[i].UriUtf8;
+                {
+                    byte[] uri = _nsBindings[i].UriUtf8;
+                    if (_options.IsXml11 && uri.Length == 0)
+                        ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+                    return uri;
+                }
             }
             ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
             return [];

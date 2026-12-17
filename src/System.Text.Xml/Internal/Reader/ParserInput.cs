@@ -19,6 +19,7 @@ internal sealed class ParserInput : IDisposable
         internal required SourceLocation Location;
         internal EntityDefinition? Entity;
         internal bool ValidatedXml11Text;
+        internal bool ValidatedXml11Entity;
         internal bool IsExternal;
         internal bool IsExternalSubset;
     }
@@ -71,6 +72,7 @@ internal sealed class ParserInput : IDisposable
     internal SourceLocation Location => _current?.Location ?? _lastLocation;
     internal bool InEntity => _current?.Entity is not null;
     internal bool InValidatedXml11TextEntity => _current?.ValidatedXml11Text == true;
+    internal bool InValidatedXml11Entity => _current?.ValidatedXml11Entity == true;
     internal bool InParameterEntity => _current?.Entity?.IsParameter == true;
     // ponytail: O(entity depth) on missing bindings; cache per-frame ancestry only if profiling warrants it.
     internal bool InParameterEntityExpansion => _activeEntities?.Any(static entity => entity.IsParameter) == true;
@@ -485,6 +487,7 @@ internal sealed class ParserInput : IDisposable
             Buffer = content.AsMemory(), SourceExhausted = true,
             Entity = entity, EolNormalized = true,
             ValidatedXml11Text = Xml11 && provenance?.IsValidatedTextEntity(this, entity) == true,
+            ValidatedXml11Entity = Xml11 && provenance?.IsValidatedEntity(this, entity) == true,
             Location = new(entity.BaseUri, entity.Line, entity.Column, ++_nextEntityId)
         };
         (_parents ??= new()).Push(_current!);

@@ -34,7 +34,7 @@ public sealed class OptionsCopyTests
         var copy = new XmlSerializerOptions(source);
         Assert.NotSame(source, copy); Assert.NotSame(source.Converters, copy.Converters);
         Assert.Equal(source.WriteIndented, copy.WriteIndented); Assert.Equal(source.IgnoreNullValues, copy.IgnoreNullValues);
-        Assert.Equal(source.XmlEdition, copy.XmlEdition); Assert.Equal(source.AllowDtd, copy.AllowDtd); Assert.Equal(source.MaxDepth, copy.MaxDepth);
+        Assert.Equal(source.XmlEdition, copy.XmlEdition); Assert.Equal(source.XmlVersion, copy.XmlVersion); Assert.Equal(source.AllowDtd, copy.AllowDtd); Assert.Equal(source.MaxDepth, copy.MaxDepth);
         Assert.Equal(source.MaxCharactersInDocument, copy.MaxCharactersInDocument);
         Assert.Equal(source.MaxCharactersFromEntities, copy.MaxCharactersFromEntities);
         Assert.Equal(source.UnmappedMemberHandling, copy.UnmappedMemberHandling); Assert.Same(source.TypeInfoResolver, copy.TypeInfoResolver);
@@ -49,7 +49,7 @@ public sealed class OptionsCopyTests
         var defaults = XmlSerializerOptions.Default;
         var copy = new XmlSerializerOptions(defaults); var plain = new XmlSerializerOptions(new XmlSerializerOptions());
         Assert.False(copy.IsReadOnly); Assert.False(plain.IsReadOnly); Assert.True(defaults.IsReadOnly);
-        Assert.Equal(Xml10Edition.Fifth, copy.XmlEdition); Assert.Equal(Xml10Edition.Fifth, plain.XmlEdition); Assert.False(copy.WriteIndented); Assert.False(copy.IgnoreNullValues); Assert.False(copy.AllowDtd);
+        Assert.Equal(Xml10Edition.Fifth, copy.XmlEdition); Assert.Equal(Xml10Edition.Fifth, plain.XmlEdition); Assert.Equal(XmlVersion.Xml10, copy.XmlVersion); Assert.Equal(XmlVersion.Xml10, plain.XmlVersion); Assert.False(copy.WriteIndented); Assert.False(copy.IgnoreNullValues); Assert.False(copy.AllowDtd);
         Assert.Equal(64, copy.MaxDepth); Assert.Equal(16 * 1024 * 1024, copy.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, copy.MaxCharactersFromEntities); Assert.Equal(XmlUnmappedMemberHandling.Skip, copy.UnmappedMemberHandling);
         Assert.Null(copy.TypeInfoResolver); Assert.Empty(copy.Converters); Assert.NotSame(defaults.Converters, copy.Converters);

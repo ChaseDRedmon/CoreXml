@@ -2244,3 +2244,18 @@ System.Text.Xml.XmlSerializerOptions.ExternalDtdLimits.get -> System.Text.Xml.Xm
 System.Text.Xml.XmlSerializerOptions.ExternalDtdLimits.set -> void
 System.Text.Xml.XmlSerializerOptions.ExternalDtdResolver.get -> System.Text.Xml.IXmlExternalResourceResolver?
 System.Text.Xml.XmlSerializerOptions.ExternalDtdResolver.set -> void
+System.Text.Xml.XmlVersion
+System.Text.Xml.XmlVersion.Xml10 = 0 -> System.Text.Xml.XmlVersion
+System.Text.Xml.XmlVersion.Xml11 = 1 -> System.Text.Xml.XmlVersion
+System.Text.Xml.XmlSerializerOptions.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.XmlSerializerOptions.XmlVersion.set -> void
+System.Text.Xml.CoreXmlReaderSettings.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.CoreXmlWriterSettings.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.Utf8XmlReaderOptions.Version.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.Utf8XmlReaderOptions.Version.init -> void
+System.Text.Xml.XmlWriterOptions.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.XmlWriterOptions.XmlVersion.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlVersion.set -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings, System.Text.Xml.XmlVersion xmlVersion) -> void
+System.Text.Xml.Utf8XmlNamespaceResolver.XmlVersion.get -> System.Text.Xml.XmlVersion

@@ -837,6 +837,7 @@ public static partial class XmlSerializer
             var writerOptions = new XmlWriterOptions
             {
                 XmlEdition = _options.XmlEdition,
+                XmlVersion = _options.XmlVersion,
                 MaxDepth = _options.MaxDepth,
                 MaxNameLength = 4096,
                 NamespaceMode = true,
@@ -847,6 +848,8 @@ public static partial class XmlSerializer
             };
             using (var writer = new Utf8XmlWriter(buffer, writerOptions))
             {
+                if (_options.IsXml11)
+                    writer.XmlDeclaration(includeEncoding: false, standalone: null);
                 node.WriteTo(writer);
             }
 

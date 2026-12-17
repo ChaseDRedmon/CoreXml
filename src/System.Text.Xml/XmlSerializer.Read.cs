@@ -42,7 +42,7 @@ public static partial class XmlSerializer
 
     private static bool ByteReaderEligibleCore(ReadOnlySpan<byte> bytes, XmlSerializerOptions options)
     {
-        if (bytes.IsEmpty) return false;
+        if (options.IsXml11 || bytes.IsEmpty) return false;
         bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         if (!utf8Bom)
         {

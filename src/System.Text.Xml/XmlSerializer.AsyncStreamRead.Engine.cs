@@ -655,7 +655,7 @@ public static partial class XmlSerializer
                         {
                             if (val.SequenceEqual(s_xmlNamespaceUtf8) || val.SequenceEqual(s_xmlnsUtf8))
                                 ThrowHelper.ThrowXmlProcessingException("Reserved namespace URI cannot be bound to this prefix.");
-                            if (val.IsEmpty)
+                            if (!_options.IsXml11 && val.IsEmpty)
                                 ThrowHelper.ThrowXmlProcessingException("Prefix unbinding is not allowed in XML 1.0.");
                         }
                         _nsBindings.Add((local.ToArray(), val.ToArray()));

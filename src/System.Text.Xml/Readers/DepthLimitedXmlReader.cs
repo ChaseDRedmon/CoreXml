@@ -30,7 +30,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
                 (_dtdInstructions ??= new()).Add(new(target, data, location.BaseUri, location.Line, location.Column)));
         _candidateSettings = new CoreXmlReaderSettings(options.XmlEdition, options.AllowDtd,
             options.MaxDepth, options.MaxCharactersInDocument, options.MaxCharactersFromEntities,
-            maxEntityDepth: 64, maxContentModelDepth: 64, eventObservation: candidate.EventObservation);
+            maxEntityDepth: 64, maxContentModelDepth: 64, eventObservation: candidate.EventObservation,
+            xmlVersion: options.XmlVersion);
     }
 
     // Called only before the actual public byte/decoded factory publishes this facade.
@@ -44,7 +45,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         _factoryOperationPending = true;
         try
         {
-            inner.PrimeDecodedInput(allowDtd: trustedDtdSubset);
+            inner.PrimeDecodedInput(allowDtd: trustedDtdSubset, allowXml11: inner.Input.Xml11);
             ThrowIfFailed();
         }
         catch (Exception error)

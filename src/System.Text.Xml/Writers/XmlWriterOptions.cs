@@ -36,6 +36,7 @@ public struct XmlWriterOptions
     internal const long DefaultMaxDocumentBytes = 16 * 1024 * 1024;
 
     private byte _xmlEdition;
+    private byte _xmlVersion;
     private int _maxDepth;
     private int _maxNameLength;
     private int _maxAttributesEncoded;
@@ -52,6 +53,20 @@ public struct XmlWriterOptions
             _xmlEdition = (byte)value;
         }
     }
+
+    /// <summary>Selects the XML version (<see cref="XmlVersion.Xml10"/> or <see cref="XmlVersion.Xml11"/>). Defaults to <see cref="XmlVersion.Xml10"/>.</summary>
+    public XmlVersion XmlVersion
+    {
+        readonly get => (XmlVersion)_xmlVersion;
+        set
+        {
+            if (value is not (XmlVersion.Xml10 or XmlVersion.Xml11))
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(value));
+            _xmlVersion = (byte)value;
+        }
+    }
+
+    internal readonly bool IsXml11 => _xmlVersion == (byte)XmlVersion.Xml11;
 
     /// <summary>Maximum element nesting depth. Zero selects the default (64).</summary>
     public int MaxDepth

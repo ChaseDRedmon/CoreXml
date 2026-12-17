@@ -498,7 +498,7 @@ public sealed class XmlDocument : IDisposable
         return offset;
     }
 
-    private static string DecodeUtf8Span(ReadOnlySpan<byte> raw, XmlTokenType kind, bool escaped)
+    private string DecodeUtf8Span(ReadOnlySpan<byte> raw, XmlTokenType kind, bool escaped)
     {
         if (raw.IsEmpty) return string.Empty;
         if (!escaped) return Encoding.UTF8.GetString(raw);
@@ -506,7 +506,7 @@ public sealed class XmlDocument : IDisposable
         Span<byte> decoded = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
         try
         {
-            int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, decoded);
+            int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, decoded, _xml11);
             return Encoding.UTF8.GetString(decoded[..len]);
         }
         finally
@@ -515,8 +515,11 @@ public sealed class XmlDocument : IDisposable
         }
     }
 
+    private bool _xml11;
+
     private void Index(ReadOnlySpan<byte> data, Utf8XmlReaderOptions options)
     {
+        _xml11 = options.Version == XmlVersion.Xml11;
         var reader = new Utf8XmlReader(data, state: new Utf8XmlReaderState(options));
 
         NsBinding[]? pooledBindings = null;
@@ -584,7 +587,7 @@ public sealed class XmlDocument : IDisposable
                             if (isPrefixDecl)
                             {
                                 ReadOnlySpan<byte> declPrefix = attrName.Slice(6);
-                                if (uri.Length == 0 ||
+                                if ((!_xml11 && uri.Length == 0) ||
                                     declPrefix.SequenceEqual("xmlns"u8) ||
                                     string.Equals(uri, Utf8XmlNamespaceScope.XmlnsNamespace, StringComparison.Ordinal))
                                     ThrowHelper.ThrowFormatException("Invalid XML namespace binding.");
@@ -648,7 +651,7 @@ public sealed class XmlDocument : IDisposable
 
                     // Resolve element namespace (later declarations in the same tag apply).
                     int elemNsId = ResolveNamespaceId(data, elemPrefixLen == 0 ? ReadOnlySpan<byte>.Empty : elemName.Slice(0, elemPrefixLen),
-                        isElement: true, bindings.Slice(0, bindingCount));
+                        isElement: true, bindings.Slice(0, bindingCount), _xml11);
                     Row[] rows = _rows!;
                     rows[elementIndex].NamespaceId = elemNsId;
                     if (hasOrdinaryAttrs)
@@ -664,7 +667,7 @@ public sealed class XmlDocument : IDisposable
                             int pLen = ar.PrefixByteLength;
                             if (pLen > 0)
                             {
-                                ar.NamespaceId = ResolveNamespaceId(data, data.Slice(ar.Offset, pLen), isElement: false, bindings.Slice(0, bindingCount));
+                                ar.NamespaceId = ResolveNamespaceId(data, data.Slice(ar.Offset, pLen), isElement: false, bindings.Slice(0, bindingCount), _xml11);
                                 prefixedCount++;
                             }
                         }
@@ -736,7 +739,7 @@ public sealed class XmlDocument : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int ResolveNamespaceId(ReadOnlySpan<byte> data, ReadOnlySpan<byte> prefix, bool isElement, ReadOnlySpan<NsBinding> bindings)
+    private static int ResolveNamespaceId(ReadOnlySpan<byte> data, ReadOnlySpan<byte> prefix, bool isElement, ReadOnlySpan<NsBinding> bindings, bool xml11)
     {
         if (prefix.IsEmpty)
         {
@@ -752,7 +755,11 @@ public sealed class XmlDocument : IDisposable
         {
             ref readonly NsBinding b = ref bindings[i];
             if (b.PrefixLength == prefix.Length && data.Slice(b.PrefixOffset, b.PrefixLength).SequenceEqual(prefix))
+            {
+                if (xml11 && b.NamespaceId == 0)
+                    ThrowHelper.ThrowFormatException("Undeclared namespace prefix.");
                 return b.NamespaceId;
+            }
         }
         if (prefix.SequenceEqual("xml"u8))
             return XmlNamespaceId;
@@ -1231,7 +1238,7 @@ public sealed class XmlDocument : IDisposable
         Span<byte> decoded = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
         try
         {
-            int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded);
+            int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
             return decoded[..len].SequenceEqual(utf8Text);
         }
         finally
@@ -1251,7 +1258,7 @@ public sealed class XmlDocument : IDisposable
         Span<byte> decoded = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
         try
         {
-            int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded);
+            int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
             return Utf8EqualsChars(decoded[..len], text);
         }
         finally
@@ -1561,7 +1568,7 @@ public sealed class XmlDocument : IDisposable
                 }
                 else if (raw.Length <= unescapeStack.Length)
                 {
-                    int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, unescapeStack);
+                    int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, unescapeStack, _xml11);
                     utf8 = unescapeStack[..len];
                 }
                 else
@@ -1572,7 +1579,7 @@ public sealed class XmlDocument : IDisposable
                         if (rentedBytes is not null) ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
                         rentedBytes = nextBytes;
                     }
-                    int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, rentedBytes);
+                    int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, rentedBytes, _xml11);
                     utf8 = rentedBytes.AsSpan(0, len);
                 }
 

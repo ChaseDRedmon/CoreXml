@@ -39,9 +39,10 @@ public sealed class CoreXmlReaderSettings
 {
     internal CoreXmlReaderSettings(Xml10Edition xmlEdition, bool allowDtd, int maxDepth,
         long maxCharactersInDocument, long maxCharactersFromEntities, int maxEntityDepth,
-        int maxContentModelDepth, bool eventObservation)
+        int maxContentModelDepth, bool eventObservation, XmlVersion xmlVersion = XmlVersion.Xml10)
     {
         XmlEdition = xmlEdition;
+        XmlVersion = xmlVersion;
         AllowDtd = allowDtd;
         MaxDepth = maxDepth;
         MaxCharactersInDocument = maxCharactersInDocument;
@@ -52,6 +53,7 @@ public sealed class CoreXmlReaderSettings
     }
 
     public Xml10Edition XmlEdition { get; }
+    public XmlVersion XmlVersion { get; }
     public bool AllowDtd { get; }
     public int MaxDepth { get; }
     public long MaxCharactersInDocument { get; }

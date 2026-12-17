@@ -168,6 +168,7 @@ internal static partial class ReflectionFastWrite
         plan = default;
         if (value is null ||
             value.GetType() != type ||
+            options.IsXml11 ||
             options.Converters.Count != 0 ||
             options.IgnoreReferenceCycles ||
             options.ReferenceHandler is not null ||

@@ -700,11 +700,13 @@ public static partial class XmlSerializer
         string? firstText = null;
         StringBuilder? fragments = null;
 
-        var copyOptions = new XmlSerializerOptions { XmlEdition = options.XmlEdition, MaxDepth = options.MaxDepth };
+        var copyOptions = new XmlSerializerOptions { XmlEdition = options.XmlEdition, XmlVersion = options.XmlVersion, MaxDepth = options.MaxDepth };
         copyOptions.MakeReadOnly();
         using (var writer = CoreUtf8XmlWriter.Create(destination, copyOptions))
         using (var subtree = reader.ReadSubtree())
         {
+            if (options.IsXml11)
+                writer.WriteStartDocument();
             int elemDepth = 0;
             while (subtree.Read())
             {

@@ -16,16 +16,25 @@ internal readonly struct XmlTokenScan
     internal static readonly XmlTokenScan CData = new((byte)']');
     internal static readonly XmlTokenScan ProcessingInstruction = new((byte)'?');
 
+    internal static readonly XmlTokenScan Text11 = new((byte)']', references: true, xml11: true);
+    internal static readonly XmlTokenScan DoubleQuoted11 = new((byte)'"', references: true, attribute: true, xml11: true);
+    internal static readonly XmlTokenScan SingleQuoted11 = new((byte)'\'', references: true, attribute: true, xml11: true);
+    internal static readonly XmlTokenScan Comment11 = new((byte)'-', xml11: true);
+    internal static readonly XmlTokenScan CData11 = new((byte)']', xml11: true);
+    internal static readonly XmlTokenScan ProcessingInstruction11 = new((byte)'?', xml11: true);
+
     private readonly SearchValues<byte> _plain;
     private readonly byte _delimiter;
     private readonly bool _references;
     private readonly bool _attribute;
+    private readonly bool _xml11;
 
-    private XmlTokenScan(byte delimiter, bool references = false, bool attribute = false)
+    private XmlTokenScan(byte delimiter, bool references = false, bool attribute = false, bool xml11 = false)
     {
         _delimiter = delimiter;
         _references = references;
         _attribute = attribute;
+        _xml11 = xml11;
         Span<byte> plain = stackalloc byte[0x80];
         int n = 0;
         if (!attribute)
@@ -33,7 +42,8 @@ internal readonly struct XmlTokenScan
             plain[n++] = (byte)'\t';
             plain[n++] = (byte)'\n';
         }
-        for (byte b = 0x20; b < 0x80; b++)
+        byte maxPlain = xml11 ? (byte)0x7F : (byte)0x80;
+        for (byte b = 0x20; b < maxPlain; b++)
             if (b != delimiter && (!references || b is not ((byte)'<' or (byte)'&')))
                 plain[n++] = b;
         _plain = SearchValues.Create(plain[..n]);
@@ -63,7 +73,7 @@ internal readonly struct XmlTokenScan
     internal int IndexOfSpecial(ReadOnlySpan<byte> value, ref bool escaped)
     {
         int index = IndexOfNonPlainAscii(value);
-        if (index < 0 || value.Length - index < 16) return index;
+        if (_xml11 || index < 0 || value.Length - index < 16) return index;
         byte b = value[index];
         if (b < 0x80 && b is not ((byte)'\r' or (byte)'\t' or (byte)'\n') && (_references || b != _delimiter))
             return index;
@@ -86,7 +96,7 @@ internal readonly struct XmlTokenScan
         while (true)
         {
             var block = Vector512.LoadUnsafe(ref first, (nuint)i);
-            var valid = Vector512.LessThanOrEqual(block - Vector512.Create((byte)0x20), Vector512.Create((byte)0x5F));
+            var valid = Vector512.LessThanOrEqual(block - Vector512.Create((byte)0x20), Vector512.Create(_xml11 ? (byte)0x5E : (byte)0x5F));
             if (!_attribute)
                 valid |= Vector512.LessThanOrEqual(block - Vector512.Create((byte)'\t'), Vector512<byte>.One);
             var delimiter = Vector512.Equals(block, Vector512.Create(_delimiter));

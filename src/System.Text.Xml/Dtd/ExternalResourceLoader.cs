@@ -150,7 +150,7 @@ internal sealed class ExternalResourceLoader
 
     private string ProcessTextContent(string content, ParserInput input)
     {
-        string normalized = Utf8XmlPrimitives.NormalizeLineEndings(content);
+        string normalized = Utf8XmlPrimitives.NormalizeLineEndings(content, input.Xml11);
         if (StartsWithTextDecl(normalized.AsSpan()))
         {
             int endIndex = ParseAndValidateTextDecl(normalized.AsSpan(), out _, input);
@@ -188,7 +188,7 @@ internal sealed class ExternalResourceLoader
 
             string decodedEbcdic = DecodeStrict(rawBytes, resolvedEbcdic, input);
             int ebcdicBodyStart = ParseAndValidateTextDecl(decodedEbcdic.AsSpan(), out _, input);
-            return Utf8XmlPrimitives.NormalizeLineEndings(decodedEbcdic[ebcdicBodyStart..]);
+            return Utf8XmlPrimitives.NormalizeLineEndings(decodedEbcdic[ebcdicBodyStart..], input.Xml11);
         }
 
         XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(rawBytes);
@@ -215,7 +215,7 @@ internal sealed class ExternalResourceLoader
                 input.Throw(ParserErrorCode.InvalidEncoding, "UTF-32 external XML entity requires an explicit text declaration.");
             int bodyStart = ParseAndValidateTextDecl(decoded32.AsSpan(), out string declared32, input);
             ValidateUtf32DeclaredName(declared32, detected, input);
-            return Utf8XmlPrimitives.NormalizeLineEndings(decoded32[bodyStart..]);
+            return Utf8XmlPrimitives.NormalizeLineEndings(decoded32[bodyStart..], input.Xml11);
         }
 
         if (XmlEncoding.IsUtf16(detected))
@@ -230,11 +230,11 @@ internal sealed class ExternalResourceLoader
             {
                 int bodyStart = ParseAndValidateTextDecl(decoded16.AsSpan(), out string declared16, input);
                 ValidateUtf16DeclaredName(declared16, detected, input);
-                return Utf8XmlPrimitives.NormalizeLineEndings(decoded16[bodyStart..]);
+                return Utf8XmlPrimitives.NormalizeLineEndings(decoded16[bodyStart..], input.Xml11);
             }
             if (!hasBom)
                 input.Throw(ParserErrorCode.InvalidEncoding, "UTF-16 external XML entity without a BOM requires an explicit text declaration.");
-            return Utf8XmlPrimitives.NormalizeLineEndings(decoded16);
+            return Utf8XmlPrimitives.NormalizeLineEndings(decoded16, input.Xml11);
         }
 
         // ASCII-compatible stream (UTF-8 default unless TextDecl selects another encoding).
@@ -252,10 +252,10 @@ internal sealed class ExternalResourceLoader
             chosen = ResolveAsciiCompatibleEncoding(declaredEncoding, detected == XmlDetectedEncoding.Utf8WithBom, input);
             string fullDecoded = DecodeStrict(payload, chosen, input);
             int bodyStart = ParseAndValidateTextDecl(fullDecoded.AsSpan(), out _, input);
-            return Utf8XmlPrimitives.NormalizeLineEndings(fullDecoded[bodyStart..]);
+            return Utf8XmlPrimitives.NormalizeLineEndings(fullDecoded[bodyStart..], input.Xml11);
         }
 
-        return Utf8XmlPrimitives.NormalizeLineEndings(DecodeStrict(payload, chosen, input));
+        return Utf8XmlPrimitives.NormalizeLineEndings(DecodeStrict(payload, chosen, input), input.Xml11);
     }
 
     private static int FindAsciiTextDeclEnd(ReadOnlySpan<byte> payload, ParserInput input)
