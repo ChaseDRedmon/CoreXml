@@ -14,10 +14,14 @@ internal sealed partial class InternalSubsetReader
         string elementName = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         while (true)
         {
-            bool separated = false;
-            while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); separated = true; }
+            bool separated = await SkipWhitespaceTrackedAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated ATTLIST declaration.");
-            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); return; }
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '>')
+            {
+                ObserveDeclarationNesting(origin);
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                return;
+            }
             if (!separated) _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required between ATTLIST definitions.");
             var declarationLocation = _input.Location;
             string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
@@ -103,6 +107,7 @@ internal sealed partial class InternalSubsetReader
     private async ValueTask<IReadOnlyList<string>> ReadEnumerationAsync(bool nmtokens, bool retain, List<string>? observedAllowed,
         bool asynchronous, CancellationToken cancellationToken)
     {
+        long openEntityId = _input.Location.EntityId;
         await ExpectAsync('(', asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         var values = retain ? new List<string>() : null;
         HashSet<string>? seen = observedAllowed is not null ? new(StringComparer.Ordinal) : null;
@@ -117,7 +122,13 @@ internal sealed partial class InternalSubsetReader
                 observedAllowed.Add(token);
             }
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == ')') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); return values is null ? Array.Empty<string>() : values.AsReadOnly(); }
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == ')')
+            {
+                if (_input.Location.EntityId != openEntityId)
+                    _validationEvidence?.Observe(DtdDeclarationRule.ProperGroupPeNesting, _input.Location);
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                return values is null ? Array.Empty<string>() : values.AsReadOnly();
+            }
             await ExpectAsync('|', asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
     }
