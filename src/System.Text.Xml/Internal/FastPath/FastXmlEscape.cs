@@ -124,6 +124,21 @@ public static class FastXmlEscape
 
     private static void WriteEscaped(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, bool attribute)
     {
+        if (span.Length >= 16 &&
+            (attribute ? XmlAsciiWrite.IsPlainAttributeAscii(span[0]) : XmlAsciiWrite.IsPlainTextAscii(span[0])))
+        {
+            Span<byte> dst = buffer.GetSpan(span.Length);
+            int narrowed = attribute
+                ? XmlAsciiWrite.ValidateAndNarrowPlainAttribute(span, dst)
+                : XmlAsciiWrite.ValidateAndNarrowPlainText(span, dst);
+            if (narrowed > 0)
+            {
+                buffer.Advance(narrowed);
+                span = span[narrowed..];
+                if (span.IsEmpty)
+                    return;
+            }
+        }
         int closeHits = 0;
         while (!span.IsEmpty)
         {
@@ -263,6 +278,13 @@ public static class FastXmlEscape
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void WriteLongUnescaped(ref FastUtf8Buffer buffer, ReadOnlySpan<char> chars)
     {
+        if (Ascii.IsValid(chars))
+        {
+            Span<byte> asciiDst = buffer.GetSpan(chars.Length);
+            Ascii.FromUtf16(chars, asciiDst, out _);
+            buffer.Advance(chars.Length);
+            return;
+        }
         int byteCount = Encoding.UTF8.GetByteCount(chars);
         Span<byte> dst = buffer.GetSpan(byteCount);
         int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(chars, dst, out int written);
