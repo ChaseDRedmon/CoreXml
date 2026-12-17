@@ -1,8 +1,9 @@
-"""Run the shared smoke cases as external, local-feed-only net10 and net11 consumers."""
+"""Pack and verify all 13 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,11 +12,26 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-RUNTIME = ("System.Text.Xml", "System.Net.Http.Xml", "System.Text.Xml.AspNetCore", "System.Text.Xml.CoreWCF")
+ALL_TFM_RUNTIME = (
+    "System.Text.Xml",
+    "System.Net.Http.Xml",
+    "System.Text.Xml.AspNetCore",
+    "System.Text.Xml.CoreWCF",
+    "System.Text.Xml.CoreWCF.Security",
+    "System.Text.Xml.Cryptography",
+    "System.Text.Xml.XPath",
+    "System.Text.Xml.Schema",
+    "System.Text.Xml.Schematron",
+    "System.Text.Xml.Json",
+    "System.Text.Xml.Json.AspNetCore",
+)
+NET11_ONLY_RUNTIME = ("System.Text.Xml.Compression",)
 GENERATOR = "System.Text.Xml.SourceGeneration"
-PACKAGES = (*RUNTIME, GENERATOR)
+PACKAGES = (*ALL_TFM_RUNTIME, *NET11_ONLY_RUNTIME, GENERATOR)
+DOTNET_LICENSE_PACKAGES = frozenset({"System.Text.Xml", "System.Text.Xml.CoreWCF"})
 VERSION = "0.1.0-localverify"
 HOSTS = (("net10.0", "10.0.300", "10.0.8"), ("net11.0", "11.0.101", "11.0.1"))
+MARKDOWN_LINK_RE = re.compile(r"\]\(([^)]+)\)")
 
 
 def digest(path):
@@ -33,6 +49,37 @@ def run(directory, name, *arguments):
     return log.read_text().strip()
 
 
+def runtime_packages_for_tfm(tfm):
+    if tfm == "net11.0":
+        return (*ALL_TFM_RUNTIME, *NET11_ONLY_RUNTIME)
+    return ALL_TFM_RUNTIME
+
+
+def packages_for_tfm(tfm):
+    return (*runtime_packages_for_tfm(tfm), GENERATOR)
+
+
+def check_readme_and_metadata(name, package, manifest):
+    readme_entry = manifest.findtext("./{*}metadata/{*}readme")
+    if readme_entry != "README.md":
+        raise ValueError(f"{name}.nuspec missing <readme>README.md</readme>: got {readme_entry!r}")
+    names = set(package.namelist())
+    if "README.md" not in names:
+        raise ValueError(f"{name} package is missing README.md")
+    readme_text = re.sub(r"```.*?```", "", package.read("README.md").decode("utf-8"), flags=re.DOTALL)
+    for target in MARKDOWN_LINK_RE.findall(readme_text):
+        cleaned = target.strip()
+        if cleaned.startswith(("http://", "https://", "#", "mailto:")):
+            continue
+        raise ValueError(f"{name} packed README.md contains relative link: {cleaned!r}")
+    if name == GENERATOR:
+        dev_dep = manifest.findtext("./{*}metadata/{*}developmentDependency")
+        if dev_dep != "true":
+            raise ValueError(f"{name}.nuspec must set <developmentDependency>true</developmentDependency>, got {dev_dep!r}")
+    if name in DOTNET_LICENSE_PACKAGES and "DOTNET-LICENSE.txt" not in names:
+        raise ValueError(f"{name} package is missing DOTNET-LICENSE.txt")
+
+
 def pack(feed, configuration):
     hashes = {}
     for name in PACKAGES:
@@ -43,17 +90,28 @@ def pack(feed, configuration):
             subprocess.run(["dotnet", "pack", project / (name + ".csproj"), "--no-build",
                             "--no-restore", "-c", configuration, "-o", feed, "-p:Version=" + VERSION],
                            cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=300)
-        with ZipFile(feed / f"{name}.{VERSION}.nupkg") as package:
+        nupkg = feed / f"{name}.{VERSION}.nupkg"
+        if name != GENERATOR:
+            snupkg = feed / f"{name}.{VERSION}.snupkg"
+            if not snupkg.is_file():
+                raise ValueError(f"Missing symbol package for {name}: {snupkg}")
+        with ZipFile(nupkg) as package:
+            manifest = ET.fromstring(package.read(f"{name}.nuspec"))
+            check_readme_and_metadata(name, package, manifest)
             if name == "System.Text.Xml.CoreWCF":
-                check_adapter_groups(package)
+                check_adapter_groups(manifest)
+            elif name == "System.Text.Xml.CoreWCF.Security":
+                check_corewcf_security_groups(manifest)
             if name == GENERATOR:
                 assets = {"analyzers/dotnet/cs": "net10.0"}
+            elif name in NET11_ONLY_RUNTIME:
+                assets = {"lib/net11.0": "net11.0"}
             else:
                 assets = {f"lib/{tfm}": tfm for tfm, _, _ in HOSTS}
             expected = {f"{folder}/{name}.dll" for folder in assets}
             dlls = [item for item in package.namelist() if item.lower().endswith(".dll")]
             if sorted(dlls) != sorted(expected):
-                raise ValueError(f"Unexpected DLLs in {name}: {dlls}")
+                raise ValueError(f"Unexpected DLLs in {name}: {dlls} (expected {sorted(expected)})")
             for folder, tfm in assets.items():
                 asset = f"{folder}/{name}.dll"
                 sha = digest(project / "bin" / configuration / tfm / (name + ".dll"))
@@ -80,7 +138,9 @@ def consume(feed, dependencies, configuration, hashes, tfm, sdk, runtime):
         for pattern in patterns:
             ET.SubElement(source, "package", pattern=pattern)
     ET.ElementTree(config).write(work / "NuGet.Config", encoding="utf-8")
-    refs = "\n".join(f'    <PackageReference Include="{name}" Version="[{VERSION}]" />' for name in PACKAGES)
+    active_runtime = runtime_packages_for_tfm(tfm)
+    active_packages = packages_for_tfm(tfm)
+    refs = "\n".join(f'    <PackageReference Include="{name}" Version="[{VERSION}]" />' for name in active_packages)
     (work / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>{tfm}</TargetFramework>
@@ -98,18 +158,36 @@ def consume(feed, dependencies, configuration, hashes, tfm, sdk, runtime):
 </Project>
 """)
     shutil.copyfile(HERE / "Cases/aot-gate.cs", work / "Program.cs")
-    (work / "Binding.cs").write_text("""using System.Runtime.CompilerServices;
+    (work / "Binding.cs").write_text("""using System;
+using System.Runtime.CompilerServices;
+using System.Text.Xml.CoreWCF.Security;
+
 internal static class Binding
 {
     [ModuleInitializer]
-    internal static void Check() => _ = new System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute();
+    internal static void Check()
+    {
+        _ = new System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute();
+        var cache = new BoundedMemoryReplayCache(maxEntries: 64);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        if (cache.CheckAndRecord("pkg-smoke-key", now.AddMinutes(5), now) != XmlReplayCheckResult.Accepted)
+            throw new InvalidOperationException("BoundedMemoryReplayCache first check did not accept.");
+        if (cache.CheckAndRecord("pkg-smoke-key", now.AddMinutes(5), now) != XmlReplayCheckResult.Replayed)
+            throw new InvalidOperationException("BoundedMemoryReplayCache duplicate check did not detect replay.");
+        byte[] rst = WsTrustSerializer.SerializeRst(new WsTrustRequestSecurityToken
+        {
+            RequestType = WsTrustConstants.IssueRequestType,
+        });
+        if (rst.Length == 0)
+            throw new InvalidOperationException("WsTrustSerializer produced empty RST.");
+    }
 }
 """)
     cache = feed.parent / (tfm + "-cache")
     run(work, "restore", "restore", "--configfile", "NuGet.Config", "--packages", cache,
         "-p:NuGetAudit=false", "-p:DisableImplicitNuGetFallbackFolder=true")
     assets = json.loads((work / "obj/project.assets.json").read_text())
-    for name in PACKAGES:
+    for name in active_packages:
         key = f"{name}/{VERSION}"
         item = assets["libraries"][key]
         if item["type"] != "package":
@@ -120,7 +198,7 @@ internal static class Binding
             raise ValueError(f"Wrong restored binary for {name}")
     run(work, "build", "build", "-c", configuration, "--no-restore")
     binaries = work / "bin" / configuration / tfm
-    for name in RUNTIME:
+    for name in active_runtime:
         if digest(binaries / (name + ".dll")) != hashes[f"lib/{tfm}/{name}.dll"]:
             raise ValueError(f"Wrong consumer asset for {name}")
     if (binaries / (GENERATOR + ".dll")).exists():
@@ -129,7 +207,7 @@ internal static class Binding
                  binaries / "Consumer.dll", "jit")
     if f"RUNTIME {runtime} jit" not in stdout.splitlines() or not stdout.endswith("PASS aot-gate"):
         raise ValueError(f"Missing runtime or completion marker for {tfm}")
-    print(f"PASS {tfm} SDK {sdk} runtime {runtime} {configuration}", flush=True)
+    print(f"PASS {tfm} ({len(active_packages)} packages) SDK {sdk} runtime {runtime} {configuration}", flush=True)
 
 
 def serviced_versions(tfm):
@@ -139,8 +217,7 @@ def serviced_versions(tfm):
     }
 
 
-def check_adapter_groups(package):
-    manifest = ET.fromstring(package.read("System.Text.Xml.CoreWCF.nuspec"))
+def check_adapter_groups(manifest):
     groups = manifest.findall("./{*}metadata/{*}dependencies/{*}group")
     if sorted(g.get("targetFramework") for g in groups) != sorted(tfm for tfm, _, _ in HOSTS):
         raise ValueError("Unexpected CoreWCF package target groups")
@@ -150,6 +227,18 @@ def check_adapter_groups(package):
             selected = [dep.get("version") for dep in group if dep.get("id") == name]
             if selected != [version]:
                 raise ValueError(f"Expected {name} {version} in the {tfm} group, got {selected}")
+
+
+def check_corewcf_security_groups(manifest):
+    groups = manifest.findall("./{*}metadata/{*}dependencies/{*}group")
+    if sorted(g.get("targetFramework") for g in groups) != sorted(tfm for tfm, _, _ in HOSTS):
+        raise ValueError("Unexpected CoreWCF.Security package target groups")
+    for group in groups:
+        tfm = group.get("targetFramework")
+        expected = {"net10.0": "10.0.16", "net11.0": "11.0.1"}[tfm]
+        selected = [dep.get("version") for dep in group if dep.get("id") == "Microsoft.Bcl.Cryptography"]
+        if selected != [expected]:
+            raise ValueError(f"Expected Microsoft.Bcl.Cryptography {expected} in CoreWCF.Security {tfm} group, got {selected}")
 
 
 def consume_adapter(feed, configuration, hashes, tfm, sdk, runtime, web):
