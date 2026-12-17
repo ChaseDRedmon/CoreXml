@@ -78,11 +78,31 @@ internal static class Utf8XmlPrimitives
         b >= 0x20 || b == 0x9 || b == 0xA || b == 0xD;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsLegalXmlByte(byte b, bool xml11) =>
+        xml11 ? (b >= 0x20 && b != 0x7F) || b == 0x9 || b == 0xA || b == 0xD
+              : b >= 0x20 || b == 0x9 || b == 0xA || b == 0xD;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsXmlChar(int scalar) =>
         scalar is 0x9 or 0xA or 0xD
             or >= 0x20 and <= 0xD7FF
             or >= 0xE000 and <= 0xFFFD
             or >= 0x10000 and <= 0x10FFFF;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsXml11Char(int scalar) =>
+        scalar is >= 0x1 and <= 0xD7FF
+            or >= 0xE000 and <= 0xFFFD
+            or >= 0x10000 and <= 0x10FFFF;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsXml11RestrictedChar(int scalar) =>
+        scalar is >= 0x1 and <= 0x8 or 0xB or 0xC or >= 0xE and <= 0x1F
+            or >= 0x7F and <= 0x84 or >= 0x86 and <= 0x9F;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsXml11LiteralChar(int scalar) =>
+        IsXml11Char(scalar) && !IsXml11RestrictedChar(scalar);
 
     internal static bool HasOnlyValidXmlChars(ReadOnlySpan<char> value)
     {
@@ -164,7 +184,10 @@ internal static class Utf8XmlPrimitives
         return false;
     }
 
-    internal static bool TryDecodeCharacterReference(ReadOnlySpan<byte> digits, out int scalar)
+    internal static bool TryDecodeCharacterReference(ReadOnlySpan<byte> digits, out int scalar) =>
+        TryDecodeCharacterReference(digits, xml11: false, out scalar);
+
+    internal static bool TryDecodeCharacterReference(ReadOnlySpan<byte> digits, bool xml11, out int scalar)
     {
         scalar = 0;
         if (digits.IsEmpty) return false;
@@ -202,14 +225,14 @@ internal static class Utf8XmlPrimitives
             }
             scalar = val;
         }
-        return IsXmlChar(scalar);
+        return xml11 ? IsXml11Char(scalar) : IsXmlChar(scalar);
     }
 
-    internal static bool IsValidEntityBody(ReadOnlySpan<byte> body)
+    internal static bool IsValidEntityBody(ReadOnlySpan<byte> body, bool xml11 = false)
     {
         if (body.IsEmpty) return false;
         if (body[0] == (byte)'#')
-            return TryDecodeCharacterReference(body[1..], out _);
+            return TryDecodeCharacterReference(body[1..], xml11, out _);
         return TryDecodePredefinedEntity(body, out _);
     }
 
@@ -238,12 +261,12 @@ internal static class Utf8XmlPrimitives
         return false;
     }
 
-    internal static bool TryAppendEntityUtf8(ReadOnlySpan<byte> entity, Span<byte> dest, ref int written)
+    internal static bool TryAppendEntityUtf8(ReadOnlySpan<byte> entity, Span<byte> dest, ref int written, bool xml11 = false)
     {
         if (entity.IsEmpty) return false;
         if (entity[0] == (byte)'#')
         {
-            if (!TryDecodeCharacterReference(entity[1..], out int scalar))
+            if (!TryDecodeCharacterReference(entity[1..], xml11, out int scalar))
                 return false;
             var rune = new Rune(scalar);
             written += rune.EncodeToUtf8(dest[written..]);
@@ -340,7 +363,7 @@ internal static class Utf8XmlPrimitives
     /// and numeric XML 1.0 entity references from UTF-8 into UTF-8 <paramref name="destination"/>.
     /// Throws <see cref="FormatException"/> on unterminated, unrecognized, or illegal entity/character references.
     /// </summary>
-    internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, bool expandEntities, bool isAttribute, Span<byte> destination)
+    internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, bool expandEntities, bool isAttribute, Span<byte> destination, bool xml11 = false)
     {
         int dst = 0;
         int plain = 0;
@@ -361,7 +384,7 @@ internal static class Utf8XmlPrimitives
                     if (name.StartsWith("apos;"u8)) { destination[dst++] = (byte)'\''; i += 5; continue; }
                 }
                 int semi = raw[i..].IndexOf((byte)';');
-                if (semi < 0 || !TryAppendEntityUtf8(raw.Slice(i, semi), destination, ref dst))
+                if (semi < 0 || !TryAppendEntityUtf8(raw.Slice(i, semi), destination, ref dst, xml11))
                     ThrowHelper.ThrowFormatException("Invalid or unrecognized XML entity or character reference.");
                 i += semi + 1;
                 continue;
@@ -370,8 +393,26 @@ internal static class Utf8XmlPrimitives
             {
                 plain = 0;
                 if (i < raw.Length && raw[i] == (byte)'\n') i++;
+                else if (xml11 && i + 1 < raw.Length && raw[i] == 0xC2 && raw[i + 1] == 0x85) i += 2;
                 destination[dst++] = isAttribute ? (byte)' ' : (byte)'\n';
                 continue;
+            }
+            if (xml11)
+            {
+                if (b == 0xC2 && i < raw.Length && raw[i] == 0x85)
+                {
+                    plain = 0;
+                    i++;
+                    destination[dst++] = isAttribute ? (byte)' ' : (byte)'\n';
+                    continue;
+                }
+                if (b == 0xE2 && i + 1 < raw.Length && raw[i] == 0x80 && raw[i + 1] == 0xA8)
+                {
+                    plain = 0;
+                    i += 2;
+                    destination[dst++] = isAttribute ? (byte)' ' : (byte)'\n';
+                    continue;
+                }
             }
             if (isAttribute && b is (byte)'\t' or (byte)'\n')
             {
@@ -380,7 +421,7 @@ internal static class Utf8XmlPrimitives
                 continue;
             }
             destination[dst++] = b;
-            if (++plain != threshold || raw.Length - i < 16) continue;
+            if (xml11 || ++plain != threshold || raw.Length - i < 16) continue;
 
             // Copy entire plain runs. Span.CopyTo permits the segmented reader
             // to compact a normalized value in place without an extra rental.
@@ -403,8 +444,35 @@ internal static class Utf8XmlPrimitives
     }
 
     // XML 1.0 leaves NEL, LS and PS alone. Only CR and CRLF become LF.
-    internal static string NormalizeLineEndings(string value)
+    // XML 1.1 additionally normalizes CR+NEL, NEL (U+0085), and LS (U+2028) to LF without collapsing CR+LS.
+    internal static string NormalizeLineEndings(string value, bool xml11 = false)
     {
+        if (xml11)
+        {
+            int first11 = value.AsSpan().IndexOfAny('\r', '\u0085', '\u2028');
+            if (first11 < 0) return value;
+            var sb = new StringBuilder(value.Length);
+            sb.Append(value, 0, first11);
+            for (int i = first11; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c == '\r')
+                {
+                    sb.Append('\n');
+                    if (i + 1 < value.Length && value[i + 1] is '\n' or '\u0085')
+                        i++;
+                }
+                else if (c is '\u0085' or '\u2028')
+                {
+                    sb.Append('\n');
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            return sb.ToString();
+        }
         int first = value.IndexOf('\r', StringComparison.Ordinal);
         if (first < 0) return value;
         int pairs = XmlCharacterScan.CountCrLf(value.AsSpan(first));

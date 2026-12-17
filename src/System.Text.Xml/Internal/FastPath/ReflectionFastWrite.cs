@@ -533,6 +533,7 @@ internal static partial class ReflectionFastWrite
     {
         plan = null;
         if (value is null ||
+            options.IsXml11 ||
             options.Converters.Count != 0 ||
             options.HasNamespacePrefixes ||
             options.IgnoreReferenceCycles ||

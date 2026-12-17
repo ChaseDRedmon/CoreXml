@@ -257,7 +257,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         ChargeUriWork(uri.Length);
         if (string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, XmlnsNamespace, StringComparison.Ordinal) ||
             (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, XmlNamespace, StringComparison.Ordinal) : string.Equals(uri, XmlNamespace, StringComparison.Ordinal)) ||
-            (prefix.Length != 0 && uri.Length == 0))
+            (!_xml11 && prefix.Length != 0 && uri.Length == 0))
         {
             ThrowHelper.ThrowArgumentException("Illegal reserved namespace binding.");
         }
@@ -294,7 +294,8 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         {
             ChargeUriWork(1);
             ChargeUriWork(prefix.Length);
-            if (TryGetScopeBinding(i, prefix, out string? uri)) return uri;
+            if (TryGetScopeBinding(i, prefix, out string? uri))
+                return _xml11 && prefix.Length != 0 && uri!.Length == 0 ? null : uri;
         }
         return string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : string.Equals(prefix, "xmlns", StringComparison.Ordinal) ? XmlnsNamespace : prefix.Length == 0 ? string.Empty : null;
     }
@@ -315,7 +316,15 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         {
             for (int i = _scopeFrames.Count - 1; i >= 0; i--)
             {
-                if (TryGetScopeBinding(i, prefix, out uri)) return true;
+                if (TryGetScopeBinding(i, prefix, out uri))
+                {
+                    if (_xml11 && prefix.Length != 0 && uri!.Length == 0)
+                    {
+                        uri = null;
+                        return false;
+                    }
+                    return true;
+                }
             }
         }
         if (prefix.Length == 0)
@@ -372,7 +381,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                 var binding = _scopeEntries![j];
                 ChargeUriWork(binding.Prefix.Length);
                 ChargeUriWork(1);
-                if (active.Add(binding.Prefix) && binding.Prefix.Length != 0 && SameUri(binding.Uri, uri))
+                if (active.Add(binding.Prefix) && binding.Prefix.Length != 0 && (!_xml11 || binding.Uri.Length != 0) && SameUri(binding.Uri, uri))
                     return binding.Prefix;
             }
         }
@@ -451,7 +460,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                     visible = true;
                 }
                 // Native stops at the newest URI match, even if that alias is shadowed.
-                if (SameUri(binding.Uri, ns)) return visible ? binding.Prefix : null;
+                if ((!_xml11 || binding.Prefix.Length == 0 || binding.Uri.Length != 0) && SameUri(binding.Uri, ns)) return visible ? binding.Prefix : null;
             }
             if (string.Equals(ns, XmlNamespace, StringComparison.Ordinal))
                 return (shadowed is not null ? shadowed.Contains("xml") : string.Equals(firstNonEmptyPrefix, "xml", StringComparison.Ordinal)) ? null : "xml";
@@ -471,7 +480,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             {
                 var binding = _scopeEntries![j];
                 if (chargeVisits) { ChargeUriWork(binding.Prefix.Length); ChargeUriWork(1); }
-                if (seen.Add(binding.Prefix) && SameUri(binding.Uri, ns)) return binding.Prefix;
+                if (seen.Add(binding.Prefix) && (!_xml11 || binding.Prefix.Length == 0 || binding.Uri.Length != 0) && SameUri(binding.Uri, ns)) return binding.Prefix;
             }
         }
         return !seen.Contains(string.Empty) && ns.Length == 0 ? string.Empty : null;

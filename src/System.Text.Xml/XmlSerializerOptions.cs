@@ -22,6 +22,7 @@ public sealed class XmlSerializerOptions
     private Mtom.XmlXopResolver? _xopResolver;
     private int _mtomThresholdBytes = Mtom.XmlXopLimits.DefaultMtomThresholdBytes;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
+    private XmlVersion _xmlVersion = XmlVersion.Xml10;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults, _applyDefaultValuesOnRead;
     private DiscriminatorName? _typeDiscriminator;
@@ -110,6 +111,7 @@ public sealed class XmlSerializerOptions
         _allowAdditionalEncodings = options._allowAdditionalEncodings;
         _encodingProvider = options._encodingProvider;
         _xmlEdition = options._xmlEdition;
+        _xmlVersion = options._xmlVersion;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
         _respectNullableAnnotations = options._respectNullableAnnotations;
@@ -303,10 +305,30 @@ public sealed class XmlSerializerOptions
         {
             VerifyMutable();
             if (value is not (Xml10Edition.Fourth or Xml10Edition.Fifth)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == Xml10Edition.Fourth && _xmlVersion == XmlVersion.Xml11)
+                throw new InvalidOperationException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.");
             _xmlEdition = value;
         }
     }
     internal bool FourthEdition => _xmlEdition == Xml10Edition.Fourth;
+
+    /// <summary>
+    /// Selects the XML recommendation version (XML 1.0 or opt-in XML 1.1 / Namespaces 1.1 Second Edition).
+    /// Defaults to <see cref="XmlVersion.Xml10"/>. Cannot be combined with <see cref="Xml10Edition.Fourth"/>.
+    /// </summary>
+    public XmlVersion XmlVersion
+    {
+        get => _xmlVersion;
+        set
+        {
+            VerifyMutable();
+            if (value is not (XmlVersion.Xml10 or XmlVersion.Xml11)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == XmlVersion.Xml11 && _xmlEdition == Xml10Edition.Fourth)
+                throw new InvalidOperationException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.");
+            _xmlVersion = value;
+        }
+    }
+    internal bool IsXml11 => _xmlVersion == XmlVersion.Xml11;
     /// <summary>Matches ordinary-object member local names ordinally ignoring case on read; namespaces and XML syntax remain case-sensitive.</summary>
     public bool PropertyNameCaseInsensitive { get => _propertyNameCaseInsensitive; set { VerifyMutable(); _propertyNameCaseInsensitive = value; } }
     /// <summary>Requires the selected metadata's declared constructor-argument subset on read; defaults to false.</summary>
@@ -824,6 +846,7 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             baseUri: BaseUri,
+            xml11: IsXml11,
             byteBufferSize: byteBufferSize,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
@@ -856,6 +879,7 @@ public sealed class XmlSerializerOptions
         var candidate = new Internal.Reader.StandardXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            xml11: IsXml11,
             contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition);
         return new DepthLimitedXmlReader(candidate, this);
     }
@@ -872,6 +896,7 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             baseUri: BaseUri,
+            xml11: IsXml11,
             contentModelDepthLimit: CandidateContentModelDepthLimit,
             eventObservation: eventObservation, fourthEdition: FourthEdition,
             strictUtf8Utf16: true, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,

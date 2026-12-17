@@ -177,7 +177,7 @@ public static partial class XmlSerializer
     {
         // Do not probe converters (including factories) or metadata ahead of their native precedence.
         // Options are the actual frozen operation options, not defaults inferred from a context or handler.
-        if (options.Converters.Count == 0 && !options.HasNamespacePrefixes && !options.IgnoreNullValues &&
+        if (!options.IsXml11 && options.Converters.Count == 0 && !options.HasNamespacePrefixes && !options.IgnoreNullValues &&
             (!options.WriteIndented || rootInfo?.SerializeHandler is not null || options.TypeInfoResolver is XmlSerializerContext) &&
             options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles && options.ReferenceHandler is null &&
             options.MaxDepth >= 2 && value is not null && value.GetType() == type &&
@@ -892,6 +892,8 @@ public static partial class XmlSerializer
                 type = selected.Type;
                 rootInfo = selected;
             }
+            if (options.IsXml11 && writer.WriteState == CoreXmlWriteState.Start)
+                writer.WriteStartDocument();
             WriteElementCore(writer, name.Name, name.Namespace, value, type, options, null, 0, rootInfo, false, token, participating,
                 defaultElementNamespace: rootOverride.DefaultElementNamespace, omitStartEndElement: rootOverride.OmitRootElement,
                 rootOverrideNamespaces: rootOverride.Namespaces);

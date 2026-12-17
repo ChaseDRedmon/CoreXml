@@ -36,6 +36,7 @@ public sealed class DefaultOptionsTests
         Assert.False(options.AllowAdditionalEncodings);
         Assert.Null(options.EncodingProvider);
         Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
+        Assert.Equal(XmlVersion.Xml10, options.XmlVersion);
         Assert.False(options.AllowDtd);
         Assert.Null(options.ExternalDtdResolver);
         Assert.Same(XmlExternalDtdLimits.Default, options.ExternalDtdLimits);
@@ -88,7 +89,8 @@ public sealed class DefaultOptionsTests
             () => options.EncodingProvider = CodePagesEncodingProvider.Instance,
             () => options.ExternalDtdResolver = null,
             () => options.ExternalDtdLimits = XmlExternalDtdLimits.Default,
-            () => options.BaseUri = "file:///doc.xml"
+            () => options.BaseUri = "file:///doc.xml",
+            () => options.XmlVersion = XmlVersion.Xml11
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));
         foreach (var mutation in mutations) Assert.Throws<InvalidOperationException>(mutation);
@@ -102,6 +104,7 @@ public sealed class DefaultOptionsTests
         Assert.False(converters.Remove(converter));
         Assert.Empty(converters);
         Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
+        Assert.Equal(XmlVersion.Xml10, options.XmlVersion);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
         Assert.Null(options.TypeInfoResolver);

@@ -46,8 +46,8 @@ internal sealed partial class StandardXmlReader
     {
         if (Volatile.Read(ref _reading) != 0 || _state != CoreXmlReadState.Initial)
             throw new InvalidOperationException("Children-content observation must be enabled before the first Read.");
-        if (!_allowDtd || _input.Xml11)
-            throw new InvalidOperationException("Children-content observation requires XML 1.0 with allowDtd enabled.");
+        if (!_allowDtd)
+            throw new InvalidOperationException("Children-content observation requires allowDtd enabled.");
         _observeChildrenContent = true;
     }
 
@@ -152,7 +152,7 @@ internal sealed partial class StandardXmlReader
             throw new ArgumentException("XML 1.1 simple attributes require xml11:true, xml11ElementDeclarations:true and allowDtd:false.", nameof(xml11SimpleAttributes));
         if (xml11ElementDeclarations && (!xml11 || allowDtd))
             throw new ArgumentException("XML 1.1 element declarations require xml11:true and allowDtd:false.", nameof(xml11ElementDeclarations));
-        if (allowDtd && xml11) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
+        if (allowDtd && xml11 && historicalExperimentalSemantics) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
         if (elementDepthLimit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(elementDepthLimit));
         _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11, fourthEdition);
         _streamInput = source as XmlStreamTextReader;
@@ -214,11 +214,11 @@ internal sealed partial class StandardXmlReader
     // byte input selects a signature/strict decoder but parses no grammar, including DTDs.
     // No normalization, location change or node publication; async factories never call this.
     // The public facade explicitly admits DTD-enabled priming; raw/default admission is unchanged.
-    internal void PrimeDecodedInput(bool allowDtd = false)
+    internal void PrimeDecodedInput(bool allowDtd = false, bool allowXml11 = false)
     {
         GuardNavigation();
-        if (_state != CoreXmlReadState.Initial || (_allowDtd && !allowDtd) || _input.Xml11)
-            throw new InvalidOperationException("Initial fill requires an XML 1.0 DTD-prohibited reader.");
+        if (_state != CoreXmlReadState.Initial || (_allowDtd && !allowDtd) || (_input.Xml11 && !allowXml11))
+            throw new InvalidOperationException("Initial fill requires an admitted reader configuration.");
         BeginRead();
         try { _input.Peek(); }
         catch

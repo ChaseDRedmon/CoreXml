@@ -50,7 +50,7 @@ public static partial class XmlSerializer
             int capacity = reader.ValueIsEscaped ? (int)Math.Min(size, 2048) : 4;
             Span<byte> scratch = stackalloc byte[capacity];
             var blocks = new TextBlocks(sequence, reader.HasValueSequence ? default : reader.ValueSpan,
-                reader.TokenType, scratch, reader.ValueIsEscaped);
+                reader.TokenType, scratch, reader.ValueIsEscaped, _options.IsXml11);
             if (complete)
             {
                 int length = reader.ValueIsEscaped
@@ -84,15 +84,17 @@ public static partial class XmlSerializer
             private readonly XmlTokenType _type;
             private readonly Span<byte> _scratch;
             private readonly bool _normalize;
+            private readonly bool _xml11;
 
             public TextBlocks(ReadOnlySequence<byte> sequence, ReadOnlySpan<byte> span, XmlTokenType type,
-                Span<byte> scratch, bool normalize)
+                Span<byte> scratch, bool normalize, bool xml11)
             {
                 _cursor = new SequenceReader<byte>(sequence);
                 _span = span;
                 _type = type;
                 _scratch = scratch;
                 _normalize = normalize;
+                _xml11 = xml11;
             }
 
             public readonly int CountChars()
@@ -158,7 +160,12 @@ public static partial class XmlSerializer
                 if (count < remaining)
                 {
                     if (raw[^1] == (byte)'\r') count--;
-                    else if (raw[^1] >= 0x80) count = LastScalarStart(raw);
+                    else if (raw[^1] >= 0x80)
+                    {
+                        count = LastScalarStart(raw);
+                        if (_xml11 && count > 0 && raw[count - 1] == (byte)'\r')
+                            count--;
+                    }
                     else if (_type == XmlTokenType.Text)
                     {
                         int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
@@ -170,10 +177,10 @@ public static partial class XmlSerializer
 
                 if (segmented) _cursor.Advance(count);
                 else _span = _span[count..];
-                if (!raw.ContainsAny((byte)'\r', (byte)'&')) return raw;
+                if (!raw.ContainsAny((byte)'\r', (byte)'&') && (!_xml11 || !raw.ContainsAny((byte)0xC2, (byte)0xE2))) return raw;
                 // A split block already occupies scratch. Normalization only shortens
                 // or preserves each consumed prefix, so the same storage is sufficient.
-                int written = Utf8XmlReader.UnescapeToUtf8(raw, _type, _scratch);
+                int written = Utf8XmlReader.UnescapeToUtf8(raw, _type, _scratch, _xml11);
                 return _scratch[..written];
             }
 

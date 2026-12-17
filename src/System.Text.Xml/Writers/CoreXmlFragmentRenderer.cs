@@ -70,6 +70,7 @@ internal static class CoreXmlFragmentRenderer
     private sealed class Renderer(CoreXmlReader reader, bool outer)
     {
         private readonly bool _fourthEdition = reader.Settings?.XmlEdition == Xml10Edition.Fourth;
+        private readonly bool _xml11 = reader.Settings?.XmlVersion == XmlVersion.Xml11;
         internal readonly StringBuilder Output = new();
         // Only emitted bindings belong here, not the reader's inherited context.
         // Local undo markers avoid copying the namespace map for every element.
@@ -242,13 +243,14 @@ internal static class CoreXmlFragmentRenderer
             pending.Add(prefix);
         }
 
-        private static void ValidateBinding(string prefix, string uri)
+        private void ValidateBinding(string prefix, string uri)
         {
-            if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri))
+            if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri, _xml11))
             {
                 ThrowHelper.ThrowArgumentException("Invalid namespace binding.");
             }
-            Utf8XmlWriter.ValidateCharacters(uri);
+            if (_xml11) Utf8XmlWriter.ValidateXml11Characters(uri);
+            else Utf8XmlWriter.ValidateCharacters(uri);
         }
 
         private void Declaration(string prefix)
@@ -284,7 +286,8 @@ internal static class CoreXmlFragmentRenderer
         private void Literal(string start, string end, string forbidden)
         {
             string value = reader.Value;
-            Utf8XmlWriter.ValidateCharacters(value);
+            if (_xml11) Utf8XmlWriter.ValidateXml11LiteralCharacters(value);
+            else Utf8XmlWriter.ValidateCharacters(value);
             if (value.Contains(forbidden, StringComparison.Ordinal))
             {
                 ThrowHelper.ThrowArgumentException("Invalid XML delimited content.");
@@ -294,14 +297,15 @@ internal static class CoreXmlFragmentRenderer
 
         private void Escape(string value, bool attribute)
         {
-            Utf8XmlWriter.ValidateCharacters(value);
+            if (_xml11) Utf8XmlWriter.ValidateXml11Characters(value);
+            else Utf8XmlWriter.ValidateCharacters(value);
             int start = 0, i = 0, nextSpecial = -1;
             while (i < value.Length)
             {
                 int limit = value.Length;
                 // If the previous group ended in an escape, consume another
                 // short group before looking for a long run of plain text.
-                if (limit - i >= 32 && (i == 0 || i != start))
+                if (!_xml11 && limit - i >= 32 && (i == 0 || i != start))
                 {
                     // The writer also stops at CR in text, and TAB and " in
                     // attributes. Leave the legacy spelling to the switch.
@@ -324,7 +328,8 @@ internal static class CoreXmlFragmentRenderer
                 limit = Math.Min(limit, i + 16);
                 for (; i < limit; i++)
                 {
-                    string? escaped = value[i] switch
+                    char c = value[i];
+                    string? escaped = c switch
                     {
                         '&' => "&amp;",
                         '<' => "&lt;",
@@ -335,10 +340,18 @@ internal static class CoreXmlFragmentRenderer
                         '\n' when attribute => "&#xA;",
                         _ => null
                     };
-                    if (escaped is null) continue;
-                    if (i != start) Output.Append(value, start, i - start);
-                    Output.Append(escaped);
-                    start = i + 1;
+                    if (escaped is not null)
+                    {
+                        if (i != start) Output.Append(value, start, i - start);
+                        Output.Append(escaped);
+                        start = i + 1;
+                    }
+                    else if (_xml11 && Utf8XmlWriter.NeedsXml11NumericEscape(c))
+                    {
+                        if (i != start) Output.Append(value, start, i - start);
+                        Output.Append("&#x").Append(((int)c).ToString("X", System.Globalization.CultureInfo.InvariantCulture)).Append(';');
+                        start = i + 1;
+                    }
                 }
             }
             Output.Append(value, start, value.Length - start);

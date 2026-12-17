@@ -148,7 +148,7 @@ public ref partial struct Utf8XmlReader
             return true;
         }
         if (!_hasValueSequence)
-            return TryUnescapeUtf8(_valueSpan, _tokenType, destination, out bytesWritten);
+            return TryUnescapeUtf8Core(_valueSpan, _tokenType, destination, _xml11, out bytesWritten);
 
         int length = checked((int)RawValueLength);
         byte[]? rented = null;
@@ -185,6 +185,14 @@ public ref partial struct Utf8XmlReader
         ReadOnlySpan<byte> rawUtf8,
         XmlTokenType tokenType,
         Span<byte> destination,
+        out int bytesWritten) =>
+        TryUnescapeUtf8Core(rawUtf8, tokenType, destination, xml11: false, out bytesWritten);
+
+    private static bool TryUnescapeUtf8Core(
+        ReadOnlySpan<byte> rawUtf8,
+        XmlTokenType tokenType,
+        Span<byte> destination,
+        bool xml11,
         out int bytesWritten)
     {
         if (tokenType is not (XmlTokenType.Text or XmlTokenType.Attribute or XmlTokenType.Whitespace
@@ -205,14 +213,14 @@ public ref partial struct Utf8XmlReader
         if (destination.Length >= rawUtf8.Length &&
             (!rawUtf8.Overlaps(destination, out int overlapOffset) || overlapOffset <= 0))
         {
-            bytesWritten = UnescapeToUtf8(rawUtf8, tokenType, destination);
+            bytesWritten = UnescapeToUtf8(rawUtf8, tokenType, destination, xml11);
             return true;
         }
 
         if (rawUtf8.Length <= 512)
         {
             Span<byte> tmp = stackalloc byte[rawUtf8.Length];
-            int written = UnescapeToUtf8(rawUtf8, tokenType, tmp);
+            int written = UnescapeToUtf8(rawUtf8, tokenType, tmp, xml11);
             if (written > destination.Length)
             {
                 bytesWritten = 0;
@@ -226,7 +234,7 @@ public ref partial struct Utf8XmlReader
         byte[] rentedOut = ArrayPool<byte>.Shared.Rent(rawUtf8.Length);
         try
         {
-            int written = UnescapeToUtf8(rawUtf8, tokenType, rentedOut);
+            int written = UnescapeToUtf8(rawUtf8, tokenType, rentedOut, xml11);
             if (written > destination.Length)
             {
                 bytesWritten = 0;
@@ -459,11 +467,11 @@ public ref partial struct Utf8XmlReader
     private readonly int CopyNormalizedToScratch(scoped Span<byte> scratch)
     {
         if (!_hasValueSequence)
-            return UnescapeToUtf8(_valueSpan, _tokenType, scratch);
+            return UnescapeToUtf8(_valueSpan, _tokenType, scratch, _xml11);
 
         _valueSequence.CopyTo(scratch);
         int length = (int)_valueSequence.Length;
-        return _valueIsEscaped ? UnescapeToUtf8(scratch[..length], _tokenType, scratch) : length;
+        return _valueIsEscaped ? UnescapeToUtf8(scratch[..length], _tokenType, scratch, _xml11) : length;
     }
 
     private static string DecodeSequence(ReadOnlySequence<byte> seq)
@@ -485,10 +493,11 @@ public ref partial struct Utf8XmlReader
         finally { ArrayPool<byte>.Shared.Return(rented); }
     }
 
-    internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, XmlTokenType tokenType, Span<byte> destination) =>
+    internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, XmlTokenType tokenType, Span<byte> destination, bool xml11 = false) =>
         Utf8XmlPrimitives.UnescapeToUtf8(
             raw,
             expandEntities: tokenType is XmlTokenType.Text or XmlTokenType.Attribute,
             isAttribute: tokenType == XmlTokenType.Attribute,
-            destination);
+            destination,
+            xml11);
 }

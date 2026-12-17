@@ -62,6 +62,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         ReferenceEquals(input, _input) && _xml11TextEntities && !entity.IsParameter &&
         EntityDeclarations.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
 
+    internal bool IsValidatedEntity(ParserInput input, EntityDefinition entity) =>
+        ReferenceEquals(input, _input) && !entity.IsParameter &&
+        EntityDeclarations.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
+
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
     // Nonvalidating declaration model only, not standalone/document acceptance.
@@ -561,7 +565,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 }
                 else
                 {
-                    _input.PushEntity(entity, _xml11TextEntities ? this : null);
+                    _input.PushEntity(entity, _input.Xml11 ? this : null);
                 }
             }
             return null;
@@ -684,7 +688,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             value?.Append((char)ch).Append((char)consumedLow);
         }
         else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch) ||
-            (_xml11TextEntities && _input.InValidatedXml11TextEntity))) value?.Append((char)ch);
+            (_xml11TextEntities ? _input.InValidatedXml11TextEntity : _input.InValidatedXml11Entity))) value?.Append((char)ch);
         else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character.");
     }
 

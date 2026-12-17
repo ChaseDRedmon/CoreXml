@@ -12,10 +12,13 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     private static readonly UTF8Encoding s_utf8 = new(false, true);
     private static readonly CoreXmlWriterSettings s_fifthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false);
     private static readonly CoreXmlWriterSettings s_fourthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: false);
+    private static readonly CoreXmlWriterSettings s_xml11SyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false, xmlVersion: XmlVersion.Xml11);
     private static readonly CoreXmlWriterSettings s_fifthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true);
     private static readonly CoreXmlWriterSettings s_fourthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: true);
+    private static readonly CoreXmlWriterSettings s_xml11AsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true, xmlVersion: XmlVersion.Xml11);
     private readonly Utf8XmlWriter _writer;
     private readonly bool _fourthEdition;
+    private readonly bool _xml11;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
     internal const int AsyncPendingTagBudget = 1024 * 1024;
     internal const int AsyncMaxNameLength = 65536; // UTF-16 code units.
@@ -87,10 +90,11 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         bool nmTokenContent, bool nameContent, bool characterReferenceContent,
         bool predefinedEntityReferenceContent, bool splitCDataSections,
         BorrowedSink? borrowedSink, bool spaceBeforeEmptyClose, bool literalLayout = false,
-        CoreXmlWriterSettings? settings = null, bool fourthEdition = false)
+        CoreXmlWriterSettings? settings = null, bool fourthEdition = false, bool xml11 = false)
     {
         _maxStagedCharacters = _maxNamespaceUriLength = _maxNamespaceWork = maxDocumentBytes;
         _fourthEdition = fourthEdition;
+        _xml11 = xml11;
         _borrowedSink = borrowedSink;
         _splitCDataSections = splitCDataSections;
         _predefinedEntityReferenceContent = predefinedEntityReferenceContent;
@@ -126,7 +130,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
             maxPendingTagBytes: _asyncStage ? AsyncPendingTagBudget : long.MaxValue,
             spaceBeforeEmptyClose: spaceBeforeEmptyClose,
-            deferAutomaticDeclarations: settings is not null, fourthEdition: fourthEdition);
+            deferAutomaticDeclarations: settings is not null, fourthEdition: fourthEdition, xml11: xml11);
         _namespaceAware = namespaceAware;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
@@ -140,7 +144,8 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(new BorrowedSink(output, null), options.MaxDepth,
-            options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition);
+            options.IsXml11 ? s_xml11SyncUtf8 : options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8,
+            options.FourthEdition, options.IsXml11);
     }
 
     internal static CoreUtf8XmlWriter Create(TextWriter output, XmlSerializerOptions options)
@@ -150,7 +155,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         // TextWriter owns encoding; expose its actual encoding, not the stream UTF-8 policy.
         return Create(new BorrowedSink(null, output), options.MaxDepth,
-            CreateSettings(output.Encoding, options.XmlEdition), options.FourthEdition);
+            CreateSettings(output.Encoding, options.XmlEdition, xmlVersion: options.XmlVersion), options.FourthEdition, options.IsXml11);
     }
 
     // Owned in-memory output uses the same synchronous profile without an intermediate stream.
@@ -159,7 +164,8 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(output);
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(output, options.MaxDepth,
-            options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition, borrowedSink: null);
+            options.IsXml11 ? s_xml11SyncUtf8 : options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8,
+            options.FourthEdition, borrowedSink: null, xml11: options.IsXml11);
     }
 
     // Encoding only: the caller owns the fixed stage and all awaited transport.
@@ -169,23 +175,24 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(sink, options.MaxDepth,
-            options.FourthEdition ? s_fourthAsyncUtf8 : s_fifthAsyncUtf8, options.FourthEdition, borrowedSink: null);
+            options.IsXml11 ? s_xml11AsyncUtf8 : options.FourthEdition ? s_fourthAsyncUtf8 : s_fifthAsyncUtf8,
+            options.FourthEdition, borrowedSink: null, xml11: options.IsXml11);
     }
 
-    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, Xml10Edition xmlEdition, bool async = false) =>
-        new(encoding, xmlEdition, omitXmlDeclaration: true,
+    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, Xml10Edition xmlEdition, bool async = false, XmlVersion xmlVersion = XmlVersion.Xml10) =>
+        new(encoding, xmlEdition, omitXmlDeclaration: xmlVersion != XmlVersion.Xml11,
             indent: false, // The serializer owns layout only within known element-only content.
             checkCharacters: true, closeOutput: false,
             newLineHandling: CoreXmlNewLineHandling.Entitize,
-            conformanceLevel: CoreXmlConformanceLevel.Document, async: async);
+            conformanceLevel: CoreXmlConformanceLevel.Document, async: async, xmlVersion: xmlVersion);
 
     public override CoreXmlWriterSettings? Settings => _settings;
 
     private static CoreUtf8XmlWriter Create(BorrowedSink sink, int maxDepth, CoreXmlWriterSettings settings,
-        bool fourthEdition) => Create(sink, maxDepth, settings, fourthEdition, sink);
+        bool fourthEdition, bool xml11 = false) => Create(sink, maxDepth, settings, fourthEdition, sink, xml11);
 
     private static CoreUtf8XmlWriter Create(IBufferWriter<byte> sink, int maxDepth, CoreXmlWriterSettings settings,
-        bool fourthEdition, BorrowedSink? borrowedSink) =>
+        bool fourthEdition, BorrowedSink? borrowedSink, bool xml11 = false) =>
         new(sink, maxDepth, settings.Async ? AsyncMaxNameLength : int.MaxValue,
             settings.Async ? AsyncMaxAttributes : int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
@@ -195,7 +202,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
             borrowedSink: borrowedSink, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
-            fourthEdition: fourthEdition);
+            fourthEdition: fourthEdition, xml11: xml11);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
     {
@@ -681,6 +688,19 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                 if (writer._state != CoreXmlWriteState.Start)
                     ThrowHelper.ThrowInvalidOperationException("The document must start before any content.");
                 // Consume the declaration transition, but emit no encoding/standalone bytes.
+                writer._state = CoreXmlWriteState.Prolog;
+            });
+            return;
+        }
+        if (_xml11)
+        {
+            Run(standalone, static (writer, sd) =>
+            {
+                if (!writer._documentOperations)
+                    ThrowHelper.ThrowNotSupportedException("Document operations are not enabled.");
+                if (writer._settings is not null && writer._state != CoreXmlWriteState.Start)
+                    ThrowHelper.ThrowInvalidOperationException("The declaration must be the first operation.");
+                writer._writer.XmlDeclaration(includeEncoding: false, sd);
                 writer._state = CoreXmlWriteState.Prolog;
             });
             return;

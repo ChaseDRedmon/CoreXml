@@ -31,7 +31,7 @@ internal sealed partial class CoreUtf8XmlWriter
 
     internal bool TryWriteSimpleElementNodeContent(Nodes.XmlElementNode root)
     {
-        if (_busy || _fourthEdition || _asyncStage || _namespacesActive || _base64Active || _attribute is not null || _closed || _failed || _completed || !_startOpen)
+        if (_busy || _fourthEdition || _xml11 || _asyncStage || _namespacesActive || _base64Active || _attribute is not null || _closed || _failed || _completed || !_startOpen)
             return false;
 
         long remainingBytes = _maxDocumentBytes - _writer.BytesWritten;
@@ -267,7 +267,12 @@ internal sealed partial class CoreUtf8XmlWriter
         span = SkipSpace(span);
         if (!TryReadField(ref span, "version", out ReadOnlySpan<char> version, out string? fieldError))
             ThrowHelper.ThrowArgumentException(fieldError, nameof(text));
-        if (_fourthEdition ? !(version is "1.0") :
+        if (_xml11)
+        {
+            if (!(version is "1.1"))
+                ThrowHelper.ThrowArgumentException("Invalid XML 1.1 declaration version.", nameof(text));
+        }
+        else if (_fourthEdition ? !(version is "1.0") :
             version.Length < 3 || version[0] != '1' || version[1] != '.' ||
             version[2..].ContainsAnyExceptInRange('0', '9'))
             ThrowHelper.ThrowArgumentException("Invalid XML declaration version.", nameof(text));
@@ -347,7 +352,8 @@ internal sealed partial class CoreUtf8XmlWriter
         if (writer._settings is not null && writer._attribute is not null)
         {
             string value = ch.ToString();
-            Utf8XmlWriter.ValidateCharacters(value.AsSpan());
+            if (writer._xml11) Utf8XmlWriter.ValidateXml11Characters(value.AsSpan());
+            else Utf8XmlWriter.ValidateCharacters(value.AsSpan());
             writer.Text(value);
             return;
         }
