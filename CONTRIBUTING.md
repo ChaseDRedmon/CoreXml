@@ -20,8 +20,9 @@ We follow **GitHub Flow**:
 ## Building & Running Tests
 
 ```sh
-# Build the main solution (Release & Debug must both pass with 0 warnings)
+# Build both solutions (Release & Debug must pass with 0 warnings)
 dotnet build System.Text.Xml.slnx -c Release
+dotnet build System.Text.Xml.CoreWCF.slnx -c Release
 
 # Spec-derived XML 1.0 4e/5e conformance tests (~0.7s, zero external dependencies)
 dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c Release
@@ -29,15 +30,30 @@ dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.
 # Full-pipeline round-trip & two-host ASP.NET Core integration tests (~2s)
 dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c Release
 
-# ASP.NET Core MVC formatter tests
+# ASP.NET Core MVC, CoreWCF, Cryptography, Compression, JSON, XPath, Schema, Schematron tests
 dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj -c Release
+
+# Permanent fuzz regressions & isolated BCL parity harness
+dotnet test tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj -c Release
+dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release
 
 # Unit tests (excluding W3C corpus tests if the local W3C archive is not staged)
 dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter "Category!=Corpus"
 ```
 
+See [docs/FUZZING-AND-SECURITY-AUDIT.md](docs/FUZZING-AND-SECURITY-AUDIT.md) for running the 7-target fuzzing harness (`tools/System.Text.Xml.Fuzzing`) and [docs/BCL-PARITY-TRIAGE.md](docs/BCL-PARITY-TRIAGE.md) for the BCL parity triage ledger.
+
 ### Running the Full W3C 20130923 Corpus Locally
-Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `artifacts/w3c-20130923.zip` and then run `dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release` with zero environment variables:
+Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `corpus/w3c-20130923/original.zip` (extracted read-only at `corpus/w3c-20130923/xmlconf`, pointed to by `STX_XML5_CORPUS_ROOT`) or `artifacts/w3c-20130923.zip` for the embedded test assembly fixture:
 
 ```sh
 mkdir -p artifacts
@@ -47,6 +63,7 @@ cargo run --locked --release --manifest-path tools/stx-workflow/Cargo.toml -- \
 
 ## Coding Standards
 
-- **Zero `System.Xml` dependency in core/source-gen:** Do not add `using System.Xml*` to `src/System.Text.Xml`, `src/System.Text.Xml.SourceGeneration`, or generated C#.
+- **Owned XML engines (no `System.Xml.XmlReader`/`XmlWriter` in core engines or generated C#):** Core parsing, writing, and Roslyn-generated code must use `System.Text.Xml`'s owned UTF-8/UTF-16 engines (isolated opt-in BCL contract/interop adapters such as `IXmlSerializable`, `XElement` extension data, `XmlQualifiedName`, and `XmlSerializerNamespaces` live in dedicated adapter files only).
 - **Zero runtime NuGet dependencies** in packed `System.Text.Xml` and `System.Text.Xml.SourceGeneration` packages.
+- **No `#if NET*` in `src/`:** Use `.net10.cs` / `.net11.cs` file-suffixed partials per [docs/ENGINEERING.md](docs/ENGINEERING.md).
 - **No warnings:** Follow `.editorconfig` and `Meziantou.Analyzer` rules without disabling warnings unless justified.

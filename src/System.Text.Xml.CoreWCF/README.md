@@ -37,13 +37,14 @@ the adapter is discovered through the operation behavior attribute.
 
 Apply `[UseSystemTextXml]` to each operation method that should use the STX serializer.
 CoreWCF discovers `IOperationBehavior` attributes on the **operation method**, not on the
-contract, so the attribute is applied per operation. The operation must also use the XML
-serializer format (`[XmlSerializerFormat]`):
+contract, so the attribute is applied per operation. It supports both `[XmlSerializerFormat]`
+operations and DataContract (`[DataContractFormat]` or default) operations:
 
 ```csharp
 using System.Text.Xml.CoreWCF;
 using CoreWCF;
 
+// XmlSerializerFormat operation
 [ServiceContract(Namespace = "http://tempuri.org/")]
 [XmlSerializerFormat]
 public interface IHeaderService
@@ -51,7 +52,22 @@ public interface IHeaderService
     [UseSystemTextXml]
     [OperationContract] HeaderResponse EchoHeader(HeaderRequest req);
 }
+
+// DataContract (default / [DataContractFormat]) operation
+[ServiceContract(Namespace = "http://tempuri.org/")]
+public interface IOrderService
+{
+    [UseSystemTextXml(PreserveObjectReferences = true)]
+    [OperationContract] Order GetOrder(int id);
+}
 ```
+
+Operations decorated with `[XmlSerializerFormat]` use XML serializer semantics; operations without
+it (or decorated with `[DataContractFormat]`) use DataContract semantics. On DataContract
+operations, set `PreserveObjectReferences = true` to preserve object references across all
+reference types with `z:Id`/`z:Ref` attributes (defaults to `false`, preserving only
+`[DataContract(IsReference = true)]` types). Pass a concrete `XmlSerializerContext` type to
+`[UseSystemTextXml(typeof(MyXmlContext))]` to use source-generated contracts.
 
 ## Example: sending and receiving a header
 
@@ -112,16 +128,11 @@ Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQu
 
 - Body/header serialization is not thread-cached across operations; the serializer options
   are cached per part type.
-- Enum wire strictness is partial until the library core aligns with stock (tracked at #365):
-  standalone enum parts read as exact member names only, but members nested inside complex
-  parts still inherit the core's lenient parsing, and writes of undefined underlying values
-  emit numeric text instead of failing. Stock `XmlSerializer` rejects both shapes;
-  `[Flags]` combination handling is unpinned in either direction.
 
 ## Supported service operation layouts
 
 Use `[XmlSerializerFormat(Style = OperationFormatStyle.Document, Use = OperationFormatUse.Literal)]`
-or its defaults. CoreWCF owns transport, envelope and addressing. The adapter formats the
+(or its defaults) or DataContract (`[DataContractFormat]` / default) operations. CoreWCF owns transport, envelope and addressing. The adapter formats the
 operation payload and its declared application headers. The following combinations were
 exercised with CoreWCF 1.9.2, a text encoder over HTTP, and a single bare document.
 
@@ -214,14 +225,70 @@ explicit-nil behavior for existing consumers.
 
 ### Typed faults and metadata
 
-CoreWCF's [fault formatter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Description/XmlSerializerOperationBehavior.cs#L119-L176)
-still owns `FaultException<TDetail>`. For a declared `[FaultContract]`, use
-`[DataContract]` and `[DataMember]` for the default detail formatter.
-With `[XmlSerializerFormat(SupportFaults = true)]`, use the
-[platform XML serializer](https://learn.microsoft.com/en-us/dotnet/api/system.servicemodel.xmlserializerformatattribute.supportfaults)
-attributes. An STX-only attribute cannot change a typed fault or the exported
-schema. The fault contract can specify the detail root name and namespace.
-A typed application fault is independent of a malformed request.
+By default (`FormatFaults = false`), CoreWCF's [fault formatter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Description/XmlSerializerOperationBehavior.cs#L119-L176)
+owns `FaultException<TDetail>`. To serialize typed SOAP 1.1 `<detail>` and SOAP 1.2 `<Detail>`
+payloads with `System.Text.Xml` on dispatch, opt in per operation with
+`[UseSystemTextXml(FormatFaults = true)]`:
+
+```csharp
+[UseSystemTextXml(FormatFaults = true)]
+[FaultContract(typeof(OrderFault), Name = "OrderFault", Namespace = "urn:example:faults")]
+[OperationContract]
+Order GetOrder(int id);
+```
+
+For programmatic fault creation and deserialization outside CoreWCF's dispatch fault formatter,
+use `StxSoapFaultSerializer` (`CreateFaultMessage<TDetail>`, `TryReadFaultDetail<TDetail>`) or
+`StxXmlObjectSerializer` (an `XmlObjectSerializer` adapter backed by `System.Text.Xml`, supporting
+both XML serializer and DataContract modes as well as source-generated `XmlSerializerContext`):
+
+```csharp
+Message faultMessage = StxSoapFaultSerializer.CreateFaultMessage(
+    MessageVersion.Soap12WSAddressing10,
+    new OrderFault { Code = "NOT_FOUND" },
+    reason: "Order not found");
+```
+
+CoreWCF still exports WSDL metadata, so keep `[DataContract]`/`[DataMember]` (or
+`System.Xml.Serialization` attributes with `[XmlSerializerFormat(SupportFaults = true)]`) aligned
+with your exported fault schema. A typed application fault is independent of a malformed request.
+
+## Streaming MTOM/XOP
+
+`StxMtomMessageEncodingBindingElement` provides a streaming MTOM/XOP
+`MessageEncodingBindingElement` backed by `System.Text.Xml.Mtom`. Binary and `Stream` payloads
+above `MtomThresholdBytes` (default: 768 bytes) are externalized into MIME `multipart/related`
+attachments with bounded spill/resource controls (`Limits` / `XmlXopLimits`) and `ReaderQuotas`:
+
+```csharp
+using System.Text;
+using System.Text.Xml.CoreWCF;
+using CoreWCF.Channels;
+
+var mtom = new StxMtomMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8)
+{
+    MtomThresholdBytes = 1024,
+};
+var binding = new CustomBinding(mtom, new HttpTransportBindingElement());
+```
+
+## WS-Addressing 1.0
+
+`WsAddressingHeaders`, `WsAddressingEndpointReference`, `WsAddressingRelatesTo`, `WsAddressing10`,
+and `WsAddressingCoreWcfExtensions` provide typed W3C WS-Addressing 1.0 header reading,
+validation, correlation, and reply/fault/deferred-callback header construction over CoreWCF
+`MessageHeaders`:
+
+```csharp
+using System.Text.Xml.CoreWCF;
+using CoreWCF;
+
+WsAddressingHeaders incoming = OperationContext.Current.IncomingMessageHeaders.ReadWsAddressingHeaders();
+incoming.Validate(requireAction: true, requireMessageId: true);
+
+WsAddressingHeaders reply = incoming.CreateReplyHeaders("urn:example:EchoResponse");
+OperationContext.Current.OutgoingMessageHeaders.ApplyWsAddressingHeaders(reply);
+```
 
 ### Binary sessions
 
