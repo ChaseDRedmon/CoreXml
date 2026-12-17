@@ -5,8 +5,6 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.X86;
 using System.Text.Unicode;
 
 namespace System.Text.Xml.Internal.Reader;
@@ -484,40 +482,19 @@ internal sealed class XmlStreamTextReader : TextReader
         }
     }
 
-    // The source and destination belong to separate reader buffers. Matching
-    // byte orders need only a copy. Swap only complete code units otherwise.
+    // Matching byte orders need only a copy. Swap complete code units otherwise
+    // via BinaryPrimitives.ReverseEndianness (SIMD-accelerated and overlap-safe).
     internal static void CopyUtf16(ReadOnlySpan<byte> bytes, Span<char> dest, bool bigEndian)
     {
         ReadOnlySpan<ushort> input = MemoryMarshal.Cast<byte, ushort>(bytes);
         Span<ushort> output = MemoryMarshal.Cast<char, ushort>(dest);
+        ArgumentOutOfRangeException.ThrowIfLessThan(output.Length, input.Length, nameof(dest));
         if (bigEndian != BitConverter.IsLittleEndian)
         {
             input.CopyTo(output);
             return;
         }
-        if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported && input.Length >= Vector512<ushort>.Count)
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThan(output.Length, input.Length, nameof(dest));
-            SwapUtf16Blocks(input, output);
-            return;
-        }
         BinaryPrimitives.ReverseEndianness(input, output);
-    }
-
-    private static void SwapUtf16Blocks(ReadOnlySpan<ushort> input, Span<ushort> output)
-    {
-        var lane = Vector128.Create((byte)1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14);
-        var pair = Vector256.Create(lane, lane);
-        var order = Vector512.Create(pair, pair);
-        ref ushort src = ref MemoryMarshal.GetReference(input);
-        ref ushort dst = ref MemoryMarshal.GetReference(output);
-        int i = 0;
-        for (; i <= input.Length - Vector512<ushort>.Count; i += Vector512<ushort>.Count)
-        {
-            var block = Vector512.LoadUnsafe(ref src, (nuint)i);
-            Avx512BW.Shuffle(block.AsByte(), order).AsUInt16().StoreUnsafe(ref dst, (nuint)i);
-        }
-        BinaryPrimitives.ReverseEndianness(input[i..], output[i..]);
     }
 
     private bool DecodeUtf16(Span<char> buffer, ref int written, bool bigEndian)

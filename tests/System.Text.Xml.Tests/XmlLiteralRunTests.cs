@@ -295,15 +295,12 @@ public sealed class XmlLiteralRunTests
     [Fact]
     public void BatchedScalarTextKeepsTheSmallScratchAcrossRefills()
     {
-        bool accelerated = System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated ||
-            System.Runtime.Intrinsics.Vector64.IsHardwareAccelerated;
         foreach (int n in new[] { 16, 17, 32, 33, 124, 457, 997, 1024, 1025 })
         {
             foreach (string run in new[] { new string('x', n), new string('\uE001', n), "😀" + new string('\uE001', n - 2) })
             {
                 var scratch = XmlTextBuffer.StartText(run);
-                int expected = !accelerated && run[0] >= '\uD800' && n is > 32 and <= 1024
-                    ? 32 : XmlTextBuffer.Start(n).Capacity;
+                int expected = XmlTextBuffer.Start(n).Capacity;
                 Assert.Equal(expected, scratch.Capacity);
                 XmlTextBuffer blocks = default;
                 try
