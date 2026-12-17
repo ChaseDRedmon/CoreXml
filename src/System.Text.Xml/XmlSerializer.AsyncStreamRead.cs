@@ -679,12 +679,11 @@ public static partial class XmlSerializer
                 {
                     ThrowHelper.ThrowXmlProcessingException("This byte signature requires an explicit encoding declaration.");
                 }
-                string? declaredName = ExtractDeclaredEncodingName(declChars);
-                if (declaredName is null)
+                if (!TryExtractDeclaredEncodingName(declChars.AsSpan(), out ReadOnlySpan<char> declaredName))
                     ThrowHelper.ThrowXmlProcessingException("This byte signature requires an explicit encoding declaration.");
                 Encoding? resolvedEbcdic = XmlEncoding.ResolveXmlEncoding(declaredName, options.EncodingProvider);
                 if (resolvedEbcdic is null)
-                    ThrowHelper.ThrowXmlProcessingException("Unsupported XML encoding name: " + declaredName);
+                    ThrowHelper.ThrowXmlProcessingException("Unsupported XML encoding name: " + declaredName.ToString());
                 if (!XmlEncoding.IsEbcdicCompatibleForXmlDecl(resolvedEbcdic))
                     ThrowHelper.ThrowXmlProcessingException("XML encoding declaration contradicts the byte-order mark or signature.");
                 mode = ByteDeclarationMode.CustomEncoding;
@@ -760,20 +759,22 @@ public static partial class XmlSerializer
         return resolved;
     }
 
-    private static string? ExtractDeclaredEncodingName(string decl)
+    private static bool TryExtractDeclaredEncodingName(ReadOnlySpan<char> decl, out ReadOnlySpan<char> encodingName)
     {
+        encodingName = default;
         int idx = decl.IndexOf("encoding", StringComparison.Ordinal);
-        if (idx < 0) return null;
+        if (idx < 0) return false;
         int i = idx + 8;
         while (i < decl.Length && decl[i] is ' ' or '\t' or '\r' or '\n') i++;
-        if (i >= decl.Length || decl[i] != '=') return null;
+        if (i >= decl.Length || decl[i] != '=') return false;
         i++;
         while (i < decl.Length && decl[i] is ' ' or '\t' or '\r' or '\n') i++;
-        if (i >= decl.Length || decl[i] is not ('"' or '\'')) return null;
+        if (i >= decl.Length || decl[i] is not ('"' or '\'')) return false;
         char q = decl[i++];
-        int relClose = decl.AsSpan(i).IndexOf(q);
-        if (relClose <= 0 || relClose > 64) return null;
-        return decl.Substring(i, relClose);
+        int relClose = decl[i..].IndexOf(q);
+        if (relClose <= 0 || relClose > 64) return false;
+        encodingName = decl.Slice(i, relClose);
+        return true;
     }
 
 

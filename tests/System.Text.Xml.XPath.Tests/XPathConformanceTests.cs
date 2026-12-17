@@ -283,5 +283,16 @@ public sealed class XPathConformanceTests
         Assert.Equal(2, both.Count);
         Assert.Equal("a", both[0].LocalName);
         Assert.Equal("b", both[1].LocalName);
+
+        // substring-before / substring-after boundary cases (empty needle, prefix/suffix matches, miss)
+        Assert.Equal(string.Empty, doc.EvaluateXPath("substring-before('abc', '')").AsString());
+        Assert.Equal(string.Empty, doc.EvaluateXPath("substring-before('abc', 'a')").AsString());
+        Assert.Equal("ab", doc.EvaluateXPath("substring-before('abc', 'c')").AsString());
+        Assert.Equal(string.Empty, doc.EvaluateXPath("substring-before('abc', 'z')").AsString());
+
+        Assert.Equal("abc", doc.EvaluateXPath("substring-after('abc', '')").AsString());
+        Assert.Equal("bc", doc.EvaluateXPath("substring-after('abc', 'a')").AsString());
+        Assert.Equal(string.Empty, doc.EvaluateXPath("substring-after('abc', 'c')").AsString());
+        Assert.Equal(string.Empty, doc.EvaluateXPath("substring-after('abc', 'z')").AsString());
     }
 }

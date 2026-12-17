@@ -996,11 +996,21 @@ internal static class XsdValueParser
             return false;
         }
 
-        string[] parts = normalizedLexical.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var items = new XsdTypedValue[parts.Length];
-        for (int i = 0; i < parts.Length; i++)
+        ReadOnlySpan<char> span = normalizedLexical.AsSpan();
+        int count = 0;
+        foreach (Range r in span.Split(' '))
         {
-            if (!TryParseBuiltIn(itemType, parts[i], prefixLookup, out items[i], out error))
+            if (!span[r].IsEmpty) count++;
+        }
+
+        var items = new XsdTypedValue[count];
+        int idx = 0;
+        foreach (Range r in span.Split(' '))
+        {
+            ReadOnlySpan<char> token = span[r];
+            if (token.IsEmpty) continue;
+            string part = token.Length == normalizedLexical.Length ? normalizedLexical : token.ToString();
+            if (!TryParseBuiltIn(itemType, part, prefixLookup, out items[idx++], out error))
                 return false;
         }
 

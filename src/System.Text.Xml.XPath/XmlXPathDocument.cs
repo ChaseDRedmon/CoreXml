@@ -228,7 +228,10 @@ public sealed class XmlXPathDocument
         }
     }
 
-    internal bool TryFindElementById(string id, out int elementOrder)
+    internal bool TryFindElementById(string id, out int elementOrder) =>
+        TryFindElementById(id.AsSpan(), out elementOrder);
+
+    internal bool TryFindElementById(ReadOnlySpan<char> id, out int elementOrder)
     {
         Dictionary<string, int>? index = Volatile.Read(ref _idIndex);
         if (index is null)
@@ -260,7 +263,7 @@ public sealed class XmlXPathDocument
             index = Interlocked.CompareExchange(ref _idIndex, built, null) ?? built;
         }
 
-        return index.TryGetValue(id, out elementOrder);
+        return index.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(id, out elementOrder);
     }
 
     internal string GetNodeLocalName(int order, int nsOrdinal)

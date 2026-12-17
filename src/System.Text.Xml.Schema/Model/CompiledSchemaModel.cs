@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Text.Xml.Schema.Datatypes;
@@ -140,15 +141,30 @@ internal sealed class CompiledSimpleType : CompiledType
 
             case CompiledSimpleVariety.List:
             {
-                string[] parts = normalized.Length == 0
-                    ? []
-                    : normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                var items = new XsdTypedValue[parts.Length];
-                CompiledSimpleType itemType = ItemType ?? AnySimpleType;
-                for (int i = 0; i < parts.Length; i++)
+                XsdTypedValue[] items;
+                if (normalized.Length == 0)
                 {
-                    if (!itemType.TryValidate(parts[i], prefixLookup, out items[i], out errorCode, out errorMessage))
-                        return false;
+                    items = [];
+                }
+                else
+                {
+                    ReadOnlySpan<char> span = normalized.AsSpan();
+                    int count = 0;
+                    foreach (Range r in span.Split(' '))
+                    {
+                        if (!span[r].IsEmpty) count++;
+                    }
+                    items = new XsdTypedValue[count];
+                    CompiledSimpleType itemType = ItemType ?? AnySimpleType;
+                    int idx = 0;
+                    foreach (Range r in span.Split(' '))
+                    {
+                        ReadOnlySpan<char> token = span[r];
+                        if (token.IsEmpty) continue;
+                        string part = token.Length == normalized.Length ? normalized : token.ToString();
+                        if (!itemType.TryValidate(part, prefixLookup, out items[idx++], out errorCode, out errorMessage))
+                            return false;
+                    }
                 }
                 typedValue = XsdTypedValue.FromList(items);
                 return CheckFacets(typedValue, out errorCode, out errorMessage);
@@ -290,7 +306,7 @@ internal sealed class CompiledSimpleType : CompiledType
 
 internal sealed class CompiledWildcard
 {
-    private static readonly char[] WhitespaceSeparators = [' ', '\t', '\r', '\n'];
+    private static readonly SearchValues<char> s_whitespaceSearchValues = SearchValues.Create(" \t\r\n");
     private readonly string _spec;
     private readonly string _targetNamespace;
     private readonly HashSet<string>? _allowedNamespaces;
@@ -308,20 +324,24 @@ internal sealed class CompiledWildcard
             !string.Equals(_spec, "##other", StringComparison.Ordinal))
         {
             _allowedNamespaces = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string tok in _spec.Split(WhitespaceSeparators, StringSplitOptions.RemoveEmptyEntries))
+            ReadOnlySpan<char> specSpan = _spec.AsSpan();
+            foreach (Range r in specSpan.SplitAny(s_whitespaceSearchValues))
             {
-                if (string.Equals(tok, "##targetNamespace", StringComparison.Ordinal))
+                ReadOnlySpan<char> tok = specSpan[r];
+                if (tok.IsEmpty)
+                    continue;
+                if (tok is "##targetNamespace")
                 {
                     if (_targetNamespace.Length == 0) _allowLocal = true;
                     else _allowedNamespaces.Add(_targetNamespace);
                 }
-                else if (string.Equals(tok, "##local", StringComparison.Ordinal))
+                else if (tok is "##local")
                 {
                     _allowLocal = true;
                 }
                 else
                 {
-                    _allowedNamespaces.Add(tok);
+                    _allowedNamespaces.Add(tok.Length == _spec.Length ? _spec : tok.ToString());
                 }
             }
         }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml.Internal.Writer;
@@ -167,9 +168,10 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         var entries = _scopeEntries!;
         if (frame.WideMap is not null)
         {
-            if (frame.WideMap.ContainsKey(prefix))
+            ref string? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(frame.WideMap, prefix, out bool exists);
+            slot = uri;
+            if (exists)
             {
-                frame.WideMap[prefix] = uri;
                 for (int j = frame.Start; j < entries.Count; j++)
                 {
                     if (string.Equals(entries[j].Prefix, prefix, StringComparison.Ordinal))
@@ -180,7 +182,6 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                 }
                 return;
             }
-            frame.WideMap.Add(prefix, uri);
             entries.Add((prefix, uri));
             return;
         }

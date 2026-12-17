@@ -2284,21 +2284,32 @@ public static class XmlStreamingSignature
         return null;
     }
 
+    private static readonly SearchValues<char> s_prefixListWhitespace = SearchValues.Create(" \t\r\n");
+
     private static string[]? ParseAndValidatePrefixList(string prefixList)
     {
-        string[] tokens = prefixList.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        for (int i = 0; i < tokens.Length; i++)
+        ReadOnlySpan<char> span = prefixList.AsSpan();
+        List<string>? tokens = null;
+        foreach (Range range in span.SplitAny(s_prefixListWhitespace))
         {
-            if (!string.Equals(tokens[i], "#default", StringComparison.Ordinal))
+            ReadOnlySpan<char> token = span[range];
+            if (token.IsEmpty)
+                continue;
+
+            if (token is "#default")
             {
-                try { XmlConvert.VerifyNCName(tokens[i]); }
-                catch (XmlException ex)
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_PREFIX_LIST", ex);
-                }
+                (tokens ??= new List<string>(4)).Add("#default");
+            }
+            else if (XmlName.IsValidNCName(token))
+            {
+                (tokens ??= new List<string>(4)).Add(token.ToString());
+            }
+            else
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_PREFIX_LIST");
             }
         }
-        return tokens.Length == 0 ? null : tokens;
+        return tokens is null ? null : tokens.ToArray();
     }
 
     private static byte[] DecodeStrictBase64(string? text, string failureCode)
