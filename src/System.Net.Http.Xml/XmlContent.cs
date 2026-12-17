@@ -107,8 +107,8 @@ public sealed class XmlContent : HttpContent
         ArgumentNullException.ThrowIfNull(stream);
         cancellationToken.ThrowIfCancellationRequested();
 
-        (Encoding? targetEncoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet, forReading: false);
-        if (kind == CharsetKind.Utf8)
+        (Encoding? targetEncoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet);
+        if (kind == XmlTransportCharsetKind.Utf8)
         {
             if (_context is not null)
             {
@@ -131,7 +131,7 @@ public sealed class XmlContent : HttpContent
         using var sink = XmlEncoding.CreateTranscodingWriteStream(
             stream,
             targetEncoding!,
-            emitPreamble: kind == CharsetKind.Utf16Ambiguous,
+            emitPreamble: kind == XmlTransportCharsetKind.Utf16Ambiguous,
             synchronous: true,
             cancellationToken);
         // Use options directly so non-UTF-8 transcoding streams write synchronously and incrementally
@@ -155,8 +155,8 @@ public sealed class XmlContent : HttpContent
         ArgumentNullException.ThrowIfNull(stream);
         cancellationToken.ThrowIfCancellationRequested();
 
-        (Encoding? targetEncoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet, forReading: false);
-        if (kind == CharsetKind.Utf8)
+        (Encoding? targetEncoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(Headers.ContentType?.CharSet);
+        if (kind == XmlTransportCharsetKind.Utf8)
         {
             if (_context is not null)
             {
@@ -179,7 +179,7 @@ public sealed class XmlContent : HttpContent
         using var sink = XmlEncoding.CreateTranscodingWriteStream(
             stream,
             targetEncoding!,
-            emitPreamble: kind == CharsetKind.Utf16Ambiguous,
+            emitPreamble: kind == XmlTransportCharsetKind.Utf16Ambiguous,
             synchronous: false,
             cancellationToken);
         if (_context is not null)
@@ -211,12 +211,12 @@ public sealed class XmlContent : HttpContent
     private static void WriteEncoded(
         Stream stream,
         Encoding encoding,
-        CharsetKind kind,
+        XmlTransportCharsetKind kind,
         string xml,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (kind == CharsetKind.Utf16Ambiguous)
+        if (kind == XmlTransportCharsetKind.Utf16Ambiguous)
         {
             stream.Write(encoding.Preamble);
             cancellationToken.ThrowIfCancellationRequested();
@@ -248,12 +248,12 @@ public sealed class XmlContent : HttpContent
     private static async Task WriteEncodedAsync(
         Stream stream,
         Encoding encoding,
-        CharsetKind kind,
+        XmlTransportCharsetKind kind,
         string xml,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (kind == CharsetKind.Utf16Ambiguous)
+        if (kind == XmlTransportCharsetKind.Utf16Ambiguous)
         {
             await stream.WriteAsync(encoding.GetPreamble(), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();

@@ -234,16 +234,7 @@ public readonly struct XmlXPathValue
         return sb.ToString();
     }
 
-    internal static ReadOnlySpan<char> TrimXmlWhitespace(ReadOnlySpan<char> s)
-    {
-        int start = 0;
-        while (start < s.Length && IsXmlWhitespace(s[start]))
-            start++;
-        int end = s.Length - 1;
-        while (end >= start && IsXmlWhitespace(s[end]))
-            end--;
-        return start > end ? ReadOnlySpan<char>.Empty : s.Slice(start, end - start + 1);
-    }
+    internal static ReadOnlySpan<char> TrimXmlWhitespace(ReadOnlySpan<char> s) => XmlWhitespace.Trim(s);
 
-    internal static bool IsXmlWhitespace(char c) => c is ' ' or '\t' or '\r' or '\n';
+    internal static bool IsXmlWhitespace(char c) => XmlWhitespace.IsXmlWhitespace(c);
 }

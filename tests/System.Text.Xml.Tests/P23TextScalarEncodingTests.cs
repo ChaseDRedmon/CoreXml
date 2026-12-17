@@ -1,0 +1,177 @@
+using System.Text;
+using Xunit;
+
+namespace System.Text.Xml.Tests;
+
+public sealed class P23TextScalarEncodingTests
+{
+    [Fact]
+    public void XmlWhitespace_TrimReplaceCollapseAndRemove_HandleXml10SpacesWithoutTouchingUnicodeSpace()
+    {
+        Assert.True(XmlWhitespace.IsXmlWhitespace(' '));
+        Assert.True(XmlWhitespace.IsXmlWhitespace('\t'));
+        Assert.True(XmlWhitespace.IsXmlWhitespace('\n'));
+        Assert.True(XmlWhitespace.IsXmlWhitespace('\r'));
+        Assert.False(XmlWhitespace.IsXmlWhitespace('\u00A0'));
+        Assert.False(XmlWhitespace.IsXmlWhitespace('a'));
+
+        Assert.True(XmlWhitespace.IsXmlWhitespace((byte)' '));
+        Assert.True(XmlWhitespace.IsXmlWhitespace((byte)'\t'));
+        Assert.True(XmlWhitespace.IsXmlWhitespace((byte)'\n'));
+        Assert.True(XmlWhitespace.IsXmlWhitespace((byte)'\r'));
+        Assert.False(XmlWhitespace.IsXmlWhitespace((byte)'x'));
+
+        Assert.Equal("abc", XmlWhitespace.Trim(" \t\r\nabc\n\r\t ".AsSpan()).ToString());
+        Assert.Equal("\u00A0abc\u00A0", XmlWhitespace.Trim(" \u00A0abc\u00A0 ".AsSpan()).ToString());
+        Assert.Equal("abc"u8.ToArray(), XmlWhitespace.Trim(" \t\r\nabc\r\n "u8).ToArray());
+
+        string alreadyReplaced = "hello world";
+        Assert.Same(alreadyReplaced, XmlWhitespace.Replace(alreadyReplaced));
+        Assert.Equal("a b c d", XmlWhitespace.Replace("a\tb\nc\rd"));
+
+        string alreadyCollapsed = "hello world";
+        Assert.Same(alreadyCollapsed, XmlWhitespace.Collapse(alreadyCollapsed));
+        Assert.Equal(string.Empty, XmlWhitespace.Collapse(" \t\r\n "));
+        Assert.Equal("a b c", XmlWhitespace.Collapse(" \t a \r\n\t  b\nc \t "));
+
+        // Exercise pooled (>256 chars) collapse path.
+        string longInput = "  " + new string('x', 200) + "\t\r\n  " + new string('y', 120) + "  ";
+        string longExpected = new string('x', 200) + " " + new string('y', 120);
+        Assert.Equal(longExpected, XmlWhitespace.Collapse(longInput));
+
+        Span<char> charDest = stackalloc char[16];
+        int charWritten = XmlWhitespace.Remove(" A \t B \r\n C ".AsSpan(), charDest);
+        Assert.Equal("ABC", charDest[..charWritten].ToString());
+
+        Span<byte> byteDest = stackalloc byte[16];
+        int byteWritten = XmlWhitespace.Remove(" A \t B \r\n C "u8, byteDest);
+        Assert.Equal("ABC"u8.ToArray(), byteDest[..byteWritten].ToArray());
+    }
+
+    [Fact]
+    public void XmlScalar_TryParseHelpers_EnforceStrictXsdLexicalRulesForUtf8AndChars()
+    {
+        Assert.True(XmlScalar.TryParseBoolean("true"u8, out bool b) && b);
+        Assert.True(XmlScalar.TryParseBoolean("1"u8, out b) && b);
+        Assert.True(XmlScalar.TryParseBoolean("false"u8, out b) && !b);
+        Assert.True(XmlScalar.TryParseBoolean("0"u8, out b) && !b);
+        Assert.False(XmlScalar.TryParseBoolean("TRUE"u8, out _));
+        Assert.False(XmlScalar.TryParseBoolean(" true "u8, out _));
+
+        Assert.True(XmlScalar.TryParseBoolean("true".AsSpan(), out b) && b);
+        Assert.True(XmlScalar.TryParseBoolean("0".AsSpan(), out b) && !b);
+        Assert.False(XmlScalar.TryParseBoolean("True".AsSpan(), out _));
+
+        Assert.True(XmlScalar.TryParseDecimal("-123.45"u8, out decimal d) && d == -123.45m);
+        Assert.False(XmlScalar.TryParseDecimal("123abc"u8, out d));
+        Assert.Equal(0m, d);
+        Assert.False(XmlScalar.TryParseDecimal("1e5"u8, out _));
+        Assert.False(XmlScalar.TryParseDecimal("1E5"u8, out _));
+        Assert.False(XmlScalar.TryParseDecimal(" 1.0 "u8, out _));
+
+        Assert.True(XmlScalar.TryParseDecimal("+42.5".AsSpan(), out d) && d == 42.5m);
+        Assert.False(XmlScalar.TryParseDecimal("1e2".AsSpan(), out _));
+        Assert.False(XmlScalar.TryParseDecimal(" 42 ".AsSpan(), out _));
+
+        Assert.True(XmlScalar.TryParseDouble("INF"u8, out double dbl) && double.IsPositiveInfinity(dbl));
+        Assert.True(XmlScalar.TryParseDouble("-INF"u8, out dbl) && double.IsNegativeInfinity(dbl));
+        Assert.True(XmlScalar.TryParseDouble("NaN"u8, out dbl) && double.IsNaN(dbl));
+        Assert.True(XmlScalar.TryParseDouble("1.5e2"u8, out dbl) && dbl == 150.0);
+        Assert.False(XmlScalar.TryParseDouble("1.5abc"u8, out dbl));
+        Assert.Equal(0.0, dbl);
+        Assert.False(XmlScalar.TryParseDouble("+INF"u8, out _));
+        Assert.False(XmlScalar.TryParseDouble("inf"u8, out _));
+        Assert.False(XmlScalar.TryParseDouble("Infinity"u8, out _));
+        Assert.False(XmlScalar.TryParseDouble("nan"u8, out _));
+
+        Assert.True(XmlScalar.TryParseDouble("INF".AsSpan(), out dbl) && double.IsPositiveInfinity(dbl));
+        Assert.True(XmlScalar.TryParseDouble("-INF".AsSpan(), out dbl) && double.IsNegativeInfinity(dbl));
+        Assert.True(XmlScalar.TryParseDouble("NaN".AsSpan(), out dbl) && double.IsNaN(dbl));
+        Assert.True(XmlScalar.TryParseDouble("-2.5e-1".AsSpan(), out dbl) && dbl == -0.25);
+        Assert.False(XmlScalar.TryParseDouble("Infinity".AsSpan(), out _));
+        Assert.False(XmlScalar.TryParseDouble("+INF".AsSpan(), out _));
+        Assert.False(XmlScalar.TryParseDouble(" 1.0 ".AsSpan(), out _));
+
+        Assert.True(XmlScalar.TryParseSingle("INF"u8, out float flt) && float.IsPositiveInfinity(flt));
+        Assert.True(XmlScalar.TryParseSingle("-INF"u8, out flt) && float.IsNegativeInfinity(flt));
+        Assert.True(XmlScalar.TryParseSingle("NaN"u8, out flt) && float.IsNaN(flt));
+        Assert.False(XmlScalar.TryParseSingle("2.5xyz"u8, out flt));
+        Assert.Equal(0f, flt);
+        Assert.False(XmlScalar.TryParseSingle("infinity"u8, out _));
+
+        Assert.True(XmlScalar.TryParseSingle("INF".AsSpan(), out flt) && float.IsPositiveInfinity(flt));
+        Assert.True(XmlScalar.TryParseSingle("3.25".AsSpan(), out flt) && flt == 3.25f);
+        Assert.False(XmlScalar.TryParseSingle("nan".AsSpan(), out _));
+    }
+
+    [Fact]
+    public void XmlEncoding_DeclExtractionRewriteTranscodingAndTransportCharset_WorkAsSpecified()
+    {
+        const string xmlDouble = "<?xml version=\"1.0\" encoding = \"ISO-8859-1\"?><root/>";
+        Assert.True(XmlEncoding.TryExtractXmlDeclarationEncoding(xmlDouble.AsSpan(), out ReadOnlySpan<char> extracted));
+        Assert.Equal("ISO-8859-1", extracted.ToString());
+
+        const string xmlSingle = "<?xml version='1.0' encoding='utf-16'?><root/>";
+        Assert.True(XmlEncoding.TryExtractXmlDeclarationEncoding(xmlSingle.AsSpan(), out extracted));
+        Assert.Equal("utf-16", extracted.ToString());
+
+        // Processing instruction <?xml-stylesheet ...?> must not be mistaken for an XML declaration.
+        Assert.False(XmlEncoding.TryExtractXmlDeclarationEncoding("<?xml-stylesheet encoding=\"utf-16\"?><root/>".AsSpan(), out _));
+
+        string rewritten = XmlEncoding.RewriteXmlDeclarationEncoding(xmlSingle, "UTF-8", out string? prev);
+        Assert.Equal("utf-16", prev);
+        Assert.Equal("<?xml version='1.0' encoding='UTF-8'?><root/>", rewritten);
+        Assert.Same(rewritten, XmlEncoding.RewriteXmlDeclarationEncoding(rewritten, "UTF-8", out _));
+
+        // UTF-8 buffer requires no transcoding (returns null).
+        Assert.Null(XmlEncoding.TranscodeXmlBufferToUtf8("<?xml version=\"1.0\" encoding=\"utf-8\"?><r/>"u8));
+
+        // UTF-16 LE with BOM transcodes to UTF-8 and rewrites decl.
+        byte[] utf16Bytes = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16\"?><r>é</r>")];
+        byte[]? transcoded = XmlEncoding.TranscodeXmlBufferToUtf8(utf16Bytes);
+        Assert.NotNull(transcoded);
+        Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?><r>é</r>", Encoding.UTF8.GetString(transcoded!));
+
+        // BOM-less UTF-32 LE transcodes when allowUtf32=true, throws NotSupportedException when allowUtf32=false.
+        byte[] utf32LeNoBom = new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes("<r>ok</r>");
+        byte[]? utf32Transcoded = XmlEncoding.TranscodeXmlBufferToUtf8(utf32LeNoBom, allowUtf32: true);
+        Assert.NotNull(utf32Transcoded);
+        Assert.Equal("<r>ok</r>", Encoding.UTF8.GetString(utf32Transcoded!));
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf32LeNoBom, allowUtf32: false));
+
+        // EncodeUtf8ToDetectedEncoding restores UTF-16 BOM and declared encoding, without double-BOM when input has UTF-8 BOM.
+        byte[] restoredUtf16 = XmlEncoding.EncodeUtf8ToDetectedEncoding(transcoded!, XmlDetectedEncoding.Utf16LittleEndianWithBom, "utf-16");
+        Assert.Equal(utf16Bytes, restoredUtf16);
+
+        byte[] utf8WithBomInput = [0xEF, 0xBB, 0xBF, .. transcoded!];
+        byte[] restoredFromBomUtf16 = XmlEncoding.EncodeUtf8ToDetectedEncoding(utf8WithBomInput, XmlDetectedEncoding.Utf16LittleEndianWithBom, "utf-16");
+        Assert.Equal(utf16Bytes, restoredFromBomUtf16);
+
+        byte[] rewrittenUtf8 = XmlEncoding.EncodeUtf8ToDetectedEncoding(transcoded!, XmlDetectedEncoding.Utf8, "utf-8");
+        Assert.Equal("<?xml version=\"1.0\" encoding=\"utf-8\"?><r>é</r>", Encoding.UTF8.GetString(rewrittenUtf8));
+
+        // Transport charset resolution caches strict ASCII and Latin-1 encodings.
+        Assert.True(XmlEncoding.TryResolveTransportCharset(null, out Encoding? encNull, out XmlTransportCharsetKind kindNull));
+        Assert.Null(encNull);
+        Assert.Equal(XmlTransportCharsetKind.Utf8, kindNull);
+
+        Assert.True(XmlEncoding.TryResolveTransportCharset("\"us-ascii\"", out Encoding? ascii1, out XmlTransportCharsetKind asciiKind));
+        Assert.True(XmlEncoding.TryResolveTransportCharset("ASCII", out Encoding? ascii2, out _));
+        Assert.Equal(XmlTransportCharsetKind.Other, asciiKind);
+        Assert.Same(ascii1, ascii2);
+        Assert.IsType<EncoderExceptionFallback>(ascii1!.EncoderFallback);
+
+        Assert.True(XmlEncoding.TryResolveTransportCharset("iso-8859-1", out Encoding? latin1A, out _));
+        Assert.True(XmlEncoding.TryResolveTransportCharset("latin1", out Encoding? latin1B, out _));
+        Assert.Same(latin1A, latin1B);
+
+        Assert.True(XmlEncoding.TryResolveTransportCharset("utf-16", out _, out XmlTransportCharsetKind utf16Amb));
+        Assert.Equal(XmlTransportCharsetKind.Utf16Ambiguous, utf16Amb);
+        Assert.True(XmlEncoding.TryResolveTransportCharset("utf-16le", out _, out XmlTransportCharsetKind utf16Le));
+        Assert.Equal(XmlTransportCharsetKind.Utf16LittleEndian, utf16Le);
+        Assert.True(XmlEncoding.TryResolveTransportCharset("utf-16be", out _, out XmlTransportCharsetKind utf16Be));
+        Assert.Equal(XmlTransportCharsetKind.Utf16BigEndian, utf16Be);
+
+        Assert.False(XmlEncoding.TryResolveTransportCharset("not-a-real-charset-xyz", out _, out _));
+    }
+}

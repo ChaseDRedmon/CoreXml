@@ -1156,33 +1156,7 @@ internal struct XPathEvaluator
         return sb.ToString();
     }
 
-    private static string NormalizeSpace(string s)
-    {
-        ReadOnlySpan<char> trimmed = XmlXPathValue.TrimXmlWhitespace(s.AsSpan());
-        if (trimmed.IsEmpty)
-            return string.Empty;
-
-        var sb = new StringBuilder(trimmed.Length);
-        bool prevSpace = false;
-        for (int i = 0; i < trimmed.Length; i++)
-        {
-            char c = trimmed[i];
-            if (XmlXPathValue.IsXmlWhitespace(c))
-            {
-                if (!prevSpace)
-                {
-                    sb.Append(' ');
-                    prevSpace = true;
-                }
-            }
-            else
-            {
-                sb.Append(c);
-                prevSpace = false;
-            }
-        }
-        return sb.ToString();
-    }
+    private static string NormalizeSpace(string s) => XmlWhitespace.Collapse(s);
 
     private static string EvaluateTranslate(string s, string from, string to)
     {

@@ -1,7 +1,7 @@
+using System.Buffers;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace System.Text.Xml.Schema.Datatypes;
 
@@ -791,74 +791,12 @@ internal static class XsdValueParser
     private static readonly BigInteger MaxUShort = ushort.MaxValue;
     private static readonly BigInteger MaxByte = byte.MaxValue;
 
-    internal static string NormalizeWhiteSpace(string value, XsdWhiteSpaceHandling handling)
+    internal static string NormalizeWhiteSpace(string value, XsdWhiteSpaceHandling handling) => handling switch
     {
-        if (handling == XsdWhiteSpaceHandling.Preserve || value.Length == 0)
-            return value;
-
-        if (handling == XsdWhiteSpaceHandling.Replace)
-        {
-            if (value.AsSpan().IndexOfAny('\t', '\n', '\r') < 0)
-                return value;
-            return string.Create(value.Length, value, static (dest, src) =>
-            {
-                for (int i = 0; i < src.Length; i++)
-                {
-                    char c = src[i];
-                    dest[i] = c is '\t' or '\n' or '\r' ? ' ' : c;
-                }
-            });
-        }
-
-        // Collapse
-        ReadOnlySpan<char> span = value.AsSpan();
-        int start = 0;
-        while (start < span.Length && IsXmlSpace(span[start])) start++;
-        int end = span.Length - 1;
-        while (end >= start && IsXmlSpace(span[end])) end--;
-        if (start > end) return string.Empty;
-
-        ReadOnlySpan<char> trimmed = span.Slice(start, end - start + 1);
-        bool needsRewrite = false;
-        bool prevSpace = false;
-        for (int i = 0; i < trimmed.Length; i++)
-        {
-            char c = trimmed[i];
-            if (IsXmlSpace(c))
-            {
-                if (c != ' ' || prevSpace) { needsRewrite = true; break; }
-                prevSpace = true;
-            }
-            else
-            {
-                prevSpace = false;
-            }
-        }
-
-        if (!needsRewrite)
-            return trimmed.Length == value.Length ? value : trimmed.ToString();
-
-        var sb = new StringBuilder(trimmed.Length);
-        prevSpace = false;
-        for (int i = 0; i < trimmed.Length; i++)
-        {
-            char c = trimmed[i];
-            if (IsXmlSpace(c))
-            {
-                if (!prevSpace)
-                {
-                    sb.Append(' ');
-                    prevSpace = true;
-                }
-            }
-            else
-            {
-                sb.Append(c);
-                prevSpace = false;
-            }
-        }
-        return sb.ToString();
-    }
+        XsdWhiteSpaceHandling.Preserve => value,
+        XsdWhiteSpaceHandling.Replace => XmlWhitespace.Replace(value),
+        _ => XmlWhitespace.Collapse(value),
+    };
 
     internal static bool TryParseBuiltIn(
         XsdBuiltInType type,
@@ -925,16 +863,9 @@ internal static class XsdValueParser
                 return TryParseBuiltInList(XsdBuiltInTypes.GetBuiltInListItemType(type), normalizedLexical, prefixLookup, out typedValue, out error);
 
             case XsdBuiltInType.Boolean:
-                if (string.Equals(normalizedLexical, "true", StringComparison.Ordinal) ||
-                    string.Equals(normalizedLexical, "1", StringComparison.Ordinal))
+                if (XmlScalar.TryParseBoolean(normalizedLexical.AsSpan(), out bool bVal))
                 {
-                    typedValue = XsdTypedValue.FromBool(true);
-                    return true;
-                }
-                if (string.Equals(normalizedLexical, "false", StringComparison.Ordinal) ||
-                    string.Equals(normalizedLexical, "0", StringComparison.Ordinal))
-                {
-                    typedValue = XsdTypedValue.FromBool(false);
+                    typedValue = XsdTypedValue.FromBool(bVal);
                     return true;
                 }
                 error = $"'{normalizedLexical}' is not a valid xs:boolean.";
@@ -972,7 +903,7 @@ internal static class XsdValueParser
                 return true;
 
             case XsdBuiltInType.Float:
-                if (!TryParseXsdFloat(normalizedLexical, out float fVal))
+                if (!XmlScalar.TryParseSingle(normalizedLexical.AsSpan(), out float fVal))
                 {
                     error = $"'{normalizedLexical}' is not a valid xs:float.";
                     return false;
@@ -981,7 +912,7 @@ internal static class XsdValueParser
                 return true;
 
             case XsdBuiltInType.Double:
-                if (!TryParseXsdDouble(normalizedLexical, out double dVal))
+                if (!XmlScalar.TryParseDouble(normalizedLexical.AsSpan(), out double dVal))
                 {
                     error = $"'{normalizedLexical}' is not a valid xs:double.";
                     return false;
@@ -1132,48 +1063,6 @@ internal static class XsdValueParser
         _ => false,
     };
 
-    private static bool TryParseXsdFloat(string s, out float value)
-    {
-        if (string.Equals(s, "INF", StringComparison.Ordinal)) { value = float.PositiveInfinity; return true; }
-        if (string.Equals(s, "-INF", StringComparison.Ordinal)) { value = float.NegativeInfinity; return true; }
-        if (string.Equals(s, "NaN", StringComparison.Ordinal)) { value = float.NaN; return true; }
-        if (!IsValidFloatLexical(s.AsSpan())) { value = 0; return false; }
-        return float.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value);
-    }
-
-    private static bool TryParseXsdDouble(string s, out double value)
-    {
-        if (string.Equals(s, "INF", StringComparison.Ordinal)) { value = double.PositiveInfinity; return true; }
-        if (string.Equals(s, "-INF", StringComparison.Ordinal)) { value = double.NegativeInfinity; return true; }
-        if (string.Equals(s, "NaN", StringComparison.Ordinal)) { value = double.NaN; return true; }
-        if (!IsValidFloatLexical(s.AsSpan())) { value = 0; return false; }
-        return double.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value);
-    }
-
-    private static bool IsValidFloatLexical(ReadOnlySpan<char> s)
-    {
-        if (s.IsEmpty) return false;
-        int i = 0;
-        if (s[i] is '+' or '-') i++;
-        int digits = 0;
-        while (i < s.Length && s[i] is >= '0' and <= '9') { digits++; i++; }
-        if (i < s.Length && s[i] == '.')
-        {
-            i++;
-            while (i < s.Length && s[i] is >= '0' and <= '9') { digits++; i++; }
-        }
-        if (digits == 0) return false;
-        if (i < s.Length && s[i] is 'e' or 'E')
-        {
-            i++;
-            if (i < s.Length && s[i] is '+' or '-') i++;
-            int expDigits = 0;
-            while (i < s.Length && s[i] is >= '0' and <= '9') { expDigits++; i++; }
-            if (expDigits == 0) return false;
-        }
-        return i == s.Length;
-    }
-
     private static bool IsValidLanguage(ReadOnlySpan<char> s)
     {
         // RFC 3066 / XSD 1.0 pattern: [a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*
@@ -1197,62 +1086,60 @@ internal static class XsdValueParser
         bytes = [];
         if ((s.Length & 1) != 0) return false;
         if (s.Length == 0) return true;
-        var result = new byte[s.Length / 2];
-        for (int i = 0; i < result.Length; i++)
-        {
-            int hi = HexDigit(s[i * 2]);
-            int lo = HexDigit(s[i * 2 + 1]);
-            if (hi < 0 || lo < 0) return false;
-            result[i] = (byte)((hi << 4) | lo);
-        }
+        byte[] result = new byte[s.Length / 2];
+        if (Convert.FromHexString(s, result, out _, out int written) != OperationStatus.Done || written != result.Length)
+            return false;
         bytes = result;
         return true;
     }
 
-    private static int HexDigit(char c) => c switch
-    {
-        >= '0' and <= '9' => c - '0',
-        >= 'a' and <= 'f' => c - 'a' + 10,
-        >= 'A' and <= 'F' => c - 'A' + 10,
-        _ => -1,
-    };
-
     private static bool TryParseBase64Binary(ReadOnlySpan<char> s, out byte[] bytes)
     {
         bytes = [];
-        // Strip XML whitespace per XSD 1.0 §3.2.16
-        var sb = new StringBuilder(s.Length);
-        for (int i = 0; i < s.Length; i++)
+        if (s.IsEmpty) return true;
+
+        // Strip XML whitespace per XSD 1.0 §3.2.16 without allocating StringBuilder/string.
+        char[]? rented = null;
+        try
         {
-            char c = s[i];
-            if (!IsXmlSpace(c))
-                sb.Append(c);
+            Span<char> compactBuf = s.Length <= 256
+                ? stackalloc char[256]
+                : (rented = ArrayPool<char>.Shared.Rent(s.Length));
+
+            int compactLen = XmlWhitespace.Remove(s, compactBuf);
+            if (compactLen == 0) return true;
+            if ((compactLen & 3) != 0) return false;
+
+            ReadOnlySpan<char> compact = compactBuf[..compactLen];
+            int maxLen = (compactLen / 4) * 3;
+            byte[] buf = new byte[maxLen];
+            if (!Convert.TryFromBase64Chars(compact, buf, out int written))
+                return false;
+
+            // XSD 1.0 §3.2.16 canonical trailing zero-bits check:
+            if (compact[^1] == '=')
+            {
+                if (compact[^2] == '=')
+                {
+                    // 2 padding chars: previous char must have bottom 4 bits = 0 (A,Q,g,w)
+                    if (compact[^3] is not ('A' or 'Q' or 'g' or 'w'))
+                        return false;
+                }
+                else
+                {
+                    // 1 padding char: previous char must have bottom 2 bits = 0 (A,E,I,M,Q,U,Y,c,g,k,o,s,w,0,4,8)
+                    if (compact[^2] is not ('A' or 'E' or 'I' or 'M' or 'Q' or 'U' or 'Y' or 'c' or 'g' or 'k' or 'o' or 's' or 'w' or '0' or '4' or '8'))
+                        return false;
+                }
+            }
+            bytes = written == buf.Length ? buf : buf[..written];
+            return true;
         }
-        if (sb.Length == 0) return true;
-        if ((sb.Length & 3) != 0) return false;
-        string compact = sb.ToString();
-        int maxLen = (compact.Length / 4) * 3;
-        byte[] buf = new byte[maxLen];
-        if (!Convert.TryFromBase64String(compact, buf, out int written))
-            return false;
-        // XSD 1.0 §3.2.16 canonical trailing zero-bits check:
-        if (compact[^1] == '=')
+        finally
         {
-            if (compact[^2] == '=')
-            {
-                // 2 padding chars: previous char must have bottom 4 bits = 0 (A,Q,g,w)
-                if (compact[^3] is not ('A' or 'Q' or 'g' or 'w'))
-                    return false;
-            }
-            else
-            {
-                // 1 padding char: previous char must have bottom 2 bits = 0 (A,E,I,M,Q,U,Y,c,g,k,o,s,w,0,4,8)
-                if (compact[^2] is not ('A' or 'E' or 'I' or 'M' or 'Q' or 'U' or 'Y' or 'c' or 'g' or 'k' or 'o' or 's' or 'w' or '0' or '4' or '8'))
-                    return false;
-            }
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
-        bytes = written == buf.Length ? buf : buf[..written];
-        return true;
     }
 
     private static bool IsValidAnyUri(ReadOnlySpan<char> s)
@@ -1269,13 +1156,11 @@ internal static class XsdValueParser
             }
             else if (c == '%')
             {
-                if (i + 2 >= s.Length || HexDigit(s[i + 1]) < 0 || HexDigit(s[i + 2]) < 0)
+                if (i + 2 >= s.Length || !char.IsAsciiHexDigit(s[i + 1]) || !char.IsAsciiHexDigit(s[i + 2]))
                     return false;
                 i += 2;
             }
         }
         return true;
     }
-
-    private static bool IsXmlSpace(char c) => c is ' ' or '\t' or '\n' or '\r';
 }
