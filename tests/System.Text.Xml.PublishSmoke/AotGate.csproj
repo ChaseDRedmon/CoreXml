@@ -13,7 +13,14 @@
     <StxGeneratorAssembly Condition="'$(StxGeneratorAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll</StxGeneratorAssembly>
     <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Net.Http.Xml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Net.Http.Xml.dll</StxHttpAssembly>
     <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
-    <!-- P6.4 (#517) strict zero-warning trim & NativeAOT gate for source-generated consumers. -->
+    <StxXPathAssembly Condition="'$(StxXPathAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath.dll</StxXPathAssembly>
+    <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.dll</StxCryptographyAssembly>
+    <StxSchemaAssembly Condition="'$(StxSchemaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schema/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schema.dll</StxSchemaAssembly>
+    <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schematron.dll</StxSchematronAssembly>
+    <StxJsonAssembly Condition="'$(StxJsonAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.dll</StxJsonAssembly>
+    <StxJsonAspNetCoreAssembly Condition="'$(StxJsonAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.AspNetCore.dll</StxJsonAspNetCoreAssembly>
+    <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Compression/bin/$(StxLibraryConfiguration)/net11.0/System.Text.Xml.Compression.dll</StxCompressionAssembly>
+    <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
@@ -32,6 +39,13 @@
     <Reference Include="System.Text.Xml" HintPath="$(StxRuntimeAssembly)" />
     <Reference Include="System.Net.Http.Xml" HintPath="$(StxHttpAssembly)" />
     <Reference Include="System.Text.Xml.AspNetCore" HintPath="$(StxAspNetCoreAssembly)" />
+    <Reference Include="System.Text.Xml.XPath" HintPath="$(StxXPathAssembly)" />
+    <Reference Include="System.Text.Xml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
+    <Reference Include="System.Text.Xml.Schema" HintPath="$(StxSchemaAssembly)" />
+    <Reference Include="System.Text.Xml.Schematron" HintPath="$(StxSchematronAssembly)" />
+    <Reference Include="System.Text.Xml.Json" HintPath="$(StxJsonAssembly)" />
+    <Reference Include="System.Text.Xml.Json.AspNetCore" HintPath="$(StxJsonAspNetCoreAssembly)" />
+    <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Compile Include="Cases/aot-gate.cs" />
   </ItemGroup>
@@ -40,5 +54,12 @@
     <Error Condition="!Exists('$(StxGeneratorAssembly)')" Text="Selected System.Text.Xml.SourceGeneration DLL is missing." />
     <Error Condition="!Exists('$(StxHttpAssembly)')" Text="Selected System.Net.Http.Xml DLL is missing." />
     <Error Condition="!Exists('$(StxAspNetCoreAssembly)')" Text="Selected System.Text.Xml.AspNetCore DLL is missing." />
+    <Error Condition="!Exists('$(StxXPathAssembly)')" Text="Selected System.Text.Xml.XPath DLL is missing." />
+    <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected System.Text.Xml.Cryptography DLL is missing." />
+    <Error Condition="!Exists('$(StxSchemaAssembly)')" Text="Selected System.Text.Xml.Schema DLL is missing." />
+    <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected System.Text.Xml.Schematron DLL is missing." />
+    <Error Condition="!Exists('$(StxJsonAssembly)')" Text="Selected System.Text.Xml.Json DLL is missing." />
+    <Error Condition="!Exists('$(StxJsonAspNetCoreAssembly)')" Text="Selected System.Text.Xml.Json.AspNetCore DLL is missing." />
+    <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected System.Text.Xml.Compression DLL is missing." />
   </Target>
 </Project>
