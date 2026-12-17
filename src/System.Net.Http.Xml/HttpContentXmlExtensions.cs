@@ -85,11 +85,11 @@ public static class HttpContentXmlExtensions
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // The compiler links a distinct GetAsyncEnumerator token to the method token.
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
+        (Encoding? encoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
-            using Stream? decoded = kind != CharsetKind.Utf8 ? Decode(stream, encoding!, kind) :
+            using Stream? decoded = kind != XmlTransportCharsetKind.Utf8 ? Decode(stream, encoding!, kind) :
                 encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(stream);
             await foreach (T? item in Serializer.DeserializeAsyncEnumerable<T>(decoded ?? stream, options, cancellationToken).ConfigureAwait(false))
             {
@@ -98,8 +98,8 @@ public static class HttpContentXmlExtensions
         }
     }
 
-    private static Stream Decode(Stream stream, Encoding encoding, CharsetKind kind) =>
-        XmlEncoding.CreateTranscodingReadStream(stream, encoding, isTransportEncoding: true, explicitEndian: kind is CharsetKind.Utf16Le or CharsetKind.Utf16Be);
+    private static Stream Decode(Stream stream, Encoding encoding, XmlTransportCharsetKind kind) =>
+        XmlEncoding.CreateTranscodingReadStream(stream, encoding, isTransportEncoding: true, explicitEndian: kind is XmlTransportCharsetKind.Utf16LittleEndian or XmlTransportCharsetKind.Utf16BigEndian);
 
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
     // Larger or chunked UTF-8 payloads go to the normal async reader.
@@ -110,12 +110,12 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
+        (Encoding? encoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
-            if (kind == CharsetKind.Utf8)
+            if (kind == XmlTransportCharsetKind.Utf8)
             {
                 if (TryGetContiguousReadLimit(content.Headers.ContentLength, context.Options, out int len))
                 {
@@ -153,12 +153,12 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
+        (Encoding? encoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
-            if (kind == CharsetKind.Utf8)
+            if (kind == XmlTransportCharsetKind.Utf8)
             {
                 if (TryGetContiguousReadLimit(content.Headers.ContentLength, context.Options, out int len))
                 {
@@ -198,12 +198,12 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext? context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
+        (Encoding? encoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
-            if (kind == CharsetKind.Utf8)
+            if (kind == XmlTransportCharsetKind.Utf8)
             {
                 if (TryGetContiguousReadLimit(content.Headers.ContentLength, context?.Options ?? options, out int len))
                 {
@@ -252,12 +252,12 @@ public static class HttpContentXmlExtensions
         XmlSerializerContext? context,
         CancellationToken cancellationToken)
     {
-        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet, forReading: true);
+        (Encoding? encoding, XmlTransportCharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
 
         Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
-            if (kind == CharsetKind.Utf8)
+            if (kind == XmlTransportCharsetKind.Utf8)
             {
                 if (TryGetContiguousReadLimit(content.Headers.ContentLength, context?.Options ?? options, out int len))
                 {
@@ -323,10 +323,14 @@ public static class HttpContentXmlExtensions
 
     private static bool CanUseContiguous(ReadOnlySpan<byte> prefix, Encoding? label, XmlSerializerOptions? options)
     {
-        if (prefix is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..]) return false;
+        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(prefix);
+        if (detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom or
+            XmlDetectedEncoding.Utf32LittleEndianWithBom or XmlDetectedEncoding.Utf32BigEndianWithBom)
+            return false;
         // Route ambiguous signatures or opt-in legacy declarations through
         // the labelled reader, keeping the usual contiguous UTF-8 path direct.
-        return label is null || (prefix is not ([0, ..] or [0x3C, 0, ..]) &&
+        return label is null || (!XmlEncoding.IsUtf16(detected) && !XmlEncoding.IsUtf32(detected) &&
+            prefix is not [0, ..] &&
             !(options?.AllowLatin1AndWindows1252 == true && prefix.StartsWith("<?xml"u8)));
     }
 

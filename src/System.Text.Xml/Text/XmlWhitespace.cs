@@ -1,0 +1,158 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Text.Xml.Internal;
+
+namespace System.Text.Xml;
+
+/// <summary>
+/// General-purpose XML 1.0 whitespace (<c>#x20</c>, <c>#x9</c>, <c>#xA</c>, <c>#xD</c>)
+/// classification, trimming, replacement, collapse, and removal helpers.
+/// </summary>
+public static class XmlWhitespace
+{
+    /// <summary>Returns <see langword="true"/> if <paramref name="value"/> is an XML 1.0 whitespace character (<c>#x20</c>, <c>#x9</c>, <c>#xA</c>, or <c>#xD</c>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsXmlWhitespace(char value) => value is ' ' or '\t' or '\n' or '\r';
+
+    /// <summary>Returns <see langword="true"/> if <paramref name="value"/> is an XML 1.0 whitespace byte (<c>0x20</c>, <c>0x09</c>, <c>0x0A</c>, or <c>0x0D</c>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsXmlWhitespace(byte value) => value is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r';
+
+    /// <summary>Trims leading and trailing XML 1.0 whitespace characters from <paramref name="value"/>.</summary>
+    public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> value)
+    {
+        int start = 0;
+        while (start < value.Length && IsXmlWhitespace(value[start]))
+            start++;
+
+        int end = value.Length;
+        while (end > start && IsXmlWhitespace(value[end - 1]))
+            end--;
+
+        return value[start..end];
+    }
+
+    /// <summary>Trims leading and trailing XML 1.0 whitespace bytes from <paramref name="utf8Value"/>.</summary>
+    public static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> utf8Value) =>
+        Utf8XmlPrimitives.TrimXmlSpace(utf8Value);
+
+    /// <summary>
+    /// Replaces XML 1.0 tab (<c>#x9</c>), line feed (<c>#xA</c>), and carriage return (<c>#xD</c>) characters
+    /// with space (<c>#x20</c>) without collapsing runs or trimming. Returns <paramref name="value"/> unchanged when no replacement is needed.
+    /// </summary>
+    public static string Replace(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length == 0 || value.AsSpan().IndexOfAny('\t', '\n', '\r') < 0)
+            return value;
+
+        return string.Create(value.Length, value, static (dest, src) =>
+        {
+            for (int i = 0; i < src.Length; i++)
+            {
+                char c = src[i];
+                dest[i] = c is '\t' or '\n' or '\r' ? ' ' : c;
+            }
+        });
+    }
+
+    /// <summary>
+    /// Collapses XML 1.0 whitespace per XML 1.0 §3.3.3, XSD <c>whiteSpace="collapse"</c>, and XPath <c>normalize-space()</c>:
+    /// replaces <c>#x9</c>/<c>#xA</c>/<c>#xD</c> with <c>#x20</c>, strips leading and trailing whitespace, and collapses
+    /// internal runs to a single <c>#x20</c>. Returns <paramref name="value"/> unchanged when already normalized.
+    /// </summary>
+    public static string Collapse(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length == 0)
+            return string.Empty;
+
+        ReadOnlySpan<char> trimmed = Trim(value.AsSpan());
+        if (trimmed.IsEmpty)
+            return string.Empty;
+
+        bool needsRewrite = false;
+        for (int i = 0; i < trimmed.Length; i++)
+        {
+            char c = trimmed[i];
+            if (c is '\t' or '\n' or '\r' || (c == ' ' && i + 1 < trimmed.Length && trimmed[i + 1] == ' '))
+            {
+                needsRewrite = true;
+                break;
+            }
+        }
+
+        if (!needsRewrite)
+            return trimmed.Length == value.Length ? value : trimmed.ToString();
+
+        return CollapseTrimmed(trimmed);
+    }
+
+    /// <summary>
+    /// Copies <paramref name="source"/> into <paramref name="destination"/>, removing XML 1.0 whitespace characters
+    /// (<c>#x20</c>, <c>#x9</c>, <c>#xA</c>, <c>#xD</c>). Overlapping buffers are supported only when
+    /// <paramref name="destination"/> starts at or before <paramref name="source"/>.
+    /// </summary>
+    /// <returns>The number of non-whitespace characters written to <paramref name="destination"/>.</returns>
+    public static int Remove(ReadOnlySpan<char> source, Span<char> destination)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, source.Length, nameof(destination));
+        if (source.Overlaps(destination, out int elementOffset) && elementOffset > 0)
+            throw new ArgumentException("Destination cannot overlap source at a higher offset.", nameof(destination));
+
+        int written = 0;
+        for (int i = 0; i < source.Length; i++)
+        {
+            char c = source[i];
+            if (!IsXmlWhitespace(c))
+                destination[written++] = c;
+        }
+        return written;
+    }
+
+    /// <summary>
+    /// Copies <paramref name="source"/> into <paramref name="destination"/>, removing XML 1.0 whitespace bytes
+    /// (<c>0x20</c>, <c>0x09</c>, <c>0x0A</c>, <c>0x0D</c>) in a single SIMD pass.
+    /// </summary>
+    /// <returns>The number of non-whitespace bytes written to <paramref name="destination"/>.</returns>
+    public static int Remove(ReadOnlySpan<byte> source, Span<byte> destination) =>
+        XmlEncoding.RemoveXmlWhitespace(source, destination);
+
+    private static string CollapseTrimmed(ReadOnlySpan<char> trimmed)
+    {
+        char[]? rented = null;
+        try
+        {
+            Span<char> buf = trimmed.Length <= 256
+                ? stackalloc char[256]
+                : (rented = ArrayPool<char>.Shared.Rent(trimmed.Length));
+
+            int written = 0;
+            bool lastWasSpace = false;
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                if (IsXmlWhitespace(c))
+                {
+                    if (!lastWasSpace)
+                    {
+                        buf[written++] = ' ';
+                        lastWasSpace = true;
+                    }
+                }
+                else
+                {
+                    buf[written++] = c;
+                    lastWasSpace = false;
+                }
+            }
+
+            return new string(buf[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+}

@@ -7,9 +7,8 @@ internal static class Scalar
 {
     internal static bool Boolean(ReadOnlySpan<byte> bytes)
     {
-        bytes = bytes.Trim(" \t\r\n"u8);
-        if (bytes.SequenceEqual("true"u8) || bytes.SequenceEqual("1"u8)) return true;
-        if (bytes.SequenceEqual("false"u8) || bytes.SequenceEqual("0"u8)) return false;
+        if (XmlScalar.TryParseBoolean(XmlWhitespace.Trim(bytes), out bool value))
+            return value;
         throw new InvalidDataException("Invalid boolean.");
     }
 
@@ -28,7 +27,7 @@ internal static class Scalar
                 writer.WriteBooleanValue(Boolean(bytes));
                 break;
             default:
-                Number(kind, bytes.Trim(" \t\r\n"u8), writer);
+                Number(kind, XmlWhitespace.Trim(bytes), writer);
                 break;
         }
     }
@@ -87,8 +86,15 @@ internal static class Scalar
                 writer?.WriteNumberValue(unsigned);
                 return;
             case WireKind.Decimal:
-                if (writer is not null && bytes.IndexOfAny((byte)'e', (byte)'E') >= 0) break;
-                if (!Utf8Parser.TryParse(bytes, out decimal precise, out int decimalBytes) || decimalBytes != bytes.Length) break;
+                decimal precise;
+                if (writer is not null)
+                {
+                    if (!XmlScalar.TryParseDecimal(bytes, out precise)) break;
+                }
+                else
+                {
+                    if (!Utf8Parser.TryParse(bytes, out precise, out int decimalBytes) || decimalBytes != bytes.Length) break;
+                }
                 writer?.WriteNumberValue(precise);
                 return;
             case WireKind.Single:

@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Buffers.Text;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Text.Unicode;
@@ -547,45 +546,15 @@ internal static class Utf8XmlPrimitives
         return true;
     }
 
-    internal static bool TryParseXmlBoolean(ReadOnlySpan<byte> trimmed, out bool value)
-    {
-        if (trimmed.SequenceEqual("true"u8) || trimmed.SequenceEqual("1"u8)) { value = true; return true; }
-        if (trimmed.SequenceEqual("false"u8) || trimmed.SequenceEqual("0"u8)) { value = false; return true; }
-        value = false;
-        return false;
-    }
+    internal static bool TryParseXmlBoolean(ReadOnlySpan<byte> trimmed, out bool value) =>
+        XmlScalar.TryParseBoolean(trimmed, out value);
 
-    internal static bool TryParseXmlDecimal(ReadOnlySpan<byte> trimmed, out decimal value)
-    {
-        // XSD xs:decimal forbids scientific notation ('e'/'E').
-        if (trimmed.IsEmpty || trimmed.IndexOfAny((byte)'e', (byte)'E') >= 0) { value = 0; return false; }
-        return Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length;
-    }
+    internal static bool TryParseXmlDecimal(ReadOnlySpan<byte> trimmed, out decimal value) =>
+        XmlScalar.TryParseDecimal(trimmed, out value);
 
-    internal static bool TryParseXmlDouble(ReadOnlySpan<byte> trimmed, out double value)
-    {
-        if (trimmed.IsEmpty) { value = 0; return false; }
-        if (trimmed.SequenceEqual("INF"u8)) { value = double.PositiveInfinity; return true; }
-        if (trimmed.SequenceEqual("-INF"u8)) { value = double.NegativeInfinity; return true; }
-        if (trimmed.SequenceEqual("NaN"u8)) { value = double.NaN; return true; }
-        // Reject non-XSD case-insensitive "infinity"/"inf"/"nan" accepted by Utf8Parser.
-        if (IsNonFiniteTokenPrefix(trimmed)) { value = 0; return false; }
-        return Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length;
-    }
+    internal static bool TryParseXmlDouble(ReadOnlySpan<byte> trimmed, out double value) =>
+        XmlScalar.TryParseDouble(trimmed, out value);
 
-    internal static bool TryParseXmlSingle(ReadOnlySpan<byte> trimmed, out float value)
-    {
-        if (trimmed.IsEmpty) { value = 0; return false; }
-        if (trimmed.SequenceEqual("INF"u8)) { value = float.PositiveInfinity; return true; }
-        if (trimmed.SequenceEqual("-INF"u8)) { value = float.NegativeInfinity; return true; }
-        if (trimmed.SequenceEqual("NaN"u8)) { value = float.NaN; return true; }
-        // Reject non-XSD case-insensitive "infinity"/"inf"/"nan" accepted by Utf8Parser.
-        if (IsNonFiniteTokenPrefix(trimmed)) { value = 0; return false; }
-        return Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsNonFiniteTokenPrefix(ReadOnlySpan<byte> trimmed) =>
-        trimmed[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
-        (trimmed.Length > 1 && trimmed[0] is (byte)'+' or (byte)'-' && trimmed[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n');
+    internal static bool TryParseXmlSingle(ReadOnlySpan<byte> trimmed, out float value) =>
+        XmlScalar.TryParseSingle(trimmed, out value);
 }

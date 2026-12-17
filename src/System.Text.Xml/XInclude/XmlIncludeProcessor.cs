@@ -186,92 +186,18 @@ public static class XmlIncludeProcessor
 
     private static byte[]? TranscodeToUtf8IfNeeded(ReadOnlySpan<byte> rawBytes, XmlIncludeOptions options)
     {
-        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(rawBytes);
-        if (detected == XmlDetectedEncoding.Utf8WithBom)
-            return null;
-
-        if (detected == XmlDetectedEncoding.Utf8)
+        try
         {
-            if (rawBytes.Length >= 20 && rawBytes.StartsWith("<?xml"u8))
-            {
-                int limit = Math.Min(rawBytes.Length, 256);
-                int end = rawBytes[..limit].IndexOf("?>"u8);
-                if (end > 5)
-                {
-                    string decl = Encoding.ASCII.GetString(rawBytes[..end]);
-                    string? declared = ExtractDeclaredEncodingName(decl);
-                    if (declared is not null &&
-                        !string.Equals(declared, "utf-8", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(declared, "utf8", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(declared, "us-ascii", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(declared, "ascii", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Encoding? enc = XmlEncoding.ResolveXmlEncoding(declared, options.EncodingProvider);
-                        if (enc is null)
-                            ThrowHelper.ThrowXmlProcessingException($"Unsupported XML encoding '{declared}' in included document.");
-                        string decoded = DecodeStrict(rawBytes, enc);
-                        return Encoding.UTF8.GetBytes(RewriteXmlDeclEncodingToUtf8(decoded));
-                    }
-                }
-            }
-            return null;
+            return XmlEncoding.TranscodeXmlBufferToUtf8(rawBytes, options.EncodingProvider, allowUtf32: true);
         }
-
-        if (XmlEncoding.IsUtf16(detected))
+        catch (NotSupportedException ex)
         {
-            int bom = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom ? 2 : 0;
-            Encoding enc = XmlEncoding.GetStrictEncoding(detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom
-                ? XmlDetectedEncoding.Utf16BigEndian
-                : XmlDetectedEncoding.Utf16LittleEndian);
-            string decoded = DecodeStrict(rawBytes[bom..], enc);
-            return Encoding.UTF8.GetBytes(RewriteXmlDeclEncodingToUtf8(decoded));
+            throw new XmlProcessingException($"{ex.Message} (in included document).", ex);
         }
-
-        if (XmlEncoding.IsUtf32(detected))
+        catch (DecoderFallbackException ex)
         {
-            int bom = detected is XmlDetectedEncoding.Utf32LittleEndianWithBom or XmlDetectedEncoding.Utf32BigEndianWithBom ? 4 : 0;
-            Encoding enc = detected is XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom
-                ? XmlEncoding.StrictUtf32BeNoBom
-                : XmlEncoding.StrictUtf32LeNoBom;
-            string decoded = DecodeStrict(rawBytes[bom..], enc);
-            return Encoding.UTF8.GetBytes(RewriteXmlDeclEncodingToUtf8(decoded));
+            throw new XmlProcessingException($"Invalid byte sequence in XML document: {ex.Message}", ex);
         }
-
-        return null;
-    }
-
-    private static string? ExtractDeclaredEncodingName(string decl)
-    {
-        int encIdx = decl.IndexOf("encoding", StringComparison.Ordinal);
-        if (encIdx < 0) return null;
-        int relQ1 = decl.AsSpan(encIdx + 8).IndexOfAny('"', '\'');
-        if (relQ1 < 0) return null;
-        int q1 = encIdx + 8 + relQ1;
-        int relQ2 = decl.AsSpan(q1 + 1).IndexOf(decl[q1]);
-        if (relQ2 <= 0) return null;
-        return decl.Substring(q1 + 1, relQ2);
-    }
-
-    private static string RewriteXmlDeclEncodingToUtf8(string xml)
-    {
-        if (!xml.StartsWith("<?xml", StringComparison.Ordinal))
-            return xml;
-        int end = xml.IndexOf("?>", StringComparison.Ordinal);
-        if (end < 0)
-            return xml;
-        string decl = xml[..end];
-        int encIdx = decl.IndexOf("encoding", StringComparison.Ordinal);
-        if (encIdx < 0)
-            return xml;
-        int relQ1 = decl.AsSpan(encIdx + 8).IndexOfAny('"', '\'');
-        if (relQ1 < 0)
-            return xml;
-        int q1 = encIdx + 8 + relQ1;
-        int relQ2 = decl.AsSpan(q1 + 1).IndexOf(decl[q1]);
-        if (relQ2 < 0)
-            return xml;
-        int q2 = q1 + 1 + relQ2;
-        return string.Concat(xml.AsSpan(0, q1 + 1), "UTF-8", xml.AsSpan(q2));
     }
 
     private static string DecodeStrict(ReadOnlySpan<byte> bytes, Encoding encoding)
@@ -910,7 +836,7 @@ public static class XmlIncludeProcessor
             byte[] data;
             if (resource.HasText)
             {
-                string textContent = forXml ? RewriteXmlDeclEncodingToUtf8(resource.Text!) : resource.Text!;
+                string textContent = forXml ? XmlEncoding.RewriteXmlDeclarationEncoding(resource.Text!, "UTF-8", out _) : resource.Text!;
                 int byteLen = Encoding.UTF8.GetByteCount(textContent);
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
@@ -939,7 +865,7 @@ public static class XmlIncludeProcessor
             byte[] data;
             if (resource.HasText)
             {
-                string textContent = forXml ? RewriteXmlDeclEncodingToUtf8(resource.Text!) : resource.Text!;
+                string textContent = forXml ? XmlEncoding.RewriteXmlDeclarationEncoding(resource.Text!, "UTF-8", out _) : resource.Text!;
                 int byteLen = Encoding.UTF8.GetByteCount(textContent);
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
