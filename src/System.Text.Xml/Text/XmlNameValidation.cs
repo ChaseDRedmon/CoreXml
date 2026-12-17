@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -7,9 +6,6 @@ namespace System.Text.Xml.Internal;
 
 internal static class XmlNameValidation
 {
-    private static readonly SearchValues<char> s_asciiTail =
-        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-");
-
     // Legacy framework NCName admission is the Fourth Edition repertoire. Keep the
     // current lexical diagnostic and location contract.
     internal static void VerifyFourthEditionNCName(string name)
@@ -18,9 +14,7 @@ internal static class XmlNameValidation
         int start = 0;
         if (char.IsAsciiLetter(name[0]) || name[0] == '_')
         {
-            int slow = name.AsSpan(1).IndexOfAnyExcept(s_asciiTail);
-            if (slow < 0) return;
-            start = slow + 1;
+            start = 1 + XmlNameCharacters.CountAsciiNameChars(name.AsSpan(1));
         }
         for (int i = start; i < name.Length; i++)
         {

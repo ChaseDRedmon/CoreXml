@@ -16,13 +16,13 @@ public ref partial struct FastXmlReader
         int i = _attrStart;
         while (i < _attrEnd)
         {
-            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            i = SkipWhitespace(i, _attrEnd);
             if (i >= _attrEnd) break;
             int nameStart = i;
-            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            i = SkipAttributeName(i);
             int afterName = i;
             int eq = afterName;
-            while (eq < _attrEnd && IsWhitespace(_bytes[eq])) eq++;
+            eq = SkipWhitespace(eq, _attrEnd);
             bool hasEquals = eq < _attrEnd && _bytes[eq] == (byte)'=';
             ReadOnlySpan<byte> attrName = _bytes.Slice(nameStart, afterName - nameStart);
             bool matched = hasEquals && (suffix.IsEmpty
@@ -31,7 +31,7 @@ public ref partial struct FastXmlReader
             if (matched)
             {
                 int valStart = eq + 1;
-                while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
+                valStart = SkipWhitespace(valStart, _attrEnd);
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
                 {
                     byte quote = _bytes[valStart];
@@ -44,7 +44,7 @@ public ref partial struct FastXmlReader
             if (hasEquals)
             {
                 i = eq + 1;
-                while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+                i = SkipWhitespace(i, _attrEnd);
                 if (i < _attrEnd && (_bytes[i] == (byte)'\'' || _bytes[i] == (byte)'"'))
                 {
                     byte quote = _bytes[i];
@@ -53,7 +53,7 @@ public ref partial struct FastXmlReader
                 }
                 else
                 {
-                    while (i < _attrEnd && !IsWhitespace(_bytes[i])) i++;
+                    i = SkipUnquotedValue(i);
                 }
             }
             else
@@ -66,7 +66,7 @@ public ref partial struct FastXmlReader
 
     private string DecodeAttributeValue(ReadOnlySpan<byte> raw)
     {
-        if (raw.IndexOfAny(Utf8XmlPrimitives.AttrSpecialBytes) < 0)
+        if (XmlByteScan.IndexOfAttributeSpecial(raw) < 0)
             return TryDecodeValue(raw, out var decoded) ? decoded : "";
         if (!IsValidXmlUtf8(raw) || !Utf8XmlPrimitives.TryDecodeAndUnescapeUtf8(raw, isAttribute: true, out string result))
         {
@@ -110,7 +110,7 @@ public ref partial struct FastXmlReader
         int i = _attrStart;
         while (i < _attrEnd)
         {
-            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            i = SkipWhitespace(i, _attrEnd);
             if (i >= _attrEnd) break;
             int next = NextAttributeToken(i, out var name, out int equals);
             if (IsPrefixedNamespaceDeclaration(name) && equals >= 0)
@@ -119,7 +119,7 @@ public ref partial struct FastXmlReader
                 if (pfxBytes.SequenceEqual("xml"u8)) { i = next; continue; }
                 if (!TryDecodeValue(pfxBytes, out var prefix)) { i = next; continue; }
                 int v = equals + 1;
-                while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
+                v = SkipWhitespace(v, _attrEnd);
                 if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
                 {
                     byte quote = _bytes[v];
@@ -143,19 +143,49 @@ public ref partial struct FastXmlReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsWhitespace(byte c) => Utf8XmlPrimitives.IsXmlSpace(c);
 
+    // Avoid starting a vector search for zero or one separator. Include both
+    // checked bytes in the first block when the suffix fits exactly one vector.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private readonly int SkipWhitespace(int i, int end)
+    {
+        if (i >= end || !IsWhitespace(_bytes[i])) return i;
+        if (i + 1 == end || !IsWhitespace(_bytes[i + 1])) return i + 1;
+        if (end - i < 16)
+        {
+            i += 2;
+            while (i < end && IsWhitespace(_bytes[i])) i++;
+            return i;
+        }
+        int offset = XmlByteScan.IndexOfNonSpace(_bytes[i..end]);
+        return offset < 0 ? end : i + offset;
+    }
+
+    private readonly int SkipAttributeName(int i)
+    {
+        // A short suffix cannot fill even a 128-bit byte vector.
+        if (_attrEnd - i < 16)
+        {
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            return i;
+        }
+        int offset = XmlByteScan.IndexOfAttributeNameEnd(_bytes[i.._attrEnd]);
+        return offset < 0 ? _attrEnd : i + offset;
+    }
+
+    // Preserve the scanner's recovery position on malformed, unquoted values.
+    private readonly int SkipUnquotedValue(int i)
+    {
+        if (i >= _attrEnd) return i;
+        int offset = XmlByteScan.IndexOfSpace(_bytes[i.._attrEnd]);
+        return offset < 0 ? _attrEnd : i + offset;
+    }
+
     /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> without allocating.</summary>
     public static bool IsName(ReadOnlySpan<byte> name, string expected)
     {
-        if (name.Length == expected.Length)
-        {
-            for (int j = 0; j < name.Length; j++)
-            {
-                char c = expected[j];
-                if (c >= 0x80) return EqualsUtf8(name, expected);
-                if (name[j] != c) return false;
-            }
-            return true;
-        }
+        // Every non-ASCII scalar needs more UTF-8 bytes than UTF-16 units,
+        // so an equal-length match must be entirely ASCII.
+        if (name.Length == expected.Length) return Ascii.Equals(name, expected);
         if (name.Length < expected.Length || Ascii.IsValid(expected)) return false;
         return EqualsUtf8(name, expected);
     }
@@ -186,19 +216,12 @@ public ref partial struct FastXmlReader
             return TruncatedOpenTag();
 
         int nameStart = _i + 1;
-        int nameEnd = nameStart;
-        bool hasNs = false;
-        while (nameEnd < _bytes.Length)
-        {
-            byte b = _bytes[nameEnd];
-            if (IsWhitespace(b) || b is (byte)'>' or (byte)'/') break;
-            if (b == (byte)':') hasNs = true;
-            nameEnd++;
-        }
-        if (nameEnd == nameStart) return TruncatedOpenTag();
-        ReadOnlySpan<byte> name = _bytes.Slice(nameStart, nameEnd - nameStart);
-        int pos = nameEnd;
-        while (pos < _bytes.Length && IsWhitespace(_bytes[pos])) pos++;
+        int nameLength = XmlByteScan.IndexOfOpenNameEnd(_bytes[nameStart..]);
+        if (nameLength <= 0) return TruncatedOpenTag();
+        ReadOnlySpan<byte> name = _bytes.Slice(nameStart, nameLength);
+        bool hasNs = name.Contains((byte)':');
+        int pos = nameStart + nameLength;
+        pos = SkipWhitespace(pos, _bytes.Length);
         bool selfClosing = false;
         int gt;
         if (pos >= _bytes.Length)
@@ -240,8 +263,8 @@ public ref partial struct FastXmlReader
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
         _lastNameStart = nameStart;
-        _lastNameLength = nameEnd - nameStart;
-        if (!selfClosing) PushName(nameStart, nameEnd - nameStart);
+        _lastNameLength = nameLength;
+        if (!selfClosing) PushName(nameStart, nameLength);
         if (hasDefaultNs && !StructuralError)
         {
             string? own = ReadOwnNamespace();
@@ -294,13 +317,13 @@ public ref partial struct FastXmlReader
         int i = _attrStart;
         while (i < _attrEnd)
         {
-            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            i = SkipWhitespace(i, _attrEnd);
             if (i >= _attrEnd) break;
             int next = NextAttributeToken(i, out var name, out int equals);
             if (equals >= 0 && name.SequenceEqual("xmlns"u8))
             {
                 int valStart = equals + 1;
-                while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
+                valStart = SkipWhitespace(valStart, _attrEnd);
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
                 {
                     byte quote = _bytes[valStart];
@@ -318,10 +341,10 @@ public ref partial struct FastXmlReader
     private readonly int NextAttributeToken(int i, out ReadOnlySpan<byte> name, out int equals)
     {
         int start = i;
-        while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+        i = SkipAttributeName(i);
         name = _bytes.Slice(start, i - start);
         int k = i;
-        while (k < _attrEnd && IsWhitespace(_bytes[k])) k++;
+        k = SkipWhitespace(k, _attrEnd);
         if (k >= _attrEnd || _bytes[k] != (byte)'=')
         {
             equals = -1;
@@ -329,14 +352,14 @@ public ref partial struct FastXmlReader
         }
         equals = k;
         int v = k + 1;
-        while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
+        v = SkipWhitespace(v, _attrEnd);
         if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
         {
             byte quote = _bytes[v];
             int valEnd = IndexOf(quote, v + 1);
             return valEnd < 0 ? _attrEnd : valEnd + 1;
         }
-        while (v < _attrEnd && !IsWhitespace(_bytes[v])) v++;
+        v = SkipUnquotedValue(v);
         return v;
     }
 
@@ -358,7 +381,7 @@ public ref partial struct FastXmlReader
         {
             while (i < _attrEnd)
             {
-                while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+                i = SkipWhitespace(i, _attrEnd);
                 if (i >= _attrEnd) break;
                 int next = NextAttributeToken(i, out var name, out _);
                 if (IsPrefixedNamespaceDeclaration(name))
@@ -384,10 +407,10 @@ public ref partial struct FastXmlReader
         i = _attrStart;
         while (i < _attrEnd)
         {
-            int ws = 0;
-            while (i < _attrEnd && IsWhitespace(_bytes[i])) { i++; ws++; }
+            int beforeWhitespace = i;
+            i = SkipWhitespace(i, _attrEnd);
             if (i >= _attrEnd) break;
-            if (anyToken && ws == 0) StructuralError = true;
+            if (anyToken && i == beforeWhitespace) StructuralError = true;
             int tokenStart = i;
             int next = NextAttributeToken(tokenStart, out var name, out int equals);
             anyToken = true;
@@ -453,7 +476,7 @@ public ref partial struct FastXmlReader
             else
             {
                 int v = equals + 1;
-                while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
+                v = SkipWhitespace(v, _attrEnd);
                 if (v >= _attrEnd || (_bytes[v] != (byte)'\'' && _bytes[v] != (byte)'"'))
                 {
                     StructuralError = true;

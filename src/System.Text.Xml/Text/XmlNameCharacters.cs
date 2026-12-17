@@ -4,6 +4,12 @@
 // The intervals below come from the XML specification, not native Unicode tables.
 // Edition-specific normative productions, not Unicode-category approximations.
 
+using System.Buffers;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
 namespace System.Text.Xml.Internal;
 
 internal static class XmlNameCharacters
@@ -184,7 +190,9 @@ internal static class XmlNameCharacters
     {
         if (!fourthEdition) return IsNCName(name);
         if (name.IsEmpty) return false;
-        for (int i = 0; i < name.Length; i++)
+        int first = name.Length >= 8 && name[0] < 128 && IsAsciiNcNameStartByte((byte)name[0])
+            ? 1 + CountAsciiNameChars(name[1..]) : 0;
+        for (int i = first; i < name.Length; i++)
         {
             int c = name[i];
             if (c == ':' || !(i == 0 ? IsFourthEditionStart(c) : IsFourthEditionCharacter(c))) return false;
@@ -199,7 +207,9 @@ internal static class XmlNameCharacters
     internal static bool IsNCName(System.ReadOnlySpan<char> name)
     {
         if (name.Length == 0) return false;
-        for (int i = 0; i < name.Length; i++)
+        int first = name.Length >= 8 && name[0] < 128 && IsAsciiNcNameStartByte((byte)name[0])
+            ? 1 + CountAsciiNameChars(name[1..]) : 0;
+        for (int i = first; i < name.Length; i++)
         {
             int c = name[i];
             bool start = i == 0;
@@ -212,6 +222,77 @@ internal static class XmlNameCharacters
             if (c == ':' || !(start ? IsStart(c) : IsCharacter(c))) return false;
         }
         return true;
+    }
+
+    // Both editions share the same ASCII NCName continuation characters.
+    // Stop at the first other unit and let the edition-specific reader handle
+    // any Unicode, malformed sequences, or colon at its original position.
+    private static class AsciiNames
+    {
+        internal static readonly SearchValues<char> Chars =
+            SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._");
+        internal static readonly SearchValues<byte> Bytes =
+            SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._"u8);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int CountAsciiNameChars(ReadOnlySpan<char> value)
+    {
+        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<ushort>.Count)
+            return CountNameBlocks(value);
+        int first = value.IndexOfAnyExcept(AsciiNames.Chars);
+        return first < 0 ? value.Length : first;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int CountAsciiNameChars(ReadOnlySpan<byte> value)
+    {
+        if (Vector512.IsHardwareAccelerated && value.Length >= Vector512<byte>.Count)
+            return CountNameBlocks(value);
+        int first = value.IndexOfAnyExcept(AsciiNames.Bytes);
+        return first < 0 ? value.Length : first;
+    }
+
+    private static int CountNameBlocks(ReadOnlySpan<char> value)
+    {
+        ref ushort first = ref Unsafe.As<char, ushort>(ref MemoryMarshal.GetReference(value));
+        int last = value.Length - Vector512<ushort>.Count;
+        int offset = 0;
+        while (true)
+        {
+            var block = Vector512.LoadUnsafe(ref first, (nuint)offset);
+            var lower = block | Vector512.Create((ushort)0x20);
+            var letters = Vector512.LessThanOrEqual(lower - Vector512.Create((ushort)'a'), Vector512.Create((ushort)25));
+            var digits = Vector512.LessThanOrEqual(block - Vector512.Create((ushort)'0'), Vector512.Create((ushort)9));
+            var other = Vector512.LessThanOrEqual(block - Vector512.Create((ushort)'-'), Vector512<ushort>.One) |
+                Vector512.Equals(block, Vector512.Create((ushort)'_'));
+            var special = ~(letters | digits | other);
+            if (special != Vector512<ushort>.Zero)
+                return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
+            if (offset == last) return value.Length;
+            offset = Math.Min(offset + Vector512<ushort>.Count, last);
+        }
+    }
+
+    private static int CountNameBlocks(ReadOnlySpan<byte> value)
+    {
+        ref byte first = ref MemoryMarshal.GetReference(value);
+        int last = value.Length - Vector512<byte>.Count;
+        int offset = 0;
+        while (true)
+        {
+            var block = Vector512.LoadUnsafe(ref first, (nuint)offset);
+            var lower = block | Vector512.Create((byte)0x20);
+            var letters = Vector512.LessThanOrEqual(lower - Vector512.Create((byte)'a'), Vector512.Create((byte)25));
+            var digits = Vector512.LessThanOrEqual(block - Vector512.Create((byte)'0'), Vector512.Create((byte)9));
+            var other = Vector512.LessThanOrEqual(block - Vector512.Create((byte)'-'), Vector512<byte>.One) |
+                Vector512.Equals(block, Vector512.Create((byte)'_'));
+            var special = ~(letters | digits | other);
+            if (special != Vector512<byte>.Zero)
+                return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
+            if (offset == last) return value.Length;
+            offset = Math.Min(offset + Vector512<byte>.Count, last);
+        }
     }
 
     // The name-character checks run per character on the hot read path. The ASCII range (the common
@@ -270,7 +351,8 @@ internal static class XmlNameCharacters
     internal static bool IsUtf8NCName(System.ReadOnlySpan<byte> utf8, bool fourthEdition)
     {
         if (utf8.IsEmpty) return false;
-        int i = 0;
+        int i = utf8.Length >= 8 && IsAsciiNcNameStartByte(utf8[0])
+            ? 1 + CountAsciiNameChars(utf8[1..]) : 0;
         while (i < utf8.Length)
         {
             bool start = i == 0;

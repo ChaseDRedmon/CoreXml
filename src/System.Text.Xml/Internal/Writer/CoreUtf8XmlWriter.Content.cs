@@ -155,8 +155,8 @@ internal sealed partial class CoreUtf8XmlWriter
             return;
         }
         if (_asyncStage && _attribute is not null) CheckStaging(ws.Length);
-        foreach (char c in ws)
-            if (c is not (' ' or '\t' or '\r' or '\n')) ThrowHelper.ThrowArgumentException("XML whitespace required.", nameof(ws));
+        if (XmlCharacterScan.IndexOfNonSpace(ws) >= 0)
+            ThrowHelper.ThrowArgumentException("XML whitespace required.", nameof(ws));
         Text(ws);
     }
 

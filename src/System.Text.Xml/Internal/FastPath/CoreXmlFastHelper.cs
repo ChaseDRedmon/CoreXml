@@ -347,14 +347,8 @@ public static class CoreXmlFastHelper
     public static object ParseScalar(string text, Type targetType) => Scalar.Parse(text, targetType);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool IsXmlWhitespaceOrEmpty(string text)
-    {
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (text[i] is not (' ' or '\t' or '\r' or '\n')) return false;
-        }
-        return true;
-    }
+    public static bool IsXmlWhitespaceOrEmpty(string text) =>
+        text.Length == 0 || XmlCharacterScan.IndexOfNonSpace(text) < 0;
 
     public static XmlProcessingException Error(CoreXmlReader reader, string message) =>
         new(message, null, reader.LineNumber, reader.LinePosition, reader.BaseURI);

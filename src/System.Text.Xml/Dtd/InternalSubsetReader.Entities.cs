@@ -38,7 +38,7 @@ internal sealed partial class InternalSubsetReader
         bool asynchronous, CancellationToken cancellationToken)
     {
         var key = (name, parameter);
-        bool retain = !_entities.ContainsKey(key);
+        bool retain = !EntityDeclarations.ContainsKey(key);
         var (publicId, systemId) = await ReadRequiredExternalIdentifierCoreAsync(identifierKind, retain, asynchronous, cancellationToken).ConfigureAwait(false);
         string? notationName = null;
         bool separated = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n';
@@ -62,7 +62,7 @@ internal sealed partial class InternalSubsetReader
         if (!parameter && PredefinedCharacter(name) is not null)
             _input.Throw(ParserErrorCode.MalformedSubset, "Predefined general entities must be internal.");
         if (retain)
-            _entities.Add(key, new EntityDefinition(name, parameter, "",
+            EntityDeclarations.Add(key, new EntityDefinition(name, parameter, "",
                 origin.Location.BaseUri, origin.Location.Line, origin.Location.Column, origin, publicId, systemId, notationName));
         else if (notationName is not null)
             // [76] is a declaration-local VC even when the first entity binding wins.

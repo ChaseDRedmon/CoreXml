@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -13,6 +14,7 @@ public static partial class XmlSerializer
         // (materializes byte[] / Memory<byte> / ReadOnlyMemory<byte> and tracks nullable empty-element state).
         private struct StreamingBase64Decoder
         {
+            private const int InitialCapacity = 4096;
             private byte[]? _outBuf;
             private int _outLen;
             private uint _carry; // up to 4 leftover Base64 ASCII bytes packed LSB-first
@@ -36,47 +38,71 @@ public static partial class XmlSerializer
                 if (span.IsEmpty) return;
                 _sawAnyByte = true;
 
-                // SIMD fast path: clean 4-byte-aligned block when carry is empty and padding not seen.
-                if (_carryLen == 0 && !_sawPadding && span.Length >= 4)
-                {
-                    int aligned = span.Length & ~3;
-                    int needed = Base64.GetMaxDecodedFromUtf8Length(aligned);
-                    EnsureCapacity(_outLen + needed);
-                    OperationStatus status = Base64.DecodeFromUtf8(
-                        span[..aligned], _outBuf.AsSpan(_outLen), out int consumed, out int written, isFinalBlock: true);
-                    if (consumed > 0)
-                    {
-                        _outLen += written;
-                        // The decoder can consume XML whitespace after padding.
-                        // A later segment must not resume a completed value.
-                        int end = consumed;
-                        while (end > 0 && span[end - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-                            end--;
-                        _sawPadding = end > 0 && span[end - 1] == (byte)'=';
-                        span = span[consumed..];
-                    }
-                    if (status == OperationStatus.Done && span.IsEmpty)
-                        return;
-                }
-
-                // General path: strip XML whitespace, collect 4-byte quanta, validate padding.
+                // A leading fragment must finish its four-symbol group before the
+                // rest of this span can use the framework's bulk decoder.
+                bool splitAtWhitespace = span.Length < 16;
                 Span<byte> quad = stackalloc byte[4];
                 Span<byte> decoded = stackalloc byte[3];
-                for (int i = 0; i < span.Length; i++)
+                while (!span.IsEmpty)
                 {
-                    byte b = span[i];
-                    if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                    if (span[0] <= ' ')
+                    {
+                        if (!Internal.Utf8XmlPrimitives.IsXmlSpace(span[0]))
+                            ThrowHelper.ThrowInvalidBase64();
+                        span = span[1..];
+                        if (span.Length >= 16 && span[0] <= ' ' && span[1] <= ' ')
+                        {
+                            int next = Internal.XmlByteScan.IndexOfNonSpace(span);
+                            if (next < 0) return;
+                            span = span[next..];
+                        }
                         continue;
+                    }
                     if (_sawPadding)
                         ThrowHelper.ThrowInvalidBase64();
+
+                    if (_carryLen == 0 && span.Length >= 4)
+                    {
+                        // Every Base64 symbol is greater than ASCII space.
+                        int space = splitAtWhitespace ? span.IndexOfAnyInRange((byte)0, (byte)' ') : -1;
+                        int aligned = (space < 0 ? span.Length : space) & ~3;
+                        if (aligned != 0)
+                        {
+                            int needed = Base64.GetMaxDecodedFromUtf8Length(aligned);
+                            int available = (_outBuf?.Length ?? InitialCapacity) - _outLen;
+                            // A padded or wrapped final block can fit exactly in the
+                            // current rental even when its raw upper bound does not.
+                            if (needed > available && available > 0 &&
+                                (span[aligned - 1] == '=' || span[aligned - 1] <= ' ') &&
+                                Base64.IsValid(span[..aligned], out int exact))
+                                needed = exact;
+                            EnsureCapacity(_outLen + needed);
+                            OperationStatus status = Base64.DecodeFromUtf8(
+                                span[..aligned], _outBuf.AsSpan(_outLen), out int consumed, out int written, isFinalBlock: true);
+                            if (status != OperationStatus.Done || consumed != aligned)
+                            {
+                                // The consumed count on failure can include part of a
+                                // group interrupted by whitespace. Commit nothing and
+                                // retry at complete, whitespace-free group boundaries.
+                                if (splitAtWhitespace) ThrowHelper.ThrowInvalidBase64();
+                                splitAtWhitespace = true;
+                                continue;
+                            }
+                            // Only a padded group produces fewer than three bytes.
+                            _sawPadding = written % 3 != 0;
+                            _outLen += written;
+                            span = span[consumed..];
+                            continue;
+                        }
+                    }
+
+                    byte b = span[0];
+                    span = span[1..];
                     _carry |= (uint)b << (_carryLen * 8);
                     _carryLen++;
                     if (_carryLen == 4)
                     {
-                        quad[0] = (byte)_carry;
-                        quad[1] = (byte)(_carry >> 8);
-                        quad[2] = (byte)(_carry >> 16);
-                        quad[3] = (byte)(_carry >> 24);
+                        BinaryPrimitives.WriteUInt32LittleEndian(quad, _carry);
                         _carry = 0;
                         _carryLen = 0;
                         OperationStatus st = Base64.DecodeFromUtf8(quad, decoded, out int c4, out int w4, isFinalBlock: true);
@@ -118,7 +144,7 @@ public static partial class XmlSerializer
             private void EnsureCapacity(int required)
             {
                 if (_outBuf is not null && _outBuf.Length >= required) return;
-                int newSize = _outBuf is null ? Math.Max(4096, required) : Math.Max(_outBuf.Length * 2, required);
+                int newSize = _outBuf is null ? Math.Max(InitialCapacity, required) : Math.Max(_outBuf.Length * 2, required);
                 byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
                 if (_outBuf is not null)
                 {
@@ -232,10 +258,10 @@ public static partial class XmlSerializer
             if (!reader.ValueIsEscaped)
             {
                 if (!reader.HasValueSequence)
-                    return Internal.Utf8XmlPrimitives.TrimXmlSpace(reader.ValueSpan).IsEmpty;
+                    return Internal.XmlByteScan.IndexOfNonSpace(reader.ValueSpan) < 0;
                 foreach (ReadOnlyMemory<byte> seg in reader.ValueSequence)
                 {
-                    if (!Internal.Utf8XmlPrimitives.TrimXmlSpace(seg.Span).IsEmpty) return false;
+                    if (Internal.XmlByteScan.IndexOfNonSpace(seg.Span) >= 0) return false;
                 }
                 return true;
             }

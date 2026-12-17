@@ -49,9 +49,8 @@ public static partial class XmlSerializer
             long size = reader.HasValueSequence ? sequence.Length : reader.ValueSpan.Length;
             int capacity = reader.ValueIsEscaped ? (int)Math.Min(size, 2048) : 4;
             Span<byte> scratch = stackalloc byte[capacity];
-            Span<byte> output = reader.ValueIsEscaped ? stackalloc byte[capacity] : default;
             var blocks = new TextBlocks(sequence, reader.HasValueSequence ? default : reader.ValueSpan,
-                reader.TokenType, scratch, output);
+                reader.TokenType, scratch, reader.ValueIsEscaped);
             if (complete)
             {
                 int length = reader.ValueIsEscaped
@@ -84,16 +83,16 @@ public static partial class XmlSerializer
             private ReadOnlySpan<byte> _span;
             private readonly XmlTokenType _type;
             private readonly Span<byte> _scratch;
-            private readonly Span<byte> _output;
+            private readonly bool _normalize;
 
             public TextBlocks(ReadOnlySequence<byte> sequence, ReadOnlySpan<byte> span, XmlTokenType type,
-                Span<byte> scratch, Span<byte> output)
+                Span<byte> scratch, bool normalize)
             {
                 _cursor = new SequenceReader<byte>(sequence);
                 _span = span;
                 _type = type;
                 _scratch = scratch;
-                _output = output;
+                _normalize = normalize;
             }
 
             public readonly int CountChars()
@@ -112,7 +111,7 @@ public static partial class XmlSerializer
                     bytes = default;
                     return false;
                 }
-                bytes = _output.IsEmpty ? ReadPlain() : ReadNormalized();
+                bytes = _normalize ? ReadNormalized() : ReadPlain();
                 return true;
             }
 
@@ -146,7 +145,7 @@ public static partial class XmlSerializer
             {
                 bool segmented = !_cursor.End;
                 long remaining = segmented ? _cursor.Remaining : _span.Length;
-                int count = (int)Math.Min(remaining, _output.Length);
+                int count = (int)Math.Min(remaining, _scratch.Length);
                 ReadOnlySpan<byte> raw;
                 if (segmented && _cursor.UnreadSpan.Length < count)
                 {
@@ -172,8 +171,10 @@ public static partial class XmlSerializer
                 if (segmented) _cursor.Advance(count);
                 else _span = _span[count..];
                 if (!raw.ContainsAny((byte)'\r', (byte)'&')) return raw;
-                int written = Utf8XmlReader.UnescapeToUtf8(raw, _type, _output);
-                return _output[..written];
+                // A split block already occupies scratch. Normalization only shortens
+                // or preserves each consumed prefix, so the same storage is sufficient.
+                int written = Utf8XmlReader.UnescapeToUtf8(raw, _type, _scratch);
+                return _scratch[..written];
             }
 
             private static int LastScalarStart(ReadOnlySpan<byte> span)

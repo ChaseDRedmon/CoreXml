@@ -105,7 +105,7 @@ public ref partial struct FastXmlReader
         while (_i < _bytes.Length)
         {
             byte c = _bytes[_i];
-            if (IsWhitespace(c)) { _i++; continue; }
+            if (IsWhitespace(c)) { _i = SkipWhitespace(_i + 1, _bytes.Length); continue; }
             if (c == (byte)'<' && _i + 1 < _bytes.Length)
             {
                 byte next = _bytes[_i + 1];
@@ -420,7 +420,7 @@ public ref partial struct FastXmlReader
         while (_i < _bytes.Length)
         {
             byte c = _bytes[_i];
-            if (IsWhitespace(c)) { _i++; continue; }
+            if (IsWhitespace(c)) { _i = SkipWhitespace(_i + 1, _bytes.Length); continue; }
             if (c == (byte)'<' && _i + 1 < _bytes.Length)
             {
                 byte c2 = _bytes[_i + 1];
