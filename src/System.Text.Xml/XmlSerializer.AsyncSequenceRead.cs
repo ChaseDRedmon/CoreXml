@@ -411,11 +411,14 @@ public static partial class XmlSerializer
             }
 
             bool allowLegacy = _declarationMode == ByteDeclarationMode.None && _options.AllowLatin1AndWindows1252;
+            bool allowAdditional = _declarationMode == ByteDeclarationMode.None && _options.EffectiveAllowAdditionalEncodings;
             _state = CreateStreamingState(_options, _isTranscoded
                 ? _declarationMode
-                : allowLegacy
-                    ? ByteDeclarationMode.Utf8DocumentWithLegacy
-                    : ByteDeclarationMode.Utf8Document);
+                : allowAdditional
+                    ? ByteDeclarationMode.Utf8DocumentWithAdditional
+                    : allowLegacy
+                        ? ByteDeclarationMode.Utf8DocumentWithLegacy
+                        : ByteDeclarationMode.Utf8Document);
         }
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -431,7 +434,10 @@ public static partial class XmlSerializer
                 }
                 catch (DecoderFallbackException ex) when (_isTranscoded && _declarationMode != ByteDeclarationMode.Transport)
                 {
-                    ThrowHelper.ThrowXmlProcessingException("Invalid UTF-16 byte sequence.", ex);
+                    ThrowHelper.ThrowXmlProcessingException(
+                        _declarationMode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomUtf16Be or ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be
+                            ? "Invalid UTF-16 byte sequence."
+                            : "Invalid or truncated XML byte sequence.", ex);
                 }
 
                 ReadOnlySequence<byte> buffer = result.Buffer;
@@ -446,14 +452,15 @@ public static partial class XmlSerializer
                     if (!_isTranscoded)
                     {
                         bool allowLegacy = _declarationMode == ByteDeclarationMode.None && _options.AllowLatin1AndWindows1252;
+                        bool allowAdditional = _declarationMode == ByteDeclarationMode.None && _options.EffectiveAllowAdditionalEncodings;
                         Encoding? encoding;
                         ByteDeclarationMode detected;
                         bool needMoreBytes;
                         try
                         {
-                            encoding = DetectEncoding(buffer, result.IsCompleted, _options, allowLegacy, out detected, out needMoreBytes);
+                            encoding = DetectEncoding(buffer, result.IsCompleted, _options, allowLegacy, allowAdditional, out detected, out needMoreBytes);
                             if (_declarationMode == ByteDeclarationMode.Utf8Document &&
-                                detected is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
+                                detected is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be)
                                 ThrowHelper.ThrowXmlProcessingException("UTF-16 without a BOM conflicts with the UTF-8 transport charset.");
                         }
                         catch

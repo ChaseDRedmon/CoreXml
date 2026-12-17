@@ -33,7 +33,13 @@ internal enum ByteDeclarationMode : byte
     Windows1252,
     Utf8Document,
     Utf8DocumentWithLegacy,
-    Transport
+    Utf8DocumentWithAdditional,
+    Transport,
+    BomUtf32Le,
+    BomUtf32Be,
+    BomlessUtf32Le,
+    BomlessUtf32Be,
+    CustomEncoding
 }
 
 /// <summary>Immutable configuration options for <see cref="Utf8XmlReader"/>.</summary>
@@ -816,6 +822,18 @@ public ref partial struct Utf8XmlReader
         }
 
         byte b = PeekByte();
+        if (_depth == 0 && (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) == 0 &&
+            RequiresLeadingXmlDeclaration(_options.DeclarationMode))
+        {
+            if (!EnsureAtLeast(2, out bool complete))
+            {
+                if (!complete) return false;
+                ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
+            }
+            if (PeekByteAt(0) != (byte)'<' || PeekByteAt(1) != (byte)'?')
+                ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
+        }
+
         if (b == (byte)'<')
         {
             return ReadMarkup();
@@ -1982,7 +2000,7 @@ public ref partial struct Utf8XmlReader
                 if (!target.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
                     ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
             }
-            else if ((_docFlags & FlagAnyMarkupSeen) == 0 && _options.DeclarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
+            else if ((_docFlags & FlagAnyMarkupSeen) == 0 && _options.DeclarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be or ByteDeclarationMode.BomUtf32Le or ByteDeclarationMode.BomUtf32Be)
             {
                 ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
             }
@@ -2128,7 +2146,7 @@ public ref partial struct Utf8XmlReader
             }
         }
 
-        if (!isXmlDecl && (_docFlags & FlagAnyMarkupSeen) == 0 && _options.DeclarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
+        if (!isXmlDecl && (_docFlags & FlagAnyMarkupSeen) == 0 && _options.DeclarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be or ByteDeclarationMode.BomUtf32Le or ByteDeclarationMode.BomUtf32Be)
             ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
 
         if (term == (byte)'?')
@@ -2259,12 +2277,18 @@ public ref partial struct Utf8XmlReader
             }
             if (!Utf8XmlPrimitives.IsValidXmlEncodingName(enc))
                 ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
-            if (declarationMode is ByteDeclarationMode.None or ByteDeclarationMode.Utf8Document or ByteDeclarationMode.Utf8DocumentWithLegacy)
+            if (declarationMode is ByteDeclarationMode.None or ByteDeclarationMode.Utf8Document or ByteDeclarationMode.Utf8DocumentWithLegacy or ByteDeclarationMode.Utf8DocumentWithAdditional)
             {
-                if (!Ascii.EqualsIgnoreCase(enc, "utf-8"u8))
+                bool matchesUtf8 = Ascii.EqualsIgnoreCase(enc, "utf-8"u8) ||
+                    (declarationMode == ByteDeclarationMode.Utf8DocumentWithAdditional &&
+                     (Ascii.EqualsIgnoreCase(enc, "unicode-1-1-utf-8"u8) ||
+                      Ascii.EqualsIgnoreCase(enc, "unicode-2-0-utf-8"u8) ||
+                      Ascii.EqualsIgnoreCase(enc, "x-unicode-1-1-utf-8"u8) ||
+                      Ascii.EqualsIgnoreCase(enc, "x-unicode-2-0-utf-8"u8)));
+                if (!matchesUtf8)
                     ThrowHelper.ThrowNotSupportedException(declarationMode == ByteDeclarationMode.None
                         ? "Non-UTF-8 encoding declarations are not supported by Utf8XmlReader."
-                        : Utf8XmlPrimitives.UnsupportedByteDeclaration(declarationMode == ByteDeclarationMode.Utf8DocumentWithLegacy));
+                        : Utf8XmlPrimitives.UnsupportedByteDeclaration(declarationMode is ByteDeclarationMode.Utf8DocumentWithLegacy or ByteDeclarationMode.Utf8DocumentWithAdditional));
             }
             else
             {
@@ -2272,7 +2296,7 @@ public ref partial struct Utf8XmlReader
             }
             hadSpace = SkipDeclSpace(ref s);
         }
-        else if (declarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
+        else if (declarationMode is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be or ByteDeclarationMode.BomUtf32Le or ByteDeclarationMode.BomUtf32Be)
         {
             ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
         }
@@ -2290,6 +2314,14 @@ public ref partial struct Utf8XmlReader
         if (!s.IsEmpty) ThrowHelper.ThrowFormatException("Unexpected trailing content in XML declaration.");
     }
 
+    private static bool RequiresLeadingXmlDeclaration(ByteDeclarationMode mode) => mode is
+        ByteDeclarationMode.BomlessUtf16Le or
+        ByteDeclarationMode.BomlessUtf16Be or
+        ByteDeclarationMode.BomUtf32Le or
+        ByteDeclarationMode.BomUtf32Be or
+        ByteDeclarationMode.BomlessUtf32Le or
+        ByteDeclarationMode.BomlessUtf32Be;
+
     internal static ByteDeclarationMode OptionalEncoding(ReadOnlySpan<byte> name)
     {
         if (Ascii.EqualsIgnoreCase(name, "iso-8859-1"u8) || Ascii.EqualsIgnoreCase(name, "latin1"u8))
@@ -2301,9 +2333,15 @@ public ref partial struct Utf8XmlReader
 
     private static bool IsMatchingEncodingDeclaration(ReadOnlySpan<byte> enc, ByteDeclarationMode mode)
     {
-        if (mode == ByteDeclarationMode.Transport) return true;
+        if (mode is ByteDeclarationMode.Transport or ByteDeclarationMode.CustomEncoding) return true;
         if (mode is ByteDeclarationMode.Latin1 or ByteDeclarationMode.Windows1252)
             return OptionalEncoding(enc) == mode;
+        if (mode is ByteDeclarationMode.BomUtf32Le or ByteDeclarationMode.BomlessUtf32Le)
+            return Ascii.EqualsIgnoreCase(enc, "utf-32le"u8) || Ascii.EqualsIgnoreCase(enc, "utf-32"u8) ||
+                   Ascii.EqualsIgnoreCase(enc, "ucs-4"u8) || Ascii.EqualsIgnoreCase(enc, "iso-10646-ucs-4"u8);
+        if (mode is ByteDeclarationMode.BomUtf32Be or ByteDeclarationMode.BomlessUtf32Be)
+            return Ascii.EqualsIgnoreCase(enc, "utf-32be"u8) || Ascii.EqualsIgnoreCase(enc, "utf-32"u8) ||
+                   Ascii.EqualsIgnoreCase(enc, "ucs-4"u8) || Ascii.EqualsIgnoreCase(enc, "iso-10646-ucs-4"u8);
         if (Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
             return mode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomUtf16Be;
         if (mode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomlessUtf16Le)
@@ -2317,6 +2355,8 @@ public ref partial struct Utf8XmlReader
             return;
         if (mode is ByteDeclarationMode.Latin1 or ByteDeclarationMode.Windows1252)
             ThrowHelper.ThrowNotSupportedException("The byte decoder and XML declaration disagree.");
+        if (mode is ByteDeclarationMode.BomUtf32Le or ByteDeclarationMode.BomUtf32Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be)
+            ThrowHelper.ThrowFormatException("UTF-32 stream requires a matching UTF-32 encoding declaration.");
         if (Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
             ThrowHelper.ThrowFormatException("Generic UTF-16 requires a matching byte-order mark.");
         ThrowHelper.ThrowNotSupportedException("UTF-16 stream requires a matching UTF-16 encoding declaration.");
