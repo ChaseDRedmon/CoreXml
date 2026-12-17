@@ -801,7 +801,9 @@ internal sealed class PropertyFacts
                     elementAttr = a;
                 else if (attributeAttr is null && attrType is not null && SymbolEqualityComparer.Default.Equals(cls, attrType))
                     attributeAttr = a;
-                else if (textAttr is null && textType is not null && SymbolEqualityComparer.Default.Equals(cls, textType))
+                else if (textAttr is null &&
+                         ((textType is not null && SymbolEqualityComparer.Default.Equals(cls, textType)) ||
+                          IsBclXmlSerializationAttr(cls, "XmlTextAttribute")))
                     textAttr = a;
                 else if (ignoreAttr is null && ignoreType is not null && SymbolEqualityComparer.Default.Equals(cls, ignoreType))
                     ignoreAttr = a;
