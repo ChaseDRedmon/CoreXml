@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using System.Text.Unicode;
 
 namespace System.Text.Xml.Internal;
@@ -40,23 +41,37 @@ internal static class Utf8XmlPrimitives
     internal static ReadOnlySpan<byte> TrimXmlSpace(ReadOnlySpan<byte> span)
     {
         int start = 0;
-        while (start < span.Length && IsXmlSpace(span[start])) start++;
-        int end = span.Length;
-        while (end > start && IsXmlSpace(span[end - 1])) end--;
-        return span[start..end];
+        while (start < span.Length && IsXmlSpace(span[start]))
+        {
+            if (++start == 3 && span.Length >= 32)
+            {
+                int offset = XmlByteScan.IndexOfNonSpace(span[start..]);
+                if (offset < 0) return span[span.Length..];
+                start += offset;
+                break;
+            }
+        }
+        return TrimEndXmlSpace(span[start..]);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ReadOnlySpan<byte> TrimEndXmlSpace(ReadOnlySpan<byte> span)
     {
         int end = span.Length;
-        while (end > 0 && IsXmlSpace(span[end - 1])) end--;
+        while (end > 0 && IsXmlSpace(span[end - 1]))
+        {
+            if (--end == span.Length - 3 && end >= 32)
+            {
+                end = XmlByteScan.LastIndexOfNonSpace(span[..end]) + 1;
+                break;
+            }
+        }
         return span[..end];
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsAllXmlSpace(ReadOnlySpan<char> span) =>
-        !span.IsEmpty && span.IndexOfAnyExcept(XmlWhitespaceChars) < 0;
+        !span.IsEmpty && XmlCharacterScan.IndexOfNonSpace(span) < 0;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsLegalXmlByte(byte b) =>
@@ -71,7 +86,10 @@ internal static class Utf8XmlPrimitives
 
     internal static bool HasOnlyValidXmlChars(ReadOnlySpan<char> value)
     {
-        for (int i = 0; i < value.Length; i++)
+        int start = value.Length < Vector128<ushort>.Count && !Vector64.IsHardwareAccelerated
+            ? 0
+            : XmlCharacterScan.ValidPrefixLength(value);
+        for (int i = start; i < value.Length; i++)
         {
             char c = value[i];
             if ((uint)(c - 0x20) <= (0xD7FF - 0x20)) continue;
@@ -88,31 +106,8 @@ internal static class Utf8XmlPrimitives
         return true;
     }
 
-    internal static bool HasNoForbiddenXmlBytes(ReadOnlySpan<byte> bytes)
-    {
-        // Reject illegal XML 1.0 control bytes (< 0x20 other than TAB/LF/CR) via SIMD range scan.
-        ReadOnlySpan<byte> ctrlScan = bytes;
-        while (!ctrlScan.IsEmpty)
-        {
-            int idx = ctrlScan.IndexOfAnyExceptInRange((byte)0x20, (byte)0xFF);
-            if (idx < 0) break;
-            if (!IsLegalXmlByte(ctrlScan[idx])) return false;
-            ctrlScan = ctrlScan.Slice(idx + 1);
-        }
-
-        // Reject U+FFFE (EF BF BE) and U+FFFF (EF BF BF) via SIMD 2-byte pattern scan.
-        ReadOnlySpan<byte> ffPrefix = [0xEF, 0xBF];
-        ReadOnlySpan<byte> ffScan = bytes;
-        while (ffScan.Length >= 3)
-        {
-            int idx = ffScan.IndexOf(ffPrefix);
-            if (idx < 0 || idx + 2 >= ffScan.Length) break;
-            if (ffScan[idx + 2] >= 0xBE) return false;
-            ffScan = ffScan.Slice(idx + 2);
-        }
-
-        return true;
-    }
+    internal static bool HasNoForbiddenXmlBytes(ReadOnlySpan<byte> bytes) =>
+        XmlByteScan.HasNoForbiddenXmlBytes(bytes);
 
     internal static bool IsValidXmlUtf8(ReadOnlySpan<byte> bytes)
     {
@@ -276,7 +271,7 @@ internal static class Utf8XmlPrimitives
             return true;
         }
         int firstSpecial = isAttribute
-            ? utf8.IndexOfAny(AttrSpecialBytes)
+            ? XmlByteScan.IndexOfAttributeSpecial(utf8)
             : utf8.IndexOfAny((byte)'&', (byte)'\r');
         if (firstSpecial < 0)
         {
@@ -295,7 +290,7 @@ internal static class Utf8XmlPrimitives
                 int rel = i == 0
                     ? firstSpecial
                     : (isAttribute
-                        ? utf8.Slice(i).IndexOfAny(AttrSpecialBytes)
+                        ? XmlByteScan.IndexOfAttributeSpecial(utf8[i..])
                         : utf8.Slice(i).IndexOfAny((byte)'&', (byte)'\r'));
                 int segEnd = rel < 0 ? utf8.Length : i + rel;
                 if (segEnd > i)
@@ -348,54 +343,111 @@ internal static class Utf8XmlPrimitives
     internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, bool expandEntities, bool isAttribute, Span<byte> destination)
     {
         int dst = 0;
+        int plain = 0;
+        int threshold = 4;
         for (int i = 0; i < raw.Length;)
         {
-            byte b = raw[i];
+            byte b = raw[i++];
             if (expandEntities && b == (byte)'&')
             {
-                int semi = raw[(i + 1)..].IndexOf((byte)';');
-                if (semi < 0 || !TryAppendEntityUtf8(raw.Slice(i + 1, semi), destination, ref dst))
+                plain = 0;
+                ReadOnlySpan<byte> name = raw[i..];
+                if (!name.IsEmpty && name[0] != '#')
+                {
+                    if (name.StartsWith("amp;"u8)) { destination[dst++] = (byte)'&'; i += 4; continue; }
+                    if (name.StartsWith("lt;"u8)) { destination[dst++] = (byte)'<'; i += 3; continue; }
+                    if (name.StartsWith("gt;"u8)) { destination[dst++] = (byte)'>'; i += 3; continue; }
+                    if (name.StartsWith("quot;"u8)) { destination[dst++] = (byte)'"'; i += 5; continue; }
+                    if (name.StartsWith("apos;"u8)) { destination[dst++] = (byte)'\''; i += 5; continue; }
+                }
+                int semi = raw[i..].IndexOf((byte)';');
+                if (semi < 0 || !TryAppendEntityUtf8(raw.Slice(i, semi), destination, ref dst))
                     ThrowHelper.ThrowFormatException("Invalid or unrecognized XML entity or character reference.");
-                i += semi + 2;
+                i += semi + 1;
                 continue;
             }
             if (b == (byte)'\r')
             {
-                if (i + 1 < raw.Length && raw[i + 1] == (byte)'\n') i++;
+                plain = 0;
+                if (i < raw.Length && raw[i] == (byte)'\n') i++;
                 destination[dst++] = isAttribute ? (byte)' ' : (byte)'\n';
-                i++;
                 continue;
             }
             if (isAttribute && b is (byte)'\t' or (byte)'\n')
             {
+                plain = 0;
                 destination[dst++] = (byte)' ';
-                i++;
                 continue;
             }
             destination[dst++] = b;
-            i++;
+            if (++plain != threshold || raw.Length - i < 16) continue;
+
+            // Copy entire plain runs. Span.CopyTo permits the segmented reader
+            // to compact a normalized value in place without an extra rental.
+            ReadOnlySpan<byte> rest = raw[i..];
+            int next = isAttribute ? XmlByteScan.IndexOfAttributeSpecial(rest)
+                : expandEntities ? rest.IndexOfAny((byte)'&', (byte)'\r') : rest.IndexOf((byte)'\r');
+            if (next < 0)
+            {
+                rest.CopyTo(destination[dst..]);
+                return dst + rest.Length;
+            }
+            // Delay the next search after a short run of ordinary bytes.
+            threshold = next < 8 ? 12 : 4;
+            rest[..next].CopyTo(destination[dst..]);
+            i += next;
+            dst += next;
+            plain = 0;
         }
         return dst;
     }
 
+    // XML 1.0 leaves NEL, LS and PS alone. Only CR and CRLF become LF.
     internal static string NormalizeLineEndings(string value)
     {
-        if (!value.Contains('\r', StringComparison.Ordinal)) return value;
-        var sb = new StringBuilder(value.Length);
-        for (int i = 0; i < value.Length; i++)
+        int first = value.IndexOf('\r', StringComparison.Ordinal);
+        if (first < 0) return value;
+        int pairs = XmlCharacterScan.CountCrLf(value.AsSpan(first));
+        if (pairs == 0) return value.Replace('\r', '\n');
+        return string.Create(value.Length - pairs, (value, first), static (destination, state) =>
         {
-            char c = value[i];
-            if (c == '\r')
+            var (source, start) = state;
+            source.AsSpan(0, start).CopyTo(destination);
+            int pos = start, written = start;
+            // In dense CRLF input, avoid a new span search for every few characters.
+            if (source.Length - destination.Length > (source.Length - start) / 16)
             {
-                sb.Append('\n');
-                if (i + 1 < value.Length && value[i + 1] == '\n') i++;
+                while (pos < source.Length)
+                {
+                    char c = source[pos++];
+                    if (c == '\r')
+                    {
+                        c = '\n';
+                        if (pos < source.Length && source[pos] == '\n') pos++;
+                    }
+                    destination[written++] = c;
+                }
+                return;
             }
-            else
+            while (pos < source.Length)
             {
-                sb.Append(c);
+                if (source[pos] == '\r')
+                {
+                    destination[written++] = '\n';
+                    if (++pos < source.Length && source[pos] == '\n') pos++;
+                    continue;
+                }
+                int length = source.AsSpan(pos).IndexOf('\r');
+                if (length < 0)
+                {
+                    source.AsSpan(pos).CopyTo(destination[written..]);
+                    return;
+                }
+                source.AsSpan(pos, length).CopyTo(destination[written..]);
+                pos += length;
+                written += length;
             }
-        }
-        return sb.ToString();
+        });
     }
 
     internal static bool IsValidXmlVersion(ReadOnlySpan<char> value) =>

@@ -135,7 +135,7 @@ public static partial class XmlSerializer
     private static async Task WriteFlatRootAsync(Stream destination, object? value, XmlSerializerOptions options,
         XmlTypeInfo info, CancellationToken token)
     {
-        CoreXmlWriter? writer = null;
+        CoreUtf8XmlWriter? writer = null;
         Utf8XmlStreamWriter.Stage? stage = null;
         Utf8XmlStreamWriter? candidate = null;
         token.ThrowIfCancellationRequested();
@@ -245,7 +245,9 @@ public static partial class XmlSerializer
         }
         else
         {
-            await StageAsync(() => writer!.WriteEndDocument()).ConfigureAwait(false);
+            BeginStage();
+            writer!.WriteEndDocument();
+            await DrainStageAsync().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             await destination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
         }
@@ -257,9 +259,13 @@ public static partial class XmlSerializer
         }
         // Never Close/Dispose: success completes explicitly; failure has no cleanup tail.
 
-        ValueTask StartElementAsync(string name, string ns) => candidate is not null
-            ? candidate.StartElementAsync(name, token)
-            : StageAsync(() => writer!.WriteStartElement(null, name, ns));
+        ValueTask StartElementAsync(string name, string ns)
+        {
+            if (candidate is not null) return candidate.StartElementAsync(name, token);
+            BeginStage();
+            writer!.WriteStartElement(null, name, ns);
+            return DrainStageAsync();
+        }
 
         async ValueTask TextAsync(string text)
         {
@@ -278,10 +284,7 @@ public static partial class XmlSerializer
                 if (candidate is not null)
                     await candidate.TextAsync(text, index, count, token).ConfigureAwait(false);
                 else
-                {
-                    string chunk = text.Substring(index, count);
-                    await StageAsync(() => writer!.WriteString(chunk)).ConfigureAwait(false);
-                }
+                    await WriteRangeAsync(text, index, count).ConfigureAwait(false);
                 index += count;
             } while (index < text.Length);
             // An empty staged range still seals the start tag, which is what [XmlText] "" members need:
@@ -296,7 +299,11 @@ public static partial class XmlSerializer
                 token.ThrowIfCancellationRequested();
                 var layout = GetLayout(writer!.XmlSpace, depth, options);
                 if (layout is not null)
-                    await StageAsync(() => writer.WriteLayoutWhitespace(layout)).ConfigureAwait(false);
+                {
+                    BeginStage();
+                    writer.WriteLayoutWhitespace(layout);
+                    await DrainStageAsync().ConfigureAwait(false);
+                }
             }
             else
             {
@@ -309,9 +316,13 @@ public static partial class XmlSerializer
             }
         }
 
-        ValueTask EndElementAsync() => candidate is not null
-            ? candidate.EndElementAsync(token)
-            : StageAsync(() => writer!.WriteEndElement());
+        ValueTask EndElementAsync()
+        {
+            if (candidate is not null) return candidate.EndElementAsync(token);
+            BeginStage();
+            writer!.WriteEndElement();
+            return DrainStageAsync();
+        }
 
         async ValueTask AttributeAsync(string? prefix, string name, string ns, string text)
         {
@@ -322,17 +333,24 @@ public static partial class XmlSerializer
                 if (text.Length > CoreUtf8XmlWriter.AsyncPendingTagBudget)
                     throw new InvalidOperationException("Attribute staging quota exceeded.");
                 Utf8XmlWriter.ValidateCharacters(text);
-                await StageAsync(() => writer!.WriteStartAttribute(prefix, name, ns)).ConfigureAwait(false);
+                BeginStage();
+                writer!.WriteStartAttribute(prefix, name, ns);
+                await DrainStageAsync().ConfigureAwait(false);
+                // An attribute is retained until WriteEndAttribute. Pass an ordinary
+                // value once so the writer can keep the original string. Preserve
+                // declaration chunking for URI work accounting and reference identity.
+                bool declaration = prefix is "xmlns" || name is "xmlns" || string.Equals(ns, Xmlns, StringComparison.Ordinal);
                 int index = 0;
                 do
                 {
-                    int count = Math.Min(512, text.Length - index);
+                    int count = declaration ? Math.Min(512, text.Length - index) : text.Length;
                     if (count != 0 && char.IsHighSurrogate(text[index + count - 1])) count--;
-                    string chunk = text.Substring(index, count);
-                    await StageAsync(() => writer!.WriteString(chunk)).ConfigureAwait(false);
+                    await WriteRangeAsync(text, index, count).ConfigureAwait(false);
                     index += count;
                 } while (index < text.Length);
-                await StageAsync(() => writer!.WriteEndAttribute()).ConfigureAwait(false);
+                BeginStage();
+                writer.WriteEndAttribute();
+                await DrainStageAsync().ConfigureAwait(false);
             }
             else if (ns.Length == 0)
                 await candidate.AttributeAsync(name, text, token).ConfigureAwait(false);
@@ -343,13 +361,25 @@ public static partial class XmlSerializer
                 await candidate.AttributeAsync("xmlns:xsi", Xsi, token).ConfigureAwait(false);
             }
         }
-        async ValueTask StageAsync(Action operation)
+
+        ValueTask WriteRangeAsync(string text, int index, int count)
+        {
+            BeginStage();
+            if (count == text.Length) writer!.WriteString(text);
+            else writer!.WriteStringSegment(text, index, count);
+            return DrainStageAsync();
+        }
+
+        void BeginStage()
         {
             token.ThrowIfCancellationRequested();
             stage!.Reset();
-            operation();
+        }
+
+        async ValueTask DrainStageAsync()
+        {
             token.ThrowIfCancellationRequested();
-            for (int offset = 0; offset < stage.Count;)
+            for (int offset = 0; offset < stage!.Count;)
             {
                 int count = Math.Min(4096, stage.Count - offset);
                 token.ThrowIfCancellationRequested();

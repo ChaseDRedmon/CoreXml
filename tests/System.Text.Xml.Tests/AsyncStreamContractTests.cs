@@ -294,6 +294,49 @@ public sealed class AsyncStreamContractTests
         Assert.Equal(0, stream.Active);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(127)]
+    [InlineData(511)]
+    [InlineData(512)]
+    [InlineData(513)]
+    [InlineData(1023)]
+    [InlineData(4095)]
+    [InlineData(8191)]
+    public async Task Extended_writer_preserves_ranges_and_attribute_values(int length)
+    {
+        string prefix = new('x', length);
+        string attribute = prefix + "😀\"&";
+        string text = prefix + "😀<&";
+        var info = new XmlTypeInfo<Flat>("root", null, [
+            new XmlPropertyInfo("a", typeof(string), _ => attribute, null, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("t", typeof(string), _ => text, null)]);
+        using var stream = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info));
+
+        string expected = $"<root a=\"{prefix}😀&quot;&amp;\"><t>{prefix}😀&lt;&amp;</t></root>";
+        Assert.Equal(expected, stream.Text);
+        Assert.InRange(stream.MaxWrite, 1, 4096);
+        Assert.Equal(1, stream.Flushes);
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Extended_writer_charges_the_whole_attribute_against_the_shared_tag_budget()
+    {
+        string half = new('a', 512 * 1024);
+        var info = new XmlTypeInfo<Flat>("root", null, [
+            new XmlPropertyInfo("a", typeof(string), _ => half, null, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("b", typeof(string), _ => half, null, XmlMemberKind.Attribute)]);
+        using var stream = new Transport();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)));
+        Assert.Equal("Attribute staging quota exceeded.", error.Message);
+        Assert.Equal(0, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.False(stream.Closed);
+    }
+
     [Fact]
     public async Task Primary_write_fault_has_no_cleanup_tail_or_flush()
     {

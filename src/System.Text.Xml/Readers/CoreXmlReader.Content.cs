@@ -362,23 +362,21 @@ public abstract partial class CoreXmlReader
         if (returnType == typeof(XmlExpandedName))
         {
             if (emptyElement) ThrowHelper.ThrowFormatException("The empty string '' is not a valid name.");
-            return ParseExpandedName(value, namespaceResolver, trim: true);
+            return ParseExpandedName(value.AsSpan().Trim(" \t\r\n"), namespaceResolver);
         }
         if (returnType == typeof(XmlExpandedName[]))
         {
-            string[] tokens = value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-            var names = new XmlExpandedName[tokens.Length];
-            for (int i = 0; i < tokens.Length; i++)
-                names[i] = ParseExpandedName(tokens[i], namespaceResolver, trim: false);
+            ReadOnlySpan<char> text = value;
+            var names = new XmlExpandedName[ReaderContentConversion.CountListItems(text)];
+            for (int i = 0; i < names.Length; i++)
+                names[i] = ParseExpandedName(ReaderContentConversion.NextListItem(ref text), namespaceResolver);
             return names;
         }
         return ReaderContentConversion.ChangeType(value, returnType);
     }
 
-    private XmlExpandedName ParseExpandedName(string value, ICoreXmlNamespaceResolver? namespaceResolver, bool trim)
+    private XmlExpandedName ParseExpandedName(ReadOnlySpan<char> name, ICoreXmlNamespaceResolver? namespaceResolver)
     {
-        ReadOnlySpan<char> name = value.AsSpan();
-        if (trim) name = name.Trim(" \t\r\n");
         int colon = name.IndexOf(':');
         ReadOnlySpan<char> prefix = colon < 0 ? ReadOnlySpan<char>.Empty : name[..colon];
         ReadOnlySpan<char> local = name[(colon + 1)..];

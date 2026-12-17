@@ -116,11 +116,8 @@ internal static class CoreXmlFragmentRenderer
                 case CoreXmlNodeType.Whitespace:
                 case CoreXmlNodeType.SignificantWhitespace:
                     string whitespace = reader.Value;
-                    foreach (char character in whitespace)
-                        if (character is not (' ' or '\t' or '\r' or '\n'))
-                        {
-                            ThrowHelper.ThrowArgumentException("XML whitespace is required.");
-                        }
+                    if (XmlCharacterScan.IndexOfNonSpace(whitespace) >= 0)
+                        ThrowHelper.ThrowArgumentException("XML whitespace is required.");
                     Escape(whitespace, attribute: false);
                     break;
                 case CoreXmlNodeType.CDATA:
@@ -298,23 +295,51 @@ internal static class CoreXmlFragmentRenderer
         private void Escape(string value, bool attribute)
         {
             Utf8XmlWriter.ValidateCharacters(value);
-            int start = 0;
-            for (int i = 0; i < value.Length; i++)
+            int start = 0, i = 0, nextSpecial = -1;
+            while (i < value.Length)
             {
-                string? escaped = value[i] switch
+                int limit = value.Length;
+                // If the previous group ended in an escape, consume another
+                // short group before looking for a long run of plain text.
+                if (limit - i >= 32 && (i == 0 || i != start))
                 {
-                    '&' => "&amp;",
-                    '<' => "&lt;",
-                    '>' => "&gt;",
-                    '"' when attribute && _quote == '"' => "&quot;",
-                    '\'' when attribute && _quote == '\'' => "&apos;",
-                    '\r' when attribute => "&#xD;",
-                    '\n' when attribute => "&#xA;",
-                    _ => null
-                };
-                if (escaped is null) continue;
-                Output.Append(value, start, i - start).Append(escaped);
-                start = i + 1;
+                    // The writer also stops at CR in text, and TAB and " in
+                    // attributes. Leave the legacy spelling to the switch.
+                    // Remember the next writer special across single-quote hits.
+                    // Otherwise an apostrophe-only value repeatedly scans its suffix.
+                    if (nextSpecial < i)
+                    {
+                        int offset = XmlEscapeScan.IndexOf(value.AsSpan(i), attribute);
+                        nextSpecial = offset < 0 ? limit : i + offset;
+                    }
+                    int next = nextSpecial;
+                    if (attribute && _quote == '\'')
+                    {
+                        int single = value.AsSpan(i, next - i).IndexOf('\'');
+                        if (single >= 0) next = i + single;
+                    }
+                    if (next == limit) break;
+                    i = next;
+                }
+                limit = Math.Min(limit, i + 16);
+                for (; i < limit; i++)
+                {
+                    string? escaped = value[i] switch
+                    {
+                        '&' => "&amp;",
+                        '<' => "&lt;",
+                        '>' => "&gt;",
+                        '"' when attribute && _quote == '"' => "&quot;",
+                        '\'' when attribute && _quote == '\'' => "&apos;",
+                        '\r' when attribute => "&#xD;",
+                        '\n' when attribute => "&#xA;",
+                        _ => null
+                    };
+                    if (escaped is null) continue;
+                    if (i != start) Output.Append(value, start, i - start);
+                    Output.Append(escaped);
+                    start = i + 1;
+                }
             }
             Output.Append(value, start, value.Length - start);
         }

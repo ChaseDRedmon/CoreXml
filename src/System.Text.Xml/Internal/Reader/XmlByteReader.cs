@@ -592,25 +592,14 @@ internal sealed class XmlByteReader : CoreXmlReader
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedDocument, "Attribute value must be quoted.", Location);
             _pos++;
             int valStart = _pos;
-            bool needsDecode = false;
-            while (_pos < _length && _bytes[_pos] != quote)
-            {
-                byte vb = _bytes[_pos];
-                if (vb == (byte)'&') { needsDecode = true; _pos = ReadCharReference(_pos, inAttribute: true); }
-                else if (vb == (byte)'<') RequireFallback("'<' is not permitted in an attribute value.");
-                else
-                {
-                    if (vb == (byte)'\r' || vb == (byte)'\n' || vb == (byte)'\t') needsDecode = true;
-                    _pos++;
-                }
-            }
+            bool hasReferences = ScanValue(quote, inAttribute: true);
             if (_pos >= _length)
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.TruncatedToken, "Unterminated attribute value.", Location);
 
             ReadOnlySpan<byte> valSpan = _bytes.AsSpan(valStart, _pos - valStart);
             _pos++; // past closing quote
 
-            string value = needsDecode
+            string value = hasReferences || valSpan.ContainsAny((byte)'\r', (byte)'\n', (byte)'\t')
                 ? DecodeAndUnescapeUtf8(valSpan, isAttribute: true)
                 : Encoding.UTF8.GetString(valSpan);
             if (!HasOnlyValidXmlChars(value.AsSpan()))
@@ -916,21 +905,11 @@ internal sealed class XmlByteReader : CoreXmlReader
     private void ReadTextNode()
     {
         int start = _pos;
-        bool needsDecode = false;
-        while (_pos < _length && _bytes[_pos] != (byte)'<')
-        {
-            byte b = _bytes[_pos];
-            if (b == (byte)'&') { needsDecode = true; _pos = ReadCharReference(_pos, inAttribute: false); }
-            else
-            {
-                if (b == (byte)'\r') needsDecode = true;
-                _pos++;
-            }
-        }
+        bool hasReferences = ScanValue((byte)'<', inAttribute: false);
         ReadOnlySpan<byte> rawSpan = _bytes.AsSpan(start, _pos - start);
         if (rawSpan.IndexOf("]]>"u8) >= 0)
             RequireFallback("']]>' is forbidden in character data.");
-        string value = needsDecode
+        string value = hasReferences || rawSpan.Contains((byte)'\r')
             ? DecodeAndUnescapeUtf8(rawSpan, isAttribute: false)
             : Encoding.UTF8.GetString(rawSpan);
         if (!HasOnlyValidXmlChars(value.AsSpan()))
@@ -952,13 +931,47 @@ internal sealed class XmlByteReader : CoreXmlReader
     // ---- Helpers ----
     private static bool IsNameByte(byte b) => XmlNameCharacters.IsPotentialUtf8NameByte(b);
 
-    private static int FirstWhitespace(string s) => s.AsSpan().IndexOfAny(Utf8XmlPrimitives.XmlWhitespaceChars);
+    private static int FirstWhitespace(string s) => XmlCharacterScan.IndexOfSpace(s.AsSpan());
 
     private static string DeclarationValue(string content)
     {
         int i = content.StartsWith("xml", StringComparison.Ordinal) ? 3 : 0;
         while (i < content.Length && Utf8XmlPrimitives.IsXmlSpace(content[i])) i++;
         return Utf8XmlPrimitives.NormalizeLineEndings(content[i..].TrimEnd(' ', '\t', '\r', '\n'));
+    }
+
+    // ASCII delimiters cannot occur inside a multibyte UTF-8 scalar. Search only the logical
+    // input and leave the cursor at each reference so diagnostics keep their original order.
+    private bool ScanValue(byte terminator, bool inAttribute)
+    {
+        bool hasReferences = false;
+        int plainLength = 0;
+        int scanAfter = 4;
+        while (_pos < _length)
+        {
+            byte marker = _bytes[_pos];
+            if (marker == terminator) break;
+            if (marker == (byte)'&')
+            {
+                hasReferences = true;
+                _pos = ReadCharReference(_pos, inAttribute);
+                plainLength = 0;
+                continue;
+            }
+            if (marker == (byte)'<') RequireFallback("'<' is not permitted in an attribute value.");
+
+            // Avoid starting a new span search between closely spaced references.
+            _pos++;
+            if (++plainLength != scanAfter || _length - _pos < 16) continue;
+            ReadOnlySpan<byte> remaining = _bytes.AsSpan(_pos, _length - _pos);
+            int index = inAttribute
+                ? remaining.IndexOfAny(terminator, (byte)'&', (byte)'<')
+                : remaining.IndexOfAny(terminator, (byte)'&');
+            // A short gap makes another immediate vector search unlikely to pay off.
+            scanAfter = (uint)index < 4 ? 12 : 4;
+            _pos = index < 0 ? _length : _pos + index;
+        }
+        return hasReferences;
     }
 
     private string DecodeAndUnescapeUtf8(ReadOnlySpan<byte> utf8, bool isAttribute)
@@ -998,6 +1011,14 @@ internal sealed class XmlByteReader : CoreXmlReader
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedDocument, "Invalid character reference.", Location);
             return j + 1;
         }
+
+        // Check the five complete XML spellings, including their semicolons.
+        // Leave truncated and unknown references to the diagnostic path below.
+        ReadOnlySpan<byte> suffix = _bytes.AsSpan(j, _length - j);
+        if (suffix.StartsWith("amp;"u8)) return j + 4;
+        if (suffix.StartsWith("lt;"u8) || suffix.StartsWith("gt;"u8)) return j + 3;
+        if (suffix.StartsWith("quot;"u8) || suffix.StartsWith("apos;"u8)) return j + 5;
+
         int nameStart = pos + 1;
         while (j < _length && IsNameByte(_bytes[j])) j++;
         if (j >= _length || _bytes[j] != (byte)';')
@@ -1069,8 +1090,12 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private void SkipWhitespace()
     {
-        while (_pos < _length && Utf8XmlPrimitives.IsXmlSpace(_bytes[_pos]))
-            _pos++;
+        if (_pos >= _length || !Utf8XmlPrimitives.IsXmlSpace(_bytes[_pos])) return;
+        _pos++;
+        if (_pos >= _length || !Utf8XmlPrimitives.IsXmlSpace(_bytes[_pos])) return;
+
+        int first = XmlByteScan.IndexOfNonSpace(_bytes.AsSpan(_pos, _length - _pos));
+        _pos = first < 0 ? _length : _pos + first;
     }
 
     private void RequireFallback(string reason)

@@ -263,17 +263,27 @@ internal static class Scalar
         // Empty or whitespace-only text reads as zero without throwing (stock-observed — stock's token
         // split ignores empty entries). Flags read errors use the global:: symbol display (stock-observed).
         long result = 0;
-        ReadOnlySpan<char> input = text;
-        foreach (Range range in input.SplitAny(ReadOnlySpan<char>.Empty))
+        // An empty separator set in SplitAny accepts every Unicode whitespace
+        // character. Consume a whole run so padding never yields empty tokens.
+        ReadOnlySpan<char> input = text.AsSpan().TrimStart();
+        while (!input.IsEmpty)
         {
-            ReadOnlySpan<char> token = input[range];
-            if (token.IsEmpty) continue;
+            int end = input.IndexOfAnyExceptInRange('!', '~');
+            if (end < 0) end = input.Length;
+            else
+            {
+                // Names need not be ASCII. Preserve ordinal spelling up to the
+                // next separator, including controls that are not whitespace.
+                while (end < input.Length && !char.IsWhiteSpace(input[end])) end++;
+            }
+            ReadOnlySpan<char> token = input[..end];
             int match = -1;
             for (int i = 0; i < names.Length; i++)
                 if (token.SequenceEqual(names[i])) { match = i; break; }
             if (match < 0)
                 ThrowInvalidEnumInput($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];
+            input = input[end..].TrimStart();
         }
         return Enum.ToObject(enumType, result);
     }
@@ -351,7 +361,11 @@ internal static class Scalar
     internal static float ParseSingle(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var value = text.AsSpan().Trim(" \t\r\n");
+        return ParseSingleToken(text.AsSpan().Trim(" \t\r\n"));
+    }
+
+    internal static float ParseSingleToken(ReadOnlySpan<char> value)
+    {
         if (value is "-INF") return float.NegativeInfinity;
         if (value is "INF") return float.PositiveInfinity;
         float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
@@ -361,7 +375,11 @@ internal static class Scalar
     internal static double ParseDouble(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var value = text.AsSpan().Trim(" \t\r\n");
+        return ParseDoubleToken(text.AsSpan().Trim(" \t\r\n"));
+    }
+
+    internal static double ParseDoubleToken(ReadOnlySpan<char> value)
+    {
         if (value is "-INF") return double.NegativeInfinity;
         if (value is "INF") return double.PositiveInfinity;
         // Preserve the historical double-specific whitespace styles after XML trimming.
@@ -369,17 +387,22 @@ internal static class Scalar
         return result == 0 && value[0] == '-' ? -0d : result;
     }
 
-    internal static bool ParseBoolean(string text)
+    internal static bool ParseBoolean(string text) =>
+        ParseBooleanToken(text.AsSpan().Trim(" \t\r\n"), text);
+
+    internal static bool ParseBooleanToken(ReadOnlySpan<char> trimmed, string? original = null)
     {
-        ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
         if (trimmed is "true" or "1") return true;
         if (trimmed is "false" or "0") return false;
-        ThrowHelper.ThrowInvalidBooleanFormat(text);
+        ThrowHelper.ThrowInvalidBooleanFormat(original ?? trimmed.ToString());
         return false;
     }
 
     private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
         | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
+
+    internal static decimal ParseDecimalToken(ReadOnlySpan<char> value) =>
+        decimal.Parse(value, DecimalStyle, NumberFormatInfo.InvariantInfo);
 
     // Only cache successes. Failed conversions still go through Parse after the end tag
     // so a malformed closing tag takes precedence over a format or overflow error.

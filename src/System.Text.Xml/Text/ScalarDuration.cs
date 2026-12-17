@@ -17,12 +17,11 @@ internal static class ScalarDuration
 
     // Untyped reader conversion exposes XsdDuration's lexical diagnostics, rather than
     // the serializer-compatible TimeSpan remapping used by XmlConvert.ToTimeSpan.
-    internal static TimeSpan ParseReaderDuration(string text) => Parse(text, readerDuration: true);
+    internal static TimeSpan ParseReaderDuration(ReadOnlySpan<char> text) => Parse(text, readerDuration: true);
 
-    private static TimeSpan Parse(string text, bool readerDuration)
+    private static TimeSpan Parse(ReadOnlySpan<char> text, bool readerDuration)
     {
-        if (text is null) ThrowInvalid(text, readerDuration);
-        ReadOnlySpan<char> value = text.AsSpan().Trim();
+        ReadOnlySpan<char> value = text.Trim();
         int position = 0;
         bool negative = !value.IsEmpty && value[0] == '-';
         if (negative) position++;
@@ -49,7 +48,7 @@ internal static class ScalarDuration
             if (digits != 0 && !int.TryParse(value.Slice(start, digits), NumberStyles.None, CultureInfo.InvariantCulture, out component))
             {
                 if (readerDuration)
-                    ThrowHelper.ThrowOverflowException($"Value '{text.Trim()}' was either too large or too small for Duration.");
+                    ThrowHelper.ThrowOverflowException($"Value '{value}' was either too large or too small for Duration.");
                 ThrowInvalid(text, readerDuration);
             }
 
@@ -196,8 +195,8 @@ internal static class ScalarDuration
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalid(string? text, bool readerDuration) =>
+    private static void ThrowInvalid(ReadOnlySpan<char> text, bool readerDuration) =>
         throw new FormatException(readerDuration
-            ? $"The string '{text?.Trim()}' is not a valid Duration value."
+            ? $"The string '{text.Trim()}' is not a valid Duration value."
             : $"The string '{text}' is not a valid TimeSpan value.");
 }
