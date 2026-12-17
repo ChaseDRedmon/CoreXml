@@ -9,7 +9,7 @@ using Xunit;
 
 namespace SystemTextXml.Json.Tests;
 
-public sealed class StreamingTests
+public sealed partial class StreamingTests
 {
     [Fact]
     public void Json_assembly_uses_ConfigureAwaitOptions_for_Task_awaits()
@@ -18,7 +18,10 @@ public sealed class StreamingTests
         Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in System.Text.Xml.Json.");
         Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
         Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
+        AssertJsonAsyncLowering(summary);
     }
+
+    private static partial void AssertJsonAsyncLowering(AsyncMetadataInspector.Summary summary);
 
     [Theory]
     [InlineData(true)]
