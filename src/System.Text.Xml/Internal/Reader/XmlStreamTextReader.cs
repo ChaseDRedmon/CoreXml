@@ -14,7 +14,7 @@ namespace System.Text.Xml.Internal.Reader;
 // Strict, non-owning byte bridge. StandardXmlReader remains the only declaration parser.
 internal sealed class XmlStreamTextReader : TextReader
 {
-    private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii, Windows1252 }
+    private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii, Windows1252, Custom }
 
     [InlineArray(2)]
     private struct CharacterPair
@@ -25,6 +25,8 @@ internal sealed class XmlStreamTextReader : TextReader
     private readonly Stream _source;
     private readonly bool _strictUtf8Utf16;
     private readonly bool _allowLatin1AndWindows1252;
+    private readonly bool _allowAdditionalEncodings;
+    private readonly EncodingProvider? _encodingProvider;
     private readonly bool _historicalExperimentalSemantics;
     private readonly int _byteBufferSize;
     private readonly bool _poolBytes;
@@ -38,13 +40,15 @@ internal sealed class XmlStreamTextReader : TextReader
     private Kind _kind;
     private int _bytePosition, _byteLength, _characterPosition, _characterLength;
     private bool _initialized, _configured, _bom, _eof, _closed;
+    private bool _isEbcdicSignature, _customDecoderFlushed;
     private bool _utf8ScalarBoundary;
     private volatile bool _failed;
     private readonly Lock _operationGate = new();
     private bool _reading;
 
     internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false,
-        bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096)
+        bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096,
+        bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
@@ -57,6 +61,8 @@ internal sealed class XmlStreamTextReader : TextReader
         _strictUtf8Utf16 = strictUtf8Utf16;
         _historicalExperimentalSemantics = historicalExperimentalSemantics;
         _allowLatin1AndWindows1252 = allowLatin1AndWindows1252 && source is not XmlUtf8TransportStream;
+        _allowAdditionalEncodings = allowAdditionalEncodings && source is not XmlUtf8TransportStream;
+        _encodingProvider = encodingProvider;
         if (source is XmlTranscodingReadStream { IsTransport: true })
         {
             // The transport consumed at most one BOM. Interpret all output as
@@ -238,7 +244,7 @@ internal sealed class XmlStreamTextReader : TextReader
                 }
                 continue;
             }
-            if (_bytePosition == _byteLength) return true;
+            if (_bytePosition == _byteLength && !(_kind == Kind.Custom && _eof && !_customDecoderFlushed)) return true;
             if (!DecodeConfigured(buffer, ref written)) return written > 0;
         }
         return true;
@@ -264,10 +270,69 @@ internal sealed class XmlStreamTextReader : TextReader
                 return DecodeUtf32(buffer, ref written, bigEndian: false);
             case Kind.Utf32Be:
                 return DecodeUtf32(buffer, ref written, bigEndian: true);
+            case Kind.Custom:
+                return DecodeCustom(buffer, ref written);
             default:
                 ThrowHelper.ThrowInvalidOperationException("Unknown XML encoding kind.");
                 return false;
         }
+    }
+
+    private bool DecodeCustom(Span<char> buffer, ref int written)
+    {
+        int available = _byteLength - _bytePosition;
+        if (available == 0 && !_eof) return false;
+        _decoder ??= _encoding!.GetDecoder();
+        bool staged = buffer.Length - written == 1;
+        Span<char> dest = staged ? _characters : buffer[written..];
+        int bytesUsed, charsUsed;
+        bool completed;
+        try
+        {
+            _decoder.Convert(_bytes.AsSpan(_bytePosition, available), dest, _eof, out bytesUsed, out charsUsed, out completed);
+        }
+        catch (DecoderFallbackException error)
+        {
+            _decodingError = error;
+            if (written > 0) return false;
+            _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+            throw;
+        }
+
+        _bytePosition += bytesUsed;
+        if (_eof && completed && _bytePosition == _byteLength)
+            _customDecoderFlushed = true;
+        if (charsUsed > 0)
+        {
+            if (staged)
+            {
+                _characterPosition = 0;
+                _characterLength = charsUsed;
+            }
+            else
+            {
+                written += charsUsed;
+            }
+            return true;
+        }
+
+        if (bytesUsed > 0)
+        {
+            // Consumed partial multi-byte sequence or state shift (e.g. ISO-2022-JP escape) — loop/refill if needed.
+            if (_bytePosition == _byteLength) return _eof;
+            return true;
+        }
+
+        if (_eof && completed)
+        {
+            _customDecoderFlushed = true;
+            return true;
+        }
+        if (!_eof) return false;
+        _decodingError = new DecoderFallbackException("Invalid or truncated XML byte sequence.");
+        if (written > 0) return false;
+        _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+        return false;
     }
 
     private bool DecodeUtf8(Span<char> buffer, ref int written)
@@ -634,7 +699,8 @@ internal sealed class XmlStreamTextReader : TextReader
         if (_configured) return;
         // Classify names without selecting a decoder. A recognized physical conflict must
         // not be masked by the public profile's smaller declaration allowlist.
-        bool unsupportedPublicDeclaration = _strictUtf8Utf16 && name is not null &&
+        bool allowAdditional = _allowAdditionalEncodings;
+        bool unsupportedPublicDeclaration = _strictUtf8Utf16 && !allowAdditional && name is not null &&
             !name.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
             !name.Equals("utf-16", StringComparison.OrdinalIgnoreCase) &&
             !name.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) &&
@@ -645,15 +711,16 @@ internal sealed class XmlStreamTextReader : TextReader
                 name.Equals("cp1252", StringComparison.OrdinalIgnoreCase)));
         bool authoritativeSignature = _bom || _kind != Kind.Utf8;
         Kind requested = _kind;
+        Encoding? customEncoding = null;
         // Historical direct-reader controls retain their original folding bound.
         // .NET v10.0.8 EncodingData.cs, lines 20–61 (pinned in PROVENANCE.md).
         // Longest private Core alias: x-unicode-1-1-utf-8 (19 ASCII characters).
-        int maxEncodingNameLength = _historicalExperimentalSemantics ? 15 : 19;
+        int maxEncodingNameLength = allowAdditional ? 64 : (_historicalExperimentalSemantics ? 15 : 19);
         // Bound normalization even when the declaration contains an untrusted long name.
         switch (name is not null && name.Length > maxEncodingNameLength ? string.Empty : name?.ToLowerInvariant())
         {
             case null:
-                if (_kind is Kind.Utf32Le or Kind.Utf32Be || (!_bom && _kind != Kind.Utf8))
+                if (_kind is Kind.Utf32Le or Kind.Utf32Be || _isEbcdicSignature || (!_bom && _kind != Kind.Utf8))
                     Fail("This byte signature requires an explicit encoding declaration.");
                 requested = _kind;
                 break;
@@ -713,10 +780,45 @@ internal sealed class XmlStreamTextReader : TextReader
             case "us-ascii":
             case "ascii": requested = Kind.Ascii; break;
             default:
+                if (allowAdditional && name is not null)
+                {
+                    Encoding? resolved = XmlEncoding.ResolveXmlEncoding(name, _encodingProvider);
+                    if (resolved is not null)
+                    {
+                        if (_isEbcdicSignature)
+                        {
+                            if (!XmlEncoding.IsEbcdicCompatibleForXmlDecl(resolved))
+                                Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+                        }
+                        else if (authoritativeSignature)
+                        {
+                            if (_encoding is null || resolved.CodePage != _encoding.CodePage)
+                                Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+                        }
+                        else if (!XmlEncoding.IsAsciiCompatibleForXmlDecl(resolved))
+                        {
+                            Fail("XML encoding declaration contradicts the byte-order mark or signature.");
+                        }
+                        requested = Kind.Custom;
+                        customEncoding = resolved;
+                        break;
+                    }
+                }
                 if (unsupportedPublicDeclaration) break;
                 _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
                     (name is { Length: > 64 } ? name[..64] + "..." : name));
                 return;
+        }
+        if (customEncoding is not null)
+        {
+            if (_characterPosition != _characterLength) Fail("Encoding selection has pending decoded characters.");
+            _kind = Kind.Custom;
+            _encoding = customEncoding;
+            _decoder = customEncoding.GetDecoder();
+            _customDecoderFlushed = false;
+            _utf8ScalarBoundary = false;
+            _configured = true;
+            return;
         }
         if (requested != _kind && authoritativeSignature)
             Fail("XML encoding declaration contradicts the byte-order mark or signature.");
@@ -724,7 +826,7 @@ internal sealed class XmlStreamTextReader : TextReader
         // Unknown names and names without an authoritative conflict keep this exact reason.
         if (unsupportedPublicDeclaration)
             _input!.Throw(ParserErrorCode.UnsupportedEncoding, Utf8XmlPrimitives.UnsupportedByteDeclaration(_allowLatin1AndWindows1252));
-        if (requested == Kind.Windows1252 && !_allowLatin1AndWindows1252)
+        if (requested == Kind.Windows1252 && !_allowLatin1AndWindows1252 && !allowAdditional)
             _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
                 (name is { Length: > 64 } ? name[..64] + "..." : name));
         if (requested != _kind)
@@ -743,10 +845,25 @@ internal sealed class XmlStreamTextReader : TextReader
     {
         var prefix = _bytes.AsSpan(0, _byteLength);
         int skip = 0;
-        if (!_strictUtf8Utf16 && prefix is [0, 0, 0xFE, 0xFF, ..]) { _kind = Kind.Utf32Be; skip = 4; }
-        else if (!_strictUtf8Utf16 && prefix is [0xFF, 0xFE, 0, 0, ..]) { _kind = Kind.Utf32Le; skip = 4; }
-        else if (!_strictUtf8Utf16 && prefix is [0, 0, 0, 0x3C, ..]) _kind = Kind.Utf32Be;
-        else if (!_strictUtf8Utf16 && prefix is [0x3C, 0, 0, 0, ..]) _kind = Kind.Utf32Le;
+        bool allowUtf32 = !_strictUtf8Utf16 || _allowAdditionalEncodings;
+        if (allowUtf32 && prefix is [0, 0, 0xFE, 0xFF, ..]) { _kind = Kind.Utf32Be; skip = 4; }
+        else if (allowUtf32 && prefix is [0xFF, 0xFE, 0, 0, ..]) { _kind = Kind.Utf32Le; skip = 4; }
+        else if (allowUtf32 && prefix is [0, 0, 0, 0x3C, ..]) _kind = Kind.Utf32Be;
+        else if (allowUtf32 && prefix is [0x3C, 0, 0, 0, ..]) _kind = Kind.Utf32Le;
+        else if (_allowAdditionalEncodings && prefix is [0x4C, 0x6F, 0xA7, 0x94, ..])
+        {
+            Encoding? ebcdic = XmlEncoding.ResolveXmlEncoding("IBM037", _encodingProvider);
+            if (ebcdic is null || !XmlEncoding.IsEbcdicCompatibleForXmlDecl(ebcdic))
+                UnsupportedSignature();
+            _kind = Kind.Custom;
+            _encoding = ebcdic!;
+            _decoder = null;
+            _isEbcdicSignature = true;
+            _bom = false;
+            _bytePosition = 0;
+            _initialized = true;
+            return;
+        }
         else if (Utf8XmlPrimitives.UnsupportedByteSignature(prefix)) UnsupportedSignature();
         else if (prefix.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) { _kind = Kind.Utf8; skip = 3; }
         else if (prefix.StartsWith(new byte[] { 0xFE, 0xFF })) { _kind = Kind.Utf16Be; skip = 2; }
@@ -755,7 +872,7 @@ internal sealed class XmlStreamTextReader : TextReader
         else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0x3F, 0 })) _kind = Kind.Utf16Le;
         else _kind = Kind.Utf8;
         // Reject excluded signatures before creating a decoder or publishing any characters.
-        if (_strictUtf8Utf16 && _kind is not (Kind.Utf8 or Kind.Utf16Le or Kind.Utf16Be))
+        if (_strictUtf8Utf16 && !_allowAdditionalEncodings && _kind is not (Kind.Utf8 or Kind.Utf16Le or Kind.Utf16Be))
             UnsupportedSignature();
         if (skip == 0 && _kind != Kind.Utf8 && _source is XmlUtf8TransportStream)
             Fail("UTF-16 without a BOM conflicts with the UTF-8 transport charset.");
@@ -841,10 +958,10 @@ internal sealed class XmlStreamTextReader : TextReader
             Kind.Utf8 => Utf8XmlPrimitives.StrictUtf8,
             Kind.Utf16Le => XmlTranscodingReadStream.Utf16Le,
             Kind.Utf16Be => XmlTranscodingReadStream.Utf16Be,
-            Kind.Utf32Le => new UTF32Encoding(false, false, true),
-            Kind.Utf32Be => new UTF32Encoding(true, false, true),
+            Kind.Utf32Le => XmlEncoding.StrictUtf32LeNoBom,
+            Kind.Utf32Be => XmlEncoding.StrictUtf32BeNoBom,
             Kind.Latin1 => Encoding.Latin1, // Every byte has a mapping.
-            Kind.Ascii => Strict(Encoding.ASCII),
+            Kind.Ascii => XmlEncoding.StrictAscii,
             Kind.Windows1252 => XmlTranscodingReadStream.Windows1252,
             _ => throw new InvalidOperationException("Unknown XML encoding kind.")
         };
@@ -852,14 +969,6 @@ internal sealed class XmlStreamTextReader : TextReader
         // paths never need a separate stateful decoder.
         _decoder = null;
         _utf8ScalarBoundary = kind == Kind.Utf8;
-    }
-
-    private static Encoding Strict(Encoding encoding)
-    {
-        var strict = (Encoding)encoding.Clone();
-        strict.EncoderFallback = EncoderFallback.ExceptionFallback;
-        strict.DecoderFallback = DecoderFallback.ExceptionFallback;
-        return strict;
     }
 
     private void Fail(string message) => _input!.Throw(ParserErrorCode.InvalidEncoding, message);
@@ -892,6 +1001,7 @@ internal sealed class XmlStreamTextReader : TextReader
         _characters = default;
         _firstUtf16Byte = null;
         _decoder = null;
+        _customDecoderFlushed = false;
         _utf8ScalarBoundary = false;
         _decodingError = null;
     }

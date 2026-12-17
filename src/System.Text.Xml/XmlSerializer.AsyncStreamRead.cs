@@ -372,8 +372,10 @@ public static partial class XmlSerializer
     {
         bool isTranscoded = declarationMode is not (ByteDeclarationMode.None or ByteDeclarationMode.Utf8Document);
         bool allowLegacy = declarationMode == ByteDeclarationMode.None && options.AllowLatin1AndWindows1252;
+        bool allowAdditional = declarationMode == ByteDeclarationMode.None && options.EffectiveAllowAdditionalEncodings;
         bool firstRead = true;
         var state = CreateStreamingState(options, isTranscoded ? declarationMode :
+            allowAdditional ? ByteDeclarationMode.Utf8DocumentWithAdditional :
             allowLegacy ? ByteDeclarationMode.Utf8DocumentWithLegacy : ByteDeclarationMode.Utf8Document);
         StreamingDeserializer.ReadWorkspace? workspace = null;
         try
@@ -387,7 +389,10 @@ public static partial class XmlSerializer
                 }
                 catch (DecoderFallbackException ex) when (isTranscoded && declarationMode != ByteDeclarationMode.Transport)
                 {
-                    ThrowHelper.ThrowXmlProcessingException("Invalid UTF-16 byte sequence.", ex);
+                    ThrowHelper.ThrowXmlProcessingException(
+                        declarationMode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomUtf16Be or ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be
+                            ? "Invalid UTF-16 byte sequence."
+                            : "Invalid or truncated XML byte sequence.", ex);
                 }
                 ReadOnlySequence<byte> buffer = result.Buffer;
                 if (result.IsCanceled)
@@ -407,9 +412,9 @@ public static partial class XmlSerializer
                         bool needMoreBytes;
                         try
                         {
-                            encoding = DetectEncoding(buffer, result.IsCompleted, options, allowLegacy, out detected, out needMoreBytes);
+                            encoding = DetectEncoding(buffer, result.IsCompleted, options, allowLegacy, allowAdditional, out detected, out needMoreBytes);
                             if (declarationMode == ByteDeclarationMode.Utf8Document &&
-                                detected is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be)
+                                detected is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be)
                                 ThrowHelper.ThrowXmlProcessingException("UTF-16 without a BOM conflicts with the UTF-8 transport charset.");
                         }
                         catch
@@ -544,7 +549,10 @@ public static partial class XmlSerializer
                 }
                 catch (DecoderFallbackException ex) when (mode != ByteDeclarationMode.Transport)
                 {
-                    ThrowHelper.ThrowXmlProcessingException("Invalid UTF-16 byte sequence.", ex);
+                    ThrowHelper.ThrowXmlProcessingException(
+                        mode is ByteDeclarationMode.BomUtf16Le or ByteDeclarationMode.BomUtf16Be or ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be
+                            ? "Invalid UTF-16 byte sequence."
+                            : "Invalid or truncated XML byte sequence.", ex);
                 }
                 pipe.Writer.Advance(read);
                 if (read == 0)
@@ -590,12 +598,12 @@ public static partial class XmlSerializer
     }
 
     private static Encoding? DetectEncoding(ReadOnlySequence<byte> buffer, bool completed, XmlSerializerOptions options, bool allowLegacy,
-        out ByteDeclarationMode mode, out bool needMoreBytes)
+        bool allowAdditional, out ByteDeclarationMode mode, out bool needMoreBytes)
     {
         mode = ByteDeclarationMode.None;
         needMoreBytes = false;
         ReadOnlySpan<byte> head = buffer.FirstSpan;
-        if (head is [(byte)'<', not 0, ..] && (head[1] != '?' || !allowLegacy))
+        if (head is [(byte)'<', not 0, ..] && (head[1] != '?' || (!allowLegacy && !allowAdditional)))
             return null;
 
         Span<byte> prefix = stackalloc byte[6];
@@ -615,6 +623,74 @@ public static partial class XmlSerializer
             return null;
         }
 
+        if (allowAdditional)
+        {
+            if (prefix is [0xFF, 0xFE, 0, 0, ..])
+            {
+                mode = ByteDeclarationMode.BomUtf32Le;
+                return XmlEncoding.StrictUtf32LeNoBom;
+            }
+            if (prefix is [0, 0, 0xFE, 0xFF, ..])
+            {
+                mode = ByteDeclarationMode.BomUtf32Be;
+                return XmlEncoding.StrictUtf32BeNoBom;
+            }
+            if (prefix is [0x3C, 0, 0, 0, ..])
+            {
+                mode = ByteDeclarationMode.BomlessUtf32Le;
+                return XmlEncoding.StrictUtf32LeNoBom;
+            }
+            if (prefix is [0, 0, 0, 0x3C, ..])
+            {
+                mode = ByteDeclarationMode.BomlessUtf32Be;
+                return XmlEncoding.StrictUtf32BeNoBom;
+            }
+            if (prefix is [0x4C, 0x6F, 0xA7, 0x94, ..])
+            {
+                Encoding? ebcdic = XmlEncoding.ResolveXmlEncoding("IBM037", options.EncodingProvider);
+                if (ebcdic is null || !XmlEncoding.IsEbcdicCompatibleForXmlDecl(ebcdic))
+                    ThrowHelper.ThrowXmlProcessingException("Unsupported XML byte signature/order.");
+                // Locate EBCDIC '>' (0x6E) to inspect the declared encoding name.
+                var ebcdicCursor = new SequenceReader<byte>(buffer);
+                if (!ebcdicCursor.TryReadTo(out ReadOnlySequence<byte> ebcdicDecl, (byte)0x6E))
+                {
+                    if (buffer.Length > options.MaxCharactersInDocument)
+                        ThrowHelper.ThrowXmlProcessingException("XML document exceeds maximum character limit.");
+                    needMoreBytes = !completed;
+                    return null;
+                }
+                if (ebcdicDecl.Length > 256)
+                    ThrowHelper.ThrowXmlProcessingException("Invalid XML declaration.");
+                Span<byte> ebcdicBytes = stackalloc byte[(int)ebcdicDecl.Length];
+                ebcdicDecl.CopyTo(ebcdicBytes);
+                string declChars;
+                try
+                {
+                    declChars = ebcdic.GetString(ebcdicBytes);
+                }
+                catch (DecoderFallbackException ex)
+                {
+                    ThrowHelper.ThrowXmlProcessingException("Invalid or truncated XML byte sequence.", ex);
+                    return null;
+                }
+                if (!declChars.StartsWith("<?xml", StringComparison.Ordinal) ||
+                    declChars.Length < 6 || declChars[5] is not (' ' or '\t' or '\r' or '\n'))
+                {
+                    ThrowHelper.ThrowXmlProcessingException("This byte signature requires an explicit encoding declaration.");
+                }
+                string? declaredName = ExtractDeclaredEncodingName(declChars);
+                if (declaredName is null)
+                    ThrowHelper.ThrowXmlProcessingException("This byte signature requires an explicit encoding declaration.");
+                Encoding? resolvedEbcdic = XmlEncoding.ResolveXmlEncoding(declaredName, options.EncodingProvider);
+                if (resolvedEbcdic is null)
+                    ThrowHelper.ThrowXmlProcessingException("Unsupported XML encoding name: " + declaredName);
+                if (!XmlEncoding.IsEbcdicCompatibleForXmlDecl(resolvedEbcdic))
+                    ThrowHelper.ThrowXmlProcessingException("XML encoding declaration contradicts the byte-order mark or signature.");
+                mode = ByteDeclarationMode.CustomEncoding;
+                return resolvedEbcdic;
+            }
+        }
+
         if (Internal.Utf8XmlPrimitives.UnsupportedByteSignature(prefix))
             ThrowHelper.ThrowXmlProcessingException("Unsupported XML byte signature/order.");
         if (prefix is [0xFF, 0xFE, ..] or [0x3C, 0, 0x3F, 0, ..])
@@ -627,7 +703,7 @@ public static partial class XmlSerializer
             mode = prefix[0] == 0xFE ? ByteDeclarationMode.BomUtf16Be : ByteDeclarationMode.BomlessUtf16Be;
             return XmlTranscodingReadStream.Utf16Be;
         }
-        if (!allowLegacy || !prefix.StartsWith("<?"u8)) return null;
+        if ((!allowLegacy && !allowAdditional) || !prefix.StartsWith("<?"u8)) return null;
         if (length < 6)
         {
             needMoreBytes = !completed;
@@ -635,7 +711,7 @@ public static partial class XmlSerializer
         }
         if (!prefix.StartsWith("<?xml"u8) || prefix[5] is not (0x20 or 9 or 10 or 13)) return null;
 
-        // An encoding declaration for either optional code page is itself ASCII.
+        // An encoding declaration for an ASCII-compatible code page is itself ASCII.
         // Probe the original segments without concatenating or changing the markup.
         // The tokenizer still checks the full grammar and declaration against the decoder.
         var cursor = new SequenceReader<byte>(buffer);
@@ -652,19 +728,51 @@ public static partial class XmlSerializer
         attributes.AdvancePastAny(" \t\r\n"u8);
         if (!attributes.TryRead(out byte equals) || equals != '=') return null;
         attributes.AdvancePastAny(" \t\r\n"u8);
+        int maxLabelLen = allowAdditional ? 64 : 12;
         if (!attributes.TryRead(out byte quote) || quote is not (0x22 or 0x27) ||
-            !attributes.TryReadTo(out ReadOnlySequence<byte> name, quote) || name.Length > 12)
+            !attributes.TryReadTo(out ReadOnlySequence<byte> name, quote) || name.Length == 0 || name.Length > maxLabelLen)
             return null;
 
-        Span<byte> label = stackalloc byte[12];
+        Span<byte> label = stackalloc byte[64];
         name.CopyTo(label);
-        mode = Utf8XmlReader.OptionalEncoding(label[..(int)name.Length]);
-        return mode switch
+        ReadOnlySpan<byte> labelSlice = label[..(int)name.Length];
+        mode = Utf8XmlReader.OptionalEncoding(labelSlice);
+        if (mode == ByteDeclarationMode.Latin1) return Encoding.Latin1;
+        if (mode == ByteDeclarationMode.Windows1252) return XmlTranscodingReadStream.Windows1252;
+        if (!allowAdditional) return null;
+
+        if (Ascii.EqualsIgnoreCase(labelSlice, "utf-8"u8) ||
+            Ascii.EqualsIgnoreCase(labelSlice, "unicode-1-1-utf-8"u8) ||
+            Ascii.EqualsIgnoreCase(labelSlice, "unicode-2-0-utf-8"u8) ||
+            Ascii.EqualsIgnoreCase(labelSlice, "x-unicode-1-1-utf-8"u8) ||
+            Ascii.EqualsIgnoreCase(labelSlice, "x-unicode-2-0-utf-8"u8))
         {
-            ByteDeclarationMode.Latin1 => Encoding.Latin1,
-            ByteDeclarationMode.Windows1252 => XmlTranscodingReadStream.Windows1252,
-            _ => null
-        };
+            return null;
+        }
+
+        string encName = Encoding.ASCII.GetString(labelSlice);
+        Encoding? resolved = XmlEncoding.ResolveXmlEncoding(encName, options.EncodingProvider);
+        if (resolved is null) return null;
+        if (!XmlEncoding.IsAsciiCompatibleForXmlDecl(resolved))
+            return null;
+        mode = ByteDeclarationMode.CustomEncoding;
+        return resolved;
+    }
+
+    private static string? ExtractDeclaredEncodingName(string decl)
+    {
+        int idx = decl.IndexOf("encoding", StringComparison.Ordinal);
+        if (idx < 0) return null;
+        int i = idx + 8;
+        while (i < decl.Length && decl[i] is ' ' or '\t' or '\r' or '\n') i++;
+        if (i >= decl.Length || decl[i] != '=') return null;
+        i++;
+        while (i < decl.Length && decl[i] is ' ' or '\t' or '\r' or '\n') i++;
+        if (i >= decl.Length || decl[i] is not ('"' or '\'')) return null;
+        char q = decl[i++];
+        int relClose = decl.AsSpan(i).IndexOf(q);
+        if (relClose <= 0 || relClose > 64) return null;
+        return decl.Substring(i, relClose);
     }
 
 

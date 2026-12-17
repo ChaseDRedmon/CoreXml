@@ -33,6 +33,8 @@ public sealed class DefaultOptionsTests
         Assert.Null(typeof(XmlSerializerOptions).GetProperty("UseNativeReader"));
         Assert.False(options.IgnoreReferenceCycles);
         Assert.False(options.AllowLatin1AndWindows1252);
+        Assert.False(options.AllowAdditionalEncodings);
+        Assert.Null(options.EncodingProvider);
         Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
@@ -78,7 +80,9 @@ public sealed class DefaultOptionsTests
             () => options.ApplyDefaultValuesOnRead = true,
             () => options.ReferenceHandler = XmlReferenceHandler.Preserve,
             () => options.XopResolver = new System.Text.Xml.Mtom.XmlInMemoryXopResolver(),
-            () => options.MtomThresholdBytes = 1024
+            () => options.MtomThresholdBytes = 1024,
+            () => options.AllowAdditionalEncodings = true,
+            () => options.EncodingProvider = CodePagesEncodingProvider.Instance
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));
         foreach (var mutation in mutations) Assert.Throws<InvalidOperationException>(mutation);
