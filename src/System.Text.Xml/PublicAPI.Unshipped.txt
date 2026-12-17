@@ -2103,3 +2103,96 @@ System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValu
 System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.DataContractDictionaryConverter(string! entryName, string! keyName, string! valueName, string! namespaceUri, System.Func<TDict!>! factory, System.Action<TDict!, TKey, TValue>! add) -> void
 override System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> TDict!
 override System.Text.Xml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.Write(System.Text.Xml.CoreXmlWriter! writer, TDict! value, System.Text.Xml.XmlSerializerOptions! options) -> void
+
+System.Text.Xml.XmlSerializerOptions.XopResolver.get -> System.Text.Xml.Mtom.XmlXopResolver?
+System.Text.Xml.XmlSerializerOptions.XopResolver.set -> void
+System.Text.Xml.XmlSerializerOptions.MtomThresholdBytes.get -> int
+System.Text.Xml.XmlSerializerOptions.MtomThresholdBytes.set -> void
+virtual System.Text.Xml.CoreXmlReader.XopResolver.get -> System.Text.Xml.Mtom.XmlXopResolver?
+virtual System.Text.Xml.CoreXmlWriter.XopResolver.get -> System.Text.Xml.Mtom.XmlXopResolver?
+virtual System.Text.Xml.CoreXmlWriter.MtomThresholdBytes.get -> int
+virtual System.Text.Xml.CoreXmlWriter.WriteBase64Stream(System.IO.Stream! source) -> void
+System.Text.Xml.Mtom.XmlXopConstants
+const System.Text.Xml.Mtom.XmlXopConstants.HrefLocalName = "href" -> string!
+const System.Text.Xml.Mtom.XmlXopConstants.IncludeLocalName = "Include" -> string!
+const System.Text.Xml.Mtom.XmlXopConstants.MultipartRelatedMediaType = "multipart/related" -> string!
+const System.Text.Xml.Mtom.XmlXopConstants.XmlMimeNamespace = "http://www.w3.org/2005/05/xmlmime" -> string!
+const System.Text.Xml.Mtom.XmlXopConstants.XopMediaType = "application/xop+xml" -> string!
+const System.Text.Xml.Mtom.XmlXopConstants.XopNamespace = "http://www.w3.org/2004/08/xop/include" -> string!
+const System.Text.Xml.Mtom.XmlXopConstants.XopPrefix = "xop" -> string!
+System.Text.Xml.Mtom.XmlXopLimits
+System.Text.Xml.Mtom.XmlXopLimits.XmlXopLimits() -> void
+const System.Text.Xml.Mtom.XmlXopLimits.DefaultMtomThresholdBytes = 768 -> int
+System.Text.Xml.Mtom.XmlXopLimits.Clone() -> System.Text.Xml.Mtom.XmlXopLimits!
+System.Text.Xml.Mtom.XmlXopLimits.MaxHeaderBytes.get -> int
+System.Text.Xml.Mtom.XmlXopLimits.MaxHeaderBytes.set -> void
+System.Text.Xml.Mtom.XmlXopLimits.MaxInMemoryPartBytes.get -> int
+System.Text.Xml.Mtom.XmlXopLimits.MaxInMemoryPartBytes.set -> void
+System.Text.Xml.Mtom.XmlXopLimits.MaxPartBytes.get -> long
+System.Text.Xml.Mtom.XmlXopLimits.MaxPartBytes.set -> void
+System.Text.Xml.Mtom.XmlXopLimits.MaxParts.get -> int
+System.Text.Xml.Mtom.XmlXopLimits.MaxParts.set -> void
+System.Text.Xml.Mtom.XmlXopLimits.MaxRootXmlBytes.get -> int
+System.Text.Xml.Mtom.XmlXopLimits.MaxRootXmlBytes.set -> void
+System.Text.Xml.Mtom.XmlXopLimits.MaxTotalAttachmentBytes.get -> long
+System.Text.Xml.Mtom.XmlXopLimits.MaxTotalAttachmentBytes.set -> void
+System.Text.Xml.Mtom.IXmlXopResolverProvider
+System.Text.Xml.Mtom.IXmlXopResolverProvider.MtomThresholdBytes.get -> int
+System.Text.Xml.Mtom.IXmlXopResolverProvider.XopResolver.get -> System.Text.Xml.Mtom.XmlXopResolver?
+System.Text.Xml.Mtom.XmlXopResolver
+System.Text.Xml.Mtom.XmlXopResolver.XmlXopResolver() -> void
+abstract System.Text.Xml.Mtom.XmlXopResolver.RegisterAttachment(System.ReadOnlyMemory<byte> data, string? contentType = null) -> string!
+virtual System.Text.Xml.Mtom.XmlXopResolver.RegisterAttachment(System.IO.Stream! data, string? contentType = null) -> string!
+abstract System.Text.Xml.Mtom.XmlXopResolver.TryOpenAttachment(string! contentId, out System.IO.Stream? stream) -> bool
+virtual System.Text.Xml.Mtom.XmlXopResolver.TryReadAttachmentBytes(string! contentId, out System.ReadOnlyMemory<byte> bytes) -> bool
+System.Text.Xml.Mtom.XmlInMemoryXopResolver
+System.Text.Xml.Mtom.XmlInMemoryXopResolver.XmlInMemoryXopResolver(System.Text.Xml.Mtom.XmlXopLimits? limits = null) -> void
+System.Text.Xml.Mtom.XmlInMemoryXopResolver.AddAttachment(string! contentId, System.ReadOnlyMemory<byte> data, string! contentType = "application/octet-stream") -> void
+System.Text.Xml.Mtom.XmlInMemoryXopResolver.ContentIds.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
+override System.Text.Xml.Mtom.XmlInMemoryXopResolver.RegisterAttachment(System.IO.Stream! data, string? contentType = null) -> string!
+override System.Text.Xml.Mtom.XmlInMemoryXopResolver.RegisterAttachment(System.ReadOnlyMemory<byte> data, string? contentType = null) -> string!
+override System.Text.Xml.Mtom.XmlInMemoryXopResolver.TryOpenAttachment(string! contentId, out System.IO.Stream? stream) -> bool
+override System.Text.Xml.Mtom.XmlInMemoryXopResolver.TryReadAttachmentBytes(string! contentId, out System.ReadOnlyMemory<byte> bytes) -> bool
+System.Text.Xml.Mtom.XmlMtomPackageWriter
+System.Text.Xml.Mtom.XmlMtomPackageWriter.XmlMtomPackageWriter(System.IO.Stream! output, string? startInfo = "application/soap+xml", string? boundary = null, string? startContentId = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null, bool leaveOpen = true) -> void
+System.Text.Xml.Mtom.XmlMtomPackageWriter.AttachmentCount.get -> int
+System.Text.Xml.Mtom.XmlMtomPackageWriter.Boundary.get -> string!
+System.Text.Xml.Mtom.XmlMtomPackageWriter.Complete() -> void
+System.Text.Xml.Mtom.XmlMtomPackageWriter.CompleteAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Mtom.XmlMtomPackageWriter.ContentTypeHeader.get -> string!
+System.Text.Xml.Mtom.XmlMtomPackageWriter.Dispose() -> void
+System.Text.Xml.Mtom.XmlMtomPackageWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Mtom.XmlMtomPackageWriter.OpenRootXmlStream() -> System.IO.Stream!
+System.Text.Xml.Mtom.XmlMtomPackageWriter.OpenRootXmlStreamAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Stream!>
+override System.Text.Xml.Mtom.XmlMtomPackageWriter.RegisterAttachment(System.IO.Stream! data, string? contentType = null) -> string!
+override System.Text.Xml.Mtom.XmlMtomPackageWriter.RegisterAttachment(System.ReadOnlyMemory<byte> data, string? contentType = null) -> string!
+System.Text.Xml.Mtom.XmlMtomPackageWriter.StartContentId.get -> string!
+System.Text.Xml.Mtom.XmlMtomPackageWriter.StartInfo.get -> string!
+override System.Text.Xml.Mtom.XmlMtomPackageWriter.TryOpenAttachment(string! contentId, out System.IO.Stream? stream) -> bool
+System.Text.Xml.Mtom.XmlMtomPackageReader
+System.Text.Xml.Mtom.XmlMtomPackageReader.AttachmentContentIds.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
+System.Text.Xml.Mtom.XmlMtomPackageReader.Boundary.get -> string!
+System.Text.Xml.Mtom.XmlMtomPackageReader.CreateRootXmlStream() -> System.IO.Stream!
+System.Text.Xml.Mtom.XmlMtomPackageReader.Dispose() -> void
+System.Text.Xml.Mtom.XmlMtomPackageReader.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Mtom.XmlMtomPackageReader.Resolver.get -> System.Text.Xml.Mtom.XmlXopResolver!
+System.Text.Xml.Mtom.XmlMtomPackageReader.RootXmlBytes.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Mtom.XmlMtomPackageReader.StartContentId.get -> string!
+System.Text.Xml.Mtom.XmlMtomPackageReader.StartInfo.get -> string?
+static System.Text.Xml.Mtom.XmlMtomPackageReader.IsMtomContentType(string? contentTypeHeader) -> bool
+static System.Text.Xml.Mtom.XmlMtomPackageReader.Read(System.IO.Stream! input, string! contentTypeHeader, System.Text.Xml.Mtom.XmlXopLimits? limits = null) -> System.Text.Xml.Mtom.XmlMtomPackageReader!
+static System.Text.Xml.Mtom.XmlMtomPackageReader.ReadAsync(System.IO.Stream! input, string! contentTypeHeader, System.Text.Xml.Mtom.XmlXopLimits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Mtom.XmlMtomPackageReader!>
+System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>
+System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>.Dispose() -> void
+System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>.Package.get -> System.Text.Xml.Mtom.XmlMtomPackageReader!
+System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>.Value.get -> T?
+System.Text.Xml.Mtom.XmlMtomSerializer
+static System.Text.Xml.Mtom.XmlMtomSerializer.Deserialize<T>(System.IO.Stream! source, string! contentTypeHeader, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Mtom.XmlXopLimits? limits = null) -> System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>!
+static System.Text.Xml.Mtom.XmlMtomSerializer.Deserialize<T>(System.IO.Stream! source, string! contentTypeHeader, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null) -> System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>!
+static System.Text.Xml.Mtom.XmlMtomSerializer.DeserializeAsync<T>(System.IO.Stream! source, string! contentTypeHeader, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Mtom.XmlXopLimits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>!>
+static System.Text.Xml.Mtom.XmlMtomSerializer.DeserializeAsync<T>(System.IO.Stream! source, string! contentTypeHeader, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Mtom.XmlMtomDeserializationResult<T>!>
+static System.Text.Xml.Mtom.XmlMtomSerializer.Serialize<T>(System.IO.Stream! destination, T value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml") -> string!
+static System.Text.Xml.Mtom.XmlMtomSerializer.Serialize<T>(System.IO.Stream! destination, T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml") -> string!
+static System.Text.Xml.Mtom.XmlMtomSerializer.SerializeAsync<T>(System.IO.Stream! destination, T value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
+static System.Text.Xml.Mtom.XmlMtomSerializer.SerializeAsync<T>(System.IO.Stream! destination, T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>

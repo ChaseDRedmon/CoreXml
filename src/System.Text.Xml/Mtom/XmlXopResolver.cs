@@ -1,0 +1,155 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
+namespace System.Text.Xml.Mtom;
+
+/// <summary>
+/// Provides an active <see cref="XmlXopResolver"/> and binary threshold from an underlying XML reader or writer
+/// (for example, a CoreWCF MTOM <c>XmlDictionaryWriter</c>/<c>XmlDictionaryReader</c>).
+/// </summary>
+public interface IXmlXopResolverProvider
+{
+    /// <summary>Gets the active XOP attachment resolver, or <see langword="null"/> when MTOM/XOP is inactive.</summary>
+    XmlXopResolver? XopResolver { get; }
+
+    /// <summary>Gets the minimum binary payload size in bytes before emitting <c>&lt;xop:Include&gt;</c>.</summary>
+    int MtomThresholdBytes { get; }
+}
+
+/// <summary>
+/// Resolves and registers binary MIME attachments referenced by W3C XOP <c>&lt;xop:Include href="cid:..."/&gt;</c> elements.
+/// </summary>
+public abstract class XmlXopResolver
+{
+    /// <summary>
+    /// Registers an in-memory binary payload as an outgoing XOP attachment and returns its normalized Content-ID
+    /// (without surrounding angle brackets or the <c>cid:</c> scheme prefix).
+    /// </summary>
+    public abstract string RegisterAttachment(ReadOnlyMemory<byte> data, string? contentType = null);
+
+    /// <summary>
+    /// Registers a streaming binary payload as an outgoing XOP attachment and returns its normalized Content-ID.
+    /// Streaming package writers override this method to copy from <paramref name="data"/> without buffering the entire stream.
+    /// </summary>
+    public virtual string RegisterAttachment(Stream data, string? contentType = null)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        using var ms = new MemoryStream();
+        data.CopyTo(ms);
+        return RegisterAttachment(ms.TryGetBuffer(out ArraySegment<byte> seg) ? seg.AsMemory() : ms.ToArray(), contentType);
+    }
+
+    /// <summary>
+    /// Attempts to open a readable <see cref="Stream"/> for the incoming XOP attachment identified by
+    /// <paramref name="contentId"/> (normalized without angle brackets or <c>cid:</c> prefix).
+    /// </summary>
+    public abstract bool TryOpenAttachment(string contentId, [NotNullWhen(true)] out Stream? stream);
+
+    /// <summary>
+    /// Attempts to retrieve the raw bytes of an in-memory incoming attachment without copying.
+    /// Returns <see langword="false"/> when the attachment is stream-backed (for example spilled to a temp file) or not found.
+    /// </summary>
+    public virtual bool TryReadAttachmentBytes(string contentId, out ReadOnlyMemory<byte> bytes)
+    {
+        bytes = default;
+        return false;
+    }
+}
+
+/// <summary>
+/// In-memory <see cref="XmlXopResolver"/> useful for unit testing, standalone XOP XML processing,
+/// and custom transport integrations.
+/// </summary>
+public sealed class XmlInMemoryXopResolver : XmlXopResolver
+{
+    private readonly XmlXopLimits _limits;
+    private readonly Dictionary<string, (ReadOnlyMemory<byte> Data, string ContentType)> _attachments = new(StringComparer.Ordinal);
+    private long _totalBytes;
+    private int _sequence;
+
+    /// <summary>Initializes a new <see cref="XmlInMemoryXopResolver"/> with optional resource limits.</summary>
+    public XmlInMemoryXopResolver(XmlXopLimits? limits = null)
+    {
+        _limits = limits?.Clone() ?? new XmlXopLimits();
+    }
+
+    /// <summary>Gets the registered attachment Content-IDs.</summary>
+    public IReadOnlyCollection<string> ContentIds => _attachments.Keys;
+
+    /// <summary>Adds a pre-existing attachment with an explicit Content-ID for deserialization.</summary>
+    public void AddAttachment(string contentId, ReadOnlyMemory<byte> data, string contentType = "application/octet-stream")
+    {
+        string normalized = XmlXopCidValidation.NormalizeHeaderContentId(contentId);
+        ArgumentNullException.ThrowIfNull(contentType);
+        if (_attachments.ContainsKey(normalized))
+            throw new XmlProcessingException($"Duplicate XOP attachment Content-ID '{normalized}'.");
+        if (_attachments.Count + 1 >= _limits.MaxParts)
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment count exceeds MaxParts limit ({_limits.MaxParts})."));
+        if (data.Length > _limits.MaxPartBytes)
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment '{normalized}' exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
+        if (_totalBytes + data.Length > _limits.MaxTotalAttachmentBytes)
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total XOP attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
+
+        _attachments.Add(normalized, (data, contentType));
+        _totalBytes += data.Length;
+    }
+
+    /// <inheritdoc />
+    public override string RegisterAttachment(ReadOnlyMemory<byte> data, string? contentType = null)
+    {
+        string cid = XmlXopCidValidation.GenerateContentId(++_sequence);
+        AddAttachment(cid, data, contentType ?? "application/octet-stream");
+        return cid;
+    }
+
+    /// <inheritdoc />
+    public override string RegisterAttachment(Stream data, string? contentType = null)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        using var ms = new MemoryStream();
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(64 * 1024);
+        long readTotal = 0;
+        try
+        {
+            int n;
+            while ((n = data.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                readTotal += n;
+                if (readTotal > _limits.MaxPartBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment stream exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
+                ms.Write(buffer, 0, n);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+        return RegisterAttachment(ms.ToArray(), contentType);
+    }
+
+    /// <inheritdoc />
+    public override bool TryOpenAttachment(string contentId, [NotNullWhen(true)] out Stream? stream)
+    {
+        ArgumentNullException.ThrowIfNull(contentId);
+        if (_attachments.TryGetValue(contentId, out var entry))
+        {
+            stream = new MemoryStream(entry.Data.ToArray(), writable: false);
+            return true;
+        }
+        stream = null;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public override bool TryReadAttachmentBytes(string contentId, out ReadOnlyMemory<byte> bytes)
+    {
+        ArgumentNullException.ThrowIfNull(contentId);
+        if (_attachments.TryGetValue(contentId, out var entry))
+        {
+            bytes = entry.Data;
+            return true;
+        }
+        bytes = default;
+        return false;
+    }
+}

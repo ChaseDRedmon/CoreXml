@@ -344,6 +344,18 @@ public sealed partial class XmlSerializerGenerator
                 property.GetMethod.DeclaredAccessibility == Accessibility.Public;
         });
 
+    private static bool CanEmitXopResolverOptionGuard(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("Option:XopResolver", static asm =>
+        {
+            var options = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.XmlSerializerOptions");
+            if (options is not INamedTypeSymbol optionsType) return false;
+            var property = optionsType.GetMembers("XopResolver").OfType<IPropertySymbol>().FirstOrDefault();
+            return property is not null && !property.IsStatic && !property.IsIndexer &&
+                property.DeclaredAccessibility == Accessibility.Public &&
+                property.GetMethod is not null && !property.GetMethod.IsStatic &&
+                property.GetMethod.DeclaredAccessibility == Accessibility.Public;
+        });
+
     private static bool HasFastCollectionProperty(IAssemblySymbol coreAssembly, IModuleSymbol module, IEnumerable<INamedTypeSymbol> models)
     {
         foreach (var model in models)

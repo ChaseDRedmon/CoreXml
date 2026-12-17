@@ -173,6 +173,10 @@ public static partial class XmlSerializer
             // non-empty value still commits an explicit close; [XmlText] members keep committing "" separately.
             WriteScalarElementContent(writer, value, actualType, options);
         }
+        else if (value is Stream streamValue && actualType == typeof(Stream))
+        {
+            WriteStreamElementContent(writer, streamValue, options);
+        }
         else
         {
             bool cycle = active is not null && active.Contains(value);
@@ -418,13 +422,23 @@ public static partial class XmlSerializer
             {
                 if (member is not null)
                 {
-                    if (p.ActualType == typeof(byte[]) || p.ActualType == typeof(Memory<byte>) || p.ActualType == typeof(ReadOnlyMemory<byte>))
+                    if (p.ActualType == typeof(Stream))
+                    {
+                        if (member is Stream textStream)
+                            WriteStreamElementContent(writer, textStream, options);
+                        else
+                            ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
+                    }
+                    else if (p.ActualType == typeof(byte[]) || p.ActualType == typeof(Memory<byte>) || p.ActualType == typeof(ReadOnlyMemory<byte>))
                     {
                         if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                         if (member is byte[] textBytes)
                         {
-                            if (textBytes.Length > 0) writer.WriteBase64(textBytes, 0, textBytes.Length);
-                            else writer.WriteString(string.Empty);
+                            if (!TryWriteXopBinary(writer, textBytes, options))
+                            {
+                                if (textBytes.Length > 0) writer.WriteBase64(textBytes, 0, textBytes.Length);
+                                else writer.WriteString(string.Empty);
+                            }
                         }
                         else if (member is ReadOnlyMemory<byte> textRom)
                         {
@@ -434,7 +448,7 @@ public static partial class XmlSerializer
                                     ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 writer.WriteString(string.Empty);
                             }
-                            else
+                            else if (!TryWriteXopBinary(writer, textRom, options))
                             {
                                 WriteBase64Memory(writer, textRom);
                             }
@@ -447,7 +461,7 @@ public static partial class XmlSerializer
                                     ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 writer.WriteString(string.Empty);
                             }
-                            else
+                            else if (!TryWriteXopBinary(writer, textMem, options))
                             {
                                 WriteBase64Memory(writer, textMem);
                             }
@@ -714,17 +728,20 @@ public static partial class XmlSerializer
         }
         if (value is byte[] bytes)
         {
-            if (bytes.Length > 0) writer.WriteBase64(bytes, 0, bytes.Length);
+            if (!TryWriteXopBinary(writer, bytes, options) && bytes.Length > 0)
+                writer.WriteBase64(bytes, 0, bytes.Length);
             return;
         }
         if (value is ReadOnlyMemory<byte> rom)
         {
-            WriteBase64Memory(writer, rom);
+            if (!TryWriteXopBinary(writer, rom, options))
+                WriteBase64Memory(writer, rom);
             return;
         }
         if (value is Memory<byte> mem)
         {
-            WriteBase64Memory(writer, mem);
+            if (!TryWriteXopBinary(writer, mem, options))
+                WriteBase64Memory(writer, mem);
             return;
         }
         if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter)

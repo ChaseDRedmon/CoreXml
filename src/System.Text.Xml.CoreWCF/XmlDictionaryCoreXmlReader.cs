@@ -230,6 +230,7 @@ namespace System.Text.Xml.CoreWCF
         public override bool EOF => _eof || _inner.EOF;
         public override CoreXmlReadState ReadState => _failed ? CoreXmlReadState.Error : _eof ? CoreXmlReadState.EndOfFile : (CoreXmlReadState)(int)_inner.ReadState;
         public override CoreXmlNameTable NameTable => s_nameTable;
+        public override Mtom.XmlXopResolver XopResolver => (_inner as Mtom.IXmlXopResolverProvider)?.XopResolver;
         public override bool CanReadBinaryContent => !_eof && _inner.CanReadBinaryContent;
         public override bool CanReadValueChunk => !_eof && _inner.CanReadValueChunk;
         public override bool CanResolveEntity => false;

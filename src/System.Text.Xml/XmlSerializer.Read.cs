@@ -421,14 +421,9 @@ public static partial class XmlSerializer
         {
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
             Type actualScalar = Nullable.GetUnderlyingType(type) ?? type;
-            if (reader.CanReadBinaryContent &&
-                (actualScalar == typeof(byte[]) || actualScalar == typeof(Memory<byte>) || actualScalar == typeof(ReadOnlyMemory<byte>)))
+            if (actualScalar == typeof(byte[]) || actualScalar == typeof(Memory<byte>) || actualScalar == typeof(ReadOnlyMemory<byte>))
             {
-                byte[] decoded = Base64Accumulator.ReadElement(reader);
-                ThrowIfReaderFailed(reader);
-                if (actualScalar == typeof(byte[])) return decoded;
-                if (actualScalar == typeof(Memory<byte>)) return new Memory<byte>(decoded);
-                return new ReadOnlyMemory<byte>(decoded);
+                return ReadBinaryOrStreamElement(reader, actualScalar, options);
             }
             if (Scalar.IsQualifiedName(actualScalar))
             {
@@ -437,6 +432,11 @@ public static partial class XmlSerializer
             string text = reader.ReadElementContentAsString();
             ThrowIfReaderFailed(reader);
             return Scalar.Parse(text, type);
+        }
+        if (type == typeof(Stream))
+        {
+            ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+            return ReadBinaryOrStreamElement(reader, typeof(Stream), options);
         }
         string? refId = null;
         if (refResolver is not null && TryReadReferenceAttributes(reader, options, out refId, out string? refTarget))
@@ -695,11 +695,15 @@ public static partial class XmlSerializer
             info.OnDeserialized?.Invoke(value!);
             return value!;
         }
-        bool binaryText = info.TextIndex >= 0 && reader.CanReadBinaryContent &&
+        bool streamText = info.TextIndex >= 0 && info.Properties[info.TextIndex].PropertyType == typeof(Stream);
+        bool binaryText = info.TextIndex >= 0 && (reader.CanReadBinaryContent || streamText) &&
             info.Properties[info.TextIndex].PropertyType is var textPropType &&
-            (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
+            (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>) || textPropType == typeof(Stream));
         var text = info.TextIndex >= 0 && !binaryText ? new StringBuilder() : null;
         Base64Accumulator binary = default;
+        StringBuilder? fallbackBinaryText = null;
+        object? xopTextValue = null;
+        bool sawBinaryText = false;
         // Keep the first unwrapped member inline. Remaining builders retain
         // their insertion order for the delayed setters at the end of this object.
         int firstIndex = -1;
@@ -718,6 +722,16 @@ public static partial class XmlSerializer
                     if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) ThrowError(reader, "Unexpected end of XML.");
                     if (reader.NodeType == CoreXmlNodeType.Element)
                     {
+                        if (info.TextIndex >= 0 && IsBinaryOrStreamType(info.Properties[info.TextIndex].PropertyType) && IsXopIncludeElement(reader))
+                        {
+                            if (xopTextValue is not null)
+                                ThrowError(reader, "A binary text element may contain at most one <xop:Include> element.");
+                            if (sawBinaryText || (text is not null && !IsXmlWhitespaceOrEmpty(text.ToString())))
+                                ThrowError(reader, "A binary text element cannot mix inline Base64 text with <xop:Include>.");
+                            Type textActual = info.Properties[info.TextIndex].ActualType;
+                            xopTextValue = ReadXopIncludeElementValue(reader, textActual, options);
+                            continue;
+                        }
                         if (TryLookupElement(lookup, reader.LocalName, reader.NamespaceURI, defaultElementNamespace, out int index))
                         {
                             var p = info.Properties[index];
@@ -884,9 +898,33 @@ public static partial class XmlSerializer
                     {
                         if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                         {
+                            if (xopTextValue is not null)
+                            {
+                                if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA && !IsXmlWhitespaceOrEmpty(reader.Value))
+                                    ThrowError(reader, "Unexpected text alongside <xop:Include>.");
+                                reader.Read();
+                                ThrowIfReaderFailed(reader);
+                                continue;
+                            }
                             if (binaryText)
                             {
-                                binary.ReadContent(reader);
+                                if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace ||
+                                    IsXmlWhitespaceOrEmpty(reader.Value))
+                                {
+                                    reader.Read();
+                                    ThrowIfReaderFailed(reader);
+                                    continue;
+                                }
+                                sawBinaryText = true;
+                                if (reader.CanReadBinaryContent)
+                                {
+                                    binary.ReadContent(reader);
+                                    ThrowIfReaderFailed(reader);
+                                    continue;
+                                }
+                                fallbackBinaryText ??= new StringBuilder();
+                                fallbackBinaryText.Append(reader.Value);
+                                reader.Read();
                                 ThrowIfReaderFailed(reader);
                                 continue;
                             }
@@ -947,12 +985,20 @@ public static partial class XmlSerializer
                     }
                 }
             }
-            if (binaryText)
+            if (xopTextValue is not null)
             {
                 var p = info.Properties[info.TextIndex];
-                byte[] decoded = binary.ToArray();
+                Assign(value, p, xopTextValue, reader, options, ref seen, info.TextIndex, gathered, assignmentOrder);
+            }
+            else if (binaryText)
+            {
+                var p = info.Properties[info.TextIndex];
+                byte[] decoded = fallbackBinaryText is not null
+                    ? Convert.FromBase64String(fallbackBinaryText.ToString())
+                    : binary.ToArray();
                 object content;
-                if (p.PropertyType == typeof(byte[])) content = decoded;
+                if (p.PropertyType == typeof(Stream)) content = new MemoryStream(decoded, writable: false);
+                else if (p.PropertyType == typeof(byte[])) content = decoded;
                 else if (p.PropertyType == typeof(Memory<byte>)) content = new Memory<byte>(decoded);
                 else content = new ReadOnlyMemory<byte>(decoded);
                 Assign(value, p, content, reader, options, ref seen, info.TextIndex, gathered, assignmentOrder);
