@@ -12,6 +12,7 @@ using System.Text;
 using System.Text.Xml.Mtom;
 using System.Text.Xml.Serialization;
 using System.Threading.Tasks;
+using System.Xml;
 using global::CoreWCF.Channels;
 using global::CoreWCF.Configuration;
 using Microsoft.AspNetCore.Builder;
@@ -220,6 +221,56 @@ namespace System.Text.Xml.CoreWCF.Tests
             {
                 byte[] echoedHash = await SHA256.HashDataAsync(echoedStream);
                 Assert.Equal(expectedHash, Convert.ToHexString(echoedHash));
+            }
+        }
+
+        [Fact]
+        public void MtomEncoder_WriteMessage_EnforcesMaxMessageSize_AndEmitsRfc2392CidHref()
+        {
+            var bindingElement = new StxMtomMessageEncodingBindingElement
+            {
+                MessageVersion = MessageVersion.Soap12WSAddressing10,
+                MtomThresholdBytes = 64,
+            };
+            MessageEncoder encoder = bindingElement.CreateMessageEncoderFactory().Encoder;
+            var bufferManager = BufferManager.CreateBufferManager(1024 * 1024, 512 * 1024);
+
+            // 1. Oversized sync WriteMessage fails closed with QuotaExceededException via BoundedWriteStream.
+            byte[] largePayload = new byte[4096];
+            Array.Fill(largePayload, (byte)0x5A);
+            using Message bigMsg = Message.CreateMessage(
+                MessageVersion.Soap12WSAddressing10,
+                "urn:test",
+                new RawBinaryBodyWriter(largePayload));
+
+            Assert.Throws<global::CoreWCF.QuotaExceededException>(() =>
+                encoder.WriteMessage(bigMsg, maxMessageSize: 512, bufferManager, messageOffset: 0));
+
+            // 2. Normal sync WriteMessage + ReadMessage round-trip uses RFC 2392 cid: href (unencoded '@').
+            byte[] smallPayload = new byte[256];
+            Array.Fill(smallPayload, (byte)0xAB);
+            using Message okMsg = Message.CreateMessage(
+                MessageVersion.Soap12WSAddressing10,
+                "urn:test",
+                new RawBinaryBodyWriter(smallPayload));
+
+            ArraySegment<byte> wire = encoder.WriteMessage(okMsg, maxMessageSize: 64 * 1024, bufferManager, messageOffset: 0);
+            string wireText = Encoding.UTF8.GetString(wire.Array!, wire.Offset, wire.Count);
+            Assert.Contains("href=\"cid:", wireText, StringComparison.Ordinal);
+            Assert.Contains("@system.text.xml\"", wireText, StringComparison.Ordinal);
+            Assert.DoesNotContain("%40system.text.xml", wireText, StringComparison.Ordinal);
+
+            using Message parsed = encoder.ReadMessage(wire, bufferManager, encoder.ContentType);
+            Assert.NotNull(parsed);
+        }
+
+        private sealed class RawBinaryBodyWriter(byte[] data) : BodyWriter(isBuffered: true)
+        {
+            protected override void OnWriteBodyContents(XmlDictionaryWriter writer)
+            {
+                writer.WriteStartElement("Payload", "urn:test");
+                writer.WriteBase64(data, 0, data.Length);
+                writer.WriteEndElement();
             }
         }
     }

@@ -1,18 +1,19 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace System.Text.Xml.Mtom;
 
-/// <summary>Strict RFC 2392 <c>cid:</c> URI and MIME <c>Content-ID</c> validation helpers.</summary>
-internal static class XmlXopCidValidation
+/// <summary>Strict RFC 2392 <c>cid:</c> URI and MIME <c>Content-ID</c> parsing, normalization, and formatting helpers.</summary>
+public static class XmlXopCid
 {
     private const int MaxContentIdLength = 1024;
 
     /// <summary>
     /// Validates and decodes an <c>&lt;xop:Include href="cid:..."/&gt;</c> URI into its normalized Content-ID
     /// (without angle brackets). Rejects non-<c>cid:</c> schemes, NUL bytes, control characters, whitespace,
-    /// angle brackets, and malformed percent-encoding.
+    /// angle brackets, path-traversal segments, and malformed percent-encoding.
     /// </summary>
-    internal static string ParseCidHref(string? href)
+    public static string ParseCidHref(string? href)
     {
         if (string.IsNullOrEmpty(href))
             throw new XmlProcessingException("XOP Include element requires a non-empty 'href' attribute.");
@@ -38,8 +39,53 @@ internal static class XmlXopCidValidation
         return decoded;
     }
 
+    /// <summary>
+    /// Attempts to validate and decode an RFC 2392 <c>cid:</c> URI into its normalized Content-ID without throwing.
+    /// </summary>
+    public static bool TryParseCidHref(string? href, [NotNullWhen(true)] out string? contentId)
+    {
+        if (string.IsNullOrEmpty(href))
+        {
+            contentId = null;
+            return false;
+        }
+
+        ReadOnlySpan<char> span = href.AsSpan();
+        if (span.Length <= 4 || !span[..4].Equals("cid:", StringComparison.OrdinalIgnoreCase))
+        {
+            contentId = null;
+            return false;
+        }
+
+        ReadOnlySpan<char> encoded = span[4..];
+        if (encoded.Length > MaxContentIdLength * 3)
+        {
+            contentId = null;
+            return false;
+        }
+
+        for (int i = 0; i < encoded.Length; i++)
+        {
+            char ch = encoded[i];
+            if (ch <= 0x20 || ch >= 0x7F || ch is '<' or '>' or '\\')
+            {
+                contentId = null;
+                return false;
+            }
+        }
+
+        if (!TryPercentDecodeCid(encoded, out string? decoded) || !IsValidNormalizedContentId(decoded.AsSpan()))
+        {
+            contentId = null;
+            return false;
+        }
+
+        contentId = decoded;
+        return true;
+    }
+
     /// <summary>Formats a normalized Content-ID as an RFC 2392 <c>cid:</c> URI for <c>xop:Include/@href</c>.</summary>
-    internal static string FormatCidHref(string normalizedContentId)
+    public static string FormatCidHref(string normalizedContentId)
     {
         ValidateNormalizedContentId(normalizedContentId);
         var sb = new StringBuilder(normalizedContentId.Length + 8);
@@ -61,7 +107,7 @@ internal static class XmlXopCidValidation
     }
 
     /// <summary>Normalizes a MIME <c>Content-ID</c> header value by stripping optional surrounding <c>&lt;...&gt;</c>.</summary>
-    internal static string NormalizeHeaderContentId(string? headerValue)
+    public static string NormalizeHeaderContentId(string? headerValue)
     {
         if (string.IsNullOrWhiteSpace(headerValue))
             throw new XmlProcessingException("MIME part Content-ID header cannot be empty.");
@@ -73,6 +119,48 @@ internal static class XmlXopCidValidation
         string normalized = trimmed.ToString();
         ValidateNormalizedContentId(normalized);
         return normalized;
+    }
+
+    /// <summary>
+    /// Attempts to normalize a MIME <c>Content-ID</c> header value (stripping optional surrounding <c>&lt;...&gt;</c>)
+    /// without throwing.
+    /// </summary>
+    public static bool TryNormalizeHeaderContentId(string? headerValue, [NotNullWhen(true)] out string? contentId)
+    {
+        if (string.IsNullOrWhiteSpace(headerValue))
+        {
+            contentId = null;
+            return false;
+        }
+
+        ReadOnlySpan<char> trimmed = headerValue.AsSpan().Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '<' && trimmed[^1] == '>')
+            trimmed = trimmed[1..^1];
+
+        if (!IsValidNormalizedContentId(trimmed))
+        {
+            contentId = null;
+            return false;
+        }
+
+        contentId = trimmed.ToString();
+        return true;
+    }
+
+    /// <summary>Determines whether <paramref name="contentId"/> is a valid normalized Content-ID token.</summary>
+    public static bool IsValidNormalizedContentId(ReadOnlySpan<char> contentId)
+    {
+        if (contentId.IsEmpty || contentId.Length > MaxContentIdLength)
+            return false;
+
+        for (int i = 0; i < contentId.Length; i++)
+        {
+            char ch = contentId[i];
+            if (ch <= 0x20 || ch >= 0x7F || ch is '<' or '>' or '\\' or '"' or '\'')
+                return false;
+        }
+
+        return !contentId.Contains("..", StringComparison.Ordinal);
     }
 
     internal static void ValidateNormalizedContentId(string contentId)
@@ -124,6 +212,47 @@ internal static class XmlXopCidValidation
             }
         }
         return Encoding.ASCII.GetString(bytes, 0, byteLen);
+    }
+
+    private static bool TryPercentDecodeCid(ReadOnlySpan<char> encoded, [NotNullWhen(true)] out string? decoded)
+    {
+        if (!encoded.Contains('%'))
+        {
+            decoded = encoded.ToString();
+            return true;
+        }
+
+        byte[] bytes = new byte[encoded.Length];
+        int byteLen = 0;
+        for (int i = 0; i < encoded.Length; i++)
+        {
+            char ch = encoded[i];
+            if (ch == '%')
+            {
+                if (i + 2 >= encoded.Length ||
+                    !TryHexValue(encoded[i + 1], out int hi) ||
+                    !TryHexValue(encoded[i + 2], out int lo))
+                {
+                    decoded = null;
+                    return false;
+                }
+                byte decodedByte = (byte)((hi << 4) | lo);
+                if (decodedByte <= 0x20 || decodedByte >= 0x7F)
+                {
+                    decoded = null;
+                    return false;
+                }
+                bytes[byteLen++] = decodedByte;
+                i += 2;
+            }
+            else
+            {
+                bytes[byteLen++] = (byte)ch;
+            }
+        }
+
+        decoded = Encoding.ASCII.GetString(bytes, 0, byteLen);
+        return true;
     }
 
     private static bool TryHexValue(char c, out int value)

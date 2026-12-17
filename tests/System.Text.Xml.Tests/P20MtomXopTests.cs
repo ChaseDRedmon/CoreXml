@@ -333,4 +333,90 @@ public sealed class P20MtomXopTests
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    [Fact]
+    public void XmlXopCid_PublicApi_RoundTripsAndRejectsUnsafeInputs()
+    {
+        Assert.Equal("part1@example.org", XmlXopCid.NormalizeHeaderContentId(" <part1@example.org> "));
+        Assert.True(XmlXopCid.TryNormalizeHeaderContentId("<part1@example.org>", out string? norm));
+        Assert.Equal("part1@example.org", norm);
+        Assert.False(XmlXopCid.TryNormalizeHeaderContentId("../escape@example.org", out _));
+        Assert.False(XmlXopCid.TryNormalizeHeaderContentId("bad\r\nid", out _));
+
+        // RFC 2392 keeps '@' unescaped while percent-encoding reserved characters like '/'
+        string href = XmlXopCid.FormatCidHref("part/1+a=b@example.org");
+        Assert.Equal("cid:part%2F1+a=b@example.org", href);
+        Assert.Equal("part/1+a=b@example.org", XmlXopCid.ParseCidHref(href));
+        Assert.True(XmlXopCid.TryParseCidHref(href, out string? parsed));
+        Assert.Equal("part/1+a=b@example.org", parsed);
+
+        Assert.False(XmlXopCid.TryParseCidHref("http://example.org/a", out _));
+        Assert.False(XmlXopCid.TryParseCidHref("cid:bad%2", out _));
+        Assert.False(XmlXopCid.TryParseCidHref("cid:a%00b", out _));
+        Assert.False(XmlXopCid.TryParseCidHref("cid:a..b@example.org", out _));
+        Assert.True(XmlXopCid.IsValidNormalizedContentId("ok-1@example.org".AsSpan()));
+        Assert.False(XmlXopCid.IsValidNormalizedContentId("bad<id>".AsSpan()));
+    }
+
+    [Fact]
+    public async Task MtomPackageReader_ReadAsync_StreamsBase64AttachmentWithAsyncSpillToDisk()
+    {
+        byte[] payload = new byte[12 * 1024 + 5];
+        for (int i = 0; i < payload.Length; i++)
+            payload[i] = (byte)((i * 17 + 3) & 0xFF);
+
+        string b64 = Convert.ToBase64String(payload, Base64FormattingOptions.InsertLineBreaks);
+        const string boundary = "stx-b64-spill-boundary";
+        string ct = $"multipart/related; type=\"application/xop+xml\"; start=\"<root@stx>\"; start-info=\"application/soap+xml\"; boundary=\"{boundary}\"";
+        string wire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; charset=UTF-8; type=\"application/soap+xml\"\r\n" +
+            "Content-Transfer-Encoding: 8bit\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root><data><xop:Include xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" href=\"cid:att@stx\"/></data></root>\r\n" +
+            $"--{boundary}\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-Transfer-Encoding: base64\r\n" +
+            "Content-ID: <att@stx>\r\n\r\n" +
+            b64 + "\r\n" +
+            $"--{boundary}--\r\n";
+
+        using var stream = new MemoryStream(Encoding.ASCII.GetBytes(wire));
+        using XmlMtomPackageReader pkg = await XmlMtomPackageReader.ReadAsync(
+            stream,
+            ct,
+            new XmlXopLimits { MaxInMemoryPartBytes = 2048, MaxPartBytes = 64 * 1024 });
+
+        Assert.False(pkg.Resolver.TryReadAttachmentBytes("att@stx", out _));
+        Assert.True(pkg.Resolver.TryOpenAttachment("att@stx", out Stream? attStream));
+        await using (attStream)
+        {
+            using var readBack = new MemoryStream();
+            await attStream.CopyToAsync(readBack);
+            Assert.Equal(payload, readBack.ToArray());
+        }
+
+        // Unbounded whitespace flood inside a Base64 MIME part must fail closed with MaxSizeExceeded.
+        string wsFloodWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; charset=UTF-8; type=\"application/soap+xml\"\r\n" +
+            "Content-Transfer-Encoding: 8bit\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-Transfer-Encoding: base64\r\n" +
+            "Content-ID: <flood@stx>\r\n\r\n" +
+            new string(' ', 8192) + "\r\n" +
+            $"--{boundary}--\r\n";
+
+        var floodLimits = new XmlXopLimits { MaxPartBytes = 64, MaxTotalAttachmentBytes = 64 };
+        var syncEx = Assert.Throws<XmlProcessingException>(() =>
+            XmlMtomPackageReader.Read(new MemoryStream(Encoding.ASCII.GetBytes(wsFloodWire)), ct, floodLimits));
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, syncEx.FailureKind);
+
+        var asyncEx = await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            XmlMtomPackageReader.ReadAsync(new MemoryStream(Encoding.ASCII.GetBytes(wsFloodWire)), ct, floodLimits).AsTask());
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, asyncEx.FailureKind);
+    }
 }
