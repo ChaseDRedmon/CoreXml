@@ -77,6 +77,9 @@ public enum XmlTransformAlgorithm
 
     /// <summary>Canonical XML 1.1 with comments (<c>http://www.w3.org/2006/12/xml-c14n11#WithComments</c>).</summary>
     InclusiveC14n11WithComments = 7,
+
+    /// <summary>XML-Signature XPath Filter 2.0 transform (<c>http://www.w3.org/2002/06/xmldsig-filter2</c>).</summary>
+    XPathFilter2 = 8,
 }
 
 /// <summary>Allowlisted authenticated XML Encryption 1.1 content encryption algorithms.</summary>
@@ -156,6 +159,9 @@ public static class XmlSecurityAlgorithmUris
     /// <summary>XMLDSig Base64 transform URI.</summary>
     public const string Base64Transform = "http://www.w3.org/2000/09/xmldsig#base64";
 
+    /// <summary>XML-Signature XPath Filter 2.0 transform URI.</summary>
+    public const string XPathFilter2 = "http://www.w3.org/2002/06/xmldsig-filter2";
+
     /// <summary>AES-256-GCM content encryption URI.</summary>
     public const string Aes256Gcm = "http://www.w3.org/2009/xmlenc11#aes256-gcm";
 
@@ -210,6 +216,7 @@ public static class XmlSecurityAlgorithmUris
         XmlTransformAlgorithm.InclusiveC14n11WithoutComments => InclusiveC14n11WithoutComments,
         XmlTransformAlgorithm.InclusiveC14n11WithComments => InclusiveC14n11WithComments,
         XmlTransformAlgorithm.Base64 => Base64Transform,
+        XmlTransformAlgorithm.XPathFilter2 => XPathFilter2,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
 
@@ -281,6 +288,7 @@ public static class XmlSecurityAlgorithmUris
             case InclusiveC14n11WithoutComments: algorithm = XmlTransformAlgorithm.InclusiveC14n11WithoutComments; return true;
             case InclusiveC14n11WithComments: algorithm = XmlTransformAlgorithm.InclusiveC14n11WithComments; return true;
             case Base64Transform: algorithm = XmlTransformAlgorithm.Base64; return true;
+            case XPathFilter2: algorithm = XmlTransformAlgorithm.XPathFilter2; return true;
             default: algorithm = default; return false;
         }
     }

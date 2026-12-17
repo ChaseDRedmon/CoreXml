@@ -36,6 +36,16 @@ System.Text.Xml.Cryptography.XmlDigestAlgorithm
 System.Text.Xml.Cryptography.XmlDigestAlgorithm.Sha256 = 1 -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
 System.Text.Xml.Cryptography.XmlDigestAlgorithm.Sha384 = 2 -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
 System.Text.Xml.Cryptography.XmlDigestAlgorithm.Sha512 = 3 -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
+System.Text.Xml.Cryptography.XmlDsigXPathFilter
+System.Text.Xml.Cryptography.XmlDsigXPathFilter.Expression.get -> System.Text.Xml.XPath.XmlXPathExpression!
+System.Text.Xml.Cryptography.XmlDsigXPathFilter.Operation.get -> System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation
+System.Text.Xml.Cryptography.XmlDsigXPathFilter.XmlDsigXPathFilter(System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation operation, System.Text.Xml.XPath.XmlXPathExpression! expression) -> void
+System.Text.Xml.Cryptography.XmlDsigXPathFilter.XmlDsigXPathFilter(System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation operation, string! xpathExpression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath.XmlXPathOptions? options = null) -> void
+System.Text.Xml.Cryptography.XmlDsigXPathFilter2Transform
+System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation
+System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation.Intersect = 1 -> System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation
+System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation.Subtract = 2 -> System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation
+System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation.Union = 3 -> System.Text.Xml.Cryptography.XmlDsigXPathFilterOperation
 System.Text.Xml.Cryptography.XmlEncryptionProfile
 System.Text.Xml.Cryptography.XmlEncryptionProfile.AllowContentReplacement.get -> bool
 System.Text.Xml.Cryptography.XmlEncryptionProfile.AllowElementReplacement.get -> bool
@@ -165,6 +175,7 @@ System.Text.Xml.Cryptography.XmlTransformAlgorithm.ExclusiveC14n10WithoutComment
 System.Text.Xml.Cryptography.XmlTransformAlgorithm.InclusiveC14n10WithoutComments = 4 -> System.Text.Xml.Cryptography.XmlTransformAlgorithm
 System.Text.Xml.Cryptography.XmlTransformAlgorithm.InclusiveC14n11WithComments = 7 -> System.Text.Xml.Cryptography.XmlTransformAlgorithm
 System.Text.Xml.Cryptography.XmlTransformAlgorithm.InclusiveC14n11WithoutComments = 5 -> System.Text.Xml.Cryptography.XmlTransformAlgorithm
+System.Text.Xml.Cryptography.XmlTransformAlgorithm.XPathFilter2 = 8 -> System.Text.Xml.Cryptography.XmlTransformAlgorithm
 System.Text.Xml.Cryptography.XmlTrustDecision
 System.Text.Xml.Cryptography.XmlTrustDecision.DiagnosticCode.get -> string!
 System.Text.Xml.Cryptography.XmlTrustDecision.IsTrusted.get -> bool
@@ -199,6 +210,7 @@ const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.Sha512 = "http://www
 const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigNamespace = "http://www.w3.org/2000/09/xmldsig#" -> string!
 const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlEnc11Namespace = "http://www.w3.org/2009/xmlenc11#" -> string!
 const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlEncNamespace = "http://www.w3.org/2001/04/xmlenc#" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XPathFilter2 = "http://www.w3.org/2002/06/xmldsig-filter2" -> string!
 override System.Text.Xml.Cryptography.XmlIdAttributeRule.Equals(object? obj) -> bool
 override System.Text.Xml.Cryptography.XmlIdAttributeRule.GetHashCode() -> int
 override System.Text.Xml.Cryptography.XmlSecurityLimits.Equals(object? obj) -> bool
@@ -212,6 +224,9 @@ static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(Sy
 static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(System.Text.Xml.Cryptography.XmlDigestAlgorithm algorithm) -> bool
 static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
 static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(System.Text.Xml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static System.Text.Xml.Cryptography.XmlDsigXPathFilter2Transform.Apply(System.ReadOnlySpan<byte> utf8Xml, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDsigXPathFilter!>! filters, System.Buffers.IBufferWriter<byte>! destination, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Text.Xml.XPath.XmlXPathOptions? xpathOptions = null, System.Func<System.Text.Xml.XPath.XmlXPathDocument!, System.Text.Xml.XPath.XmlXPathNode?>? hereNodeResolver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> long
+static System.Text.Xml.Cryptography.XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(System.ReadOnlySpan<byte> utf8Xml, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDsigXPathFilter!>! filters, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Text.Xml.XPath.XmlXPathOptions? xpathOptions = null, System.Func<System.Text.Xml.XPath.XmlXPathDocument!, System.Text.Xml.XPath.XmlXPathNode?>? hereNodeResolver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.XmlDsigXPathFilter2Transform.ComputeDigest(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDsigXPathFilter!>! filters, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Text.Xml.XPath.XmlXPathOptions? xpathOptions = null, System.Func<System.Text.Xml.XPath.XmlXPathDocument!, System.Text.Xml.XPath.XmlXPathNode?>? hereNodeResolver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
 static System.Text.Xml.Cryptography.XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
 static System.Text.Xml.Cryptography.XmlIdAttributeRule.Id.get -> System.Text.Xml.Cryptography.XmlIdAttributeRule!
 static System.Text.Xml.Cryptography.XmlIdAttributeRule.SamlId.get -> System.Text.Xml.Cryptography.XmlIdAttributeRule!

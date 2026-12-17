@@ -22,6 +22,7 @@
     <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
+    <Project Path="src/System.Text.Xml.XPath/System.Text.Xml.XPath.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj" />
@@ -34,6 +35,7 @@
     <Project Path="tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
