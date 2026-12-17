@@ -787,15 +787,17 @@ public static partial class XmlEncryption
         }
         catch (XmlSecurityException) { throw; }
         catch (OperationCanceledException) { throw; }
-        catch (NotSupportedException ex) { throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex)
         {
             throw ex.FailureKind switch
             {
                 XmlProcessingFailureKind.MaxDepthExceeded => XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH", ex),
                 XmlProcessingFailureKind.MaxAttributesExceeded => XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES", ex),
+                XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded => XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex),
                 XmlProcessingFailureKind.MaxNameLengthExceeded => XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAME_LENGTH", ex),
                 XmlProcessingFailureKind.MaxSizeExceeded => XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACE_BINDINGS", ex),
+                XmlProcessingFailureKind.DtdProhibited => XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex),
                 _ => XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex),
             };
         }
@@ -908,19 +910,16 @@ public static partial class XmlEncryption
 
     private static void DeclareUtf8(Utf8XmlNamespaceResolver resolver, string prefix, string uri, int maxBindings)
     {
-        byte[] pBytes = prefix.Length == 0 ? [] : Encoding.UTF8.GetBytes(prefix);
-        byte[] uBytes = uri.Length == 0 ? [] : Encoding.UTF8.GetBytes(uri);
         if (resolver.BindingCount >= maxBindings)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACE_BINDINGS");
-        resolver.Declare(pBytes, uBytes);
+        resolver.Declare(prefix.AsSpan(), uri.AsSpan());
     }
 
     private static string ResolveUtf8(Utf8XmlNamespaceResolver resolver, string prefix)
     {
-        byte[] pBytes = prefix.Length == 0 ? [] : Encoding.UTF8.GetBytes(prefix);
-        if (!resolver.TryLookupNamespace(pBytes, isAttribute: false, out ReadOnlySpan<byte> uriUtf8))
+        if (!resolver.TryLookupNamespace(prefix.AsSpan(), isAttribute: false, out string? uri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNDECLARED_NAMESPACE");
-        return uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
+        return uri;
     }
 
     private static string? GetUnqualifiedAttr(List<(string Local, string Prefix, string Value)> attrs, string name)

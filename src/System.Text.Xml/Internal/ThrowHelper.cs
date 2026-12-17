@@ -148,6 +148,16 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowReaderNamespaceDeclarationQuotaExceeded() =>
+        throw new XmlProcessingException("XML namespace declaration quota exceeded.", XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowReaderDtdProhibited() =>
+        throw new XmlProcessingException("DTD declarations are not supported by Utf8XmlReader.", XmlProcessingFailureKind.DtdProhibited);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowWriterClosedOrFaulted() =>
         throw new InvalidOperationException("The writer is closed, faulted or active in a sink callback.");
 

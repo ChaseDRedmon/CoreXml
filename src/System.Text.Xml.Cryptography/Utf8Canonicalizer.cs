@@ -595,7 +595,7 @@ public static class Utf8Canonicalizer
                         }
 
                         // Resolve element namespace
-                        ArenaSlice elemNs = ResolveNamespace(nsResolver, ref arena, elemPrefix, isAttribute: false);
+                        ArenaSlice elemNs = arena.ResolveNamespace(nsResolver, elemPrefix, isAttribute: false);
 
                         // Resolve attribute namespaces, verify expanded-name uniqueness, and inspect profile IDs
                         bool matchedIdAttr = false;
@@ -604,7 +604,7 @@ public static class Utf8Canonicalizer
                         for (int i = 0; i < currentAttrs.Count; i++)
                         {
                             AttrEntry attr = currentAttrs[i];
-                            ArenaSlice aNs = ResolveNamespace(nsResolver, ref arena, attr.Prefix, isAttribute: true);
+                            ArenaSlice aNs = arena.ResolveNamespace(nsResolver, attr.Prefix, isAttribute: true);
                             attr = new AttrEntry(attr.Prefix, attr.Local, aNs, attr.Value);
                             currentAttrs[i] = attr;
 
@@ -909,7 +909,7 @@ public static class Utf8Canonicalizer
         }
         catch (NotSupportedException ex)
         {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {
@@ -1499,17 +1499,6 @@ public static class Utf8Canonicalizer
 
         bindings.Add(new NsBinding(prefix, uri, depth));
         ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
-    }
-
-    private static ArenaSlice ResolveNamespace(
-        Utf8XmlNamespaceResolver nsResolver,
-        ref Utf8ByteArena arena,
-        ArenaSlice prefix,
-        bool isAttribute)
-    {
-        if (!nsResolver.TryLookupNamespace(arena.GetSpan(prefix), isAttribute, out ReadOnlySpan<byte> uri))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
-        return uri.IsEmpty ? ArenaSlice.Empty : arena.Append(uri);
     }
 
     private static ArenaSlice LookupLatestUri(List<NsBinding> bindings, ref Utf8ByteArena arena, ArenaSlice prefix)

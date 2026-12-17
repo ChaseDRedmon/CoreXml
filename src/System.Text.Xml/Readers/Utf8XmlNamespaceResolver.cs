@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -15,6 +16,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private const int InitialBindingCapacity = 16;
     private const int InitialAttrCapacity = 16;
     private const int LinearAttrThreshold = 32;
+    private const int StackUtf8Threshold = 256;
 
     private readonly int _maxBindings;
     private readonly XmlVersion _xmlVersion;
@@ -216,6 +218,52 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     }
 
     /// <summary>
+    /// Declares a namespace binding in the current scope from UTF-16 character spans without heap-allocating
+    /// temporary UTF-8 buffers for typical prefix and URI lengths.
+    /// </summary>
+    public void Declare(ReadOnlySpan<char> prefix, ReadOnlySpan<char> namespaceUri)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        Span<byte> prefixStack = stackalloc byte[64];
+        Span<byte> uriStack = stackalloc byte[StackUtf8Threshold];
+        byte[]? rentedPrefix = null;
+        byte[]? rentedUri = null;
+        try
+        {
+            ReadOnlySpan<byte> prefixUtf8 = EncodeUtf8(prefix, prefixStack, ref rentedPrefix);
+            ReadOnlySpan<byte> uriUtf8 = EncodeUtf8(namespaceUri, uriStack, ref rentedUri);
+            Declare(prefixUtf8, uriUtf8);
+        }
+        finally
+        {
+            if (rentedPrefix is not null) ArrayPool<byte>.Shared.Return(rentedPrefix, clearArray: true);
+            if (rentedUri is not null) ArrayPool<byte>.Shared.Return(rentedUri, clearArray: true);
+        }
+    }
+
+    /// <summary>
+    /// Declares a namespace binding in the current scope using a UTF-8 prefix span and a UTF-16 namespace URI span
+    /// without heap-allocating temporary UTF-8 buffers for typical URI lengths.
+    /// </summary>
+    public void Declare(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<char> namespaceUri)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        Span<byte> uriStack = stackalloc byte[StackUtf8Threshold];
+        byte[]? rentedUri = null;
+        try
+        {
+            ReadOnlySpan<byte> uriUtf8 = EncodeUtf8(namespaceUri, uriStack, ref rentedUri);
+            Declare(prefixUtf8, uriUtf8);
+        }
+        finally
+        {
+            if (rentedUri is not null) ArrayPool<byte>.Shared.Return(rentedUri, clearArray: true);
+        }
+    }
+
+    /// <summary>
     /// If the attribute is a namespace declaration (<c>xmlns</c> or <c>xmlns:*</c>), validates and declares it
     /// in the current scope and returns <see langword="true"/>; otherwise returns <see langword="false"/>.
     /// </summary>
@@ -233,12 +281,44 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     }
 
     /// <summary>
+    /// If the UTF-16 attribute name is a namespace declaration (<c>xmlns</c> or <c>xmlns:*</c>), validates and declares
+    /// it in the current scope and returns <see langword="true"/>; otherwise returns <see langword="false"/>.
+    /// </summary>
+    public bool TryDeclare(
+        ReadOnlySpan<char> prefix,
+        ReadOnlySpan<char> localName,
+        ReadOnlySpan<char> value)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (prefix.IsEmpty && localName is "xmlns")
+        {
+            Declare(ReadOnlySpan<byte>.Empty, value);
+            return true;
+        }
+
+        if (prefix is "xmlns")
+        {
+            Declare(localName, value);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Resolves <paramref name="prefixUtf8"/> in the current namespace scope without allocating.
-    /// The returned span remains valid until the next <see cref="Declare"/>, <see cref="PopScope"/>,
+    /// The returned span remains valid until the next <see cref="Declare(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>, <see cref="PopScope"/>,
     /// <see cref="Reset"/>, or <see cref="Dispose"/> call.
     /// </summary>
     public bool TryLookupNamespace(
         ReadOnlySpan<byte> prefixUtf8,
+        bool isAttribute,
+        out ReadOnlySpan<byte> namespaceUriUtf8) =>
+        TryLookupNamespaceCore(prefixUtf8, isAttribute, out namespaceUriUtf8);
+
+    private bool TryLookupNamespaceCore(
+        scoped ReadOnlySpan<byte> prefixUtf8,
         bool isAttribute,
         out ReadOnlySpan<byte> namespaceUriUtf8)
     {
@@ -315,6 +395,64 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     public ReadOnlySpan<byte> LookupNamespace(ReadOnlySpan<byte> prefixUtf8, bool isAttribute = false)
     {
         if (!TryLookupNamespace(prefixUtf8, isAttribute, out ReadOnlySpan<byte> uri))
+            ThrowHelper.ThrowFormatException("Undeclared or reserved XML namespace prefix.");
+        return uri;
+    }
+
+    /// <summary>
+    /// Resolves a UTF-16 <paramref name="prefix"/> in the current namespace scope without allocating temporary
+    /// UTF-8 buffers for typical prefix lengths. The returned span remains valid until the next <see cref="Declare(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>,
+    /// <see cref="PopScope"/>, <see cref="Reset"/>, or <see cref="Dispose"/> call.
+    /// </summary>
+    public bool TryLookupNamespace(
+        ReadOnlySpan<char> prefix,
+        bool isAttribute,
+        out ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (prefix.IsEmpty)
+            return TryLookupNamespaceCore(ReadOnlySpan<byte>.Empty, isAttribute, out namespaceUriUtf8);
+
+        Span<byte> prefixStack = stackalloc byte[64];
+        byte[]? rentedPrefix = null;
+        try
+        {
+            ReadOnlySpan<byte> prefixUtf8 = EncodeUtf8(prefix, prefixStack, ref rentedPrefix);
+            return TryLookupNamespaceCore(prefixUtf8, isAttribute, out namespaceUriUtf8);
+        }
+        finally
+        {
+            if (rentedPrefix is not null) ArrayPool<byte>.Shared.Return(rentedPrefix, clearArray: true);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a UTF-16 <paramref name="prefix"/> in the current namespace scope and decodes the resolved
+    /// namespace URI to a <see cref="string"/> without heap-allocating temporary UTF-8 prefix buffers.
+    /// </summary>
+    public bool TryLookupNamespace(
+        ReadOnlySpan<char> prefix,
+        bool isAttribute,
+        [NotNullWhen(true)] out string? namespaceUri)
+    {
+        if (TryLookupNamespace(prefix, isAttribute, out ReadOnlySpan<byte> uriUtf8))
+        {
+            namespaceUri = uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
+            return true;
+        }
+
+        namespaceUri = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves a UTF-16 <paramref name="prefix"/> in the current namespace scope, throwing <see cref="FormatException"/>
+    /// if the prefix is undeclared or reserved (<c>xmlns</c>).
+    /// </summary>
+    public string LookupNamespace(ReadOnlySpan<char> prefix, bool isAttribute = false)
+    {
+        if (!TryLookupNamespace(prefix, isAttribute, out string? uri))
             ThrowHelper.ThrowFormatException("Undeclared or reserved XML namespace prefix.");
         return uri;
     }
@@ -495,6 +633,46 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         if (!TryAddExpandedAttribute(namespaceUriUtf8, localNameUtf8))
             ThrowHelper.ThrowFormatException("Duplicate expanded attribute name.");
+    }
+
+    /// <summary>
+    /// Records a UTF-16 expanded attribute name (<paramref name="namespaceUri"/>, <paramref name="localName"/>)
+    /// for the current start tag without heap-allocating temporary UTF-8 buffers for typical lengths.
+    /// Returns <see langword="false"/> if the expanded name was already added since the last <see cref="BeginAttributeCheck"/>.
+    /// </summary>
+    public bool TryAddExpandedAttribute(ReadOnlySpan<char> namespaceUri, ReadOnlySpan<char> localName)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        Span<byte> nsStack = stackalloc byte[StackUtf8Threshold];
+        Span<byte> localStack = stackalloc byte[128];
+        byte[]? rentedNs = null;
+        byte[]? rentedLocal = null;
+        try
+        {
+            ReadOnlySpan<byte> nsUtf8 = EncodeUtf8(namespaceUri, nsStack, ref rentedNs);
+            ReadOnlySpan<byte> localUtf8 = EncodeUtf8(localName, localStack, ref rentedLocal);
+            return TryAddExpandedAttribute(nsUtf8, localUtf8);
+        }
+        finally
+        {
+            if (rentedNs is not null) ArrayPool<byte>.Shared.Return(rentedNs, clearArray: true);
+            if (rentedLocal is not null) ArrayPool<byte>.Shared.Return(rentedLocal, clearArray: true);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ReadOnlySpan<byte> EncodeUtf8(scoped ReadOnlySpan<char> source, Span<byte> stackBuffer, ref byte[]? rented)
+    {
+        if (source.IsEmpty)
+            return ReadOnlySpan<byte>.Empty;
+
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(source.Length);
+        Span<byte> dest = maxBytes <= stackBuffer.Length
+            ? stackBuffer
+            : (rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetByteCount(source)));
+        int written = Encoding.UTF8.GetBytes(source, dest);
+        return dest[..written];
     }
 
     /// <summary>

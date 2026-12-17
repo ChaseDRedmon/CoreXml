@@ -190,4 +190,64 @@ public sealed class Utf8XmlNamespaceResolverTests
             r.PopScope();
         }
     }
+
+    [Fact]
+    public void CharSpanOverloads_StackAndPoolPaths_AndZeroSteadyStateAllocations()
+    {
+        using var resolver = new Utf8XmlNamespaceResolver();
+        resolver.PushScope();
+
+        // Short stackalloc path: Declare, TryDeclare, TryLookupNamespace (byte span & string), LookupNamespace, TryAddExpandedAttribute
+        resolver.Declare(ReadOnlySpan<char>.Empty, "urn:default".AsSpan());
+        resolver.Declare("p"u8, "urn:prefix-utf8".AsSpan());
+        Assert.True(resolver.TryDeclare("xmlns".AsSpan(), "s".AsSpan(), "urn:soap".AsSpan()));
+        Assert.False(resolver.TryDeclare("s".AsSpan(), "attr".AsSpan(), "val".AsSpan()));
+
+        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<char>.Empty, isAttribute: false, out string? defNs));
+        Assert.Equal("urn:default", defNs);
+        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<char>.Empty, isAttribute: true, out string? attrDefNs));
+        Assert.Equal(string.Empty, attrDefNs);
+        Assert.Equal("urn:prefix-utf8", resolver.LookupNamespace("p".AsSpan()));
+        Assert.True(resolver.TryLookupNamespace("s".AsSpan(), isAttribute: true, out ReadOnlySpan<byte> soapUtf8));
+        Assert.True(soapUtf8.SequenceEqual("urn:soap"u8));
+        Assert.False(resolver.TryLookupNamespace("missing".AsSpan(), isAttribute: false, out string? missing));
+        Assert.Null(missing);
+        Assert.Throws<FormatException>(() => resolver.LookupNamespace("missing".AsSpan()));
+
+        // Duplicate expanded attribute check via char spans
+        resolver.BeginAttributeCheck();
+        Assert.True(resolver.TryAddExpandedAttribute("urn:soap".AsSpan(), "id".AsSpan()));
+        Assert.False(resolver.TryAddExpandedAttribute("urn:soap".AsSpan(), "id".AsSpan()));
+        Assert.True(resolver.TryAddExpandedAttribute(ReadOnlySpan<char>.Empty, "id".AsSpan()));
+
+        // Long (> 256 byte) prefix & URI exercise ArrayPool fallback cleanly
+        string longPrefix = "p" + new string('a', 120);
+        string longUri = "urn:long:" + new string('u', 400);
+        resolver.Declare(longPrefix.AsSpan(), longUri.AsSpan());
+        Assert.Equal(longUri, resolver.LookupNamespace(longPrefix.AsSpan()));
+        Assert.True(resolver.TryAddExpandedAttribute(longUri.AsSpan(), longPrefix.AsSpan()));
+        Assert.False(resolver.TryAddExpandedAttribute(longUri.AsSpan(), longPrefix.AsSpan()));
+
+        resolver.PopScope();
+
+        // Warmup + steady-state zero-allocation check for ReadOnlySpan<char> Declare/TryLookupNamespace(out ReadOnlySpan<byte>)/TryAddExpandedAttribute
+        RunCharCycle(resolver);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+            RunCharCycle(resolver);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(0L, allocated);
+
+        static void RunCharCycle(Utf8XmlNamespaceResolver r)
+        {
+            r.Reset();
+            r.PushScope();
+            r.Declare("ns".AsSpan(), "urn:zero-alloc".AsSpan());
+            Assert.True(r.TryLookupNamespace("ns".AsSpan(), isAttribute: false, out ReadOnlySpan<byte> uri));
+            Assert.True(uri.SequenceEqual("urn:zero-alloc"u8));
+            r.BeginAttributeCheck();
+            Assert.True(r.TryAddExpandedAttribute("urn:zero-alloc".AsSpan(), "id".AsSpan()));
+            r.PopScope();
+        }
+    }
 }

@@ -421,7 +421,7 @@ public static class WsTrustSerializer
         }
         catch (NotSupportedException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {
@@ -772,7 +772,7 @@ public static class WsTrustSerializer
         }
         catch (NotSupportedException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {
@@ -892,7 +892,7 @@ public static class WsTrustSerializer
         }
         catch (NotSupportedException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {

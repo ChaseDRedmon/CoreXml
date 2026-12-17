@@ -593,4 +593,104 @@ public sealed class XmlSchemaValidatorTests
             return ValueTask.FromResult(take);
         }
     }
+
+    [Fact]
+    public void XmlSchemaSet_AddStream_EnforcesBoundedLimitWithoutFullBuffering()
+    {
+        const string xsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="root" type="xs:string"/>
+            </xs:schema>
+            """;
+        byte[] xsdBytes = Encoding.UTF8.GetBytes(xsd);
+
+        // Exact boundary passes for both seekable and non-seekable streams
+        using (var seekableOk = new MemoryStream(xsdBytes))
+        {
+            XmlCompiledSchema compiled = new System.Text.Xml.Schema.XmlSchemaSet { MaxSchemaBytes = xsdBytes.Length }
+                .Add(null, seekableOk, "exact-seekable.xsd")
+                .Compile();
+            Assert.True(compiled.Validate("<root>ok</root>").IsValid);
+        }
+
+        using (var nonSeekableOk = new ChunkedReadStream(xsdBytes, chunkSize: 13))
+        {
+            XmlCompiledSchema compiled = new System.Text.Xml.Schema.XmlSchemaSet()
+                .Add(null, nonSeekableOk, "exact-nonseekable.xsd", maxBytes: xsdBytes.Length)
+                .Compile();
+            Assert.True(compiled.Validate("<root>ok</root>").IsValid);
+        }
+
+        // Boundary + 1 rejects seekable stream immediately without buffering
+        using (var seekableTooBig = new MemoryStream(xsdBytes))
+        {
+            var ex = Assert.Throws<System.Text.Xml.Schema.XmlSchemaException>(() =>
+                new System.Text.Xml.Schema.XmlSchemaSet { MaxSchemaBytes = xsdBytes.Length - 1 }.Add(null, seekableTooBig, "big-seekable.xsd"));
+            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
+            Assert.Equal("big-seekable.xsd", ex.SchemaUri);
+            Assert.Equal(0, seekableTooBig.Position);
+        }
+
+        // Non-seekable stream exceeding cap fails closed without reading the rest of a huge/unbounded stream
+        using (var infiniteStream = new CountingRepeatingStream(totalBytes: 100L * 1024 * 1024))
+        {
+            const int cap = 512;
+            var ex = Assert.Throws<System.Text.Xml.Schema.XmlSchemaException>(() =>
+                new System.Text.Xml.Schema.XmlSchemaSet().Add(null, infiniteStream, "unbounded.xsd", maxBytes: cap));
+            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
+            Assert.Equal("unbounded.xsd", ex.SchemaUri);
+            Assert.True(infiniteStream.BytesRead <= cap + 1, $"Expected fail-closed read <= {cap + 1} bytes, got {infiniteStream.BytesRead}.");
+        }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new System.Text.Xml.Schema.XmlSchemaSet { MaxSchemaBytes = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new System.Text.Xml.Schema.XmlSchemaSet().Add(null, new MemoryStream(), null, maxBytes: 0));
+    }
+
+    [Fact]
+    public void StreamingValidation_RejectsDuplicateExpandedAttributes()
+    {
+        const string xsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="root">
+                <xs:complexType>
+                  <xs:anyAttribute namespace="##other" processContents="lax"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """;
+
+        XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
+
+        XmlSchemaValidationResult distinctOk = schema.Validate("<root xmlns:a=\"urn:one\" xmlns:b=\"urn:two\" a:k=\"1\" b:k=\"2\"/>");
+        Assert.True(distinctOk.IsValid);
+
+        XmlSchemaValidationResult dupExpanded = schema.Validate("<root xmlns:a=\"urn:same\" xmlns:b=\"urn:same\" a:k=\"1\" b:k=\"2\"/>");
+        Assert.False(dupExpanded.IsValid);
+        Assert.Contains(dupExpanded.Diagnostics, d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError && string.Equals(d.SchemaRule, "xml-ns-unique-attr", StringComparison.Ordinal));
+    }
+
+    private sealed class CountingRepeatingStream(long totalBytes) : Stream
+    {
+        private long _read;
+        public long BytesRead => _read;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            long remaining = totalBytes - _read;
+            if (remaining <= 0) return 0;
+            int take = (int)Math.Min(count, remaining);
+            buffer.AsSpan(offset, take).Fill((byte)' ');
+            _read += take;
+            return take;
+        }
+    }
 }

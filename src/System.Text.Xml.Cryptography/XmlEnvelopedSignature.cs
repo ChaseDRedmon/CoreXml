@@ -847,7 +847,7 @@ public static class XmlEnvelopedSignature
                             attrs.Add((aPrefix, aLocal, aVal));
                     }
 
-                    ArenaSlice elemNs = ResolveNs(nsResolver, ref arena, elemPrefix, isAttribute: false);
+                    ArenaSlice elemNs = arena.ResolveNamespace(nsResolver, elemPrefix, isAttribute: false);
 
                     if (arena.Equals(elemLocal, "Signature"u8) && arena.Equals(elemNs, XmlDsigNamespaceUtf8))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ALREADY_SIGNED");
@@ -857,7 +857,7 @@ public static class XmlEnvelopedSignature
                     {
                         for (int i = 0; i < attrs.Count; i++)
                         {
-                            ArenaSlice aNs = ResolveNs(nsResolver, ref arena, attrs[i].Prefix, isAttribute: true);
+                            ArenaSlice aNs = arena.ResolveNamespace(nsResolver, attrs[i].Prefix, isAttribute: true);
                             if (arena.Equals(attrs[i].Local, idLocal) && arena.Equals(aNs, idNs))
                             {
                                 matchedId = Encoding.UTF8.GetString(arena.GetSpan(attrs[i].Value));
@@ -1032,14 +1032,14 @@ public static class XmlEnvelopedSignature
                             attrs.Add((aPrefix, aLocal, aVal));
                     }
 
-                    ArenaSlice elemNs = ResolveNs(nsResolver, ref arena, elemPrefix, isAttribute: false);
+                    ArenaSlice elemNs = arena.ResolveNamespace(nsResolver, elemPrefix, isAttribute: false);
 
                     string? matchedId = null;
                     if (!targetSelector.IsWholeDocument)
                     {
                         for (int i = 0; i < attrs.Count; i++)
                         {
-                            ArenaSlice aNs = ResolveNs(nsResolver, ref arena, attrs[i].Prefix, isAttribute: true);
+                            ArenaSlice aNs = arena.ResolveNamespace(nsResolver, attrs[i].Prefix, isAttribute: true);
                             if (arena.Equals(attrs[i].Local, idLocal) && arena.Equals(aNs, idNs))
                             {
                                 matchedId = Encoding.UTF8.GetString(arena.GetSpan(attrs[i].Value));
@@ -1448,13 +1448,6 @@ public static class XmlEnvelopedSignature
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         }));
-
-    private static ArenaSlice ResolveNs(Utf8XmlNamespaceResolver nsResolver, ref Utf8ByteArena arena, ArenaSlice prefix, bool isAttribute)
-    {
-        if (!nsResolver.TryLookupNamespace(arena.GetSpan(prefix), isAttribute, out ReadOnlySpan<byte> uri))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
-        return uri.IsEmpty ? ArenaSlice.Empty : arena.Append(uri);
-    }
 
     private static bool ScanAncestorPathMatches(
         List<ScanFrame> stack,

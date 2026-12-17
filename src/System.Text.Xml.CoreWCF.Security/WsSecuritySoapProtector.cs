@@ -857,7 +857,8 @@ public static class WsSecuritySoapProtector
             var reader = new Utf8XmlReader(tsBytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
                 MaxDepth = Math.Min(limits.MaxDepth, 16),
-                MaxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 32),
+                MaxAttributes = Math.Min(limits.MaxAttributesPerElement, 32),
+                MaxNamespaceDeclarations = Math.Min(limits.MaxNamespaceBindings, 32),
                 SkipComments = true,
                 SkipProcessingInstructions = true,
                 SkipWhitespace = true,
@@ -977,7 +978,7 @@ public static class WsSecuritySoapProtector
             return (createdUtc, expiresUtc);
         }
         catch (XmlSecurityException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         finally
@@ -1017,7 +1018,8 @@ public static class WsSecuritySoapProtector
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
                 MaxDepth = 4,
-                MaxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 32),
+                MaxAttributes = Math.Min(limits.MaxAttributesPerElement, 32),
+                MaxNamespaceDeclarations = Math.Min(limits.MaxNamespaceBindings, 32),
                 SkipComments = true,
                 SkipProcessingInstructions = true,
                 SkipWhitespace = false,
@@ -1053,7 +1055,7 @@ public static class WsSecuritySoapProtector
             return value;
         }
         catch (XmlSecurityException) { throw; }
-        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex); }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
         finally
@@ -1515,7 +1517,7 @@ public static class WsSecuritySoapProtector
         }
         catch (NotSupportedException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {
@@ -1671,7 +1673,7 @@ public static class WsSecuritySoapProtector
         }
         catch (NotSupportedException ex)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {

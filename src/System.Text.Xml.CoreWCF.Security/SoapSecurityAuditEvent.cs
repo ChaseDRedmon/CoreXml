@@ -74,7 +74,9 @@ internal static class SecurityFailures
         {
             XmlProcessingFailureKind.MaxDepthExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH", ex),
             XmlProcessingFailureKind.MaxAttributesExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ATTRIBUTES", ex),
+            XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex),
             XmlProcessingFailureKind.MaxNameLengthExceeded or XmlProcessingFailureKind.MaxSizeExceeded => Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_READER", ex),
+            XmlProcessingFailureKind.DtdProhibited => Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DTD_PROHIBITED", ex),
             _ => Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex),
         };
 
@@ -83,9 +85,7 @@ internal static class SecurityFailures
         if (resolver.BindingCount >= maxBindings)
             throw Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
 
-        byte[] prefixBytes = prefix.Length == 0 ? [] : System.Text.Encoding.UTF8.GetBytes(prefix);
-        byte[] uriBytes = uri.Length == 0 ? [] : System.Text.Encoding.UTF8.GetBytes(uri);
-        resolver.Declare(prefixBytes, uriBytes);
+        resolver.Declare(prefix.AsSpan(), uri.AsSpan());
     }
 
     internal static string ResolveNamespace(Utf8XmlNamespaceResolver resolver, string prefix, bool isAttribute)
@@ -93,10 +93,7 @@ internal static class SecurityFailures
         if (prefix.Length == 0 && isAttribute)
             return string.Empty;
 
-        byte[] prefixBytes = prefix.Length == 0 ? [] : System.Text.Encoding.UTF8.GetBytes(prefix);
-        return resolver.TryLookupNamespace(prefixBytes, isAttribute, out ReadOnlySpan<byte> uri) && !uri.IsEmpty
-            ? System.Text.Encoding.UTF8.GetString(uri)
-            : string.Empty;
+        return resolver.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? uri) ? uri : string.Empty;
     }
 
     private static string GetSafeMessage(XmlSecurityFailureKind kind) => kind switch

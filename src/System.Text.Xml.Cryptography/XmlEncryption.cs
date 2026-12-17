@@ -791,12 +791,12 @@ public static partial class XmlEncryption
 
                     if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
                     {
-                        nsResolver.Declare(ReadOnlySpan<byte>.Empty, Encoding.UTF8.GetBytes(aVal));
+                        nsResolver.Declare(ReadOnlySpan<byte>.Empty, aVal.AsSpan());
                         localDeclaredPrefixes.Add(string.Empty);
                     }
                     else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
                     {
-                        nsResolver.Declare(Encoding.UTF8.GetBytes(aLocal), Encoding.UTF8.GetBytes(aVal));
+                        nsResolver.Declare(aLocal.AsSpan(), aVal.AsSpan());
                         localDeclaredPrefixes.Add(aLocal);
                     }
                     else
@@ -961,11 +961,7 @@ public static partial class XmlEncryption
                     string aLocal = reader.GetLocalName();
                     string aVal = reader.GetString();
 
-                    if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                        nsResolver.Declare(ReadOnlySpan<byte>.Empty, Encoding.UTF8.GetBytes(aVal));
-                    else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                        nsResolver.Declare(Encoding.UTF8.GetBytes(aLocal), Encoding.UTF8.GetBytes(aVal));
-                    else
+                    if (!nsResolver.TryDeclare(aPrefix.AsSpan(), aLocal.AsSpan(), aVal.AsSpan()))
                         rawAttrs.Add((aLocal, aPrefix, aVal));
                 }
 
@@ -1604,21 +1600,7 @@ public static partial class XmlEncryption
     {
         if (prefix.Length == 0 && isAttribute)
             return string.Empty;
-        Span<byte> stackBuf = stackalloc byte[64];
-        byte[]? rented = null;
-        int byteCount = Encoding.UTF8.GetByteCount(prefix);
-        Span<byte> prefixBytes = byteCount <= stackBuf.Length ? stackBuf[..byteCount] : (rented = ArrayPool<byte>.Shared.Rent(byteCount)).AsSpan(0, byteCount);
-        try
-        {
-            Encoding.UTF8.GetBytes(prefix, prefixBytes);
-            if (nsResolver.TryLookupNamespace(prefixBytes, isAttribute, out ReadOnlySpan<byte> uri))
-                return uri.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uri);
-            return string.Empty;
-        }
-        finally
-        {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-        }
+        return nsResolver.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? uri) ? uri : string.Empty;
     }
 
     private static int SaturatingAdd(int a, int b)

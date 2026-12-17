@@ -137,6 +137,17 @@ internal struct Utf8ByteArena : IDisposable
     public readonly int Compare(ArenaSlice a, ArenaSlice b) =>
         GetSpan(a).SequenceCompareTo(GetSpan(b));
 
+    /// <summary>
+    /// Resolves <paramref name="prefix"/> in <paramref name="nsResolver"/> and appends the resolved UTF-8 URI into this arena,
+    /// failing closed with <c>STX_SEC_UNBOUND_PREFIX</c> when the prefix is unbound.
+    /// </summary>
+    public ArenaSlice ResolveNamespace(Utf8XmlNamespaceResolver nsResolver, ArenaSlice prefix, bool isAttribute)
+    {
+        if (!nsResolver.TryLookupNamespace(GetSpan(prefix), isAttribute, out ReadOnlySpan<byte> uri))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
+        return uri.IsEmpty ? ArenaSlice.Empty : Append(uri);
+    }
+
     public void Dispose()
     {
         byte[]? buf = _buffer;

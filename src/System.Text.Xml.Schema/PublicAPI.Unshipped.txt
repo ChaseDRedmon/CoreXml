@@ -73,11 +73,14 @@ System.Text.Xml.Schema.XmlSchemaException.SchemaUri.get -> string?
 System.Text.Xml.Schema.XmlSchemaException.XmlSchemaException(string! message, System.Text.Xml.Schema.XmlSchemaErrorCode errorCode = System.Text.Xml.Schema.XmlSchemaErrorCode.SchemaCompileError, string? schemaUri = null, int line = 0, int column = 0, System.Exception? innerException = null) -> void
 System.Text.Xml.Schema.XmlSchemaSet
 System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, System.IO.Stream! utf8Schema, string? schemaLocation = null) -> System.Text.Xml.Schema.XmlSchemaSet!
+System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, System.IO.Stream! utf8Schema, string? schemaLocation, long maxBytes) -> System.Text.Xml.Schema.XmlSchemaSet!
 System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, System.ReadOnlyMemory<byte> utf8Schema, string? schemaLocation = null) -> System.Text.Xml.Schema.XmlSchemaSet!
 System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, System.ReadOnlySpan<byte> utf8Schema, string? schemaLocation = null) -> System.Text.Xml.Schema.XmlSchemaSet!
 System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, string! xsdXml, string? schemaLocation = null) -> System.Text.Xml.Schema.XmlSchemaSet!
 System.Text.Xml.Schema.XmlSchemaSet.Compile(System.Text.Xml.Schema.XmlSchemaCompilationOptions? options = null) -> System.Text.Xml.Schema.XmlCompiledSchema!
 System.Text.Xml.Schema.XmlSchemaSet.Count.get -> int
+System.Text.Xml.Schema.XmlSchemaSet.MaxSchemaBytes.get -> long
+System.Text.Xml.Schema.XmlSchemaSet.MaxSchemaBytes.set -> void
 System.Text.Xml.Schema.XmlSchemaSet.XmlSchemaSet() -> void
 System.Text.Xml.Schema.XmlSchemaSeverity
 System.Text.Xml.Schema.XmlSchemaSeverity.Error = 0 -> System.Text.Xml.Schema.XmlSchemaSeverity
