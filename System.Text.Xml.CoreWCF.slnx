@@ -28,6 +28,10 @@
   <Folder Name="/tests/">
     <Project Path="tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/System.Text.Xml.Fuzzing/System.Text.Xml.Fuzzing.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/System.Text.Xml.CoreWCF.Sample/System.Text.Xml.CoreWCF.Sample.csproj" />
