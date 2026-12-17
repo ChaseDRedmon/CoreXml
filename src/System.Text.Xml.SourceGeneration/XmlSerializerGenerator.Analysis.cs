@@ -106,6 +106,18 @@ public sealed partial class XmlSerializerGenerator
                         foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
                             AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
             }
+        var mixedMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers;
+        for (int mIdx = 0; mIdx < mixedMembers.Length; mIdx++)
+        {
+            if (TryExtractMixedContentBranches(coreAssembly, mixedMembers[mIdx], out var mixedBranches, out _, out _))
+            {
+                for (int bIdx = 0; bIdx < mixedBranches.Length; bIdx++)
+                {
+                    foreach (var nested in ObjectTypes(coreAssembly, module, mixedBranches[bIdx].BranchType, collections[model], contextInferClosed))
+                        AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                }
+            }
+        }
     }
 
     private static bool Validate(
@@ -166,6 +178,11 @@ public sealed partial class XmlSerializerGenerator
             diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), nsDeclError, model);
             return false;
         }
+        if (ValidateMixedContentMember(coreAssembly, module, binding, model, out GeneratedMixedContentPlan? mixedPlan) is { } mixedError)
+        {
+            diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), mixedError, model);
+            return false;
+        }
         PolymorphicPlan? polyPlan = null;
         if (!structural && IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed))
         {
@@ -192,6 +209,8 @@ public sealed partial class XmlSerializerGenerator
         var parameterized = structural || allowAbstractOrInterface ? null : ScalarConstructor(coreAssembly, module, model, out reason, preserveInitOnly);
         if (parameterized is not null && ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length != 0)
             reason = "XML wildcards require a parameterless class contract";
+        if (reason is null && parameterized is not null && mixedPlan is not null)
+            reason = "mixed content requires a parameterless class contract";
         if (reason is not null)
         {
             diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason, model);
@@ -440,6 +459,7 @@ public sealed partial class XmlSerializerGenerator
             model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public ||
             IsScalar(coreAssembly, model) || model.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
             ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers.Length != 0 ||
+            ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers.Length != 0 ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             model.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared) ||
             model.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&

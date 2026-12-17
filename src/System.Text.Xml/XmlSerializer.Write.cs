@@ -304,7 +304,7 @@ public static partial class XmlSerializer
                     }
                     else
                     {
-                    if (info.HasNonScalarElement)
+                    if (info.HasNonScalarElement || info.HasMixedContent)
                     {
                         active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                         addedToActive = active.Add(value);
@@ -337,7 +337,7 @@ public static partial class XmlSerializer
         List<KeyValuePair<string, string>>? instanceNs = null,
         XmlReferenceResolver? refResolver = null)
     {
-        layoutContent = options.WriteIndented && info.TextIndex < 0;
+        layoutContent = options.WriteIndented && info.TextIndex < 0 && !info.HasMixedContent;
         info.OnSerializing?.Invoke(value);
         // Attributes must precede content regardless of CLR declaration order.
         var properties = info.PropertyArray;
@@ -568,6 +568,8 @@ public static partial class XmlSerializer
                 wroteChild = true;
             }
         }
+        if (info.MixedContent is { } mixedContent)
+            WriteMixedContent(writer, value, mixedContent, info, options, active, depth, rootInfo, defaultElementNamespace, refResolver);
         if (info.ExtensionData is { } extensionData && extensionData.WriteElements(writer, value, info, options, depth + 1, layoutContent))
             wroteChild = true;
         if (info.Wildcards is { HasElements: true } wildcards)
@@ -710,6 +712,76 @@ public static partial class XmlSerializer
         WriteElementCore(writer, "Value", "", entryValue, valueType, options, active, depth + 2, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
         if (layoutContent) WriteLayout(writer, depth + 1, options);
         writer.WriteEndElement();
+    }
+
+    private static void WriteMixedContent(
+        CoreXmlWriter writer,
+        object owner,
+        XmlMixedContentInfo mixedContent,
+        XmlTypeInfo ownerInfo,
+        XmlSerializerOptions options,
+        HashSet<object>? active,
+        int depth,
+        XmlTypeInfo? rootInfo,
+        string? defaultElementNamespace,
+        XmlReferenceResolver? refResolver)
+    {
+        object? raw = mixedContent.Get(owner);
+        if (raw is null) return;
+
+        if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+        {
+            if (raw is not IEnumerable<Nodes.XmlNode> nodes)
+            {
+                ThrowHelper.ThrowValueNotAssignable(mixedContent.MemberType);
+                return;
+            }
+            foreach (Nodes.XmlNode? node in nodes)
+            {
+                if (node is null)
+                    ThrowHelper.ThrowInvalidOperationException($"Mixed-content node list on '{ownerInfo.Type}' cannot contain null XmlNode entries.");
+                if (node is Nodes.XmlElementNode elemNode)
+                {
+                    Nodes.XmlElementNode started = elemNode.WriteStart(writer, elemNode.LocalName, elemNode.NamespaceUri, depth + 1, options);
+                    started.WriteContent(writer);
+                    writer.WriteEndElement();
+                }
+                else
+                {
+                    node.WriteTo(writer);
+                }
+            }
+            return;
+        }
+
+        if (raw is not IEnumerable items)
+        {
+            ThrowHelper.ThrowValueNotAssignable(mixedContent.MemberType);
+            return;
+        }
+
+        foreach (object? item in items)
+        {
+            if (item is null)
+                ThrowHelper.ThrowInvalidOperationException($"Mixed-content sequence on '{ownerInfo.Type}' cannot contain null entries.");
+            if (item is string textValue)
+            {
+                writer.WriteString(textValue);
+                continue;
+            }
+            if (mixedContent.AllowsAnyElement && item is Nodes.XmlElementNode anyNode)
+            {
+                Nodes.XmlElementNode started = anyNode.WriteStart(writer, anyNode.LocalName, anyNode.NamespaceUri, depth + 1, options);
+                started.WriteContent(writer);
+                writer.WriteEndElement();
+                continue;
+            }
+            if (!mixedContent.TryMatchWrite(item.GetType(), out XmlChoiceBranch? branch))
+                ThrowHelper.ThrowNotSupportedException($"Mixed-content value of runtime type '{item.GetType()}' is not declared on '{ownerInfo.Type}'.");
+            string branchNs = branch!.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : branch.NamespaceUri;
+            WriteElementCore(writer, branch.Name, branchNs, item, branch.Type, options, active, depth + 1, rootInfo,
+                layoutBefore: false, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
+        }
     }
 
     internal static void WriteLayoutForExtension(CoreXmlWriter writer, int depth, XmlSerializerOptions options) =>

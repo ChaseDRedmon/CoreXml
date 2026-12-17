@@ -555,6 +555,8 @@ public partial class XmlTypeInfo
     /// <summary>Returns an immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
     public XmlTypeInfo WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set)
     {
+        if (HasMixedContent)
+            throw new InvalidOperationException("Mixed-content contracts cannot also declare [XmlExtensionData].");
         if (UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
             throw new InvalidOperationException($"Type '{Type}' cannot combine [XmlExtensionData] with XmlUnmappedMemberHandling.Disallow.");
         XmlExtensionDataInfo ext = XmlExtensionDataInfo.Create(memberType, get, set);
@@ -610,6 +612,7 @@ public partial class XmlTypeInfo
         ExtensionData = source.ExtensionData;
         Wildcards = source.Wildcards;
         NamespaceDeclarations = source.NamespaceDeclarations;
+        MixedContent = source.MixedContent;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
@@ -655,6 +658,7 @@ public partial class XmlTypeInfo
         Converter = definition.Converter;
         ExtensionData = definition.ExtensionData;
         NamespaceDeclarations = definition.NamespaceDeclarations;
+        MixedContent = definition.MixedContent;
     }
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
@@ -946,7 +950,7 @@ public partial class XmlTypeInfo
     /// <summary>Optional type-level converter declared via <see cref="XmlConverterAttribute"/>; lower precedence than <see cref="XmlSerializerOptions.Converters"/> and member-level converters.</summary>
     public XmlConverter? Converter { get; }
     internal XmlExtensionDataInfo? ExtensionData { get; }
-    internal bool HasOverflowMembers => ExtensionData is not null || Wildcards is not null || NamespaceDeclarations is not null;
+    internal bool HasOverflowMembers => ExtensionData is not null || Wildcards is not null || NamespaceDeclarations is not null || MixedContent is not null;
     internal bool HasMemberConverters
     {
         get

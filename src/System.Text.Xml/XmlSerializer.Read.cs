@@ -628,6 +628,37 @@ public static partial class XmlSerializer
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         ThrowIfReaderFailed(reader);
+        if (info.MixedContent is { } mixedContent)
+        {
+            object? mixedResult = ReadMixedContent(reader, empty, ref namespaceBudget, mixedContent, options, rootInfo, unmapped, defaultElementNamespace, refResolver, allowAsyncEnumerable);
+            if (mixedContent.Set is not null)
+                mixedContent.Set(value!, mixedResult);
+            if (wildcardAttributes is not null)
+                wildcards!.SetAttributes!(value!, wildcardAttributes);
+            if (capturedNamespaces is not null)
+                info.NamespaceDeclarations?.CommitRead(value!, capturedNamespaces);
+            for (int i = 0; i < info.PropertyArray.Length; i++)
+            {
+                var p = info.PropertyArray[i];
+                if (p.IsRequired && !seen[i]) ThrowError(reader, $"Required member '{p.Name}' is missing.");
+            }
+            if (options.ApplyDefaultValuesOnRead && info.HasExplicitDefaultValues)
+            {
+                for (int i = 0; i < info.PropertyArray.Length; i++)
+                {
+                    if (seen[i]) continue;
+                    var p = info.PropertyArray[i];
+                    if (!p.HasDefaultValue || p.IgnoreCondition == XmlIgnoreCondition.WhenReading) continue;
+                    if (p.Set is not null)
+                    {
+                        p.Set(value!, p.DefaultValue);
+                        seen.Mark(i);
+                    }
+                }
+            }
+            info.OnDeserialized?.Invoke(value!);
+            return value!;
+        }
         bool binaryText = info.TextIndex >= 0 && reader.CanReadBinaryContent &&
             info.Properties[info.TextIndex].PropertyType is var textPropType &&
             (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
@@ -993,6 +1024,203 @@ public static partial class XmlSerializer
         if (property.Set is null) ThrowHelper.ThrowNotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
         property.Set(target!, value);
         seen.Mark(index);
+    }
+
+    private static object ReadMixedContent(
+        CoreXmlReader reader,
+        bool empty,
+        ref long? namespaceBudget,
+        XmlMixedContentInfo mixedContent,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        XmlUnmappedMemberHandling unmapped,
+        string? defaultElementNamespace,
+        XmlReferenceResolver? refResolver,
+        bool allowAsyncEnumerable)
+    {
+        object builder = mixedContent.CreateBuilder();
+        if (empty)
+            return mixedContent.CompleteBuilder(builder);
+
+        string? singleText = null;
+        StringBuilder? textBuilder = null;
+        char[]? valueBuffer = null;
+
+        while (reader.NodeType != CoreXmlNodeType.EndElement)
+        {
+            ThrowIfReaderFailed(reader);
+            switch (reader.NodeType)
+            {
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                {
+                    if (reader.NodeType == CoreXmlNodeType.Text && reader.CanReadValueChunk)
+                    {
+                        valueBuffer ??= new char[1024];
+                        int count;
+                        while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                            AppendPendingTextSpan(valueBuffer.AsSpan(0, count), ref singleText, ref textBuilder);
+                    }
+                    else
+                    {
+                        AppendPendingText(reader.Value, ref singleText, ref textBuilder);
+                    }
+                    AdvanceRequired(reader);
+                    break;
+                }
+
+                case CoreXmlNodeType.CDATA:
+                {
+                    string cdata = reader.Value;
+                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                    {
+                        FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                        mixedContent.AddItem(builder, new Nodes.XmlCDataNode(cdata, trusted: true));
+                    }
+                    else
+                    {
+                        AppendPendingText(cdata, ref singleText, ref textBuilder);
+                    }
+                    AdvanceRequired(reader);
+                    break;
+                }
+
+                case CoreXmlNodeType.Comment:
+                {
+                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                    {
+                        FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                        mixedContent.AddItem(builder, new Nodes.XmlCommentNode(reader.Value, trusted: true));
+                    }
+                    AdvanceRequired(reader);
+                    break;
+                }
+
+                case CoreXmlNodeType.ProcessingInstruction:
+                {
+                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                    {
+                        FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                        mixedContent.AddItem(builder, new Nodes.XmlProcessingInstructionNode(reader.Name, reader.Value, trusted: true));
+                    }
+                    AdvanceRequired(reader);
+                    break;
+                }
+
+                case CoreXmlNodeType.Element:
+                {
+                    FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+                    if (mixedContent.Kind == XmlMixedContentKind.NodeList)
+                    {
+                        Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
+                        mixedContent.AddItem(builder, snapshot);
+                    }
+                    else if (mixedContent.TryMatchRead(reader.LocalName, reader.NamespaceURI, defaultElementNamespace, options.PropertyNameCaseInsensitive, out XmlChoiceBranch? branch))
+                    {
+                        object? child = ReadElement(reader, ref namespaceBudget, branch!.Type, options, rootInfo,
+                            defaultElementNamespace: defaultElementNamespace, allowNil: branch.IsNullable,
+                            refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable);
+                        if (child is not null)
+                            mixedContent.AddItem(builder, child);
+                    }
+                    else if (mixedContent.AllowsAnyElement)
+                    {
+                        Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref namespaceBudget);
+                        mixedContent.AddItem(builder, snapshot);
+                    }
+                    else
+                    {
+                        Unknown(reader, unmapped);
+                        reader.Skip();
+                        ThrowIfReaderFailed(reader);
+                    }
+                    break;
+                }
+
+                default:
+                    AdvanceRequired(reader);
+                    break;
+            }
+        }
+
+        ThrowIfReaderFailed(reader);
+        FlushPendingText(builder, mixedContent, ref singleText, ref textBuilder);
+        reader.ReadEndElement();
+        ThrowIfReaderFailed(reader);
+        return mixedContent.CompleteBuilder(builder);
+    }
+
+    private static void AppendPendingTextSpan(ReadOnlySpan<char> chunk, ref string? singleText, ref StringBuilder? textBuilder)
+    {
+        if (chunk.IsEmpty) return;
+        if (textBuilder is not null)
+        {
+            textBuilder.Append(chunk);
+        }
+        else if (singleText is null)
+        {
+            singleText = new string(chunk);
+        }
+        else
+        {
+            textBuilder = new StringBuilder(singleText.Length + chunk.Length);
+            textBuilder.Append(singleText);
+            textBuilder.Append(chunk);
+            singleText = null;
+        }
+    }
+
+    private static void AdvanceRequired(CoreXmlReader reader)
+    {
+        if (!reader.Read())
+        {
+            ThrowIfReaderFailed(reader);
+            ThrowError(reader, "Unexpected end of XML.");
+        }
+        ThrowIfReaderFailed(reader);
+    }
+
+    private static void AppendPendingText(string chunk, ref string? singleText, ref StringBuilder? textBuilder)
+    {
+        if (chunk.Length == 0) return;
+        if (textBuilder is not null)
+        {
+            textBuilder.Append(chunk);
+        }
+        else if (singleText is null)
+        {
+            singleText = chunk;
+        }
+        else
+        {
+            textBuilder = new StringBuilder(singleText.Length + chunk.Length);
+            textBuilder.Append(singleText);
+            textBuilder.Append(chunk);
+            singleText = null;
+        }
+    }
+
+    private static void FlushPendingText(object builder, XmlMixedContentInfo mixedContent, ref string? singleText, ref StringBuilder? textBuilder)
+    {
+        string? value = null;
+        if (textBuilder is not null)
+        {
+            value = textBuilder.ToString();
+            textBuilder.Clear();
+            textBuilder = null;
+        }
+        else if (singleText is not null)
+        {
+            value = singleText;
+            singleText = null;
+        }
+        if (value is not null && value.Length > 0)
+        {
+            mixedContent.AddItem(builder, mixedContent.Kind == XmlMixedContentKind.NodeList
+                ? new Nodes.XmlTextNode(value, trusted: true)
+                : value);
+        }
     }
 
     private static object ReadCollection(CoreXmlReader reader, ref long? namespaceBudget, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,

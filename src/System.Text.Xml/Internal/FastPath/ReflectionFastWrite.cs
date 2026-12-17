@@ -552,7 +552,7 @@ internal static partial class ReflectionFastWrite
         XmlTypeInfo info = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
         if (info.PolymorphicBase is not null || info.IsUnion || info.SerializeHandler is not null ||
             info.Converter is not null || info.HasOverflowMembers || info.HasMemberConverters ||
-            info.HasChoiceProperties || options.FindConverter(type, rootInfo) is not null) return false;
+            info.HasChoiceProperties || info.HasMixedContent || options.FindConverter(type, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
@@ -605,7 +605,7 @@ internal static partial class ReflectionFastWrite
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
             info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
             info.Converter is not null || info.HasOverflowMembers || info.HasMemberConverters ||
-            info.HasChoiceProperties || options.FindConverter(type, info) is not null ||
+            info.HasChoiceProperties || info.HasMixedContent || options.FindConverter(type, info) is not null ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
             options.GetCollection(type).IsAsyncEnumerable)
             return null;

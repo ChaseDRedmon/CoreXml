@@ -368,7 +368,7 @@ internal static partial class ReflectionFastRead
         }
         if (info.PolymorphicBase is not null || info.IsUnion ||
             info.Converter is not null || info.HasOverflowMembers || info.HasMemberConverters ||
-            info.HasChoiceProperties || options.FindConverter(returnType, rootInfo) is not null) return false;
+            info.HasChoiceProperties || info.HasMixedContent || options.FindConverter(returnType, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
@@ -409,7 +409,7 @@ internal static partial class ReflectionFastRead
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
             info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
             info.Converter is not null || info.HasOverflowMembers || info.HasMemberConverters ||
-            info.HasChoiceProperties || options.FindConverter(type, info) is not null ||
+            info.HasChoiceProperties || info.HasMixedContent || options.FindConverter(type, info) is not null ||
             info.ConstructorParameterIndices is not null || info.UnmappedMemberHandling is not null ||
             info.CreateObject is null ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||

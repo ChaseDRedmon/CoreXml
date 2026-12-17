@@ -1695,3 +1695,33 @@ static System.Text.Xml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pip
 static System.Text.Xml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.XmlAsyncSequenceMode mode, System.Text.Xml.XmlSerializerOptions? options = null, System.Text.Xml.XmlRootOverride rootOverride = default(System.Text.Xml.XmlRootOverride), System.Text.Xml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
 static System.Text.Xml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Text.Xml.XmlRootOverride rootOverride = default(System.Text.Xml.XmlRootOverride), System.Text.Xml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
 static System.Text.Xml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Text.Xml.XmlRootOverride rootOverride = default(System.Text.Xml.XmlRootOverride), System.Text.Xml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
+
+System.Text.Xml.Serialization.XmlTextAttribute.XmlTextAttribute(System.Type? type) -> void
+System.Text.Xml.Serialization.XmlTextAttribute.Type.get -> System.Type?
+System.Text.Xml.Serialization.Metadata.XmlMixedContentKind
+System.Text.Xml.Serialization.Metadata.XmlMixedContentKind.NodeList = 1 -> System.Text.Xml.Serialization.Metadata.XmlMixedContentKind
+System.Text.Xml.Serialization.Metadata.XmlMixedContentKind.TypedChoice = 0 -> System.Text.Xml.Serialization.Metadata.XmlMixedContentKind
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.AllowsAnyElement.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.Branches.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Serialization.Metadata.XmlChoiceBranch!>!
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.Get.get -> System.Func<object!, object?>!
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.Kind.get -> System.Text.Xml.Serialization.Metadata.XmlMixedContentKind
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.MemberType.get -> System.Type!
+System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.Set.get -> System.Action<object!, object?>?
+static System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.CreateNodeList(System.Type! memberType, System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo!
+static System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo.CreateTypedChoice(System.Type! memberType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlChoiceBranch!>! branches, bool allowsAnyElement = false) -> System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.MixedContent.get -> System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithMixedContent(System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo! mixedContent) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithMixedContent(System.Text.Xml.Serialization.Metadata.XmlMixedContentInfo! mixedContent) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.Serialization.XmlSerializableConverter<T>
+System.Text.Xml.Serialization.XmlSerializableConverter<T>.XmlSerializableConverter(System.Func<T>! factory) -> void
+override System.Text.Xml.Serialization.XmlSerializableConverter<T>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> T?
+override System.Text.Xml.Serialization.XmlSerializableConverter<T>.Write(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlSerializerOptions! options) -> void
+System.Text.Xml.Serialization.XmlSerializableConverterFactory
+System.Text.Xml.Serialization.XmlSerializableConverterFactory.XmlSerializableConverterFactory() -> void
+override System.Text.Xml.Serialization.XmlSerializableConverterFactory.CanConvert(System.Type! typeToConvert) -> bool
+override System.Text.Xml.Serialization.XmlSerializableConverterFactory.CreateConverter(System.Type! typeToConvert, System.Text.Xml.XmlSerializerOptions! options) -> System.Text.Xml.Serialization.XmlConverter?
+System.Text.Xml.Serialization.XmlSerializableConverterFactory.Register<T>() -> System.Text.Xml.Serialization.XmlSerializableConverterFactory!
+System.Text.Xml.Serialization.XmlSerializableConverterFactory.Register<T>(System.Func<T>! factory) -> System.Text.Xml.Serialization.XmlSerializableConverterFactory!
+static System.Text.Xml.Serialization.XmlSerializableConverterFactory.CreateAotSafe() -> System.Text.Xml.Serialization.XmlSerializableConverterFactory!
+static System.Text.Xml.Serialization.XmlSerializableConverterFactory.CreateConverter<T>() -> System.Text.Xml.Serialization.XmlSerializableConverter<T>!
