@@ -195,101 +195,102 @@ internal static class XmlBase64Whitespace
     internal static int RemoveSpacing(ReadOnlySpan<byte> span, Span<byte> destination)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(destination.Length, span.Length, nameof(destination));
+        if (span.Overlaps(destination, out int overlapOffset) && overlapOffset > 0)
+            ThrowHelper.ThrowArgumentException("Destination cannot overlap source at a positive offset.", nameof(destination));
+
         int written = 0;
-        ref byte target = ref MemoryMarshal.GetReference(destination);
-        if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
+        if (BitConverter.IsLittleEndian)
         {
-            while (span.Length >= Vector512<byte>.Count)
+            ref byte target = ref MemoryMarshal.GetReference(destination);
+            if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
             {
-                var block = Vector512.LoadUnsafe(ref MemoryMarshal.GetReference(span));
-                var spaces = SpaceMask(block);
-                ulong mask = spaces.ExtractMostSignificantBits();
-                ref byte dest = ref Unsafe.Add(ref target, written);
-                if (mask == 0)
+                while (span.Length >= Vector512<byte>.Count)
                 {
-                    block.StoreUnsafe(ref dest);
-                    written += Vector512<byte>.Count;
-                }
-                else if (mask != ulong.MaxValue)
-                {
-                    if (Avx512Vbmi2.IsSupported)
+                    var block = Vector512.Create(span);
+                    var spaces = SpaceMask(block);
+                    ulong mask = spaces.ExtractMostSignificantBits();
+                    if (mask == 0)
                     {
-                        var packed = Avx512Vbmi2.Compress(Vector512<byte>.Zero, ~spaces, block);
-                        packed.StoreUnsafe(ref dest);
-                        written += Vector512<byte>.Count - BitOperations.PopCount(mask);
+                        block.StoreUnsafe(ref target, (nuint)written);
+                        written += Vector512<byte>.Count;
                     }
-                    else
+                    else if (mask != ulong.MaxValue)
                     {
-                        var indices = Vector512.Create(Indices32((uint)mask), Indices32((uint)(mask >> 32)));
-                        var packed = Avx512BW.Shuffle(block, indices);
-                        written += Store32(packed.GetLower(), (uint)mask, ref dest);
-                        written += Store32(packed.GetUpper(), (uint)(mask >> 32), ref Unsafe.Add(ref target, written));
+                        if (Avx512Vbmi2.IsSupported)
+                        {
+                            var packed = Avx512Vbmi2.Compress(Vector512<byte>.Zero, ~spaces, block);
+                            packed.StoreUnsafe(ref target, (nuint)written);
+                            written += Vector512<byte>.Count - BitOperations.PopCount(mask);
+                        }
+                        else
+                        {
+                            var indices = Vector512.Create(Indices32((uint)mask), Indices32((uint)(mask >> 32)));
+                            var packed = Avx512BW.Shuffle(block, indices);
+                            written += Store32(packed.GetLower(), (uint)mask, ref target, (nuint)written);
+                            written += Store32(packed.GetUpper(), (uint)(mask >> 32), ref target, (nuint)written);
+                        }
                     }
+                    span = span[Vector512<byte>.Count..];
                 }
-                span = span[Vector512<byte>.Count..];
             }
-        }
-        if (Vector256.IsHardwareAccelerated && (Avx2.IsSupported || Avx512Vbmi2.VL.IsSupported))
-        {
-            while (span.Length >= Vector256<byte>.Count)
+            if (Vector256.IsHardwareAccelerated && (Avx2.IsSupported || Avx512Vbmi2.VL.IsSupported))
             {
-                var block = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(span));
-                var spaces = SpaceMask(block);
-                uint mask = spaces.ExtractMostSignificantBits();
-                ref byte dest = ref Unsafe.Add(ref target, written);
-                if (mask == 0)
+                while (span.Length >= Vector256<byte>.Count)
                 {
-                    block.StoreUnsafe(ref dest);
-                    written += Vector256<byte>.Count;
-                }
-                else if (mask != uint.MaxValue)
-                {
-                    if (Avx512Vbmi2.VL.IsSupported)
+                    var block = Vector256.Create(span);
+                    var spaces = SpaceMask(block);
+                    uint mask = spaces.ExtractMostSignificantBits();
+                    if (mask == 0)
                     {
-                        var packed = Avx512Vbmi2.VL.Compress(Vector256<byte>.Zero, ~spaces, block);
-                        packed.StoreUnsafe(ref dest);
-                        written += Vector256<byte>.Count - BitOperations.PopCount(mask);
+                        block.StoreUnsafe(ref target, (nuint)written);
+                        written += Vector256<byte>.Count;
                     }
-                    else
+                    else if (mask != uint.MaxValue)
                     {
-                        written += Store32(Avx2.Shuffle(block, Indices32(mask)), mask, ref dest);
+                        if (Avx512Vbmi2.VL.IsSupported)
+                        {
+                            var packed = Avx512Vbmi2.VL.Compress(Vector256<byte>.Zero, ~spaces, block);
+                            packed.StoreUnsafe(ref target, (nuint)written);
+                            written += Vector256<byte>.Count - BitOperations.PopCount(mask);
+                        }
+                        else
+                        {
+                            written += Store32(Avx2.Shuffle(block, Indices32(mask)), mask, ref target, (nuint)written);
+                        }
                     }
+                    span = span[Vector256<byte>.Count..];
                 }
-                span = span[Vector256<byte>.Count..];
             }
-        }
-        if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported || Avx512Vbmi2.VL.IsSupported))
-        {
-            while (span.Length >= Vector128<byte>.Count)
+            if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported || Avx512Vbmi2.VL.IsSupported))
             {
-                var block = Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(span));
-                var spaces = SpaceMask(block);
-                uint mask = spaces.ExtractMostSignificantBits();
-                ref byte dest = ref Unsafe.Add(ref target, written);
-                if (mask == 0)
+                while (span.Length >= Vector128<byte>.Count)
                 {
-                    block.StoreUnsafe(ref dest);
-                    written += Vector128<byte>.Count;
-                }
-                else if (mask != ushort.MaxValue)
-                {
-                    if (Avx512Vbmi2.VL.IsSupported)
+                    var block = Vector128.Create(span);
+                    var spaces = SpaceMask(block);
+                    uint mask = spaces.ExtractMostSignificantBits();
+                    if (mask == 0)
                     {
-                        var packed = Avx512Vbmi2.VL.Compress(Vector128<byte>.Zero, ~spaces, block);
-                        packed.StoreUnsafe(ref dest);
-                        written += Vector128<byte>.Count - BitOperations.PopCount(mask);
+                        block.StoreUnsafe(ref target, (nuint)written);
+                        written += Vector128<byte>.Count;
                     }
-                    else
+                    else if (mask != ushort.MaxValue)
                     {
-                        var indices = Indices16(mask);
-                        var packed = Ssse3.IsSupported ? Ssse3.Shuffle(block, indices) :
-                            AdvSimd.Arm64.VectorTableLookup(block, indices);
-                        packed.GetLower().StoreUnsafe(ref dest);
-                        packed.GetUpper().StoreUnsafe(ref dest, (nuint)(8 - BitOperations.PopCount(mask & 255)));
-                        written += Vector128<byte>.Count - BitOperations.PopCount(mask);
+                        if (Avx512Vbmi2.VL.IsSupported)
+                        {
+                            var packed = Avx512Vbmi2.VL.Compress(Vector128<byte>.Zero, ~spaces, block);
+                            packed.StoreUnsafe(ref target, (nuint)written);
+                            written += Vector128<byte>.Count - BitOperations.PopCount(mask);
+                        }
+                        else
+                        {
+                            var packed = Vector128.Shuffle(block, Indices16(mask));
+                            packed.GetLower().StoreUnsafe(ref target, (nuint)written);
+                            packed.GetUpper().StoreUnsafe(ref target, (nuint)(written + 8 - BitOperations.PopCount(mask & 255)));
+                            written += Vector128<byte>.Count - BitOperations.PopCount(mask);
+                        }
                     }
+                    span = span[Vector128<byte>.Count..];
                 }
-                span = span[Vector128<byte>.Count..];
             }
         }
         for (int i = 0; i < span.Length; i++)
@@ -311,13 +312,13 @@ internal static class XmlBase64Whitespace
         Vector256.Create(Indices16(mask), Indices16(mask >> 16));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int Store32(Vector256<byte> packed, uint mask, ref byte dest)
+    private static int Store32(Vector256<byte> packed, uint mask, ref byte target, nuint offset)
     {
         var lanes = packed.AsUInt64();
-        Unsafe.WriteUnaligned(ref dest, lanes.GetElement(0));
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dest, 8 - BitOperations.PopCount(mask & 0xFF)), lanes.GetElement(1));
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dest, 16 - BitOperations.PopCount(mask & 0xFFFF)), lanes.GetElement(2));
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref dest, 24 - BitOperations.PopCount(mask & 0xFFFFFF)), lanes.GetElement(3));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset), lanes.GetElement(0));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset + (nuint)(8 - BitOperations.PopCount(mask & 0xFF))), lanes.GetElement(1));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset + (nuint)(16 - BitOperations.PopCount(mask & 0xFFFF))), lanes.GetElement(2));
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset + (nuint)(24 - BitOperations.PopCount(mask & 0xFFFFFF))), lanes.GetElement(3));
         return Vector256<byte>.Count - BitOperations.PopCount(mask);
     }
 
