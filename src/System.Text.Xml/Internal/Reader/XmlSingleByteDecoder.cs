@@ -145,43 +145,80 @@ internal static class XmlSingleByteDecoder
     // byte to the decoder so it can report errors at the original location.
     private static class Windows
     {
-        internal static readonly bool CanWiden;
-        internal static readonly Vector512<ushort> Characters;
-        internal static readonly Vector128<byte> Low0, Low1, High0, High1;
-        internal static readonly Vector256<byte> Low0_256, Low1_256, High0_256, High1_256;
+        private readonly struct Tables
+        {
+            internal readonly bool CanWiden;
+            internal readonly Vector512<ushort> Characters;
+            internal readonly Vector128<byte> Low0, Low1, High0, High1;
+            internal readonly Vector256<byte> Low0_256, Low1_256, High0_256, High1_256;
 
-        static Windows()
+            internal Tables(
+                bool canWiden,
+                Vector512<ushort> characters,
+                Vector128<byte> low0, Vector128<byte> low1, Vector128<byte> high0, Vector128<byte> high1,
+                Vector256<byte> low0_256, Vector256<byte> low1_256, Vector256<byte> high0_256, Vector256<byte> high1_256)
+            {
+                CanWiden = canWiden;
+                Characters = characters;
+                Low0 = low0;
+                Low1 = low1;
+                High0 = high0;
+                High1 = high1;
+                Low0_256 = low0_256;
+                Low1_256 = low1_256;
+                High0_256 = high0_256;
+                High1_256 = high1_256;
+            }
+        }
+
+        private static readonly Tables s_tables = BuildTables();
+
+        internal static readonly bool CanWiden = s_tables.CanWiden;
+        internal static readonly Vector512<ushort> Characters = s_tables.Characters;
+        internal static readonly Vector128<byte> Low0 = s_tables.Low0;
+        internal static readonly Vector128<byte> Low1 = s_tables.Low1;
+        internal static readonly Vector128<byte> High0 = s_tables.High0;
+        internal static readonly Vector128<byte> High1 = s_tables.High1;
+        internal static readonly Vector256<byte> Low0_256 = s_tables.Low0_256;
+        internal static readonly Vector256<byte> Low1_256 = s_tables.Low1_256;
+        internal static readonly Vector256<byte> High0_256 = s_tables.High0_256;
+        internal static readonly Vector256<byte> High1_256 = s_tables.High1_256;
+
+        private static Tables BuildTables()
         {
             Span<byte> bytes = stackalloc byte[256];
             Span<char> chars = stackalloc char[256];
             for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)i;
             try
             {
-                if (XmlTranscodingReadStream.Windows1252.GetChars(bytes, chars) != bytes.Length) return;
+                if (XmlTranscodingReadStream.Windows1252.GetChars(bytes, chars) != bytes.Length) return default;
             }
             catch (DecoderFallbackException)
             {
-                return;
+                return default;
             }
             for (int i = 0; i < bytes.Length; i++)
-                if ((uint)(i - 0x80) >= 32 && chars[i] != i) return;
+                if ((uint)(i - 0x80) >= 32 && chars[i] != i) return default;
 
-            Characters = Vector512.Create<ushort>(MemoryMarshal.Cast<char, ushort>(chars.Slice(0x80, 32)));
+            var characters = Vector512.Create<ushort>(MemoryMarshal.Cast<char, ushort>(chars.Slice(0x80, 32)));
             for (int i = 0; i < 32; i++)
             {
                 int c = chars[0x80 + i];
                 bytes[i] = (byte)c;
                 bytes[32 + i] = (byte)(c >> 8);
             }
-            Low0 = Vector128.Create<byte>(bytes[..16]);
-            Low1 = Vector128.Create<byte>(bytes.Slice(16, 16));
-            High0 = Vector128.Create<byte>(bytes.Slice(32, 16));
-            High1 = Vector128.Create<byte>(bytes.Slice(48, 16));
-            Low0_256 = Vector256.Create(Low0, Low0);
-            Low1_256 = Vector256.Create(Low1, Low1);
-            High0_256 = Vector256.Create(High0, High0);
-            High1_256 = Vector256.Create(High1, High1);
-            CanWiden = true;
+            var low0 = Vector128.Create<byte>(bytes[..16]);
+            var low1 = Vector128.Create<byte>(bytes.Slice(16, 16));
+            var high0 = Vector128.Create<byte>(bytes.Slice(32, 16));
+            var high1 = Vector128.Create<byte>(bytes.Slice(48, 16));
+            return new Tables(
+                canWiden: true,
+                characters,
+                low0, low1, high0, high1,
+                Vector256.Create(low0, low0),
+                Vector256.Create(low1, low1),
+                Vector256.Create(high0, high0),
+                Vector256.Create(high1, high1));
         }
     }
 }

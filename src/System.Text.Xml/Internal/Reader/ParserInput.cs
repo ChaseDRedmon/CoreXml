@@ -75,7 +75,18 @@ internal sealed class ParserInput : IDisposable
     internal bool InValidatedXml11Entity => _current?.ValidatedXml11Entity == true;
     internal bool InParameterEntity => _current?.Entity?.IsParameter == true;
     // ponytail: O(entity depth) on missing bindings; cache per-frame ancestry only if profiling warrants it.
-    internal bool InParameterEntityExpansion => _activeEntities?.Any(static entity => entity.IsParameter) == true;
+    internal bool InParameterEntityExpansion
+    {
+        get
+        {
+            if (_activeEntities is null) return false;
+            foreach (var entity in _activeEntities)
+            {
+                if (entity.IsParameter) return true;
+            }
+            return false;
+        }
+    }
     internal bool InExternalContext => _externalEntityDepth > 0;
     internal bool InExternalSubset => _inExternalSubset;
     internal int ExternalEntityDepth => _externalEntityDepth;

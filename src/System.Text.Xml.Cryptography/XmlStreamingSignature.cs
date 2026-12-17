@@ -609,54 +609,7 @@ public static class XmlStreamingSignature
         var seenUris = new HashSet<string>(StringComparer.Ordinal);
         string? prefixList = effective.InclusiveNamespacePrefixes.Count > 0 ? string.Join(' ', effective.InclusiveNamespacePrefixes) : null;
 
-        byte[] digestBuf = new byte[64];
-        for (int i = 0; i < xmlTargets.Count; i++)
-        {
-            XmlTargetSelector target = xmlTargets[i] ?? throw new ArgumentException("XML targets cannot contain null entries.", nameof(xmlTargets));
-            if (target.IsWholeDocument || target.IdAttributeRule is null)
-                throw new ArgumentException("Multi-reference XML targets must select identified elements (#ID) via XmlTargetSelector.ForIdentifiedElement.", nameof(xmlTargets));
-            if (!effective.Profile.AllowSameDocumentIdReference)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
-
-            XmlSecurityPreflightResult targetPreflight = XmlSecurityPreflight.Analyze(
-                utf8XmlDocument.Span,
-                target,
-                signatureProfile: effective.Profile,
-                encryptionProfile: null,
-                effective.Limits,
-                cancellationToken);
-
-            // Reject overlapping placement where <ds:Signature> would be spliced inside a signed target (would mutate its digest).
-            if (targetPreflight.TargetStartOffset <= placement.Offset &&
-                placement.Offset < targetPreflight.TargetStartOffset + targetPreflight.TargetLength)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_OVERLAPPING_SIGNATURE_PLACEMENT");
-            }
-
-            XmlTransformAlgorithm refC14nTransform = XmlSecurityAlgorithmUris.MapCanonicalizationToTransform(effective.CanonicalizationAlgorithm);
-            XmlTransformAlgorithm[] xmlRefTransforms = [refC14nTransform];
-            EnsureProfileRequiredTransformsMatch(effective.Profile, xmlRefTransforms);
-
-            string uri = "#" + targetPreflight.TargetId!;
-            if (!seenUris.Add(uri))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_REFERENCE_URI");
-
-            var c14nOpts = new XmlCanonicalizationOptions
-            {
-                Algorithm = effective.CanonicalizationAlgorithm,
-                InclusiveNamespacePrefixes = effective.InclusiveNamespacePrefixes,
-                Limits = effective.Limits,
-                TargetSelector = target,
-                ExcludeEnvelopedSignature = false,
-            };
-
-            int digestLen = Utf8Canonicalizer.ComputeDigest(utf8XmlDocument.Span, effective.DigestAlgorithm, digestBuf, c14nOpts, cancellationToken);
-            builtRefs.Add(new BuiltReference(
-                uri,
-                Convert.ToBase64String(digestBuf, 0, digestLen),
-                xmlRefTransforms,
-                prefixList));
-        }
+        BuildXmlReferenceDigests(utf8XmlDocument.Span, xmlTargets, effective, placement, prefixList, seenUris, builtRefs, cancellationToken);
 
         if (detachedResources is not null)
         {
@@ -691,6 +644,73 @@ public static class XmlStreamingSignature
 
         byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: null, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement);
         return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
+    }
+
+    private static void BuildXmlReferenceDigests(
+        ReadOnlySpan<byte> utf8XmlDocument,
+        IReadOnlyList<XmlTargetSelector> xmlTargets,
+        XmlSigningOptions effective,
+        SpliceTarget placement,
+        string? prefixList,
+        HashSet<string> seenUris,
+        List<BuiltReference> builtRefs,
+        CancellationToken cancellationToken)
+    {
+        Span<byte> digestBuf = stackalloc byte[64];
+        try
+        {
+            for (int i = 0; i < xmlTargets.Count; i++)
+            {
+                XmlTargetSelector target = xmlTargets[i] ?? throw new ArgumentException("XML targets cannot contain null entries.", nameof(xmlTargets));
+                if (target.IsWholeDocument || target.IdAttributeRule is null)
+                    throw new ArgumentException("Multi-reference XML targets must select identified elements (#ID) via XmlTargetSelector.ForIdentifiedElement.", nameof(xmlTargets));
+                if (!effective.Profile.AllowSameDocumentIdReference)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
+
+                XmlSecurityPreflightResult targetPreflight = XmlSecurityPreflight.Analyze(
+                    utf8XmlDocument,
+                    target,
+                    signatureProfile: effective.Profile,
+                    encryptionProfile: null,
+                    effective.Limits,
+                    cancellationToken);
+
+                // Reject overlapping placement where <ds:Signature> would be spliced inside a signed target (would mutate its digest).
+                if (targetPreflight.TargetStartOffset <= placement.Offset &&
+                    placement.Offset < targetPreflight.TargetStartOffset + targetPreflight.TargetLength)
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_OVERLAPPING_SIGNATURE_PLACEMENT");
+                }
+
+                XmlTransformAlgorithm refC14nTransform = XmlSecurityAlgorithmUris.MapCanonicalizationToTransform(effective.CanonicalizationAlgorithm);
+                XmlTransformAlgorithm[] xmlRefTransforms = [refC14nTransform];
+                EnsureProfileRequiredTransformsMatch(effective.Profile, xmlRefTransforms);
+
+                string uri = "#" + targetPreflight.TargetId!;
+                if (!seenUris.Add(uri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_REFERENCE_URI");
+
+                var c14nOpts = new XmlCanonicalizationOptions
+                {
+                    Algorithm = effective.CanonicalizationAlgorithm,
+                    InclusiveNamespacePrefixes = effective.InclusiveNamespacePrefixes,
+                    Limits = effective.Limits,
+                    TargetSelector = target,
+                    ExcludeEnvelopedSignature = false,
+                };
+
+                int digestLen = Utf8Canonicalizer.ComputeDigest(utf8XmlDocument, effective.DigestAlgorithm, digestBuf, c14nOpts, cancellationToken);
+                builtRefs.Add(new BuiltReference(
+                    uri,
+                    Convert.ToBase64String(digestBuf[..digestLen]),
+                    xmlRefTransforms,
+                    prefixList));
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(digestBuf);
+        }
     }
 
     /// <summary>
@@ -871,7 +891,6 @@ public static class XmlStreamingSignature
 
         // Stage 6: Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
         var verifiedRefs = ImmutableArray.CreateBuilder<VerifiedXmlReference>(matchedPairs.Length);
-        byte[] computed = new byte[64];
         try
         {
             for (int i = 0; i < matchedPairs.Length; i++)
@@ -882,109 +901,12 @@ public static class XmlStreamingSignature
                 switch (expected.Kind)
                 {
                     case XmlReferenceKind.SameDocumentXml:
-                    {
-                        if (!XmlSecurityAlgorithmUris.TryMapTransformToCanonicalization(actual.Transforms[0], out XmlCanonicalizationAlgorithm refC14nAlg))
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
-                        var canonWriter = new PooledZeroBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes));
-                        try
-                        {
-                            int len = Utf8Canonicalizer.CanonicalizeAndHash(
-                                xmlInput.Span,
-                                actual.DigestAlgorithm,
-                                computed,
-                                canonWriter,
-                                new XmlCanonicalizationOptions
-                                {
-                                    Algorithm = refC14nAlg,
-                                    InclusiveNamespacePrefixes = actual.PrefixList ?? [],
-                                    Limits = limits,
-                                    TargetSelector = selector,
-                                    ExcludeEnvelopedSignature = false,
-                                },
-                                cancellationToken);
-
-                            if (!CryptographicOperations.FixedTimeEquals(computed.AsSpan(0, len), actual.DeclaredDigestBytes))
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");
-
-                            string targetId = actual.Uri[1..];
-                            var sel = VerifiedXmlSelection.CreateFromSlice(
-                                canonWriter.WrittenSpan,
-                                profile.Name,
-                                selector!.ElementName!,
-                                targetId,
-                                verifiedSigner,
-                                "Outer document elements outside this verified multi-reference target");
-                            verifiedRefs.Add(new VerifiedXmlReference(
-                                actual.Uri,
-                                XmlReferenceKind.SameDocumentXml,
-                                actual.DigestAlgorithm,
-                                actual.DeclaredDigestBytes.ToArray(),
-                                canonWriter.WrittenSpan.Length,
-                                sel,
-                                null));
-                        }
-                        finally
-                        {
-                            canonWriter.Dispose();
-                        }
+                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput.Span, actual, selector!, profile, limits, verifiedSigner, cancellationToken));
                         break;
-                    }
 
                     case XmlReferenceKind.EnvelopingXmlObject:
-                    {
-                        if (!inspected.ObjectOrdinalsById.TryGetValue(objId!, out int objOrdinal))
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_OBJECT_NOT_FOUND");
-
-                        if (!XmlSecurityAlgorithmUris.TryMapTransformToCanonicalization(actual.Transforms[0], out XmlCanonicalizationAlgorithm objC14nAlg))
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
-                        var canonWriter = new PooledZeroBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes));
-                        try
-                        {
-                            _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
-                                xmlInput.Span,
-                                objOrdinal,
-                                canonWriter,
-                                new XmlCanonicalizationOptions
-                                {
-                                    Algorithm = objC14nAlg,
-                                    InclusiveNamespacePrefixes = actual.PrefixList ?? [],
-                                    Limits = limits,
-                                },
-                                cancellationToken);
-
-                            HashAlgorithmName hName = Utf8Canonicalizer.GetHashAlgorithmName(actual.DigestAlgorithm, out _);
-                            int len;
-                            using (IncrementalHash hasher = IncrementalHash.CreateHash(hName))
-                            {
-                                hasher.AppendData(canonWriter.WrittenSpan);
-                                len = hasher.GetHashAndReset(computed);
-                            }
-
-                            if (!CryptographicOperations.FixedTimeEquals(computed.AsSpan(0, len), actual.DeclaredDigestBytes))
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");
-
-                            var sel = VerifiedXmlSelection.CreateFromSlice(
-                                canonWriter.WrittenSpan,
-                                profile.Name,
-                                new XmlExpandedName("Object", XmlSecurityAlgorithmUris.XmlDsigNamespace),
-                                objId,
-                                verifiedSigner,
-                                "Enveloping ds:Signature wrapper outside verified ds:Object");
-                            verifiedRefs.Add(new VerifiedXmlReference(
-                                actual.Uri,
-                                XmlReferenceKind.EnvelopingXmlObject,
-                                actual.DigestAlgorithm,
-                                actual.DeclaredDigestBytes.ToArray(),
-                                canonWriter.WrittenSpan.Length,
-                                sel,
-                                null));
-                        }
-                        finally
-                        {
-                            canonWriter.Dispose();
-                        }
+                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput.Span, inspected, actual, objId!, profile, limits, verifiedSigner, cancellationToken));
                         break;
-                    }
 
                     case XmlReferenceKind.EnvelopingBase64Object:
                     {
@@ -1059,6 +981,130 @@ public static class XmlStreamingSignature
                 verifiedRefs[i].BinarySelection?.Dispose();
             }
             throw;
+        }
+    }
+
+    private static VerifiedXmlReference VerifySameDocumentXmlReference(
+        ReadOnlySpan<byte> xmlInput,
+        InspectedReference actual,
+        XmlTargetSelector selector,
+        XmlSignatureProfile profile,
+        XmlSecurityLimits limits,
+        XmlVerifiedSigner verifiedSigner,
+        CancellationToken cancellationToken)
+    {
+        if (!XmlSecurityAlgorithmUris.TryMapTransformToCanonicalization(actual.Transforms[0], out XmlCanonicalizationAlgorithm refC14nAlg))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
+
+        Span<byte> computed = stackalloc byte[64];
+        var canonWriter = new PooledZeroBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes));
+        try
+        {
+            int len = Utf8Canonicalizer.CanonicalizeAndHash(
+                xmlInput,
+                actual.DigestAlgorithm,
+                computed,
+                canonWriter,
+                new XmlCanonicalizationOptions
+                {
+                    Algorithm = refC14nAlg,
+                    InclusiveNamespacePrefixes = actual.PrefixList ?? [],
+                    Limits = limits,
+                    TargetSelector = selector,
+                    ExcludeEnvelopedSignature = false,
+                },
+                cancellationToken);
+
+            if (!CryptographicOperations.FixedTimeEquals(computed[..len], actual.DeclaredDigestBytes))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");
+
+            string targetId = actual.Uri[1..];
+            var sel = VerifiedXmlSelection.CreateFromSlice(
+                canonWriter.WrittenSpan,
+                profile.Name,
+                selector.ElementName!,
+                targetId,
+                verifiedSigner,
+                "Outer document elements outside this verified multi-reference target");
+            return new VerifiedXmlReference(
+                actual.Uri,
+                XmlReferenceKind.SameDocumentXml,
+                actual.DigestAlgorithm,
+                actual.DeclaredDigestBytes.ToArray(),
+                canonWriter.WrittenSpan.Length,
+                sel,
+                null);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(computed);
+            canonWriter.Dispose();
+        }
+    }
+
+    private static VerifiedXmlReference VerifyEnvelopingXmlObjectReference(
+        ReadOnlySpan<byte> xmlInput,
+        InspectedMultiSignature inspected,
+        InspectedReference actual,
+        string objId,
+        XmlSignatureProfile profile,
+        XmlSecurityLimits limits,
+        XmlVerifiedSigner verifiedSigner,
+        CancellationToken cancellationToken)
+    {
+        if (!inspected.ObjectOrdinalsById.TryGetValue(objId, out int objOrdinal))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_OBJECT_NOT_FOUND");
+
+        if (!XmlSecurityAlgorithmUris.TryMapTransformToCanonicalization(actual.Transforms[0], out XmlCanonicalizationAlgorithm objC14nAlg))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
+
+        Span<byte> computed = stackalloc byte[64];
+        var canonWriter = new PooledZeroBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes));
+        try
+        {
+            _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
+                xmlInput,
+                objOrdinal,
+                canonWriter,
+                new XmlCanonicalizationOptions
+                {
+                    Algorithm = objC14nAlg,
+                    InclusiveNamespacePrefixes = actual.PrefixList ?? [],
+                    Limits = limits,
+                },
+                cancellationToken);
+
+            HashAlgorithmName hName = Utf8Canonicalizer.GetHashAlgorithmName(actual.DigestAlgorithm, out _);
+            int len;
+            using (IncrementalHash hasher = IncrementalHash.CreateHash(hName))
+            {
+                hasher.AppendData(canonWriter.WrittenSpan);
+                len = hasher.GetHashAndReset(computed);
+            }
+
+            if (!CryptographicOperations.FixedTimeEquals(computed[..len], actual.DeclaredDigestBytes))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");
+
+            var sel = VerifiedXmlSelection.CreateFromSlice(
+                canonWriter.WrittenSpan,
+                profile.Name,
+                new XmlExpandedName("Object", XmlSecurityAlgorithmUris.XmlDsigNamespace),
+                objId,
+                verifiedSigner,
+                "Enveloping ds:Signature wrapper outside verified ds:Object");
+            return new VerifiedXmlReference(
+                actual.Uri,
+                XmlReferenceKind.EnvelopingXmlObject,
+                actual.DigestAlgorithm,
+                actual.DeclaredDigestBytes.ToArray(),
+                canonWriter.WrittenSpan.Length,
+                sel,
+                null);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(computed);
+            canonWriter.Dispose();
         }
     }
 

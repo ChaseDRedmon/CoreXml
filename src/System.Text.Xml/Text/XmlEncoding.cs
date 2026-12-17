@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
 
@@ -142,14 +143,31 @@ public static class XmlEncoding
     /// </summary>
     public static Encoding? ResolveXmlEncoding(string encodingName, EncodingProvider? encodingProvider = null)
     {
-        if (string.IsNullOrEmpty(encodingName) || encodingName.Length > MaxEncodingNameLength)
+        if (string.IsNullOrEmpty(encodingName))
             return null;
 
-        if (!IsValidXmlEncName(encodingName.AsSpan()))
+        return ResolveXmlEncodingCore(encodingName.AsSpan(), encodingName, encodingProvider);
+    }
+
+    internal static Encoding? ResolveXmlEncoding(ReadOnlySpan<char> encodingName, EncodingProvider? encodingProvider = null)
+    {
+        if (encodingName.IsEmpty)
+            return null;
+
+        return ResolveXmlEncodingCore(encodingName, encodingNameString: null, encodingProvider);
+    }
+
+    private static Encoding? ResolveXmlEncodingCore(ReadOnlySpan<char> encodingName, string? encodingNameString, EncodingProvider? encodingProvider)
+    {
+        if (encodingName.Length > MaxEncodingNameLength || !IsValidXmlEncName(encodingName))
+            return null;
+
+        Span<char> lowerBuf = stackalloc char[MaxEncodingNameLength];
+        if (Ascii.ToLower(encodingName, lowerBuf, out int written) != OperationStatus.Done)
             return null;
 
         // Fast built-in strict codecs.
-        switch (encodingName.ToLowerInvariant())
+        switch (lowerBuf[..written])
         {
             case "utf-8":
             case "unicode-1-1-utf-8":
@@ -199,10 +217,12 @@ public static class XmlEncoding
                 return Windows1252;
         }
 
+        string resolvedName = encodingNameString ?? encodingName.ToString();
+
         // Caller-supplied EncodingProvider takes precedence over global providers.
         if (encodingProvider is not null)
         {
-            Encoding? fromProvider = TryResolveFromProvider(encodingProvider, encodingName);
+            Encoding? fromProvider = TryResolveFromProvider(encodingProvider, resolvedName);
             if (fromProvider is not null)
                 return EnsureStrictEncoding(fromProvider);
         }
@@ -210,7 +230,7 @@ public static class XmlEncoding
         // Fall back to globally registered .NET EncodingProviders (e.g. CodePagesEncodingProvider).
         try
         {
-            Encoding resolved = Encoding.GetEncoding(encodingName, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            Encoding resolved = Encoding.GetEncoding(resolvedName, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
             return EnsureStrictEncoding(resolved);
         }
         catch (ArgumentException)

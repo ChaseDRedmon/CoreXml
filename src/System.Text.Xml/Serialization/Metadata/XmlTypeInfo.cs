@@ -452,6 +452,10 @@ public partial class XmlTypeInfo
     internal readonly bool HasRequiredProperties;
     internal readonly bool HasExplicitDefaultValues;
     internal readonly bool HasChoiceProperties;
+    internal readonly bool HasDirectNullableProperty;
+    internal readonly bool IsFlatIndentedDirectEligible;
+    internal readonly int DirectAttributeCount;
+    internal readonly int DirectMaxPropertyNameLength;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
@@ -615,6 +619,10 @@ public partial class XmlTypeInfo
         HasRequiredProperties = source.HasRequiredProperties;
         HasExplicitDefaultValues = source.HasExplicitDefaultValues;
         HasChoiceProperties = source.HasChoiceProperties;
+        HasDirectNullableProperty = source.HasDirectNullableProperty;
+        IsFlatIndentedDirectEligible = source.IsFlatIndentedDirectEligible;
+        DirectAttributeCount = source.DirectAttributeCount;
+        DirectMaxPropertyNameLength = source.DirectMaxPropertyNameLength;
         TextIndex = source.TextIndex;
         PolymorphicBase = source.PolymorphicBase;
         DerivedTypes = source.DerivedTypes;
@@ -667,6 +675,10 @@ public partial class XmlTypeInfo
         HasRequiredProperties = definition.HasRequiredProperties;
         HasExplicitDefaultValues = definition.HasExplicitDefaultValues;
         HasChoiceProperties = definition.HasChoiceProperties;
+        HasDirectNullableProperty = definition.HasDirectNullableProperty;
+        IsFlatIndentedDirectEligible = definition.IsFlatIndentedDirectEligible;
+        DirectAttributeCount = definition.DirectAttributeCount;
+        DirectMaxPropertyNameLength = definition.DirectMaxPropertyNameLength;
         TextIndex = definition.TextIndex;
         OnSerializing = definition.OnSerializing;
         OnSerialized = definition.OnSerialized;
@@ -725,6 +737,10 @@ public partial class XmlTypeInfo
         Lookup.EnsureCapacity(members.Length);
         PropertyArray = members;
         Properties = new ReadOnlyCollection<XmlPropertyInfo>(members);
+        bool hasDirectNullable = false;
+        bool isFlatIndentedDirectEligible = namespaceUri.Length == 0;
+        int directAttributeCount = 0;
+        int directMaxPropertyNameLength = 0;
         for (int i = 0; i < members.Length; i++)
         {
             var p = members[i] ?? throw new ArgumentException("Null property metadata.", nameof(properties));
@@ -753,7 +769,10 @@ public partial class XmlTypeInfo
                 TextIndex = i;
             }
             if (p.Kind == XmlMemberKind.Attribute)
+            {
                 HasAttributes = true;
+                directAttributeCount++;
+            }
             if (p.Kind == XmlMemberKind.Element && !p.IsScalar)
                 HasNonScalarElement = true;
             if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
@@ -762,9 +781,24 @@ public partial class XmlTypeInfo
                 HasRequiredProperties = true;
             if (p.HasDefaultValue)
                 HasExplicitDefaultValues = true;
+            if (p.Name is not null && p.Name.Length > directMaxPropertyNameLength)
+                directMaxPropertyNameLength = p.Name.Length;
+            if (p.PropertyType == typeof(string) ||
+                p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?) ||
+                p.PropertyType == typeof(long?) || p.PropertyType == typeof(decimal?))
+                hasDirectNullable = true;
+            if (isFlatIndentedDirectEligible &&
+                !(p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 &&
+                  (p.PropertyType == typeof(int) || p.PropertyType == typeof(bool) ||
+                   p.PropertyType == typeof(long) || p.PropertyType == typeof(decimal))))
+                isFlatIndentedDirectEligible = false;
             if (p.Kind != XmlMemberKind.Element && !p.IsScalar && !(p.Kind == XmlMemberKind.Text && p.PropertyType == typeof(Stream)))
                 throw new NotSupportedException("Attribute and text members must have built-in scalar types.");
         }
+        HasDirectNullableProperty = hasDirectNullable;
+        IsFlatIndentedDirectEligible = isFlatIndentedDirectEligible;
+        DirectAttributeCount = directAttributeCount;
+        DirectMaxPropertyNameLength = directMaxPropertyNameLength;
         if (TextIndex >= 0 && members.Any(p => p.Kind == XmlMemberKind.Element))
             throw new NotSupportedException("Mixed-content object binding requires a lossless content model; use System.Xml.Linq.");
     }
@@ -852,7 +886,7 @@ public partial class XmlTypeInfo
 
         // Keep direct admission conservative; other URI spellings retain ordinary metadata binding.
         static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
-            uri.All(static c => c is >= '!' and <= '~');
+            uri.AsSpan().IndexOfAnyExceptInRange('!', '~') < 0;
     }
 
     /// <summary>Constructs an ordinary-class definition with object-local lifecycle callbacks.</summary>

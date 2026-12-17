@@ -297,10 +297,20 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
     public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)
     {
         var namespaces = Namespaces.GetNamespacesInScope(scope);
-        if (_input.Xml11)
-            foreach (string prefix in namespaces.Where(binding => binding.Key.Length != 0 && binding.Value.Length == 0)
-                .Select(binding => binding.Key).ToArray())
-                namespaces.Remove(prefix);
+        if (_input.Xml11 && namespaces.Count > 0)
+        {
+            List<string>? toRemove = null;
+            foreach (KeyValuePair<string, string> binding in namespaces)
+            {
+                if (binding.Key.Length != 0 && binding.Value.Length == 0)
+                    (toRemove ??= new List<string>()).Add(binding.Key);
+            }
+            if (toRemove is not null)
+            {
+                for (int i = 0; i < toRemove.Count; i++)
+                    namespaces.Remove(toRemove[i]);
+            }
+        }
         return namespaces;
     }
 
