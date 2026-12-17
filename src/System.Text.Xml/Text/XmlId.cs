@@ -91,44 +91,7 @@ public static class XmlId
     /// converts XML whitespace (<c>#x9</c>, <c>#xA</c>, <c>#xD</c>) to <c>#x20</c>, strips leading and trailing
     /// <c>#x20</c>, and collapses internal sequences of <c>#x20</c> to a single <c>#x20</c>.
     /// </summary>
-    public static string Normalize(string value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-        if (value.Length == 0)
-            return string.Empty;
-
-        ReadOnlySpan<char> span = value.AsSpan();
-        int start = 0;
-        while (start < span.Length && IsXmlSpace(span[start]))
-            start++;
-
-        int end = span.Length;
-        while (end > start && IsXmlSpace(span[end - 1]))
-            end--;
-
-        if (start == end)
-            return string.Empty;
-
-        ReadOnlySpan<char> trimmed = span[start..end];
-        // Fast path: no leading/trailing whitespace and no tabs/newlines/double spaces.
-        bool needsRewrite = start > 0 || end < span.Length;
-        if (!needsRewrite)
-        {
-            for (int i = 0; i < trimmed.Length; i++)
-            {
-                char c = trimmed[i];
-                if (c is '\t' or '\n' or '\r' || (c == ' ' && i + 1 < trimmed.Length && trimmed[i + 1] == ' '))
-                {
-                    needsRewrite = true;
-                    break;
-                }
-            }
-            if (!needsRewrite)
-                return value;
-        }
-
-        return NormalizeTrimmed(trimmed);
-    }
+    public static string Normalize(string value) => XmlWhitespace.Collapse(value);
 
     /// <summary>
     /// Returns <see langword="true"/> if <paramref name="normalizedId"/> is a valid XML NCName under the selected XML 1.0 edition.
@@ -261,43 +224,5 @@ public static class XmlId
         }
     }
 
-    private static string NormalizeTrimmed(ReadOnlySpan<char> trimmed)
-    {
-        char[]? rented = null;
-        try
-        {
-            Span<char> buf = trimmed.Length <= 256
-                ? stackalloc char[256]
-                : (rented = ArrayPool<char>.Shared.Rent(trimmed.Length));
-
-            int written = 0;
-            bool lastWasSpace = false;
-            for (int i = 0; i < trimmed.Length; i++)
-            {
-                char c = trimmed[i];
-                if (IsXmlSpace(c))
-                {
-                    if (!lastWasSpace)
-                    {
-                        buf[written++] = ' ';
-                        lastWasSpace = true;
-                    }
-                }
-                else
-                {
-                    buf[written++] = c;
-                    lastWasSpace = false;
-                }
-            }
-
-            return new string(buf[..written]);
-        }
-        finally
-        {
-            if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
-        }
-    }
-
-    private static bool IsXmlSpace(char c) => c is ' ' or '\t' or '\n' or '\r';
+    private static bool IsXmlSpace(char c) => XmlWhitespace.IsXmlWhitespace(c);
 }

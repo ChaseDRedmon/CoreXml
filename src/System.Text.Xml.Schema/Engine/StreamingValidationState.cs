@@ -333,16 +333,18 @@ internal sealed class StreamingValidationState : IDisposable
 
         if (xsiNilRaw is not null)
         {
-            string normNil = XsdValueParser.NormalizeWhiteSpace(xsiNilRaw, XsdWhiteSpaceHandling.Collapse);
-            if (string.Equals(normNil, "true", StringComparison.Ordinal) || string.Equals(normNil, "1", StringComparison.Ordinal))
+            if (XmlScalar.TryParseBoolean(XmlWhitespace.Trim(xsiNilRaw.AsSpan()), out bool isNil))
             {
-                if (frame.Decl is not { Nillable: true })
-                    EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Element '{elemName}' is not declared nillable='true'.", currentPath, _pendingElemOffset, "cvc-elt.3.1", currentChunk);
-                if (frame.Decl?.FixedValue is not null)
-                    EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Element '{elemName}' has a fixed value and cannot be xsi:nil='true'.", currentPath, _pendingElemOffset, "cvc-elt.3.2.2", currentChunk);
-                frame.IsNilled = true;
+                if (isNil)
+                {
+                    if (frame.Decl is not { Nillable: true })
+                        EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Element '{elemName}' is not declared nillable='true'.", currentPath, _pendingElemOffset, "cvc-elt.3.1", currentChunk);
+                    if (frame.Decl?.FixedValue is not null)
+                        EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Element '{elemName}' has a fixed value and cannot be xsi:nil='true'.", currentPath, _pendingElemOffset, "cvc-elt.3.2.2", currentChunk);
+                    frame.IsNilled = true;
+                }
             }
-            else if (!string.Equals(normNil, "false", StringComparison.Ordinal) && !string.Equals(normNil, "0", StringComparison.Ordinal))
+            else
             {
                 EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Invalid xsi:nil value '{xsiNilRaw}'.", currentPath, _pendingElemOffset, "cvc-elt.3.1", currentChunk);
             }

@@ -31,6 +31,24 @@ public enum XmlDetectedEncoding
 }
 
 /// <summary>
+/// Classification of an external transport charset (such as an HTTP <c>Content-Type</c> <c>charset</c> parameter)
+/// resolved for XML streaming transcoding.
+/// </summary>
+public enum XmlTransportCharsetKind
+{
+    /// <summary>UTF-8 or omitted/default charset.</summary>
+    Utf8 = 0,
+    /// <summary>Ambiguous <c>utf-16</c> charset whose byte order is governed by a BOM.</summary>
+    Utf16Ambiguous = 1,
+    /// <summary>Explicit little-endian UTF-16 (<c>utf-16le</c>).</summary>
+    Utf16LittleEndian = 2,
+    /// <summary>Explicit big-endian UTF-16 (<c>utf-16be</c>).</summary>
+    Utf16BigEndian = 3,
+    /// <summary>Any non-UTF-8/non-UTF-16 single-byte or multi-byte character encoding.</summary>
+    Other = 4,
+}
+
+/// <summary>
 /// Shared XML encoding detection, strict character codecs, and bounded streaming transcoding adapters.
 /// </summary>
 public static class XmlEncoding
@@ -346,5 +364,324 @@ public static class XmlEncoding
         if (source.Overlaps(destination, out int elementOffset) && elementOffset > 0)
             throw new ArgumentException("Destination cannot overlap source at a higher offset.", nameof(destination));
         return XmlBase64Whitespace.RemoveSpacing(source, destination);
+    }
+
+    /// <summary>
+    /// Attempts to extract the declared <c>encoding="..."</c> attribute value from a leading XML declaration (<c>&lt;?xml ...?&gt;</c>).
+    /// </summary>
+    public static bool TryExtractXmlDeclarationEncoding(ReadOnlySpan<char> xml, out ReadOnlySpan<char> encodingName)
+    {
+        if (TryLocateXmlDeclarationEncodingValue(xml, out int start, out int length))
+        {
+            encodingName = xml.Slice(start, length);
+            return true;
+        }
+        encodingName = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Rewrites the declared <c>encoding="..."</c> attribute value in a leading XML declaration (<c>&lt;?xml ...?&gt;</c>)
+    /// to <paramref name="newEncodingName"/>, returning the previous declared value in <paramref name="previousEncodingName"/>.
+    /// Returns <paramref name="xml"/> unchanged if no XML declaration or <c>encoding</c> attribute is present.
+    /// </summary>
+    public static string RewriteXmlDeclarationEncoding(string xml, string newEncodingName, out string? previousEncodingName)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        ArgumentException.ThrowIfNullOrEmpty(newEncodingName);
+
+        if (!TryLocateXmlDeclarationEncodingValue(xml.AsSpan(), out int start, out int length))
+        {
+            previousEncodingName = null;
+            return xml;
+        }
+
+        previousEncodingName = xml.Substring(start, length);
+        if (string.Equals(previousEncodingName, newEncodingName, StringComparison.Ordinal))
+            return xml;
+
+        return string.Concat(xml.AsSpan(0, start), newEncodingName, xml.AsSpan(start + length));
+    }
+
+    /// <summary>
+    /// Transcodes an in-memory XML byte buffer to strict UTF-8 (rewriting any leading XML declaration <c>encoding</c>
+    /// attribute to <c>UTF-8</c>) when the input is UTF-16, UTF-32, or declares a non-UTF-8/non-ASCII encoding.
+    /// Returns <see langword="null"/> when <paramref name="xmlBytes"/> is already UTF-8 and requires no transcoding.
+    /// </summary>
+    /// <exception cref="NotSupportedException">Thrown when an unsupported encoding (or UTF-32 with <paramref name="allowUtf32"/> set to <see langword="false"/>) is encountered.</exception>
+    /// <exception cref="DecoderFallbackException">Thrown when the input contains invalid byte sequences for its encoding.</exception>
+    public static byte[]? TranscodeXmlBufferToUtf8(
+        ReadOnlySpan<byte> xmlBytes,
+        EncodingProvider? encodingProvider = null,
+        bool allowUtf32 = true)
+    {
+        XmlDetectedEncoding detected = DetectEncoding(xmlBytes);
+        if (detected == XmlDetectedEncoding.Utf8WithBom)
+            return null;
+
+        if (detected == XmlDetectedEncoding.Utf8)
+        {
+            if (xmlBytes.Length >= 20 && xmlBytes.StartsWith("<?xml"u8))
+            {
+                int limit = Math.Min(xmlBytes.Length, 256);
+                int end = xmlBytes[..limit].IndexOf("?>"u8);
+                if (end > 5)
+                {
+                    Span<char> declBuf = stackalloc char[258];
+                    int declLen = end + 2;
+                    for (int i = 0; i < declLen; i++)
+                    {
+                        byte b = xmlBytes[i];
+                        declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
+                    }
+
+                    if (TryExtractXmlDeclarationEncoding(declBuf[..declLen], out ReadOnlySpan<char> declared) &&
+                        !declared.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
+                        !declared.Equals("utf8", StringComparison.OrdinalIgnoreCase) &&
+                        !declared.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) &&
+                        !declared.Equals("ascii", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string declaredName = declared.ToString();
+                        Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider);
+                        if (enc is null)
+                            throw new NotSupportedException($"Unsupported XML encoding '{declaredName}'.");
+                        string decoded = enc.GetString(xmlBytes);
+                        return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
+                    }
+                }
+            }
+            return null;
+        }
+
+        if (IsUtf16(detected))
+        {
+            int bom = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom ? 2 : 0;
+            Encoding enc = GetStrictEncoding(detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom
+                ? XmlDetectedEncoding.Utf16BigEndian
+                : XmlDetectedEncoding.Utf16LittleEndian);
+            string decoded = enc.GetString(xmlBytes[bom..]);
+            return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
+        }
+
+        if (IsUtf32(detected))
+        {
+            if (!allowUtf32)
+                throw new NotSupportedException($"Detected XML encoding '{detected}' is not supported.");
+
+            int bom = detected is XmlDetectedEncoding.Utf32LittleEndianWithBom or XmlDetectedEncoding.Utf32BigEndianWithBom ? 4 : 0;
+            Encoding enc = detected is XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom
+                ? StrictUtf32BeNoBom
+                : StrictUtf32LeNoBom;
+            string decoded = enc.GetString(xmlBytes[bom..]);
+            return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Encodes a strict UTF-8 XML payload back into <paramref name="detected"/> (emitting its BOM when applicable
+    /// and optionally restoring a leading XML declaration <c>encoding</c> attribute to <paramref name="declaredEncodingName"/>).
+    /// </summary>
+    /// <exception cref="NotSupportedException">Thrown for unsupported UTF-32 targets.</exception>
+    public static byte[] EncodeUtf8ToDetectedEncoding(
+        ReadOnlySpan<byte> utf8Bytes,
+        XmlDetectedEncoding detected,
+        string? declaredEncodingName = null)
+    {
+        bool hasUtf8Bom = utf8Bytes.Length >= 3 && utf8Bytes[0] == 0xEF && utf8Bytes[1] == 0xBB && utf8Bytes[2] == 0xBF;
+        bool hasRewrite = !string.IsNullOrEmpty(declaredEncodingName);
+
+        if (detected == XmlDetectedEncoding.Utf8 && !hasRewrite)
+            return utf8Bytes.ToArray();
+
+        if (detected == XmlDetectedEncoding.Utf8WithBom && !hasRewrite)
+        {
+            if (hasUtf8Bom)
+                return utf8Bytes.ToArray();
+
+            byte[] withBom = new byte[3 + utf8Bytes.Length];
+            withBom[0] = 0xEF;
+            withBom[1] = 0xBB;
+            withBom[2] = 0xBF;
+            utf8Bytes.CopyTo(withBom.AsSpan(3));
+            return withBom;
+        }
+
+        Encoding outEncoding = GetStrictEncoding(detected);
+        ReadOnlySpan<byte> payloadUtf8 = hasUtf8Bom ? utf8Bytes[3..] : utf8Bytes;
+        string text = s_strictUtf8NoBom.GetString(payloadUtf8);
+        if (hasRewrite)
+            text = RewriteXmlDeclarationEncoding(text, declaredEncodingName!, out _);
+
+        ReadOnlySpan<byte> preamble = outEncoding.Preamble;
+        int payloadBytes = outEncoding.GetByteCount(text);
+        byte[] result = new byte[preamble.Length + payloadBytes];
+        preamble.CopyTo(result);
+        outEncoding.GetBytes(text, result.AsSpan(preamble.Length));
+        return result;
+    }
+
+    /// <summary>
+    /// Resolves an external transport charset parameter (such as an HTTP <c>Content-Type</c> <c>charset</c>)
+    /// into a cached strict <see cref="Encoding"/> and <see cref="XmlTransportCharsetKind"/>.
+    /// Returns <see langword="true"/> with <paramref name="encoding"/> set to <see langword="null"/> and
+    /// <paramref name="kind"/> set to <see cref="XmlTransportCharsetKind.Utf8"/> when <paramref name="charset"/> is absent or blank.
+    /// </summary>
+    public static bool TryResolveTransportCharset(
+        string? charset,
+        out Encoding? encoding,
+        out XmlTransportCharsetKind kind)
+    {
+        if (string.IsNullOrWhiteSpace(charset))
+        {
+            encoding = null;
+            kind = XmlTransportCharsetKind.Utf8;
+            return true;
+        }
+
+        ReadOnlySpan<char> trimmed = charset.AsSpan().Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+            trimmed = trimmed[1..^1].Trim();
+
+        if (trimmed.IsEmpty)
+        {
+            encoding = null;
+            kind = XmlTransportCharsetKind.Utf8;
+            return true;
+        }
+
+        if (trimmed.Equals("utf-8", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("utf8", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = s_strictUtf8NoBom;
+            kind = XmlTransportCharsetKind.Utf8;
+            return true;
+        }
+
+        if (trimmed.Equals("utf-16", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = s_strictUtf16LeWithBom;
+            kind = XmlTransportCharsetKind.Utf16Ambiguous;
+            return true;
+        }
+
+        if (trimmed.Equals("utf-16le", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = s_strictUtf16LeWithBom;
+            kind = XmlTransportCharsetKind.Utf16LittleEndian;
+            return true;
+        }
+
+        if (trimmed.Equals("utf-16be", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = s_strictUtf16BeWithBom;
+            kind = XmlTransportCharsetKind.Utf16BigEndian;
+            return true;
+        }
+
+        if (trimmed.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("ascii", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = StrictAscii;
+            kind = XmlTransportCharsetKind.Other;
+            return true;
+        }
+
+        if (trimmed.Equals("iso-8859-1", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("latin1", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = s_strictLatin1;
+            kind = XmlTransportCharsetKind.Other;
+            return true;
+        }
+
+        if (trimmed.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("cp1252", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = Windows1252;
+            kind = XmlTransportCharsetKind.Other;
+            return true;
+        }
+
+        try
+        {
+            Encoding resolved = Encoding.GetEncoding(trimmed.ToString());
+            Encoding strict = EnsureStrictEncoding(resolved);
+            encoding = strict;
+            kind = strict.CodePage == Encoding.UTF8.CodePage
+                ? XmlTransportCharsetKind.Utf8
+                : XmlTransportCharsetKind.Other;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            encoding = null;
+            kind = XmlTransportCharsetKind.Utf8;
+            return false;
+        }
+        catch (NotSupportedException)
+        {
+            encoding = null;
+            kind = XmlTransportCharsetKind.Utf8;
+            return false;
+        }
+    }
+
+    private static bool TryLocateXmlDeclarationEncodingValue(
+        ReadOnlySpan<char> xml,
+        out int valueStart,
+        out int valueLength)
+    {
+        valueStart = 0;
+        valueLength = 0;
+        if (xml.Length <= 5 || !xml.StartsWith("<?xml", StringComparison.Ordinal) || !XmlWhitespace.IsXmlWhitespace(xml[5]))
+            return false;
+
+        int declEnd = xml.IndexOf("?>", StringComparison.Ordinal);
+        if (declEnd < 0)
+            return false;
+
+        ReadOnlySpan<char> decl = xml[..declEnd];
+        int searchPos = 5;
+        while (searchPos < decl.Length)
+        {
+            int rel = decl[searchPos..].IndexOf("encoding", StringComparison.Ordinal);
+            if (rel < 0)
+                return false;
+
+            int encIdx = searchPos + rel;
+            if (!XmlWhitespace.IsXmlWhitespace(decl[encIdx - 1]))
+            {
+                searchPos = encIdx + 8;
+                continue;
+            }
+
+            int i = encIdx + 8;
+            while (i < decl.Length && XmlWhitespace.IsXmlWhitespace(decl[i]))
+                i++;
+            if (i >= decl.Length || decl[i] != '=')
+            {
+                searchPos = encIdx + 8;
+                continue;
+            }
+            i++;
+            while (i < decl.Length && XmlWhitespace.IsXmlWhitespace(decl[i]))
+                i++;
+            if (i >= decl.Length || decl[i] is not ('"' or '\''))
+                return false;
+
+            char quote = decl[i];
+            int start = i + 1;
+            int relEnd = decl[start..].IndexOf(quote);
+            if (relEnd <= 0)
+                return false;
+
+            valueStart = start;
+            valueLength = relEnd;
+            return true;
+        }
+
+        return false;
     }
 }

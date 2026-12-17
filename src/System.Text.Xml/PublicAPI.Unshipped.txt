@@ -2203,6 +2203,35 @@ System.Text.Xml.XmlDetectedEncoding.Utf32BigEndian = 9 -> System.Text.Xml.XmlDet
 System.Text.Xml.XmlDetectedEncoding.Utf32LittleEndian = 8 -> System.Text.Xml.XmlDetectedEncoding
 static System.Text.Xml.XmlEncoding.IsUtf32(System.Text.Xml.XmlDetectedEncoding encoding) -> bool
 static System.Text.Xml.XmlEncoding.ResolveXmlEncoding(string! encodingName, System.Text.EncodingProvider? encodingProvider = null) -> System.Text.Encoding?
+static System.Text.Xml.XmlEncoding.EncodeUtf8ToDetectedEncoding(System.ReadOnlySpan<byte> utf8Bytes, System.Text.Xml.XmlDetectedEncoding detected, string? declaredEncodingName = null) -> byte[]!
+static System.Text.Xml.XmlEncoding.RewriteXmlDeclarationEncoding(string! xml, string! newEncodingName, out string? previousEncodingName) -> string!
+static System.Text.Xml.XmlEncoding.TranscodeXmlBufferToUtf8(System.ReadOnlySpan<byte> xmlBytes, System.Text.EncodingProvider? encodingProvider = null, bool allowUtf32 = true) -> byte[]?
+static System.Text.Xml.XmlEncoding.TryExtractXmlDeclarationEncoding(System.ReadOnlySpan<char> xml, out System.ReadOnlySpan<char> encodingName) -> bool
+static System.Text.Xml.XmlEncoding.TryResolveTransportCharset(string? charset, out System.Text.Encoding? encoding, out System.Text.Xml.XmlTransportCharsetKind kind) -> bool
+System.Text.Xml.XmlTransportCharsetKind
+System.Text.Xml.XmlTransportCharsetKind.Other = 4 -> System.Text.Xml.XmlTransportCharsetKind
+System.Text.Xml.XmlTransportCharsetKind.Utf16Ambiguous = 1 -> System.Text.Xml.XmlTransportCharsetKind
+System.Text.Xml.XmlTransportCharsetKind.Utf16BigEndian = 3 -> System.Text.Xml.XmlTransportCharsetKind
+System.Text.Xml.XmlTransportCharsetKind.Utf16LittleEndian = 2 -> System.Text.Xml.XmlTransportCharsetKind
+System.Text.Xml.XmlTransportCharsetKind.Utf8 = 0 -> System.Text.Xml.XmlTransportCharsetKind
+System.Text.Xml.XmlScalar
+static System.Text.Xml.XmlScalar.TryParseBoolean(System.ReadOnlySpan<byte> utf8Lexical, out bool value) -> bool
+static System.Text.Xml.XmlScalar.TryParseBoolean(System.ReadOnlySpan<char> lexical, out bool value) -> bool
+static System.Text.Xml.XmlScalar.TryParseDecimal(System.ReadOnlySpan<byte> utf8Lexical, out decimal value) -> bool
+static System.Text.Xml.XmlScalar.TryParseDecimal(System.ReadOnlySpan<char> lexical, out decimal value) -> bool
+static System.Text.Xml.XmlScalar.TryParseDouble(System.ReadOnlySpan<byte> utf8Lexical, out double value) -> bool
+static System.Text.Xml.XmlScalar.TryParseDouble(System.ReadOnlySpan<char> lexical, out double value) -> bool
+static System.Text.Xml.XmlScalar.TryParseSingle(System.ReadOnlySpan<byte> utf8Lexical, out float value) -> bool
+static System.Text.Xml.XmlScalar.TryParseSingle(System.ReadOnlySpan<char> lexical, out float value) -> bool
+System.Text.Xml.XmlWhitespace
+static System.Text.Xml.XmlWhitespace.Collapse(string! value) -> string!
+static System.Text.Xml.XmlWhitespace.IsXmlWhitespace(byte value) -> bool
+static System.Text.Xml.XmlWhitespace.IsXmlWhitespace(char value) -> bool
+static System.Text.Xml.XmlWhitespace.Remove(System.ReadOnlySpan<byte> source, System.Span<byte> destination) -> int
+static System.Text.Xml.XmlWhitespace.Remove(System.ReadOnlySpan<char> source, System.Span<char> destination) -> int
+static System.Text.Xml.XmlWhitespace.Replace(string! value) -> string!
+static System.Text.Xml.XmlWhitespace.Trim(System.ReadOnlySpan<byte> utf8Value) -> System.ReadOnlySpan<byte>
+static System.Text.Xml.XmlWhitespace.Trim(System.ReadOnlySpan<char> value) -> System.ReadOnlySpan<char>
 System.Text.Xml.XmlSerializerOptions.AllowAdditionalEncodings.get -> bool
 System.Text.Xml.XmlSerializerOptions.AllowAdditionalEncodings.set -> void
 System.Text.Xml.XmlSerializerOptions.EncodingProvider.get -> System.Text.EncodingProvider?
