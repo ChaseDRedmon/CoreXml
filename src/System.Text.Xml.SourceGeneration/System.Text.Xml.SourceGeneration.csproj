@@ -6,8 +6,10 @@
     <!-- Declared compiler hosts are .NET 10+ SDKs (Roslyn 5.6+); keep net10.0 rather than netstandard2.0. -->
     <NoWarn>$(NoWarn);RS1041</NoWarn>
     <IsPackable>true</IsPackable>
+    <DevelopmentDependency>true</DevelopmentDependency>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>Source generator for System.Text.Xml contracts.</Description>
+    <PackageTags>xml;serializer;source-generator;roslyn;aot;trimming;performance</PackageTags>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <Nullable>enable</Nullable>
@@ -18,7 +20,7 @@
     <Compile Include="../System.Text.Xml/Text/XmlNameCharacters.cs" Link="XmlNameCharacters.cs" />
     <Compile Include="../System.Text.Xml/Text/XmlNamingPolicyHelpers.cs" Link="XmlNamingPolicyHelpers.cs" />
     <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0" PrivateAssets="all" />
     <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
     <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />

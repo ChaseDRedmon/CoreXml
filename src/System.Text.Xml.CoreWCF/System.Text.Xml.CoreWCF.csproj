@@ -6,6 +6,7 @@
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <Description>SOAP operation serialization for CoreWCF using System.Text.Xml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
+    <PackageTags>xml;serializer;soap;corewcf;wcf;mtom;ws-addressing;performance</PackageTags>
     <!-- Built and tested independently via System.Text.Xml.CoreWCF.slnx (isolating CoreWCF dependencies from the zero-dependency core solution). -->
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -13,8 +14,6 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
-    <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
-    <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
@@ -33,5 +32,6 @@
   <ItemGroup>
     <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
     <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="../System.Text.Xml/DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

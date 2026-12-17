@@ -91,25 +91,25 @@ public sealed class SoapAttachmentLimits
     /// <summary>Gets or initializes the underlying XML security limits for the SOAP 1.2 root envelope.</summary>
     public XmlSecurityLimits XmlLimits { get; init; } = XmlSecurityLimits.Default;
 
-    internal void Validate()
+    internal void Validate(string paramName)
     {
         if (MaxParts < 2 || MaxParts > 1024)
-            throw new ArgumentOutOfRangeException(nameof(MaxParts), "MaxParts must be between 2 and 1024.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxParts must be between 2 and 1024.");
         if (MaxHeaderBytesPerPart < 256 || MaxHeaderBytesPerPart > 1024 * 1024)
-            throw new ArgumentOutOfRangeException(nameof(MaxHeaderBytesPerPart), "MaxHeaderBytesPerPart must be between 256 and 1 MiB.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxHeaderBytesPerPart must be between 256 and 1 MiB.");
         if (MaxHeadersPerPart < 2 || MaxHeadersPerPart > 256)
-            throw new ArgumentOutOfRangeException(nameof(MaxHeadersPerPart), "MaxHeadersPerPart must be between 2 and 256.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxHeadersPerPart must be between 2 and 256.");
         if (MaxDecodedBytesPerPart <= 0 || MaxDecodedBytesPerPart > 512L * 1024 * 1024)
-            throw new ArgumentOutOfRangeException(nameof(MaxDecodedBytesPerPart), "MaxDecodedBytesPerPart must be between 1 byte and 512 MiB.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxDecodedBytesPerPart must be between 1 byte and 512 MiB.");
         if (MaxAggregateDecodedBytes < MaxDecodedBytesPerPart || MaxAggregateDecodedBytes > 1024L * 1024 * 1024)
-            throw new ArgumentOutOfRangeException(nameof(MaxAggregateDecodedBytes), "MaxAggregateDecodedBytes must be between MaxDecodedBytesPerPart and 1 GiB.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxAggregateDecodedBytes must be between MaxDecodedBytesPerPart and 1 GiB.");
         if (MaxInMemoryPartBytes < 0)
-            throw new ArgumentOutOfRangeException(nameof(MaxInMemoryPartBytes), "MaxInMemoryPartBytes cannot be negative.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxInMemoryPartBytes cannot be negative.");
         if (MaxRetainedMemoryBytes < 0)
-            throw new ArgumentOutOfRangeException(nameof(MaxRetainedMemoryBytes), "MaxRetainedMemoryBytes cannot be negative.");
+            throw new ArgumentOutOfRangeException(paramName, "MaxRetainedMemoryBytes cannot be negative.");
         if (MaxTotalStagingBytes < 0)
-            throw new ArgumentOutOfRangeException(nameof(MaxTotalStagingBytes), "MaxTotalStagingBytes cannot be negative.");
-        ArgumentNullException.ThrowIfNull(XmlLimits);
+            throw new ArgumentOutOfRangeException(paramName, "MaxTotalStagingBytes cannot be negative.");
+        ArgumentNullException.ThrowIfNull(XmlLimits, paramName);
     }
 }
 
@@ -298,11 +298,9 @@ public sealed class SoapAttachmentProtectionOptions
     /// <summary>Gets or initializes an optional MIME multipart boundary (randomly generated when omitted).</summary>
     public string? Boundary { get; init; }
 
-    /// <summary>Gets or initializes whether to emit attachment MIME parts in reversed physical order (for out-of-order interoperability testing).</summary>
-    public bool ReverseAttachmentOrder { get; init; }
+    internal bool ReverseAttachmentOrder { get; init; }
 
-    /// <summary>Gets or initializes whether to emit attachment MIME parts BEFORE the SOAP root part on the wire.</summary>
-    public bool PlaceAttachmentsBeforeRoot { get; init; }
+    internal bool PlaceAttachmentsBeforeRoot { get; init; }
 }
 
 /// <summary>Options for validating (and decrypting when configured) an inbound multipart SOAP 1.2 + attachment package.</summary>

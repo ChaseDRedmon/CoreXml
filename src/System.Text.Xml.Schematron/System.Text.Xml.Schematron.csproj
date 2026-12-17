@@ -4,6 +4,7 @@
     <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>In-process, bounded, NativeAOT-compatible ISO Schematron validation engine over System.Text.Xml.Dom and System.Text.Xml.XPath for C-CDA, TEFCA, Carequality, and FHIR XML conformance.</Description>
+    <PackageTags>xml;schematron;validation;xpath;ccda;fhir;tefca;aot;performance</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

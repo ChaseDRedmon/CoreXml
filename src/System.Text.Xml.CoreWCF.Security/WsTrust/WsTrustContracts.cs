@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.CoreWCF;
 
 namespace System.Text.Xml.CoreWCF.Security;
@@ -183,6 +184,7 @@ public sealed class WsTrustRequestSecurityTokenResponse
 }
 
 /// <summary>WS-Trust 1.3 / 1.4 <c>wst:RequestSecurityTokenResponseCollection</c> (RSTRC) envelope.</summary>
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Matches the OASIS WS-Trust 1.3 RequestSecurityTokenResponseCollection wire contract name.")]
 public sealed class WsTrustRequestSecurityTokenResponseCollection
 {
     /// <summary>Gets or sets the WS-Trust version (default: <see cref="WsTrustVersion.WsTrust13"/>).</summary>

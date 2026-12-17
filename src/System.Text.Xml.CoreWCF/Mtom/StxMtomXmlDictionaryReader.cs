@@ -54,11 +54,11 @@ namespace System.Text.Xml.CoreWCF
         public override XmlSpace XmlSpace => _inner.XmlSpace;
 
         public override string GetAttribute(int i) => _inner.GetAttribute(i);
-        public override string GetAttribute(string name) => _inner.GetAttribute(name);
-        public override string GetAttribute(string name, string namespaceURI) => _inner.GetAttribute(name, namespaceURI);
-        public override string LookupNamespace(string prefix) => _inner.LookupNamespace(prefix);
+        public override string? GetAttribute(string name) => _inner.GetAttribute(name);
+        public override string? GetAttribute(string name, string? namespaceURI) => _inner.GetAttribute(name, namespaceURI);
+        public override string? LookupNamespace(string prefix) => _inner.LookupNamespace(prefix);
         public override bool MoveToAttribute(string name) => _inner.MoveToAttribute(name);
-        public override bool MoveToAttribute(string name, string ns) => _inner.MoveToAttribute(name, ns);
+        public override bool MoveToAttribute(string name, string? ns) => _inner.MoveToAttribute(name, ns);
         public override void MoveToAttribute(int i) => _inner.MoveToAttribute(i);
         public override bool MoveToElement() => _inner.MoveToElement();
         public override bool MoveToFirstAttribute() => _inner.MoveToFirstAttribute();
@@ -75,7 +75,7 @@ namespace System.Text.Xml.CoreWCF
         public IDictionary<string, string> GetNamespacesInScope(XmlNamespaceScope scope) =>
             (_inner as IXmlNamespaceResolver)?.GetNamespacesInScope(scope) ?? new Dictionary<string, string>(StringComparer.Ordinal);
 
-        public string LookupPrefix(string namespaceName) =>
+        public string? LookupPrefix(string namespaceName) =>
             (_inner as IXmlNamespaceResolver)?.LookupPrefix(namespaceName);
 
         public bool HasLineInfo() => (_inner as IXmlLineInfo)?.HasLineInfo() ?? false;

@@ -171,10 +171,10 @@ public static class WsSecuritySoapProtector
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Profile);
-        ArgumentNullException.ThrowIfNull(options.SigningCredentials);
-        ArgumentNullException.ThrowIfNull(options.Limits);
-        ArgumentNullException.ThrowIfNull(options.TimeProvider);
+        ArgumentNullException.ThrowIfNull(options.Profile, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.SigningCredentials, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Limits, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
 
         if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.EncryptionRecipient is null)
             throw new ArgumentException("EncryptionRecipient is required when ProtectionMode is SignThenEncrypt.", nameof(options));
@@ -740,7 +740,7 @@ public static class WsSecuritySoapProtector
                 XmlReplayCheckResult replayResult;
                 try
                 {
-                    replayResult = options.ReplayCache.TryAdd(keyHash, replayExpiryUtc, nowUtc);
+                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -817,11 +817,11 @@ public static class WsSecuritySoapProtector
     private static void ValidateOptions(WsSecuritySoapValidationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Profile);
-        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy);
-        ArgumentNullException.ThrowIfNull(options.ReplayCache);
-        ArgumentNullException.ThrowIfNull(options.TimeProvider);
-        ArgumentNullException.ThrowIfNull(options.Limits);
+        ArgumentNullException.ThrowIfNull(options.Profile, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.SignerTrustPolicy, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.ReplayCache, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Limits, nameof(options));
 
         if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.DecryptionKeyResolver is null)
             throw new ArgumentException("DecryptionKeyResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));

@@ -165,7 +165,7 @@ internal static class WsSecurityXmlHelpers
     internal static bool TryParseStrictUtcTimestamp(string text, out DateTimeOffset valueUtc)
     {
         // Require explicit timezone indicator ('Z' or +/-HH:MM) per WS-Security 1.1.1 §10.
-        bool hasZone = text.EndsWith('Z') || text.EndsWith('z') ||
+        bool hasZone = (text.Length > 0 && text[^1] is 'Z' or 'z') ||
             (text.Length >= 6 && (text[^6] is '+' or '-') && text[^3] == ':');
         if (!hasZone)
         {

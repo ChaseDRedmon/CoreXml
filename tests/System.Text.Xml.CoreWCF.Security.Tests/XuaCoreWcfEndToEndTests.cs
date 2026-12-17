@@ -105,7 +105,7 @@ public sealed class XuaDispatchService(IHttpContextAccessor accessor, XuaService
             throw new InvalidDataException("Unexpected NameIdentifier claim.");
         if (!string.Equals(principal.FindFirstValue(XuaTestNames.Display), "Zoë & 李", StringComparison.Ordinal))
             throw new InvalidDataException("Unexpected Display claim.");
-        if (!principal.FindAll(XuaTestNames.Organization).Select(c => c.Value).SequenceEqual(["North", "South", "West"]))
+        if (!principal.FindAll(XuaTestNames.Organization).Select(c => c.Value).SequenceEqual(["North", "South", "West"], StringComparer.Ordinal))
             throw new InvalidDataException("Ordered organization claims did not match.");
         if (principal.Claims.Any(c => !string.Equals(c.Issuer, auth.Issuer, StringComparison.Ordinal)))
             throw new InvalidDataException("Unexpected claim issuer.");
@@ -390,10 +390,10 @@ public sealed class XuaCoreWcfEndToEndTests
 
         // 8. Replay cache bounded capacity & expiry eviction
         var tinyCache = new BoundedMemoryReplayCache(maxEntries: 1);
-        Assert.Equal(XmlReplayCheckResult.Accepted, tinyCache.TryAdd("k1", now.AddSeconds(10), now));
-        Assert.Equal(XmlReplayCheckResult.Replayed, tinyCache.TryAdd("k1", now.AddSeconds(10), now.AddSeconds(5)));
-        Assert.Equal(XmlReplayCheckResult.Unavailable, tinyCache.TryAdd("k2", now.AddSeconds(10), now.AddSeconds(5)));
-        Assert.Equal(XmlReplayCheckResult.Accepted, tinyCache.TryAdd("k2", now.AddSeconds(30), now.AddSeconds(15))); // k1 expired & evicted!
+        Assert.Equal(XmlReplayCheckResult.Accepted, tinyCache.CheckAndRecord("k1", now.AddSeconds(10), now));
+        Assert.Equal(XmlReplayCheckResult.Replayed, tinyCache.CheckAndRecord("k1", now.AddSeconds(10), now.AddSeconds(5)));
+        Assert.Equal(XmlReplayCheckResult.Unavailable, tinyCache.CheckAndRecord("k2", now.AddSeconds(10), now.AddSeconds(5)));
+        Assert.Equal(XmlReplayCheckResult.Accepted, tinyCache.CheckAndRecord("k2", now.AddSeconds(30), now.AddSeconds(15))); // k1 expired & evicted!
 
         // 9. Non-bearer SubjectConfirmation, future IssueInstant, Stage 1 MaxNamespaceBindings, and invalid AuthenticationType
         byte[] nonBearer = BuildSignedSoap(cert1, "_id_hok", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), confirmationMethod: "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key");
@@ -630,12 +630,12 @@ public sealed class XuaCoreWcfEndToEndTests
 
     private sealed class AlwaysAcceptReplayCache : IXmlReplayCache
     {
-        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
+        public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 
     private sealed class ThrowingReplayCache : IXmlReplayCache
     {
-        public XmlReplayCheckResult TryAdd(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) =>
+        public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) =>
             throw new InvalidOperationException("Simulated distributed replay store outage.");
     }
 }

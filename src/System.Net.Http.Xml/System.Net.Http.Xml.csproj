@@ -4,6 +4,7 @@
     <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>HttpClient and HttpContent XML serialization extensions (XmlContent, GetFromXmlAsync, PostAsXmlAsync, PutAsXmlAsync, PatchAsXmlAsync, DeleteFromXmlAsync) backed by System.Text.Xml.</Description>
+    <PackageTags>xml;serializer;utf8;http;httpclient;performance;aot</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

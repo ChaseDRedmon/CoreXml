@@ -7,9 +7,15 @@ using System.Threading;
 namespace System.Text.Xml.Serialization;
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
-public sealed class XmlSerializableAttribute(Type type) : Attribute
+public sealed class XmlSerializableAttribute : Attribute
 {
-    public Type Type { get; } = type;
+    public XmlSerializableAttribute(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        Type = type;
+    }
+
+    public Type Type { get; }
     /// <summary>Logical C# metadata-property name; null uses the model name. Does not change XML names.</summary>
     /// <remarks>Property and get_ accessor names must not match existing or reserved context members;
     /// method signatures are not considered. Invalid names or conflicts produce generator diagnostics.</remarks>
@@ -150,9 +156,15 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
-public sealed class XmlRootAttribute(string name) : Attribute
+public sealed class XmlRootAttribute : Attribute
 {
-    public string Name { get; } = name;
+    public XmlRootAttribute(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Name = name;
+    }
+
+    public string Name { get; }
     public string Namespace { get; set; } = "";
 }
 
@@ -166,17 +178,21 @@ public sealed class XmlElementAttribute : Attribute
 
     public XmlElementAttribute(string name)
     {
+        ArgumentNullException.ThrowIfNull(name);
         Name = name;
     }
 
     public XmlElementAttribute(Type type)
     {
+        ArgumentNullException.ThrowIfNull(type);
         Name = "";
         Type = type;
     }
 
     public XmlElementAttribute(string name, Type type)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(type);
         Name = name;
         Type = type;
     }
@@ -241,15 +257,27 @@ public sealed class XmlArrayItemAttribute : Attribute
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface, AllowMultiple = true)]
-public sealed class XmlIncludeAttribute(Type type) : Attribute
+public sealed class XmlIncludeAttribute : Attribute
 {
-    public Type Type { get; } = type;
+    public XmlIncludeAttribute(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        Type = type;
+    }
+
+    public Type Type { get; }
 }
 
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class XmlAttributeAttribute(string name) : Attribute
+public sealed class XmlAttributeAttribute : Attribute
 {
-    public string Name { get; } = name;
+    public XmlAttributeAttribute(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Name = name;
+    }
+
+    public string Name { get; }
     public string Namespace { get; set; } = "";
 }
 

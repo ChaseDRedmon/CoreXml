@@ -476,27 +476,8 @@ public sealed class XmlEncryptionProfile
         IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
         int minimumRsaKeySizeBits = 2048,
         bool allowElementReplacement = true,
-        bool allowContentReplacement = true)
-        : this(
-            name,
-            allowedContentEncryptionAlgorithms,
-            allowedKeyManagementAlgorithms,
-            minimumRsaKeySizeBits,
-            allowElementReplacement,
-            allowContentReplacement,
-            allowDetachedCipherReference: false)
-    {
-    }
-
-    /// <summary>Initializes an immutable, versioned XML Encryption 1.1 profile with explicit detached <c>&lt;xenc:CipherReference&gt;</c> opt-in.</summary>
-    public XmlEncryptionProfile(
-        string name,
-        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
-        IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
-        int minimumRsaKeySizeBits,
-        bool allowElementReplacement,
-        bool allowContentReplacement,
-        bool allowDetachedCipherReference)
+        bool allowContentReplacement = true,
+        bool allowDetachedCipherReference = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedContentEncryptionAlgorithms);

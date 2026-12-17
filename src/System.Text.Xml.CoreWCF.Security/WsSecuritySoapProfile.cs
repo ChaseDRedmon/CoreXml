@@ -390,6 +390,7 @@ public sealed class AuthenticatedWsSecurityContext
     public string ProfileName { get; }
 
     /// <summary>Gets whether the SOAP <c>s:Body</c> was cryptographically authenticated (always <see langword="true"/> for this context).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public API instance property preserved for contract compatibility.")]
     public bool SoapBodyIsProtected => true;
 
     /// <summary>Gets whether the SOAP <c>s:Body</c> was encrypted with XML Encryption 1.1 and decrypted prior to verification.</summary>

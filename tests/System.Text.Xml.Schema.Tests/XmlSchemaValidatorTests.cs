@@ -669,6 +669,24 @@ public sealed class XmlSchemaValidatorTests
         Assert.Contains(dupExpanded.Diagnostics, d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError && string.Equals(d.SchemaRule, "xml-ns-unique-attr", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void ValidationResult_FailsClosed_WhenTruncatedWithoutErrors()
+    {
+        var truncatedEmpty = new XmlSchemaValidationResult(Array.Empty<XmlSchemaValidationDiagnostic>(), truncated: true);
+        Assert.True(truncatedEmpty.Truncated);
+        Assert.False(truncatedEmpty.IsValid);
+
+        var warningOnly = new XmlSchemaValidationResult(
+            [new XmlSchemaValidationDiagnostic(XmlSchemaSeverity.Warning, XmlSchemaErrorCode.UnexpectedElement, "w", 1, 1, 0, "/root", "rule")],
+            truncated: false);
+        Assert.True(warningOnly.IsValid);
+
+        var truncatedWarningOnly = new XmlSchemaValidationResult(
+            [new XmlSchemaValidationDiagnostic(XmlSchemaSeverity.Warning, XmlSchemaErrorCode.UnexpectedElement, "w", 1, 1, 0, "/root", "rule")],
+            truncated: true);
+        Assert.False(truncatedWarningOnly.IsValid);
+    }
+
     private sealed class CountingRepeatingStream(long totalBytes) : Stream
     {
         private long _read;
