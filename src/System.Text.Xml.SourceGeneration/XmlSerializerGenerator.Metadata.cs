@@ -40,6 +40,9 @@ public sealed partial class XmlSerializerGenerator
         for (var i = 0; i < models.Count; i++)
         {
             string infoType = "global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<" + models[i].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">";
+            bool hasPoly = !(structuralRequests.TryGetValue(models[i], out bool structural) && structural) &&
+                IsPolymorphicCandidate(coreAssembly, module, models[i], contextInferClosed);
+            EmitModelUnsafeAccessors(b, i, coreAssembly, module, models[i], structural, contextPreserveInitOnly);
             // The field is reached by both the typed metadata getter and GetTypeInfo.
             if (collections[models[i]].Count != 0)
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
@@ -68,9 +71,10 @@ public sealed partial class XmlSerializerGenerator
                 if (collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal))
                     b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(collection).AppendLine("))]");
             }
-            bool hasPoly = !(structuralRequests.TryGetValue(models[i], out bool structural) && structural) &&
-                IsPolymorphicCandidate(coreAssembly, module, models[i], contextInferClosed);
-            EmitModelUnsafeAccessors(b, i, coreAssembly, module, models[i], structural, contextPreserveInitOnly);
+            foreach (var enumFqn in CollectModelEnums(coreAssembly, module, models[i]))
+            {
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields, typeof(").Append(enumFqn).AppendLine("))]");
+            }
             if (hasPoly)
             {
                 bool blockBody = !(models[i].IsAbstract || models[i].TypeKind == TypeKind.Interface) &&
@@ -619,8 +623,7 @@ public sealed partial class XmlSerializerGenerator
             else if (GetCreationHandling(coreAssembly, p) is not null) b.Append(", null");
             if (GetCreationHandling(coreAssembly, p) is { } creation) b.Append(", ").Append(CreationLiteral(creation));
             b.Append(')');
-            if (string.Equals(kind, "Element", StringComparison.Ordinal) && GetArrayItem(coreAssembly, p, out var arrayItemName, out var arrayItemNs) && CanEmitCollectionItemMetadata(coreAssembly))
-                b.Append(".WithCollectionItem(").Append(arrayItemName is null ? "null" : Literal(arrayItemName)).Append(", ").Append(arrayItemNs is null ? "null" : Literal(arrayItemNs)).Append(')');
+            AppendPropertyArrayAndDefaultMetadata(b, coreAssembly, p, kind);
             if (string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnwrappedElement(coreAssembly, p) && CanEmitUnwrappedCollectionMetadata(coreAssembly))
                 b.Append(".WithUnwrappedCollection()");
             if (string.Equals(kind, "Element", StringComparison.Ordinal) && TryAsyncEnumerable(module, p.Type, out var asyncPropItem))
@@ -656,8 +659,7 @@ public sealed partial class XmlSerializerGenerator
                 .Append(", ").Append(MemberNullable(field, field.Type, output: false) ? "true" : "false");
             if (fieldIgnoreCond is { } fCond) b.Append(", ").Append(ConditionLiteral(fCond));
             b.Append(')');
-            if (GetFieldArrayItem(coreAssembly, field, out var fArrayItemName, out var fArrayItemNs) && CanEmitCollectionItemMetadata(coreAssembly))
-                b.Append(".WithCollectionItem(").Append(fArrayItemName is null ? "null" : Literal(fArrayItemName)).Append(", ").Append(fArrayItemNs is null ? "null" : Literal(fArrayItemNs)).Append(')');
+            AppendFieldArrayAndDefaultMetadata(b, coreAssembly, field);
             if (TryAsyncEnumerable(module, field.Type, out var asyncFieldItem))
                 b.Append(".WithAsyncEnumerable<").Append(asyncFieldItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
             if (binding is { } fbnd && ResolveConverterInstantiationExpression(coreAssembly, fbnd, field, field.Type, out _, out _) is { } fieldConvExpr)

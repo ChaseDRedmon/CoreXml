@@ -312,7 +312,8 @@ public static partial class XmlSerializer
         string name, string ns, object? value, Type type, XmlSerializerOptions options, HashSet<object>? active,
         int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator, bool participatingRoot,
         string? collectionItemName, string? collectionItemNamespace, CancellationToken cancellationToken,
-        XmlConverter? memberConverter = null, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null)
+        XmlConverter? memberConverter = null, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null,
+        XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
     {
         if (depth >= options.MaxDepth)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
@@ -511,14 +512,27 @@ public static partial class XmlSerializer
                     {
                         string itemElementName = collectionItemName ?? "Item";
                         string itemElementNamespace = collectionItemNamespace ?? "";
+                        int nextNestingLevel = collectionNestingLevel + 1;
                         if (!shape.ItemType.IsValueType && value is object[] array)
                         {
                             for (int i = 0; i < array.Length; i++)
                             {
                                 if (sink.IsCompleted) return;
                                 cancellationToken.ThrowIfCancellationRequested();
-                                await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, array[i],
-                                    shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                if (collectionItemRules is null)
+                                {
+                                    await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, array[i],
+                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    ResolveCollectionItemForWrite(array[i], shape.ItemType, collectionItemName, collectionItemNamespace,
+                                        collectionItemRules, collectionNestingLevel, options, out string elemName, out string elemNs, out Type elemType, out bool skipNull);
+                                    if (skipNull) continue;
+                                    await WriteElementStreamingAsync(writer, sink, elemName, elemNs, array[i],
+                                        elemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken,
+                                        collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel).ConfigureAwait(false);
+                                }
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
                                 if (sink.ShouldFlush)
@@ -539,8 +553,20 @@ public static partial class XmlSerializer
                                 {
                                     if (sink.IsCompleted) return;
                                     cancellationToken.ThrowIfCancellationRequested();
-                                    await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, asyncEnum.Current,
-                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                    if (collectionItemRules is null)
+                                    {
+                                        await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, asyncEnum.Current,
+                                            shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                    }
+                                    else
+                                    {
+                                        ResolveCollectionItemForWrite(asyncEnum.Current, shape.ItemType, collectionItemName, collectionItemNamespace,
+                                            collectionItemRules, collectionNestingLevel, options, out string elemName, out string elemNs, out Type elemType, out bool skipNull);
+                                        if (skipNull) continue;
+                                        await WriteElementStreamingAsync(writer, sink, elemName, elemNs, asyncEnum.Current,
+                                            elemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken,
+                                            collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel).ConfigureAwait(false);
+                                    }
                                     if (sink.IsCompleted) return;
                                     wroteChild = true;
                                     await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
@@ -558,8 +584,20 @@ public static partial class XmlSerializer
                             {
                                 if (sink.IsCompleted) return;
                                 cancellationToken.ThrowIfCancellationRequested();
-                                await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, item,
-                                    shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                if (collectionItemRules is null)
+                                {
+                                    await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, item,
+                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    ResolveCollectionItemForWrite(item, shape.ItemType, collectionItemName, collectionItemNamespace,
+                                        collectionItemRules, collectionNestingLevel, options, out string elemName, out string elemNs, out Type elemType, out bool skipNull);
+                                    if (skipNull) continue;
+                                    await WriteElementStreamingAsync(writer, sink, elemName, elemNs, item,
+                                        elemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken,
+                                        collectionItemRules: collectionItemRules, collectionNestingLevel: nextNestingLevel).ConfigureAwait(false);
+                                }
                                 if (sink.IsCompleted) return;
                                 wroteChild = true;
                                 if (sink.ShouldFlush)
@@ -766,11 +804,12 @@ public static partial class XmlSerializer
                         }
                         else
                         {
-                            if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                            if (member is null && !p.IsRequired && (!p.IsCollectionNullable || (p.IgnoreCondition is null && options.IgnoreNullValues))) continue;
                             string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                             string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                             await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, member, p.PropertyType,
-                                options, active, depth + 1, rootInfo, layoutContent, null, false, itemName, itemNs, cancellationToken, p.Converter, p.AsyncEnumeratorFactory).ConfigureAwait(false);
+                                options, active, depth + 1, rootInfo, layoutContent, null, false, itemName, itemNs, cancellationToken, p.Converter, p.AsyncEnumeratorFactory,
+                                p.CollectionItemRules, 0).ConfigureAwait(false);
                             if (sink.IsCompleted) return;
                             wroteChild = true;
                             if (sink.ShouldFlush)
@@ -897,7 +936,6 @@ public static partial class XmlSerializer
             WriteQualifiedNameElementContent(writer, value, actualType, options);
             return default;
         }
-        if (!actualType.IsEnum)
         {
             Span<byte> buf = stackalloc byte[64];
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))

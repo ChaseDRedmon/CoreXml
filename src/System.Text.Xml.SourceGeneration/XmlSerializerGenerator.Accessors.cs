@@ -169,9 +169,13 @@ public sealed partial class XmlSerializerGenerator
     private static string IncludedFieldNamespace(IAssemblySymbol coreAssembly, IFieldSymbol field)
     {
         AttributeData? element = Find(coreAssembly, field, Element);
-        if (element is null)
-            return "";
-        return element.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "Namespace", StringComparison.Ordinal)).Value.Value as string ?? "";
+        if (element is not null &&
+            element.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "Namespace", StringComparison.Ordinal)).Value.Value is string elemNs &&
+            elemNs.Length > 0)
+            return elemNs;
+        if (TryGetFieldArrayInfo(coreAssembly, field, out _, out string? arrNs, out _, out _) && arrNs is { Length: > 0 })
+            return arrNs;
+        return "";
     }
 
     private static string? ValidateIncludedFields(
