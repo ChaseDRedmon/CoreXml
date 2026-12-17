@@ -2259,3 +2259,135 @@ System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlVersion.get
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlVersion.set -> void
 System.Text.Xml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings, System.Text.Xml.XmlVersion xmlVersion) -> void
 System.Text.Xml.Utf8XmlNamespaceResolver.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.XmlBaseUri
+static System.Text.Xml.XmlBaseUri.GetMaxResolvedByteCount(int baseUriByteLength, int relativeUriByteLength) -> int
+static System.Text.Xml.XmlBaseUri.JoinC14n11(string? baseUri, string! relativeUri) -> string!
+static System.Text.Xml.XmlBaseUri.RemoveDotSegments(System.ReadOnlySpan<byte> inputPath, System.Span<byte> destination, bool preserveLeadingDotDot = false) -> int
+static System.Text.Xml.XmlBaseUri.Resolve(string? baseUri, string! relativeUri) -> string!
+static System.Text.Xml.XmlBaseUri.StripFragment(System.ReadOnlySpan<byte> uri) -> System.ReadOnlySpan<byte>
+static System.Text.Xml.XmlBaseUri.TryJoinC14n11(System.ReadOnlySpan<byte> baseUri, System.ReadOnlySpan<byte> relativeUri, System.Span<byte> destination, out int bytesWritten) -> bool
+static System.Text.Xml.XmlBaseUri.TryResolve(System.ReadOnlySpan<byte> baseUri, System.ReadOnlySpan<byte> relativeUri, System.Span<byte> destination, out int bytesWritten) -> bool
+System.Text.Xml.XmlBaseScope
+System.Text.Xml.XmlBaseScope.CurrentBaseUri.get -> string!
+System.Text.Xml.XmlBaseScope.CurrentBaseUriUtf8.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.XmlBaseScope.CurrentDepth.get -> int
+System.Text.Xml.XmlBaseScope.Dispose() -> void
+System.Text.Xml.XmlBaseScope.PopScope() -> void
+System.Text.Xml.XmlBaseScope.PushScope() -> void
+System.Text.Xml.XmlBaseScope.PushScope(System.ReadOnlySpan<byte> xmlBaseAttributeUtf8) -> void
+System.Text.Xml.XmlBaseScope.PushScope(string? xmlBaseAttribute) -> void
+System.Text.Xml.XmlBaseScope.Reset(string? documentBaseUri = null) -> void
+System.Text.Xml.XmlBaseScope.ResolveUri(string! relativeUri) -> string!
+System.Text.Xml.XmlBaseScope.TryResolveUri(System.ReadOnlySpan<byte> relativeUriUtf8, System.Span<byte> destination, out int bytesWritten) -> bool
+System.Text.Xml.XmlBaseScope.XmlBaseScope(System.ReadOnlySpan<byte> documentBaseUriUtf8, int maxDepth = 64) -> void
+System.Text.Xml.XmlBaseScope.XmlBaseScope(string? documentBaseUri = null, int maxDepth = 64) -> void
+System.Text.Xml.XmlIdProcessingMode
+System.Text.Xml.XmlIdProcessingMode.None = 0 -> System.Text.Xml.XmlIdProcessingMode
+System.Text.Xml.XmlIdProcessingMode.Index = 1 -> System.Text.Xml.XmlIdProcessingMode
+System.Text.Xml.XmlIdProcessingMode.Strict = 2 -> System.Text.Xml.XmlIdProcessingMode
+System.Text.Xml.XmlIdErrorKind
+System.Text.Xml.XmlIdErrorKind.InvalidNCName = 1 -> System.Text.Xml.XmlIdErrorKind
+System.Text.Xml.XmlIdErrorKind.DuplicateId = 2 -> System.Text.Xml.XmlIdErrorKind
+System.Text.Xml.XmlIdValidationError
+System.Text.Xml.XmlIdValidationError.ElementDocumentOrder.get -> int
+System.Text.Xml.XmlIdValidationError.Kind.get -> System.Text.Xml.XmlIdErrorKind
+System.Text.Xml.XmlIdValidationError.Message.get -> string!
+System.Text.Xml.XmlIdValidationError.Value.get -> string!
+System.Text.Xml.XmlIdValidationError.XmlIdValidationError(System.Text.Xml.XmlIdErrorKind kind, string! value, int elementDocumentOrder, string! message) -> void
+System.Text.Xml.XmlIdValidationResult
+System.Text.Xml.XmlIdValidationResult.Errors.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlIdValidationError!>!
+System.Text.Xml.XmlIdValidationResult.IsValid.get -> bool
+System.Text.Xml.XmlIdValidationResult.XmlIdValidationResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlIdValidationError!>! errors) -> void
+System.Text.Xml.XmlId
+static System.Text.Xml.XmlId.IsValid(System.ReadOnlySpan<char> normalizedId, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> bool
+static System.Text.Xml.XmlId.Normalize(string! value) -> string!
+static System.Text.Xml.XmlId.TryNormalizeAndValidate(System.ReadOnlySpan<char> rawValue, out string? normalizedId, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> bool
+System.Text.Xml.Dom.XmlDocumentOptions
+System.Text.Xml.Dom.XmlDocumentOptions.BaseUri.get -> string!
+System.Text.Xml.Dom.XmlDocumentOptions.BaseUri.init -> void
+System.Text.Xml.Dom.XmlDocumentOptions.MaxDocumentBytes.get -> int
+System.Text.Xml.Dom.XmlDocumentOptions.MaxDocumentBytes.init -> void
+System.Text.Xml.Dom.XmlDocumentOptions.ReaderOptions.get -> System.Text.Xml.Utf8XmlReaderOptions
+System.Text.Xml.Dom.XmlDocumentOptions.ReaderOptions.init -> void
+System.Text.Xml.Dom.XmlDocumentOptions.XmlDocumentOptions() -> void
+System.Text.Xml.Dom.XmlDocumentOptions.XmlIdMode.get -> System.Text.Xml.XmlIdProcessingMode
+System.Text.Xml.Dom.XmlDocumentOptions.XmlIdMode.init -> void
+System.Text.Xml.Dom.XmlDocument.BaseUri.get -> string!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Text.Xml.Dom.XmlDocumentOptions! options) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.IO.Stream! utf8Xml, System.Text.Xml.Dom.XmlDocumentOptions! options) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.Dom.XmlDocumentOptions! options) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Dom.XmlDocumentOptions! options) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.Parse(string! xml, System.Text.Xml.Dom.XmlDocumentOptions! options) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.Dom.XmlDocument.ParseAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.Dom.XmlDocumentOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Dom.XmlDocument!>
+static System.Text.Xml.Dom.XmlDocument.ParseAsync(System.IO.Stream! utf8Xml, System.Text.Xml.Dom.XmlDocumentOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Dom.XmlDocument!>
+System.Text.Xml.Dom.XmlDocument.TryGetElementById(System.ReadOnlySpan<char> id, out System.Text.Xml.Dom.XmlElementView element) -> bool
+System.Text.Xml.Dom.XmlDocument.TryGetElementById(string! id, out System.Text.Xml.Dom.XmlElementView element) -> bool
+System.Text.Xml.Dom.XmlDocument.ValidateXmlIds() -> System.Text.Xml.XmlIdValidationResult!
+System.Text.Xml.Dom.XmlElementView.GetXmlId() -> string?
+System.Text.Xml.Dom.XmlElementView.ResolveBaseUri() -> string!
+System.Text.Xml.Dom.XmlElementView.ResolveUri(string! relativeUri) -> string!
+System.Text.Xml.XInclude.XmlIncludeParseMode
+System.Text.Xml.XInclude.XmlIncludeParseMode.Xml = 0 -> System.Text.Xml.XInclude.XmlIncludeParseMode
+System.Text.Xml.XInclude.XmlIncludeParseMode.Text = 1 -> System.Text.Xml.XInclude.XmlIncludeParseMode
+System.Text.Xml.XInclude.XmlIncludeRequest
+System.Text.Xml.XInclude.XmlIncludeRequest.Accept.get -> string?
+System.Text.Xml.XInclude.XmlIncludeRequest.AcceptLanguage.get -> string?
+System.Text.Xml.XInclude.XmlIncludeRequest.BaseUri.get -> string!
+System.Text.Xml.XInclude.XmlIncludeRequest.Encoding.get -> string?
+System.Text.Xml.XInclude.XmlIncludeRequest.Href.get -> string!
+System.Text.Xml.XInclude.XmlIncludeRequest.ParseMode.get -> System.Text.Xml.XInclude.XmlIncludeParseMode
+System.Text.Xml.XInclude.XmlIncludeRequest.ResolvedUri.get -> string!
+System.Text.Xml.XInclude.XmlIncludeRequest.XPointer.get -> string?
+System.Text.Xml.XInclude.XmlIncludeRequest.XmlIncludeRequest(string! href, string! baseUri, string! resolvedUri, System.Text.Xml.XInclude.XmlIncludeParseMode parseMode, string? encoding = null, string? accept = null, string? acceptLanguage = null, string? xpointer = null) -> void
+System.Text.Xml.XInclude.XmlIncludeResource
+System.Text.Xml.XInclude.XmlIncludeResource.Dispose() -> void
+System.Text.Xml.XInclude.XmlIncludeResource.EncodingName.get -> string?
+static System.Text.Xml.XInclude.XmlIncludeResource.FromBytes(System.ReadOnlyMemory<byte> content, string! resolvedUri = "", string? mediaType = null, string? encodingName = null) -> System.Text.Xml.XInclude.XmlIncludeResource!
+static System.Text.Xml.XInclude.XmlIncludeResource.FromStream(System.IO.Stream! stream, string! resolvedUri = "", bool leaveOpen = false, string? mediaType = null, string? encodingName = null) -> System.Text.Xml.XInclude.XmlIncludeResource!
+static System.Text.Xml.XInclude.XmlIncludeResource.FromString(string! content, string! resolvedUri = "", string? mediaType = null) -> System.Text.Xml.XInclude.XmlIncludeResource!
+System.Text.Xml.XInclude.XmlIncludeResource.MediaType.get -> string?
+System.Text.Xml.XInclude.XmlIncludeResource.ResolvedUri.get -> string!
+System.Text.Xml.XInclude.IXmlIncludeResolver
+System.Text.Xml.XInclude.IXmlIncludeResolver.Resolve(System.Text.Xml.XInclude.XmlIncludeRequest! request) -> System.Text.Xml.XInclude.XmlIncludeResource?
+System.Text.Xml.XInclude.IXmlIncludeResolver.ResolveAsync(System.Text.Xml.XInclude.XmlIncludeRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.XInclude.XmlIncludeResource?>
+System.Text.Xml.XInclude.XmlIncludeOptions
+System.Text.Xml.XInclude.XmlIncludeOptions.AllowAttributeCopying.get -> bool
+System.Text.Xml.XInclude.XmlIncludeOptions.AllowAttributeCopying.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.BaseUri.get -> string!
+System.Text.Xml.XInclude.XmlIncludeOptions.BaseUri.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.EncodingProvider.get -> System.Text.EncodingProvider?
+System.Text.Xml.XInclude.XmlIncludeOptions.EncodingProvider.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.FixupBaseUris.get -> bool
+System.Text.Xml.XInclude.XmlIncludeOptions.FixupBaseUris.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.FixupLanguage.get -> bool
+System.Text.Xml.XInclude.XmlIncludeOptions.FixupLanguage.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxElementDepth.get -> int
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxElementDepth.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxIncludeDepth.get -> int
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxIncludeDepth.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxIncludedDocuments.get -> int
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxIncludedDocuments.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxOutputBytes.get -> long
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxOutputBytes.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxResourceBytes.get -> long
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxResourceBytes.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxTotalInputBytes.get -> long
+System.Text.Xml.XInclude.XmlIncludeOptions.MaxTotalInputBytes.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.Resolver.get -> System.Text.Xml.XInclude.IXmlIncludeResolver?
+System.Text.Xml.XInclude.XmlIncludeOptions.Resolver.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.XInclude.XmlIncludeOptions.XmlEdition.init -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.XmlIncludeOptions() -> void
+System.Text.Xml.XInclude.XmlIncludeOptions.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.XInclude.XmlIncludeOptions.XmlVersion.init -> void
+System.Text.Xml.XInclude.XmlIncludeProcessor
+const System.Text.Xml.XInclude.XmlIncludeProcessor.XIncludeLocalAttributesNamespace = "http://www.w3.org/2001/XInclude/local-attributes" -> string!
+const System.Text.Xml.XInclude.XmlIncludeProcessor.XIncludeNamespace = "http://www.w3.org/2001/XInclude" -> string!
+static System.Text.Xml.XInclude.XmlIncludeProcessor.Process(System.ReadOnlySpan<byte> utf8Xml, System.Buffers.IBufferWriter<byte>! destination, System.Text.Xml.XInclude.XmlIncludeOptions! options) -> void
+static System.Text.Xml.XInclude.XmlIncludeProcessor.Process(string! xml, System.Text.Xml.XInclude.XmlIncludeOptions! options) -> string!
+static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessAsync(System.IO.Stream! utf8Xml, System.IO.Stream! destination, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessAsync(string! xml, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
+static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToDocument(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Text.Xml.Dom.XmlDocumentOptions? documentOptions = null) -> System.Text.Xml.Dom.XmlDocument!
+static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToDocumentAsync(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Text.Xml.Dom.XmlDocumentOptions? documentOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Dom.XmlDocument!>
+static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToUtf8Bytes(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options) -> byte[]!
+static System.Text.Xml.XInclude.XmlIncludeProcessor.ProcessToUtf8BytesAsync(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.XInclude.XmlIncludeOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>

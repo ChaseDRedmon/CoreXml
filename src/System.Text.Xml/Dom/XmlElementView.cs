@@ -132,6 +132,27 @@ public readonly partial struct XmlElementView : IEquatable<XmlElementView>
     /// <summary>Gets decoded descendant text, including retained whitespace and CDATA, in document order.</summary>
     public string GetInnerText() => Document.InnerText(_index);
 
+    /// <summary>
+    /// Computes the effective W3C XML Base (<c>xml:base</c>) URI for this element by resolving ancestor
+    /// <c>xml:base</c> attributes top-down against <see cref="XmlDocument.BaseUri"/> per RFC 3986 §5.2.2.
+    /// </summary>
+    public string ResolveBaseUri() => Document.ResolveBaseUri(_index);
+
+    /// <summary>
+    /// Resolves <paramref name="relativeUri"/> against this element's effective base URI (<see cref="ResolveBaseUri"/>)
+    /// per RFC 3986 §5.2.2 and W3C XML Base.
+    /// </summary>
+    public string ResolveUri(string relativeUri)
+    {
+        ArgumentNullException.ThrowIfNull(relativeUri);
+        return Document.ResolveUri(_index, relativeUri);
+    }
+
+    /// <summary>
+    /// Gets this element's normalized W3C <c>xml:id</c> attribute value, or <see langword="null"/> if absent.
+    /// </summary>
+    public string? GetXmlId() => Document.GetXmlId(_index);
+
     /// <summary>Gets the zero-based starting byte offset of this element's raw UTF-8 slice within the owning <see cref="XmlDocument"/>.</summary>
     public int RawUtf8StartOffset => Document.RawStartOffset(_index);
 
