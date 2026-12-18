@@ -534,8 +534,7 @@ public sealed class Utf8XmlWriter : IDisposable
                     ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
                 if (_xml11) ValidateXml11Utf8Characters(utf8Value);
                 else ValidateUtf8XmlCharacters(utf8Value);
-                string decodedName = Utf8.GetString(utf8Name);
-                CheckAndTrackNonNamespaceAttribute(decodedName);
+                CheckAndTrackNonNamespaceUtf8Attribute(utf8Name, isAsciiName, charCount);
                 WriteRawAscii(" "u8);
                 WriteUtf8Direct(utf8Name);
                 WriteRawAscii("=\""u8);
@@ -829,6 +828,60 @@ public sealed class Utf8XmlWriter : IDisposable
             _pendingNamespaceDeclarationCount++;
         else
             _pendingRegularAttributeCount++;
+    }
+
+    private void CheckAndTrackNonNamespaceUtf8Attribute(ReadOnlySpan<byte> utf8Name, bool isAsciiName, int charCount)
+    {
+        char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
+        Span<char> scratch = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[charCount];
+        try
+        {
+            int decodedLen;
+            if (isAsciiName)
+            {
+                Ascii.ToUtf16(utf8Name, scratch, out decodedLen);
+            }
+            else
+            {
+                decodedLen = Utf8.GetChars(utf8Name, scratch);
+            }
+            CheckAndTrackNonNamespaceAttribute(scratch[..decodedLen]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
+    private void CheckAndTrackNonNamespaceAttribute(ReadOnlySpan<char> name)
+    {
+        if (_attributes is not null)
+        {
+            if (_attributes.Count == _maxAttributes)
+                ThrowHelper.ThrowAttributeQuotaExceeded();
+            if (!_attributes.GetAlternateLookup<ReadOnlySpan<char>>().Add(name))
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+            return;
+        }
+        var small = _smallAttributes ??= new List<string>(8);
+        if (small.Count == _maxAttributes)
+            ThrowHelper.ThrowAttributeQuotaExceeded();
+        for (int i = 0; i < small.Count; i++)
+        {
+            if (name.SequenceEqual(small[i]))
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+        }
+        string allocated = name.ToString();
+        if (small.Count < 8)
+        {
+            small.Add(allocated);
+            return;
+        }
+        var attrs = _attributes = new HashSet<string>(small, StringComparer.Ordinal);
+        small.Clear();
+        if (!attrs.Add(allocated))
+            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
     }
 
     private void CheckAndTrackNonNamespaceAttribute(string name)

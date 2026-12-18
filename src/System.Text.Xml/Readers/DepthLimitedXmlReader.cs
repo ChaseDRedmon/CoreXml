@@ -487,6 +487,11 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         CheckFactoryObservationPending();
         return inner.LookupNamespace(prefix);
     }
+    internal override string? LookupNamespace(ReadOnlySpan<char> prefix)
+    {
+        CheckFactoryObservationPending();
+        return inner.LookupNamespace(prefix);
+    }
     public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)
     {
         CheckFactoryObservationPending();

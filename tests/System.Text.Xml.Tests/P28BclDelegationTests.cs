@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Internal;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Nodes;
 using Xunit;
 using Serializer = System.Text.Xml.XmlSerializer;
@@ -266,6 +267,116 @@ public sealed class P28BclDelegationTests
         Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\uD800"));
         Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\uFFFE"));
         Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\uFFFF"));
+    }
+
+    [Fact]
+    public void ReaderAtomTable_And_XmlByteReader_PrefixedNames_DeduplicateWithoutSubstringAllocations()
+    {
+        var table = new ReaderAtomTable();
+        string first = table.Add("item");
+        Assert.Same(first, table.Add("item".AsSpan()));
+        Assert.Same(first, table.AddUtf8("item"u8));
+        Assert.Same(first, table.Get("item"));
+        Assert.Null(table.Get("missing"));
+
+        // Verify repeat span Add allocates 0 bytes.
+        ReadOnlySpan<char> spanKey = "item".AsSpan();
+        long beforeAtom = GC.GetAllocatedBytesForCurrentThread();
+        string second = table.Add(spanKey);
+        long allocAtom = GC.GetAllocatedBytesForCurrentThread() - beforeAtom;
+        Assert.Same(first, second);
+        Assert.Equal(0, allocAtom);
+
+        // Verify XmlByteReader prefixed element & attribute resolution works cleanly across repeated elements.
+        var sb = new StringBuilder();
+        sb.Append("<p:root xmlns:p=\"urn:test\" xml:lang=\"en\">");
+        for (int i = 0; i < 32; i++)
+            sb.Append("<p:item p:code=\"ok\"/>");
+        sb.Append("</p:root>");
+        byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
+
+        using var reader = new XmlByteReader(bytes);
+        int itemCount = 0;
+        while (reader.Read())
+        {
+            if (reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.LocalName, "item", StringComparison.Ordinal))
+            {
+                Assert.Equal("p", reader.Prefix);
+                Assert.Equal("urn:test", reader.NamespaceURI);
+                Assert.True(reader.MoveToFirstAttribute());
+                Assert.Equal("code", reader.LocalName);
+                Assert.Equal("p", reader.Prefix);
+                Assert.Equal("urn:test", reader.NamespaceURI);
+                Assert.Equal("ok", reader.Value);
+                Assert.True(reader.MoveToElement());
+                itemCount++;
+            }
+        }
+        Assert.Equal(32, itemCount);
+    }
+
+    [Fact]
+    public void StandardXmlReader_ParseQName_UsesSpanLookupAndPreservesExternalResolver()
+    {
+        const string xml = "<r xmlns:a=\"urn:alpha\" xmlns:b=\"urn:beta\">a:one b:two a:three</r>";
+        var options = new XmlSerializerOptions();
+        using CoreXmlReader reader = options.CreateReader(new StringReader(xml));
+        Assert.True(reader.Read());
+        var list = (XmlExpandedName[])reader.ReadElementContentAs(typeof(XmlExpandedName[]), null!);
+        Assert.Equal(3, list.Length);
+        Assert.Equal(new XmlExpandedName("one", "urn:alpha"), list[0]);
+        Assert.Equal(new XmlExpandedName("two", "urn:beta"), list[1]);
+        Assert.Equal(new XmlExpandedName("three", "urn:alpha"), list[2]);
+
+        // External custom resolver still receives the prefix string and wins over reader scope.
+        using CoreXmlReader reader2 = options.CreateReader(new StringReader("<r>ext:val</r>"));
+        Assert.True(reader2.Read());
+        var custom = new SinglePrefixResolver("ext", "urn:custom");
+        var qname = (XmlExpandedName)reader2.ReadElementContentAs(typeof(XmlExpandedName), custom);
+        Assert.Equal(new XmlExpandedName("val", "urn:custom"), qname);
+    }
+
+    [Fact]
+    public void Utf8XmlWriter_AttributeUtf8_NonNamespaceMode_RejectsDuplicatesAcrossSmallAndLargeSets()
+    {
+        // Small list (<= 8 attributes) duplicate rejection (ASCII + non-ASCII UTF-8)
+        var buf1 = new ArrayBufferWriter<byte>();
+        using (var w1 = new Utf8XmlWriter(buf1, new XmlWriterOptions { NamespaceMode = false }))
+        {
+            w1.StartElement("r");
+            w1.AttributeUtf8("a"u8, "1"u8);
+            w1.AttributeUtf8("caf\u00E9"u8, "ok"u8);
+            Assert.Throws<ArgumentException>(() => w1.AttributeUtf8("a"u8, "2"u8));
+        }
+        var bufNonAscii = new ArrayBufferWriter<byte>();
+        using (var wNonAscii = new Utf8XmlWriter(bufNonAscii, new XmlWriterOptions { NamespaceMode = false }))
+        {
+            wNonAscii.StartElement("r");
+            wNonAscii.AttributeUtf8("caf\u00E9"u8, "1"u8);
+            Assert.Throws<ArgumentException>(() => wNonAscii.AttributeUtf8("caf\u00E9"u8, "2"u8));
+        }
+
+        // Large HashSet (> 8 attributes) duplicate rejection via GetAlternateLookup
+        var buf2 = new ArrayBufferWriter<byte>();
+        using (var w2 = new Utf8XmlWriter(buf2, new XmlWriterOptions { NamespaceMode = false }))
+        {
+            w2.StartElement("r");
+            for (int i = 0; i < 10; i++)
+                w2.AttributeUtf8(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"a{i}")), "v"u8);
+            Assert.Throws<ArgumentException>(() => w2.AttributeUtf8("a5"u8, "dup"u8));
+        }
+    }
+
+    private sealed class SinglePrefixResolver(string prefix, string uri) : ICoreXmlNamespaceResolver
+    {
+        public IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) =>
+            new Dictionary<string, string>(StringComparer.Ordinal) { [prefix] = uri };
+
+        public string? LookupNamespace(string p) =>
+            string.Equals(p, prefix, StringComparison.Ordinal) ? uri : null;
+
+        public string? LookupPrefix(string namespaceName) =>
+            string.Equals(namespaceName, uri, StringComparison.Ordinal) ? prefix : null;
     }
 
     private sealed class ByteSegment : ReadOnlySequenceSegment<byte>

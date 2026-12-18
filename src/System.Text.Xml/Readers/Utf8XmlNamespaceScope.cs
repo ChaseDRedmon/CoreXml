@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -460,12 +461,10 @@ internal sealed class Utf8XmlNamespaceScope
         if (uri.Length == 0) return Empty;
         if (string.Equals(uri, Xml, StringComparison.Ordinal)) return XmlBinding;
         activeUris ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
-        if (!activeUris.TryGetValue(uri, out var binding))
-        {
+        ref Binding? binding = ref CollectionsMarshal.GetValueRefOrAddDefault(activeUris, uri, out bool exists);
+        if (!exists)
             binding = new Binding(uri);
-            activeUris.Add(uri, binding);
-        }
-        binding.References++;
+        binding!.References++;
         return binding;
     }
 

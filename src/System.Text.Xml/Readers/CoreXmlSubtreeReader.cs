@@ -375,6 +375,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     }
 
     public override string? LookupNamespace(string prefix) => Active ? _namespaces.LookupNamespace(prefix) : null;
+    internal override string? LookupNamespace(ReadOnlySpan<char> prefix) => Active ? _namespaces.LookupNamespace(prefix) : null;
     public override string? LookupPrefix(string namespaceName) => Active ? _namespaces.LookupPrefix(namespaceName) : null;
     public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) =>
         Active ? _namespaces.GetNamespacesInScope(scope) : new Dictionary<string, string>(StringComparer.Ordinal);

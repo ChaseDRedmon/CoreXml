@@ -26,6 +26,7 @@ internal sealed class DtdAttributeValidator
     private readonly bool _standaloneEntityProvenanceIncomplete;
     private readonly bool _fourthEdition;
     private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EntityDefinition>? _unparsedEntities;
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SourceLocation> _references = new(StringComparer.Ordinal);
     private int _work;
@@ -143,6 +144,8 @@ internal sealed class DtdAttributeValidator
                 !(standaloneEntityOriginChecks && entity.Origin is { IsExternalMarkupDeclaration: true } &&
                     !entity.IsParameter && !entity.IsExternal && !entity.IsUnparsed))
                 _standaloneEntityProvenanceIncomplete = true;
+            if (!entity.IsParameter && entity.IsUnparsed)
+                (_unparsedEntities ??= new Dictionary<string, EntityDefinition>(StringComparer.Ordinal)).TryAdd(entity.Name, entity);
             if (!entity.IsParameter && entity.NotationName is { } notation && !model.Notations.ContainsKey(notation))
                 Report("Notation Declared", "An unparsed entity names an undeclared notation.",
                     entity.Origin?.Location ?? new SourceLocation(entity.BaseUri, entity.Line, entity.Column, 0));
@@ -347,7 +350,7 @@ internal sealed class DtdAttributeValidator
                 {
                     // Bound the temporary lookup key too; no retrieval or expansion.
                     if (token.Length > ValueLimit) { IsComplete = false; return; }
-                    if (!_model.Entities.TryGetValue((token.ToString(), false), out var entity) || !entity.IsUnparsed)
+                    if (_unparsedEntities is null || !_unparsedEntities.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(token, out var entity))
                         Report("Entity Name", "An ENTITY value must name a declared unparsed entity.", location);
                     else if (entityUse is { } use && IsEntityUseComplete)
                     {
