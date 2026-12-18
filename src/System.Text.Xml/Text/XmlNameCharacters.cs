@@ -170,7 +170,7 @@ internal static class XmlNameCharacters
         for (int digits = 1; digits <= 8 && digits + 2 < remaining; digits++)
         {
             char c = name[index + 1 + digits];
-            if (!(c is >= '0' and <= '9' or >= 'A' and <= 'F' or >= 'a' and <= 'f')) return false;
+            if (!char.IsAsciiHexDigit(c)) return false;
             if ((digits == 4 || digits == 8) && name[index + 2 + digits] == '_') return true;
         }
         return false;
@@ -206,17 +206,14 @@ internal static class XmlNameCharacters
         if (name.Length == 0) return false;
         int first = name.Length >= 8 && name[0] < 128 && IsAsciiNcNameStartByte((byte)name[0])
             ? 1 + CountAsciiNameChars(name[1..]) : 0;
-        for (int i = first; i < name.Length; i++)
+        for (int i = first; i < name.Length;)
         {
-            int c = name[i];
             bool start = i == 0;
-            if (char.IsHighSurrogate(name[i]))
-            {
-                if (i + 1 == name.Length || !char.IsLowSurrogate(name[i + 1])) return false;
-                c = char.ConvertToUtf32(name[i], name[++i]);
-            }
-            else if (char.IsLowSurrogate(name[i])) return false;
+            if (Rune.DecodeFromUtf16(name[i..], out Rune rune, out int consumed) != OperationStatus.Done)
+                return false;
+            int c = rune.Value;
             if (c == ':' || !(start ? IsStart(c) : IsCharacter(c))) return false;
+            i += consumed;
         }
         return true;
     }

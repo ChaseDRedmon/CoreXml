@@ -535,23 +535,13 @@ public static class XmlBaseUri
         return new UriComponents(hasScheme, scheme, hasAuthority, authority, path, hasQuery, query, hasFragment, fragment);
     }
 
-    private static bool IsValidScheme(ReadOnlySpan<byte> candidate)
-    {
-        if (candidate.IsEmpty || !IsAsciiAlpha(candidate[0]))
-            return false;
+    private static readonly SearchValues<byte> s_schemeContinuationBytes =
+        SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."u8);
 
-        for (int i = 1; i < candidate.Length; i++)
-        {
-            byte b = candidate[i];
-            if (!IsAsciiAlpha(b) && (uint)(b - '0') > 9 && b is not ((byte)'+' or (byte)'-' or (byte)'.'))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsAsciiAlpha(byte b) =>
-        (uint)((b | 0x20) - 'a') <= ('z' - 'a');
+    private static bool IsValidScheme(ReadOnlySpan<byte> candidate) =>
+        !candidate.IsEmpty &&
+        char.IsAsciiLetter((char)candidate[0]) &&
+        !candidate[1..].ContainsAnyExcept(s_schemeContinuationBytes);
 
     [StructLayout(LayoutKind.Auto)]
     private readonly ref struct UriComponents(
