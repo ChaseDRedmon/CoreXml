@@ -234,7 +234,7 @@ internal readonly struct XsdDecimalValue
             return false;
 
         int intStart = i;
-        while (i < text.Length && text[i] is >= '0' and <= '9')
+        while (i < text.Length && char.IsAsciiDigit(text[i]))
             i++;
         int intLen = i - intStart;
 
@@ -246,7 +246,7 @@ internal readonly struct XsdDecimalValue
                 return false;
             i++;
             fracStart = i;
-            while (i < text.Length && text[i] is >= '0' and <= '9')
+            while (i < text.Length && char.IsAsciiDigit(text[i]))
                 i++;
             fracLen = i - fracStart;
         }
@@ -276,11 +276,23 @@ internal readonly struct XsdDecimalValue
         }
         else
         {
-            string digits = string.Concat(intPart, fracPart);
-            if (!BigInteger.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out unscaled))
-                return false;
-            if (negative && !unscaled.IsZero)
-                unscaled = -unscaled;
+            int len = intPart.Length + fracPart.Length;
+            char[]? rented = len > 256 ? ArrayPool<char>.Shared.Rent(len) : null;
+            Span<char> digits = rented is not null ? rented.AsSpan(0, len) : stackalloc char[len];
+            try
+            {
+                intPart.CopyTo(digits);
+                fracPart.CopyTo(digits[intPart.Length..]);
+                if (!BigInteger.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out unscaled))
+                    return false;
+                if (negative && !unscaled.IsZero)
+                    unscaled = -unscaled;
+            }
+            finally
+            {
+                if (rented is not null)
+                    ArrayPool<char>.Shared.Return(rented);
+            }
         }
 
         result = new XsdDecimalValue(unscaled, fractionDigits, totalDigits, fractionDigits);
@@ -1085,13 +1097,13 @@ internal static class XsdValueParser
         if (s.IsEmpty) return false;
         int i = 0;
         int sub = 0;
-        while (i < s.Length && s[i] is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z')) { sub++; i++; }
+        while (i < s.Length && char.IsAsciiLetter(s[i])) { sub++; i++; }
         if (sub is < 1 or > 8) return false;
         while (i < s.Length)
         {
             if (s[i++] != '-') return false;
             sub = 0;
-            while (i < s.Length && s[i] is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9')) { sub++; i++; }
+            while (i < s.Length && char.IsAsciiLetterOrDigit(s[i])) { sub++; i++; }
             if (sub is < 1 or > 8) return false;
         }
         return true;
@@ -1127,28 +1139,33 @@ internal static class XsdValueParser
             if ((compactLen & 3) != 0) return false;
 
             ReadOnlySpan<char> compact = compactBuf[..compactLen];
-            int maxLen = (compactLen / 4) * 3;
-            byte[] buf = new byte[maxLen];
-            if (!Convert.TryFromBase64Chars(compact, buf, out int written))
-                return false;
 
-            // XSD 1.0 §3.2.16 canonical trailing zero-bits check:
+            // XSD 1.0 §3.2.16 canonical trailing zero-bits check & exact output sizing:
+            int padding = 0;
             if (compact[^1] == '=')
             {
                 if (compact[^2] == '=')
                 {
+                    padding = 2;
                     // 2 padding chars: previous char must have bottom 4 bits = 0 (A,Q,g,w)
                     if (compact[^3] is not ('A' or 'Q' or 'g' or 'w'))
                         return false;
                 }
                 else
                 {
+                    padding = 1;
                     // 1 padding char: previous char must have bottom 2 bits = 0 (A,E,I,M,Q,U,Y,c,g,k,o,s,w,0,4,8)
                     if (compact[^2] is not ('A' or 'E' or 'I' or 'M' or 'Q' or 'U' or 'Y' or 'c' or 'g' or 'k' or 'o' or 's' or 'w' or '0' or '4' or '8'))
                         return false;
                 }
             }
-            bytes = written == buf.Length ? buf : buf[..written];
+
+            int exactLen = (compactLen / 4) * 3 - padding;
+            if (exactLen <= 0) return false;
+            byte[] buf = new byte[exactLen];
+            if (!Convert.TryFromBase64Chars(compact, buf, out int written) || written != exactLen)
+                return false;
+            bytes = buf;
             return true;
         }
         finally

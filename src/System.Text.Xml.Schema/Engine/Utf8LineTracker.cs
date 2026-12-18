@@ -13,19 +13,15 @@ internal sealed class Utf8LineTracker
         if (chunk.IsEmpty)
             return;
 
-        ReadOnlySpan<byte> remaining = chunk;
-        while (true)
+        int lastNl = chunk.LastIndexOf((byte)'\n');
+        if (lastNl < 0)
         {
-            int nl = remaining.IndexOf((byte)'\n');
-            if (nl < 0)
-            {
-                _column += remaining.Length;
-                break;
-            }
-            _line++;
-            _column = 1;
-            remaining = remaining[(nl + 1)..];
+            _column += chunk.Length;
+            return;
         }
+
+        _line += chunk[..(lastNl + 1)].Count((byte)'\n');
+        _column = chunk.Length - lastNl;
     }
 
     internal (int Line, int Column) CurrentPosition => (_line, _column);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Xml.Schema.Datatypes;
@@ -11,7 +12,7 @@ namespace System.Text.Xml.Schema.Model;
 internal static class XsdSchemaParser
 {
     private const string XsNs = XsdBuiltInTypes.XmlSchemaNamespace;
-    private static readonly char[] WhitespaceSeparators = [' ', '\t', '\r', '\n'];
+    private static readonly SearchValues<char> s_whitespaceSeparators = SearchValues.Create(" \t\r\n");
     private static readonly Utf8XmlReaderOptions SchemaReaderOptions = new()
     {
         MaxDepth = 128,
@@ -420,9 +421,11 @@ internal static class XsdSchemaParser
                         st.IsUnion = true;
                         if (GetAttr(childAttrs, "memberTypes") is { } mt)
                         {
-                            foreach (string tok in mt.Split(WhitespaceSeparators, StringSplitOptions.RemoveEmptyEntries))
+                            ReadOnlySpan<char> mtSpan = mt.AsSpan();
+                            foreach (Range range in mtSpan.SplitAny(s_whitespaceSeparators))
                             {
-                                if (ResolveQNameAttr(tok, ns, stream.Location) is { } qn)
+                                ReadOnlySpan<char> tok = mtSpan[range];
+                                if (!tok.IsEmpty && ResolveQNameAttr(tok, ns, stream.Location) is { } qn)
                                     st.UnionMemberTypes.Add(qn);
                             }
                         }
@@ -968,30 +971,33 @@ internal static class XsdSchemaParser
         }
     }
 
-    private static string ResolvePrefix(string prefix, Utf8XmlNamespaceResolver ns, bool isAttribute, string? loc)
+    private static string ResolvePrefix(ReadOnlySpan<char> prefix, Utf8XmlNamespaceResolver ns, bool isAttribute, string? loc)
     {
-        if (ns.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? uri))
+        if (ns.TryLookupNamespace(prefix, isAttribute, out string? uri))
             return uri;
-        if (prefix.Length == 0)
+        if (prefix.IsEmpty)
             return string.Empty;
-        throw new XmlSchemaException($"Unbound XML namespace prefix '{prefix}'.", XmlSchemaErrorCode.SchemaCompileError, loc);
+        throw new XmlSchemaException($"Unbound XML namespace prefix '{prefix.ToString()}'.", XmlSchemaErrorCode.SchemaCompileError, loc);
     }
 
-    private static XsdQName? ResolveQNameAttr(string? value, Utf8XmlNamespaceResolver ns, string? loc)
+    private static XsdQName? ResolveQNameAttr(string? value, Utf8XmlNamespaceResolver ns, string? loc) =>
+        value is null ? null : ResolveQNameAttr(value.AsSpan(), ns, loc);
+
+    private static XsdQName? ResolveQNameAttr(ReadOnlySpan<char> value, Utf8XmlNamespaceResolver ns, string? loc)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        ReadOnlySpan<char> trimmed = value.Trim();
+        if (trimmed.IsEmpty)
             return null;
-        string trimmed = value.Trim();
-        int colon = trimmed.AsSpan().IndexOf(':');
+        int colon = trimmed.IndexOf(':');
         if (colon < 0)
         {
-            string defaultNs = ResolvePrefix(string.Empty, ns, isAttribute: false, loc);
-            return new XsdQName(defaultNs, trimmed);
+            string defaultNs = ResolvePrefix(ReadOnlySpan<char>.Empty, ns, isAttribute: false, loc);
+            return new XsdQName(defaultNs, trimmed.ToString());
         }
-        string prefix = trimmed[..colon];
-        string local = trimmed[(colon + 1)..];
+        ReadOnlySpan<char> prefix = trimmed[..colon];
+        ReadOnlySpan<char> local = trimmed[(colon + 1)..];
         string resolved = ResolvePrefix(prefix, ns, isAttribute: false, loc);
-        return new XsdQName(resolved, local);
+        return new XsdQName(resolved, local.ToString());
     }
 
     private static Dictionary<string, string> SnapshotPrefixes(Utf8XmlNamespaceResolver ns)
@@ -1034,8 +1040,11 @@ internal static class XsdSchemaParser
     {
         if (string.IsNullOrWhiteSpace(raw)) return XsdDerivationFlags.None;
         XsdDerivationFlags flags = XsdDerivationFlags.None;
-        foreach (string tok in raw.Split(WhitespaceSeparators, StringSplitOptions.RemoveEmptyEntries))
+        ReadOnlySpan<char> span = raw.AsSpan();
+        foreach (Range range in span.SplitAny(s_whitespaceSeparators))
         {
+            ReadOnlySpan<char> tok = span[range];
+            if (tok.IsEmpty) continue;
             flags |= tok switch
             {
                 "#all" => XsdDerivationFlags.All,
