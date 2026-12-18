@@ -127,14 +127,36 @@ internal sealed class XmlSerializerContextIndex
         return null;
     }
 
+    public INamedTypeSymbol? FindSinglePublicDefaultContext()
+    {
+        INamedTypeSymbol? match = null;
+        foreach (INamedTypeSymbol ctx in _contextToTypes.Keys)
+        {
+            if (ctx.DeclaredAccessibility == Accessibility.Public
+                && ctx.ContainingType is null
+                && !ctx.IsGenericType
+                && HasPublicDefaultProperty(ctx))
+            {
+                if (match is not null)
+                {
+                    return null;
+                }
+
+                match = ctx;
+            }
+        }
+
+        return match;
+    }
+
     public static ITypeSymbol UnwrapNullable(ITypeSymbol type)
     {
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable)
         {
-            return nullable.TypeArguments[0];
+            return nullable.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.NotAnnotated);
         }
 
-        return type;
+        return type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
     }
 
     public static bool IsNativelySupportedScalarOrObject(ITypeSymbol type)
