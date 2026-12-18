@@ -581,12 +581,8 @@ public sealed class XmlDetachedResource
             throw new ArgumentException("MIME Content-ID ('cid:') reference URIs are reserved for a dedicated attachment security profile.", nameof(referenceUri));
         if (referenceUri.Length > 2048)
             throw new ArgumentException("Detached reference URI exceeds maximum length (2048).", nameof(referenceUri));
-        for (int i = 0; i < referenceUri.Length; i++)
-        {
-            char c = referenceUri[i];
-            if (c <= 0x20 || c == 0x7F)
-                throw new ArgumentException("Detached reference URI cannot contain whitespace or control characters.", nameof(referenceUri));
-        }
+        if (referenceUri.AsSpan().ContainsAny(XmlSecurityPreflight.WhitespaceOrControlChars))
+            throw new ArgumentException("Detached reference URI cannot contain whitespace or control characters.", nameof(referenceUri));
     }
 
     private static void ValidateContentIdUri(string contentIdUri)
