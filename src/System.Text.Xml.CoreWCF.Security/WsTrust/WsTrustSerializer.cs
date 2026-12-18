@@ -1,11 +1,12 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.CoreWCF;
 using System.Text.Xml.Cryptography;
-using System.Text.Xml.Dom;
 using System.Xml;
-using StxXmlDocument = System.Text.Xml.Dom.XmlDocument;
 
 namespace System.Text.Xml.CoreWCF.Security;
 
@@ -20,8 +21,16 @@ public static class WsTrustSerializer
     private const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
     private const string WsseNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
     private const string XmlDsigNamespace = "http://www.w3.org/2000/09/xmldsig#";
-    private const string Saml2Namespace = "urn:oasis:names:tc:SAML:2.0:assertion";
     private const string Saml2KeyIdValueType = "http://docs.oasis-open.org/wss/oasis-wss-saml-token-profile-1.1#SAMLID";
+
+    private static ReadOnlySpan<byte> WsTrust13NamespaceUtf8 => "http://docs.oasis-open.org/ws-sx/ws-trust/200512"u8;
+    private static ReadOnlySpan<byte> WsTrust14NamespaceUtf8 => "http://docs.oasis-open.org/ws-sx/ws-trust/200802"u8;
+    private static ReadOnlySpan<byte> WsPolicyNamespaceUtf8 => "http://schemas.xmlsoap.org/ws/2004/09/policy"u8;
+    private static ReadOnlySpan<byte> WsaNamespaceUtf8 => "http://www.w3.org/2005/08/addressing"u8;
+    private static ReadOnlySpan<byte> WsuNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8;
+    private static ReadOnlySpan<byte> WsseNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8;
+    private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
+    private static ReadOnlySpan<byte> Saml2NamespaceUtf8 => "urn:oasis:names:tc:SAML:2.0:assertion"u8;
 
     /// <summary>Serializes a WS-Trust 1.3/1.4 <see cref="WsTrustRequestSecurityToken"/> to UTF-8 XML bytes.</summary>
     public static byte[] SerializeRst(WsTrustRequestSecurityToken request)
@@ -67,7 +76,7 @@ public static class WsTrustSerializer
                 if (keySize <= 0)
                     throw new ArgumentOutOfRangeException(nameof(request), "KeySize must be positive.");
                 writer.StartElement("wst:KeySize");
-                writer.Text(keySize.ToString(CultureInfo.InvariantCulture));
+                writer.TextValue(keySize);
                 writer.EndElement();
             }
 
@@ -81,7 +90,7 @@ public static class WsTrustSerializer
                 writer.Attribute("xmlns:ds", XmlDsigNamespace);
                 writer.StartElement("ds:X509Data");
                 writer.StartElement("ds:X509Certificate");
-                writer.Text(Convert.ToBase64String(request.UseKeyCertificateDer.Span));
+                WriteBase64Text(writer, request.UseKeyCertificateDer.Span);
                 writer.EndElement();
                 writer.EndElement();
                 writer.EndElement();
@@ -135,81 +144,335 @@ public static class WsTrustSerializer
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
         ValidateInputBounds(utf8Xml, effectiveLimits);
 
-        // Bounded Utf8XmlReader preflight (enforces DTD prohibition, MaxDepth, MaxAttributes, MaxWorkUnits, and captures raw ActAs slice).
-        byte[]? rawActAsSlice = PreflightRstAndExtractActAsUtf8(utf8Xml, effectiveLimits);
-
-        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(utf8Xml, effectiveLimits);
-        XmlElementView root = doc.RootElement;
-        if (!root.LocalNameEquals("RequestSecurityToken"u8) ||
-            !IsWsTrustNamespace(root.NamespaceUri))
+        var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RST_ROOT");
-        }
+            MaxDepth = effectiveLimits.MaxDepth,
+            MaxAttributes = effectiveLimits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = effectiveLimits.MaxNamespaceBindings,
+            SkipComments = false,
+            SkipProcessingInstructions = false,
+            SkipWhitespace = false,
+        }));
 
-        var result = new WsTrustRequestSecurityToken
-        {
-            Version = root.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace)
-                ? WsTrustVersion.WsTrust14
-                : WsTrustVersion.WsTrust13,
-            Context = root.GetAttribute("Context"),
-        };
+        using var tag = new Utf8XmlStartTag(512, 16, zeroBuffersOnDispose: true);
+        using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
+        using var textBuffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        using var sliceScratch = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
+        var ancestorNs = new List<(int Depth, byte[] Prefix, byte[] Uri)>(4);
 
+        WsTrustRequestSecurityToken? result = null;
         string? requestType = null;
-        foreach (XmlElementView child in root.EnumerateElements())
+
+        int depth = 0;
+        RstSlot slot2 = RstSlot.None;
+        RstLeaf leaf = RstLeaf.None;
+
+        // ActAs tracking
+        int actAsChildStart = -1;
+
+        // UseKey tracking
+        int useKeyChildStart = -1;
+        int useKeyChildNameEnd = -1;
+        bool useKeyChildIsKeyInfo = false;
+        int useKeyBindingCount = 0;
+        bool useKeyDone = false;
+
+        // AppliesTo tracking
+        bool hasAppliesToEpr = false;
+        int eprStart = -1;
+        int eprNameEnd = -1;
+        int eprBindingCount = 0;
+        bool eprRequiresFullReader = false;
+        string? eprAddress = null;
+        bool inEprAddress = false;
+        bool eprAddressHasChild = false;
+
+        // Lifetime tracking
+        DateTimeOffset? lifetimeCreated = null;
+        DateTimeOffset? lifetimeExpires = null;
+
+        long workUnits = 0;
+
+        try
         {
-            if (child.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace) &&
-                child.LocalNameEquals("ActAs"u8))
+            bool more = reader.Read();
+            while (more)
             {
-                result.Version = WsTrustVersion.WsTrust14;
-                if (rawActAsSlice is not null)
+                if (++workUnits > effectiveLimits.MaxAggregateWorkUnits)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
+
+                if (reader.TokenType == XmlTokenType.StartElement)
                 {
-                    result.ActAsRawXmlUtf8 = rawActAsSlice;
+                    int start = checked((int)reader.TokenStartIndex);
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                        break;
+
+                    depth++;
+                    workUnits += tag.AttributeCount;
+                    if (workUnits > effectiveLimits.MaxAggregateWorkUnits)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
+
+                    ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
+                    ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
+
+                    if (depth <= 4)
+                        CaptureNamespaceDeclarations(tag, depth, ancestorNs);
+
+                    if (depth == 1)
+                    {
+                        if (!local.SequenceEqual("RequestSecurityToken"u8) || !IsWsTrustNamespaceUtf8(ns))
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RST_ROOT");
+
+                        result = new WsTrustRequestSecurityToken
+                        {
+                            Version = ns.SequenceEqual(WsTrust14NamespaceUtf8)
+                                ? WsTrustVersion.WsTrust14
+                                : WsTrustVersion.WsTrust13,
+                            Context = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Context"u8, out ReadOnlySpan<byte> ctx)
+                                ? Encoding.UTF8.GetString(ctx)
+                                : null,
+                        };
+                    }
+                    else if (depth == 2)
+                    {
+                        slot2 = RstSlot.None;
+                        leaf = RstLeaf.None;
+
+                        if (ns.SequenceEqual(WsTrust14NamespaceUtf8) && local.SequenceEqual("ActAs"u8))
+                        {
+                            result!.Version = WsTrustVersion.WsTrust14;
+                            slot2 = RstSlot.ActAs;
+                        }
+                        else if (ns.SequenceEqual(WsPolicyNamespaceUtf8) && local.SequenceEqual("AppliesTo"u8))
+                        {
+                            slot2 = RstSlot.AppliesTo;
+                            hasAppliesToEpr = false;
+                        }
+                        else if (IsWsTrustNamespaceUtf8(ns))
+                        {
+                            if (local.SequenceEqual("RequestType"u8)) { leaf = RstLeaf.RequestType; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("TokenType"u8)) { leaf = RstLeaf.TokenType; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("KeyType"u8)) { leaf = RstLeaf.KeyType; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("KeySize"u8)) { leaf = RstLeaf.KeySize; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("Lifetime"u8))
+                            {
+                                slot2 = RstSlot.Lifetime;
+                                lifetimeCreated = null;
+                                lifetimeExpires = null;
+                            }
+                            else if (local.SequenceEqual("UseKey"u8))
+                            {
+                                slot2 = RstSlot.UseKey;
+                                useKeyDone = false;
+                                useKeyChildStart = -1;
+                            }
+                            else if (local.SequenceEqual("Claims"u8))
+                            {
+                                slot2 = RstSlot.Claims;
+                                if (tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Dialect"u8, out ReadOnlySpan<byte> dialect))
+                                    result!.ClaimsDialect = Encoding.UTF8.GetString(dialect);
+                            }
+                        }
+                    }
+                    else if (depth == 3)
+                    {
+                        if (slot2 == RstSlot.ActAs && actAsChildStart < 0 && result!.ActAsRawXmlUtf8.IsEmpty)
+                        {
+                            actAsChildStart = start;
+                        }
+                        else if (slot2 == RstSlot.UseKey && !useKeyDone && useKeyChildStart < 0)
+                        {
+                            useKeyChildStart = start;
+                            useKeyChildNameEnd = start + 1 + tag.ElementNameUtf8.Length;
+                            useKeyChildIsKeyInfo = ns.SequenceEqual(XmlDsigNamespaceUtf8) && local.SequenceEqual("KeyInfo"u8);
+                            useKeyBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
+                        }
+                        else if (slot2 == RstSlot.AppliesTo && !hasAppliesToEpr &&
+                            ns.SequenceEqual(WsaNamespaceUtf8) && local.SequenceEqual("EndpointReference"u8))
+                        {
+                            hasAppliesToEpr = true;
+                            eprStart = start;
+                            eprNameEnd = start + 1 + tag.ElementNameUtf8.Length;
+                            eprBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
+                            eprRequiresFullReader = false;
+                            eprAddress = null;
+                            inEprAddress = false;
+                            eprAddressHasChild = false;
+                        }
+                        else if (slot2 == RstSlot.Lifetime && ns.SequenceEqual(WsuNamespaceUtf8))
+                        {
+                            if (local.SequenceEqual("Created"u8)) { leaf = RstLeaf.LifetimeCreated; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("Expires"u8)) { leaf = RstLeaf.LifetimeExpires; textBuffer.Reset(); }
+                        }
+                        else if (slot2 == RstSlot.Claims && local.SequenceEqual("ClaimType"u8))
+                        {
+                            if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Uri"u8, out ReadOnlySpan<byte> uriUtf8) ||
+                                XmlWhitespace.IsAllXmlWhitespace(uriUtf8))
+                            {
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_CLAIM");
+                            }
+                            string uri = Encoding.UTF8.GetString(uriUtf8);
+                            if (string.IsNullOrWhiteSpace(uri))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_CLAIM");
+                            bool isOptional = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Optional"u8, out ReadOnlySpan<byte> optUtf8) &&
+                                Ascii.EqualsIgnoreCase(optUtf8, "true"u8);
+                            result!.Claims.Add(new WsTrustClaimType(uri, isOptional));
+                        }
+                    }
+                    else if (depth == 4 && slot2 == RstSlot.AppliesTo && hasAppliesToEpr && !eprRequiresFullReader)
+                    {
+                        if (ns.SequenceEqual(WsaNamespaceUtf8))
+                        {
+                            if (local.SequenceEqual("Address"u8))
+                            {
+                                inEprAddress = true;
+                                leaf = RstLeaf.EprAddress;
+                                textBuffer.Reset();
+                            }
+                            else if (local.SequenceEqual("ReferenceParameters"u8) || local.SequenceEqual("Metadata"u8))
+                            {
+                                eprRequiresFullReader = true;
+                            }
+                        }
+                    }
+                    else if (depth == 5 && slot2 == RstSlot.AppliesTo && inEprAddress)
+                    {
+                        eprAddressHasChild = true;
+                        eprRequiresFullReader = true;
+                        leaf = RstLeaf.None;
+                    }
+
+                    continue;
                 }
-                else if (TryFindFirstChildElement(child, out XmlElementView innerElem))
+
+                if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 {
-                    result.ActAsRawXmlUtf8 = WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(innerElem, effectiveLimits);
+                    if (leaf != RstLeaf.None)
+                        WsSecurityXmlHelpers.AppendReaderValueUtf8(in reader, textBuffer);
                 }
-                continue;
-            }
+                else if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    if (leaf != RstLeaf.None)
+                    {
+                        switch (leaf)
+                        {
+                            case RstLeaf.RequestType when depth == 2:
+                                requestType = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                break;
+                            case RstLeaf.TokenType when depth == 2:
+                                result!.TokenType = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                break;
+                            case RstLeaf.KeyType when depth == 2:
+                                result!.KeyType = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                break;
+                            case RstLeaf.KeySize when depth == 2:
+                                result!.KeySize = ParsePositiveInt(textBuffer.WrittenSpan);
+                                break;
+                            case RstLeaf.LifetimeCreated when depth == 3:
+                                lifetimeCreated = ParseLifetimeTimestamp(textBuffer.WrittenSpan);
+                                break;
+                            case RstLeaf.LifetimeExpires when depth == 3:
+                                lifetimeExpires = ParseLifetimeTimestamp(textBuffer.WrittenSpan);
+                                break;
+                            case RstLeaf.EprAddress when depth == 4:
+                                if (!eprAddressHasChild)
+                                    eprAddress = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                inEprAddress = false;
+                                break;
+                        }
+                        leaf = RstLeaf.None;
+                    }
 
-            if (child.NamespaceUriEquals(WsTrustConstants.WsPolicyNamespace) &&
-                child.LocalNameEquals("AppliesTo"u8))
-            {
-                result.AppliesTo = ParseAppliesTo(child, effectiveLimits);
-                continue;
-            }
+                    if (depth == 3)
+                    {
+                        if (slot2 == RstSlot.ActAs && actAsChildStart >= 0)
+                        {
+                            int actAsChildEnd = checked((int)reader.BytesConsumed);
+                            result!.ActAsRawXmlUtf8 = utf8Xml.Slice(actAsChildStart, actAsChildEnd - actAsChildStart).ToArray();
+                            actAsChildStart = -1;
+                        }
+                        else if (slot2 == RstSlot.UseKey && useKeyChildStart >= 0 && !useKeyDone)
+                        {
+                            int useKeyChildEnd = checked((int)reader.BytesConsumed);
+                            ReadOnlySpan<byte> rawSlice = BuildSliceWithInheritedNamespaces(
+                                utf8Xml.Slice(useKeyChildStart, useKeyChildEnd - useKeyChildStart),
+                                useKeyChildNameEnd - useKeyChildStart,
+                                ancestorNs,
+                                useKeyBindingCount,
+                                sliceScratch);
 
-            if (!IsWsTrustNamespace(child.NamespaceUri))
-                continue;
+                            bool storedCert = false;
+                            if (useKeyChildIsKeyInfo)
+                            {
+                                XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(rawSlice, effectiveLimits);
+                                if (!parsed.RawCertificateDer.IsEmpty)
+                                {
+                                    result!.UseKeyCertificateDer = parsed.RawCertificateDer;
+                                    storedCert = true;
+                                }
+                            }
+                            if (!storedCert)
+                                result!.UseKeyRawXmlUtf8 = rawSlice.ToArray();
 
-            switch (child.LocalName)
-            {
-                case "RequestType":
-                    requestType = child.GetInnerText().Trim();
-                    break;
-                case "TokenType":
-                    result.TokenType = child.GetInnerText().Trim();
-                    break;
-                case "KeyType":
-                    result.KeyType = child.GetInnerText().Trim();
-                    break;
-                case "KeySize":
-                    if (!int.TryParse(child.GetInnerText().Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ks) || ks <= 0)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_KEY_SIZE");
-                    result.KeySize = ks;
-                    break;
-                case "Lifetime":
-                    result.Lifetime = ParseLifetime(child);
-                    break;
-                case "UseKey":
-                    ParseUseKey(child, result, effectiveLimits);
-                    break;
-                case "Claims":
-                    ParseClaims(child, result);
-                    break;
+                            useKeyDone = true;
+                            useKeyChildStart = -1;
+                        }
+                        else if (slot2 == RstSlot.AppliesTo && hasAppliesToEpr && eprStart >= 0)
+                        {
+                            if (!eprRequiresFullReader)
+                            {
+                                if (string.IsNullOrWhiteSpace(eprAddress))
+                                    throw new FormatException("WS-Addressing 1.0 endpoint reference is missing required wsa:Address.");
+                                result!.AppliesTo = new WsAddressingEndpointReference(eprAddress);
+                            }
+                            else
+                            {
+                                int eprEnd = checked((int)reader.BytesConsumed);
+                                ReadOnlySpan<byte> eprSlice = BuildSliceWithInheritedNamespaces(
+                                    utf8Xml.Slice(eprStart, eprEnd - eprStart),
+                                    eprNameEnd - eprStart,
+                                    ancestorNs,
+                                    eprBindingCount,
+                                    sliceScratch);
+                                byte[] eprBytes = eprSlice.ToArray();
+                                result!.AppliesTo = ReadEndpointReferenceFromBytes(eprBytes, effectiveLimits);
+                            }
+                            eprStart = -1;
+                        }
+                    }
+                    else if (depth == 2)
+                    {
+                        if (slot2 == RstSlot.Lifetime)
+                            result!.Lifetime = new WsTrustLifetime(lifetimeCreated, lifetimeExpires);
+                        else if (slot2 == RstSlot.AppliesTo && !hasAppliesToEpr)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_APPLIES_TO");
+                        slot2 = RstSlot.None;
+                    }
+
+                    if (depth <= 4)
+                        PopAncestorNamespaces(ancestorNs, depth);
+
+                    if (depth > 0)
+                    {
+                        depth--;
+                        nsResolver.PopScope();
+                    }
+                }
+
+                more = reader.Read();
             }
         }
+        catch (XmlSecurityException) { throw; }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && nsResolver.BindingCount >= effectiveLimits.MaxNamespaceBindings)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex);
+        }
+        catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
+        catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 
+        if (result is null)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RST_ROOT");
         if (string.IsNullOrWhiteSpace(requestType))
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_MISSING_REQUEST_TYPE");
         result.RequestType = requestType;
@@ -263,18 +526,8 @@ public static class WsTrustSerializer
     {
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
         ValidateInputBounds(utf8Xml, effectiveLimits);
-
-        List<byte[]?> perRstrTokens = ExtractRequestedSecurityTokenSlicesUtf8(utf8Xml, effectiveLimits, isCollection: false);
-        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(utf8Xml, effectiveLimits);
-        XmlElementView root = doc.RootElement;
-        if (!root.LocalNameEquals("RequestSecurityTokenResponse"u8) ||
-            !IsWsTrustNamespace(root.NamespaceUri))
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTR_ROOT");
-        }
-
-        byte[] tokenBytes = perRstrTokens.Count == 1 && perRstrTokens[0] is not null ? perRstrTokens[0]! : [];
-        return ParseRstrElement(root, tokenBytes, effectiveLimits);
+        DeserializeRstrCore(utf8Xml, effectiveLimits, isCollection: false, out WsTrustRequestSecurityTokenResponse? single, out _);
+        return single!;
     }
 
     /// <summary>Deserializes a bounded WS-Trust 1.3/1.4 <c>RequestSecurityTokenResponseCollection</c> (RSTRC), preserving exact token bytes.</summary>
@@ -282,41 +535,8 @@ public static class WsTrustSerializer
     {
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
         ValidateInputBounds(utf8Xml, effectiveLimits);
-
-        List<byte[]?> perRstrTokens = ExtractRequestedSecurityTokenSlicesUtf8(utf8Xml, effectiveLimits, isCollection: true);
-        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(utf8Xml, effectiveLimits);
-        XmlElementView root = doc.RootElement;
-        if (!root.LocalNameEquals("RequestSecurityTokenResponseCollection"u8) ||
-            !IsWsTrustNamespace(root.NamespaceUri))
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTRC_ROOT");
-        }
-
-        var collection = new WsTrustRequestSecurityTokenResponseCollection
-        {
-            Version = root.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace)
-                ? WsTrustVersion.WsTrust14
-                : WsTrustVersion.WsTrust13,
-        };
-
-        int rstrIdx = 0;
-        foreach (XmlElementView elem in root.EnumerateElements())
-        {
-            if (IsWsTrustNamespace(elem.NamespaceUri) &&
-                elem.LocalNameEquals("RequestSecurityTokenResponse"u8))
-            {
-                byte[] tokenBytes = rstrIdx < perRstrTokens.Count && perRstrTokens[rstrIdx] is not null
-                    ? perRstrTokens[rstrIdx]!
-                    : [];
-                rstrIdx++;
-                collection.Responses.Add(ParseRstrElement(elem, tokenBytes, effectiveLimits));
-            }
-        }
-
-        if (collection.Responses.Count == 0)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_EMPTY_RSTRC");
-
-        return collection;
+        DeserializeRstrCore(utf8Xml, effectiveLimits, isCollection: true, out _, out WsTrustRequestSecurityTokenResponseCollection? collection);
+        return collection!;
     }
 
     /// <summary>
@@ -332,13 +552,17 @@ public static class WsTrustSerializer
         {
             MaxDepth = effectiveLimits.MaxDepth,
             MaxAttributes = effectiveLimits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = effectiveLimits.MaxNamespaceBindings,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         }));
 
+        using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
-        var stack = new List<(string Local, string Ns, int Start)>(16);
+        ExtractFrame[] stack = ArrayPool<ExtractFrame>.Shared.Rent(16);
+        int stackDepth = 0;
+
         int assertionStart = -1;
         int assertionEnd = -1;
         int assertionCount = 0;
@@ -355,54 +579,70 @@ public static class WsTrustSerializer
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int start = checked((int)reader.TokenStartIndex);
-                    nsResolver.PushScope();
-                    string prefix = reader.GetPrefix();
-                    string local = reader.GetLocalName();
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                        break;
 
-                    while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+                    workUnits += tag.AttributeCount;
+                    if (workUnits > effectiveLimits.MaxAggregateWorkUnits)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
+
+                    ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
+                    ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
+
+                    ExtractSlot slot = ExtractSlot.None;
+                    if (stackDepth == 0)
                     {
-                        if (++workUnits > effectiveLimits.MaxAggregateWorkUnits)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
-
-                        string aPrefix = reader.GetPrefix();
-                        string aLocal = reader.GetLocalName();
-                        string aVal = reader.GetString();
-                        if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, aVal, effectiveLimits.MaxNamespaceBindings);
-                        else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                            SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, effectiveLimits.MaxNamespaceBindings);
+                        if (IsWsTrustNamespaceUtf8(ns))
+                        {
+                            if (local.SequenceEqual("RequestSecurityTokenResponseCollection"u8))
+                                slot = ExtractSlot.RstrCollection;
+                            else if (local.SequenceEqual("RequestSecurityTokenResponse"u8))
+                                slot = ExtractSlot.Rstr;
+                        }
                     }
-
-                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
-                    bool validParentChain = IsExactRequestedSecurityTokenChain(stack, isCollection: false) ||
-                        IsExactRequestedSecurityTokenChain(stack, isCollection: true);
-
-                    if (validParentChain &&
-                        string.Equals(local, "Assertion", StringComparison.Ordinal) &&
-                        string.Equals(ns, Saml2Namespace, StringComparison.Ordinal))
+                    else if (stackDepth == 1 && stack[0].Slot == ExtractSlot.RstrCollection &&
+                        IsWsTrustNamespaceUtf8(ns) && local.SequenceEqual("RequestSecurityTokenResponse"u8))
+                    {
+                        slot = ExtractSlot.Rstr;
+                    }
+                    else if (stackDepth == 1 && stack[0].Slot == ExtractSlot.Rstr &&
+                        IsWsTrustNamespaceUtf8(ns) && local.SequenceEqual("RequestedSecurityToken"u8))
+                    {
+                        slot = ExtractSlot.RequestedSecurityToken;
+                    }
+                    else if (stackDepth == 2 && stack[1].Slot == ExtractSlot.Rstr &&
+                        IsWsTrustNamespaceUtf8(ns) && local.SequenceEqual("RequestedSecurityToken"u8))
+                    {
+                        slot = ExtractSlot.RequestedSecurityToken;
+                    }
+                    else if (stackDepth >= 2 && stack[stackDepth - 1].Slot == ExtractSlot.RequestedSecurityToken &&
+                        local.SequenceEqual("Assertion"u8) && ns.SequenceEqual(Saml2NamespaceUtf8))
                     {
                         assertionCount++;
                         if (assertionCount > 1)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_WST_MULTIPLE_ISSUED_ASSERTIONS");
                         assertionStart = start;
+                        slot = ExtractSlot.Assertion;
                     }
 
-                    stack.Add((local, ns, start));
+                    if (stackDepth == stack.Length)
+                    {
+                        ExtractFrame[] grown = ArrayPool<ExtractFrame>.Shared.Rent(stack.Length * 2);
+                        stack.AsSpan(0, stackDepth).CopyTo(grown);
+                        ArrayPool<ExtractFrame>.Shared.Return(stack, clearArray: false);
+                        stack = grown;
+                    }
+                    stack[stackDepth++] = new ExtractFrame(slot, start);
                     continue;
                 }
 
-                if (reader.TokenType == XmlTokenType.EndElement && stack.Count > 0)
+                if (reader.TokenType == XmlTokenType.EndElement && stackDepth > 0)
                 {
-                    (string closedLocal, string closedNs, int closedStart) = stack[^1];
-                    stack.RemoveAt(stack.Count - 1);
+                    ExtractFrame closed = stack[--stackDepth];
                     nsResolver.PopScope();
 
-                    if (closedStart == assertionStart &&
-                        string.Equals(closedLocal, "Assertion", StringComparison.Ordinal) &&
-                        string.Equals(closedNs, Saml2Namespace, StringComparison.Ordinal))
-                    {
+                    if (closed.Start == assertionStart && closed.Slot == ExtractSlot.Assertion)
                         assertionEnd = checked((int)reader.BytesConsumed);
-                    }
                 }
 
                 more = reader.Read();
@@ -416,6 +656,10 @@ public static class WsTrustSerializer
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && nsResolver.BindingCount >= effectiveLimits.MaxNamespaceBindings)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex);
+        }
         catch (XmlProcessingException ex)
         {
             throw SecurityFailures.FromProcessingException(ex);
@@ -424,11 +668,32 @@ public static class WsTrustSerializer
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
+        finally
+        {
+            ArrayPool<ExtractFrame>.Shared.Return(stack, clearArray: false);
+        }
 
         if (assertionCount != 1 || assertionStart < 0 || assertionEnd <= assertionStart)
             throw SecurityFailures.Create(XmlSecurityFailureKind.TargetNotFound, "STX_WST_ISSUED_ASSERTION_NOT_FOUND");
 
         return rstrOrRstrcUtf8.Slice(assertionStart, assertionEnd - assertionStart).ToArray();
+    }
+
+    private static void WriteBase64Text(Utf8XmlWriter writer, ReadOnlySpan<byte> derBytes)
+    {
+        int b64Len = Base64.GetMaxEncodedToUtf8Length(derBytes.Length);
+        byte[]? rented = b64Len > 512 ? ArrayPool<byte>.Shared.Rent(b64Len) : null;
+        Span<byte> b64Buf = rented is not null ? rented.AsSpan(0, b64Len) : stackalloc byte[512];
+        try
+        {
+            Base64.EncodeToUtf8(derBytes, b64Buf, out _, out int written, isFinalBlock: true);
+            writer.TextUtf8(b64Buf[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
     }
 
     private static void WriteRstrElement(Utf8XmlWriter writer, WsTrustRequestSecurityTokenResponse response, bool declareNamespace)
@@ -470,7 +735,7 @@ public static class WsTrustSerializer
             if (keySize <= 0)
                 throw new ArgumentOutOfRangeException(nameof(response), "KeySize must be positive.");
             writer.StartElement("wst:KeySize");
-            writer.Text(keySize.ToString(CultureInfo.InvariantCulture));
+            writer.TextValue(keySize);
             writer.EndElement();
         }
 
@@ -487,18 +752,21 @@ public static class WsTrustSerializer
 
     private static void WriteLifetime(Utf8XmlWriter writer, WsTrustLifetime lifetime)
     {
+        Span<byte> timeBuf = stackalloc byte[32];
         writer.StartElement("wst:Lifetime");
         writer.Attribute("xmlns:wsu", WsuNamespace);
         if (lifetime.CreatedUtc is DateTimeOffset created)
         {
             writer.StartElement("wsu:Created");
-            writer.Text(created.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            created.ToUniversalTime().TryFormat(timeBuf, out int written, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+            writer.TextUtf8(timeBuf[..written]);
             writer.EndElement();
         }
         if (lifetime.ExpiresUtc is DateTimeOffset expires)
         {
             writer.StartElement("wsu:Expires");
-            writer.Text(expires.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            expires.ToUniversalTime().TryFormat(timeBuf, out int written, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+            writer.TextUtf8(timeBuf[..written]);
             writer.EndElement();
         }
         writer.EndElement();
@@ -517,318 +785,64 @@ public static class WsTrustSerializer
         writer.EndElement();
     }
 
-    private static WsTrustRequestSecurityTokenResponse ParseRstrElement(XmlElementView rstr, byte[] rawTokenUtf8, XmlSecurityLimits limits)
-    {
-        var result = new WsTrustRequestSecurityTokenResponse
-        {
-            Version = rstr.NamespaceUriEquals(WsTrustConstants.WsTrust14Namespace)
-                ? WsTrustVersion.WsTrust14
-                : WsTrustVersion.WsTrust13,
-            Context = rstr.GetAttribute("Context"),
-            RequestedSecurityTokenUtf8 = rawTokenUtf8.Length > 0 ? rawTokenUtf8 : ReadOnlyMemory<byte>.Empty,
-        };
-
-        foreach (XmlElementView child in rstr.EnumerateElements())
-        {
-            if (child.NamespaceUriEquals(WsTrustConstants.WsPolicyNamespace) &&
-                child.LocalNameEquals("AppliesTo"u8))
-            {
-                result.AppliesTo = ParseAppliesTo(child, limits);
-                continue;
-            }
-
-            if (!IsWsTrustNamespace(child.NamespaceUri))
-                continue;
-
-            switch (child.LocalName)
-            {
-                case "TokenType":
-                    result.TokenType = child.GetInnerText().Trim();
-                    break;
-                case "Lifetime":
-                    result.Lifetime = ParseLifetime(child);
-                    break;
-                case "KeySize":
-                    if (!int.TryParse(child.GetInnerText().Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ks) || ks <= 0)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_KEY_SIZE");
-                    result.KeySize = ks;
-                    break;
-                case "RequestedAttachedReference":
-                    result.RequestedAttachedReferenceId = ParseTokenReferenceId(child);
-                    break;
-                case "RequestedUnattachedReference":
-                    result.RequestedUnattachedReferenceId = ParseTokenReferenceId(child);
-                    break;
-            }
-        }
-
-        return result;
-    }
-
-    private static WsAddressingEndpointReference ParseAppliesTo(XmlElementView appliesTo, XmlSecurityLimits limits)
-    {
-        foreach (XmlElementView eprElem in appliesTo.EnumerateElements())
-        {
-            if (eprElem.NamespaceUriEquals(WsAddressing10.Namespace) &&
-                eprElem.LocalNameEquals(WsAddressing10.EndpointReferenceElementName))
-            {
-                string? address = null;
-                bool requiresFullReader = false;
-                foreach (XmlElementView child in eprElem.EnumerateElements())
-                {
-                    if (!child.NamespaceUriEquals(WsAddressing10.Namespace))
-                        continue;
-
-                    if (child.LocalNameEquals(WsAddressing10.AddressElementName))
-                    {
-                        if (TryFindFirstChildElement(child, out _))
-                        {
-                            requiresFullReader = true;
-                            break;
-                        }
-                        address = child.GetInnerText().Trim();
-                    }
-                    else if (child.LocalNameEquals(WsAddressing10.ReferenceParametersElementName) ||
-                             child.LocalNameEquals(WsAddressing10.MetadataElementName))
-                    {
-                        requiresFullReader = true;
-                        break;
-                    }
-                }
-
-                if (!requiresFullReader)
-                {
-                    if (string.IsNullOrWhiteSpace(address))
-                        throw new FormatException("WS-Addressing 1.0 endpoint reference is missing required wsa:Address.");
-                    return new WsAddressingEndpointReference(address);
-                }
-
-                byte[] eprBytes = WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(eprElem, limits);
-                var quotas = new XmlDictionaryReaderQuotas
-                {
-                    MaxDepth = limits.MaxDepth,
-                    MaxStringContentLength = limits.MaxDecodedCharacters,
-                    MaxBytesPerRead = limits.MaxInputBytes,
-                };
-                using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(
-                    eprBytes,
-                    0,
-                    eprBytes.Length,
-                    Encoding.UTF8,
-                    quotas,
-                    onClose: null);
-                return WsAddressingEndpointReference.ReadFrom(dictReader);
-            }
-        }
-        throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_APPLIES_TO");
-    }
-
-    private static WsTrustLifetime ParseLifetime(XmlElementView lifetimeElem)
-    {
-        DateTimeOffset? created = null;
-        DateTimeOffset? expires = null;
-        foreach (XmlElementView child in lifetimeElem.EnumerateElements())
-        {
-            if (!child.NamespaceUriEquals(WsuNamespace))
-                continue;
-            if (child.LocalNameEquals("Created"u8))
-            {
-                if (!DateTimeOffset.TryParse(child.GetInnerText().Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dt))
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_LIFETIME");
-                created = dt;
-            }
-            else if (child.LocalNameEquals("Expires"u8))
-            {
-                if (!DateTimeOffset.TryParse(child.GetInnerText().Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dt))
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_LIFETIME");
-                expires = dt;
-            }
-        }
-        return new WsTrustLifetime(created, expires);
-    }
-
-    private static void ParseUseKey(XmlElementView useKeyElem, WsTrustRequestSecurityToken target, XmlSecurityLimits limits)
-    {
-        if (!TryFindFirstChildElement(useKeyElem, out XmlElementView firstChild))
-            return;
-
-        byte[] raw = WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(firstChild, limits);
-        if (firstChild.NamespaceUriEquals(XmlDsigNamespace) &&
-            firstChild.LocalNameEquals("KeyInfo"u8))
-        {
-            XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(raw, limits);
-            if (!parsed.RawCertificateDer.IsEmpty)
-            {
-                target.UseKeyCertificateDer = parsed.RawCertificateDer;
-                return;
-            }
-        }
-
-        target.UseKeyRawXmlUtf8 = raw;
-    }
-
-    private static void ParseClaims(XmlElementView claimsElem, WsTrustRequestSecurityToken target)
-    {
-        target.ClaimsDialect = claimsElem.GetAttribute("Dialect");
-        foreach (XmlElementView claimElem in claimsElem.EnumerateElements())
-        {
-            if (claimElem.LocalNameEquals("ClaimType"u8))
-            {
-                string? uri = claimElem.GetAttribute("Uri");
-                if (string.IsNullOrWhiteSpace(uri))
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_CLAIM");
-                bool isOptional = string.Equals(claimElem.GetAttribute("Optional"), "true", StringComparison.OrdinalIgnoreCase);
-                target.Claims.Add(new WsTrustClaimType(uri, isOptional));
-            }
-        }
-    }
-
-    private static string? ParseTokenReferenceId(XmlElementView refContainer)
-    {
-        foreach (XmlElementView str in refContainer.EnumerateElements())
-        {
-            if (str.NamespaceUriEquals(WsseNamespace) &&
-                str.LocalNameEquals("SecurityTokenReference"u8))
-            {
-                foreach (XmlElementView elem in str.EnumerateElements())
-                {
-                    if (elem.NamespaceUriEquals(WsseNamespace))
-                    {
-                        if (elem.LocalNameEquals("KeyIdentifier"u8))
-                            return elem.GetInnerText().Trim();
-                        if (elem.LocalNameEquals("Reference"u8))
-                        {
-                            string uri = elem.GetAttribute("URI") ?? string.Empty;
-                            return uri.Length > 0 && uri[0] == '#' ? uri[1..] : uri;
-                        }
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static byte[]? PreflightRstAndExtractActAsUtf8(ReadOnlySpan<byte> utf8Xml, XmlSecurityLimits limits)
-    {
-        var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
-        {
-            MaxDepth = limits.MaxDepth,
-            MaxAttributes = limits.MaxAttributesPerElement,
-            SkipComments = false,
-            SkipProcessingInstructions = false,
-            SkipWhitespace = false,
-        }));
-
-        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        var stack = new List<(string Local, string Ns, int Start)>(16);
-        int activeActAsStart = -1;
-        byte[]? actAsSlice = null;
-        long workUnits = 0;
-
-        try
-        {
-            bool more = reader.Read();
-            while (more)
-            {
-                if (++workUnits > limits.MaxAggregateWorkUnits)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
-
-                if (reader.TokenType == XmlTokenType.StartElement)
-                {
-                    int start = checked((int)reader.TokenStartIndex);
-                    nsResolver.PushScope();
-                    string prefix = reader.GetPrefix();
-                    string local = reader.GetLocalName();
-
-                    while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                    {
-                        if (++workUnits > limits.MaxAggregateWorkUnits)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
-
-                        string aPrefix = reader.GetPrefix();
-                        string aLocal = reader.GetLocalName();
-                        string aVal = reader.GetString();
-                        if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, aVal, limits.MaxNamespaceBindings);
-                        else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                            SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, limits.MaxNamespaceBindings);
-                    }
-
-                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
-                    if (stack.Count == 2 &&
-                        activeActAsStart < 0 &&
-                        actAsSlice is null &&
-                        string.Equals(stack[0].Local, "RequestSecurityToken", StringComparison.Ordinal) &&
-                        IsWsTrustNamespace(stack[0].Ns) &&
-                        string.Equals(stack[1].Local, "ActAs", StringComparison.Ordinal) &&
-                        string.Equals(stack[1].Ns, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal))
-                    {
-                        activeActAsStart = start;
-                    }
-
-                    stack.Add((local, ns, start));
-                    continue;
-                }
-
-                if (reader.TokenType == XmlTokenType.EndElement && stack.Count > 0)
-                {
-                    (_, _, int closedStart) = stack[^1];
-                    int depth = stack.Count;
-                    stack.RemoveAt(depth - 1);
-                    nsResolver.PopScope();
-
-                    if (depth == 3 && closedStart == activeActAsStart && activeActAsStart >= 0)
-                    {
-                        int end = checked((int)reader.BytesConsumed);
-                        actAsSlice = utf8Xml.Slice(activeActAsStart, end - activeActAsStart).ToArray();
-                        activeActAsStart = -1;
-                    }
-                }
-
-                more = reader.Read();
-            }
-        }
-        catch (XmlSecurityException)
-        {
-            throw;
-        }
-        catch (NotSupportedException ex)
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
-        }
-        catch (XmlProcessingException ex)
-        {
-            throw SecurityFailures.FromProcessingException(ex);
-        }
-        catch (FormatException ex)
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
-        }
-
-        return actAsSlice;
-    }
-
-    private static List<byte[]?> ExtractRequestedSecurityTokenSlicesUtf8(
+    private static void DeserializeRstrCore(
         ReadOnlySpan<byte> utf8Xml,
-        XmlSecurityLimits limits,
-        bool isCollection)
+        XmlSecurityLimits effectiveLimits,
+        bool isCollection,
+        out WsTrustRequestSecurityTokenResponse? singleResult,
+        out WsTrustRequestSecurityTokenResponseCollection? collectionResult)
     {
-        var results = new List<byte[]?>();
         var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            MaxDepth = limits.MaxDepth,
-            MaxAttributes = limits.MaxAttributesPerElement,
+            MaxDepth = effectiveLimits.MaxDepth,
+            MaxAttributes = effectiveLimits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = effectiveLimits.MaxNamespaceBindings,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         }));
 
-        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        var stack = new List<(string Local, string Ns, int Start)>(16);
-        int expectedRstrDepth = isCollection ? 2 : 1;
-        int expectedTokenDepth = isCollection ? 4 : 3;
-        int activeRstrIndex = -1;
+        using var tag = new Utf8XmlStartTag(512, 16, zeroBuffersOnDispose: true);
+        using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
+        using var textBuffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        using var sliceScratch = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
+        var ancestorNs = new List<(int Depth, byte[] Prefix, byte[] Uri)>(4);
+
+        singleResult = null;
+        collectionResult = null;
+        WsTrustRequestSecurityTokenResponse? activeRstr = null;
+
+        int rstrDepth = isCollection ? 2 : 1;
+        int rstrChildDepth = rstrDepth + 1;
+        int tokenDepth = rstrDepth + 2;
+        int eprDepth = rstrDepth + 2;
+        int eprChildDepth = rstrDepth + 3;
+        int strDepth = rstrDepth + 2;
+        int strChildDepth = rstrDepth + 3;
+
+        int depth = 0;
+        RstrSlot childSlot = RstrSlot.None;
+        RstrLeaf leaf = RstLeafToRstrLeaf();
+        static RstrLeaf RstLeafToRstrLeaf() => RstrLeaf.None;
+
+        bool hasTokenForActiveRstr = false;
         int activeTokenStart = -1;
+
+        DateTimeOffset? lifetimeCreated = null;
+        DateTimeOffset? lifetimeExpires = null;
+
+        bool hasAppliesToEpr = false;
+        int eprStart = -1;
+        int eprNameEnd = -1;
+        int eprBindingCount = 0;
+        bool eprRequiresFullReader = false;
+        string? eprAddress = null;
+        bool inEprAddress = false;
+        bool eprAddressHasChild = false;
+
+        bool inStr = false;
+        string? refId = null;
+
         long workUnits = 0;
 
         try
@@ -836,116 +850,482 @@ public static class WsTrustSerializer
             bool more = reader.Read();
             while (more)
             {
-                if (++workUnits > limits.MaxAggregateWorkUnits)
+                if (++workUnits > effectiveLimits.MaxAggregateWorkUnits)
                     throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
 
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int start = checked((int)reader.TokenStartIndex);
-                    nsResolver.PushScope();
-                    string prefix = reader.GetPrefix();
-                    string local = reader.GetLocalName();
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                        break;
 
-                    while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+                    depth++;
+                    workUnits += tag.AttributeCount;
+                    if (workUnits > effectiveLimits.MaxAggregateWorkUnits)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
+
+                    ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
+                    ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
+
+                    if (depth <= eprDepth + 1)
+                        CaptureNamespaceDeclarations(tag, depth, ancestorNs);
+
+                    if (isCollection && depth == 1)
                     {
-                        if (++workUnits > limits.MaxAggregateWorkUnits)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
+                        if (!local.SequenceEqual("RequestSecurityTokenResponseCollection"u8) || !IsWsTrustNamespaceUtf8(ns))
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTRC_ROOT");
 
-                        string aPrefix = reader.GetPrefix();
-                        string aLocal = reader.GetLocalName();
-                        string aVal = reader.GetString();
-                        if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, aVal, limits.MaxNamespaceBindings);
-                        else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                            SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, limits.MaxNamespaceBindings);
+                        collectionResult = new WsTrustRequestSecurityTokenResponseCollection
+                        {
+                            Version = ns.SequenceEqual(WsTrust14NamespaceUtf8)
+                                ? WsTrustVersion.WsTrust14
+                                : WsTrustVersion.WsTrust13,
+                        };
+                    }
+                    else if (depth == rstrDepth)
+                    {
+                        if (!local.SequenceEqual("RequestSecurityTokenResponse"u8) || !IsWsTrustNamespaceUtf8(ns))
+                        {
+                            if (!isCollection)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTR_ROOT");
+                            activeRstr = null;
+                        }
+                        else
+                        {
+                            activeRstr = new WsTrustRequestSecurityTokenResponse
+                            {
+                                Version = ns.SequenceEqual(WsTrust14NamespaceUtf8)
+                                    ? WsTrustVersion.WsTrust14
+                                    : WsTrustVersion.WsTrust13,
+                                Context = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Context"u8, out ReadOnlySpan<byte> ctx)
+                                    ? Encoding.UTF8.GetString(ctx)
+                                    : null,
+                            };
+                            hasTokenForActiveRstr = false;
+                            activeTokenStart = -1;
+                        }
+                    }
+                    else if (activeRstr is not null)
+                    {
+                        if (depth == rstrChildDepth)
+                        {
+                            childSlot = RstrSlot.None;
+                            leaf = RstrLeaf.None;
+
+                            if (ns.SequenceEqual(WsPolicyNamespaceUtf8) && local.SequenceEqual("AppliesTo"u8))
+                            {
+                                childSlot = RstrSlot.AppliesTo;
+                                hasAppliesToEpr = false;
+                            }
+                            else if (IsWsTrustNamespaceUtf8(ns))
+                            {
+                                if (local.SequenceEqual("TokenType"u8)) { leaf = RstrLeaf.TokenType; textBuffer.Reset(); }
+                                else if (local.SequenceEqual("KeySize"u8)) { leaf = RstrLeaf.KeySize; textBuffer.Reset(); }
+                                else if (local.SequenceEqual("Lifetime"u8))
+                                {
+                                    childSlot = RstrSlot.Lifetime;
+                                    lifetimeCreated = null;
+                                    lifetimeExpires = null;
+                                }
+                                else if (local.SequenceEqual("RequestedSecurityToken"u8))
+                                {
+                                    childSlot = RstrSlot.RequestedSecurityToken;
+                                }
+                                else if (local.SequenceEqual("RequestedAttachedReference"u8))
+                                {
+                                    childSlot = RstrSlot.RequestedAttachedReference;
+                                    inStr = false;
+                                    refId = null;
+                                }
+                                else if (local.SequenceEqual("RequestedUnattachedReference"u8))
+                                {
+                                    childSlot = RstrSlot.RequestedUnattachedReference;
+                                    inStr = false;
+                                    refId = null;
+                                }
+                            }
+                        }
+                        else if (depth == tokenDepth && childSlot == RstrSlot.RequestedSecurityToken)
+                        {
+                            if (hasTokenForActiveRstr || activeTokenStart >= 0)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_WST_MULTIPLE_TOKENS");
+                            activeTokenStart = start;
+                        }
+                        else if (depth == eprDepth && childSlot == RstrSlot.AppliesTo && !hasAppliesToEpr &&
+                            ns.SequenceEqual(WsaNamespaceUtf8) && local.SequenceEqual("EndpointReference"u8))
+                        {
+                            hasAppliesToEpr = true;
+                            eprStart = start;
+                            eprNameEnd = start + 1 + tag.ElementNameUtf8.Length;
+                            eprBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
+                            eprRequiresFullReader = false;
+                            eprAddress = null;
+                            inEprAddress = false;
+                            eprAddressHasChild = false;
+                        }
+                        else if (depth == eprChildDepth && childSlot == RstrSlot.AppliesTo && hasAppliesToEpr && !eprRequiresFullReader)
+                        {
+                            if (ns.SequenceEqual(WsaNamespaceUtf8))
+                            {
+                                if (local.SequenceEqual("Address"u8))
+                                {
+                                    inEprAddress = true;
+                                    leaf = RstrLeaf.EprAddress;
+                                    textBuffer.Reset();
+                                }
+                                else if (local.SequenceEqual("ReferenceParameters"u8) || local.SequenceEqual("Metadata"u8))
+                                {
+                                    eprRequiresFullReader = true;
+                                }
+                            }
+                        }
+                        else if (depth == eprChildDepth + 1 && childSlot == RstrSlot.AppliesTo && inEprAddress)
+                        {
+                            eprAddressHasChild = true;
+                            eprRequiresFullReader = true;
+                            leaf = RstrLeaf.None;
+                        }
+                        else if (depth == rstrChildDepth + 1 && childSlot == RstrSlot.Lifetime && ns.SequenceEqual(WsuNamespaceUtf8))
+                        {
+                            if (local.SequenceEqual("Created"u8)) { leaf = RstrLeaf.LifetimeCreated; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("Expires"u8)) { leaf = RstrLeaf.LifetimeExpires; textBuffer.Reset(); }
+                        }
+                        else if (depth == strDepth &&
+                            childSlot is RstrSlot.RequestedAttachedReference or RstrSlot.RequestedUnattachedReference &&
+                            !inStr && refId is null &&
+                            ns.SequenceEqual(WsseNamespaceUtf8) && local.SequenceEqual("SecurityTokenReference"u8))
+                        {
+                            inStr = true;
+                        }
+                        else if (depth == strChildDepth && inStr && refId is null && ns.SequenceEqual(WsseNamespaceUtf8))
+                        {
+                            if (local.SequenceEqual("KeyIdentifier"u8))
+                            {
+                                leaf = RstrLeaf.KeyIdentifier;
+                                textBuffer.Reset();
+                            }
+                            else if (local.SequenceEqual("Reference"u8))
+                            {
+                                if (tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "URI"u8, out ReadOnlySpan<byte> uriUtf8) && !uriUtf8.IsEmpty)
+                                {
+                                    if (uriUtf8[0] == (byte)'#')
+                                        uriUtf8 = uriUtf8[1..];
+                                    refId = Encoding.UTF8.GetString(uriUtf8);
+                                }
+                                else
+                                {
+                                    refId = string.Empty;
+                                }
+                            }
+                        }
                     }
 
-                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
-                    int depth = stack.Count + 1;
-
-                    if (depth == expectedRstrDepth &&
-                        string.Equals(local, "RequestSecurityTokenResponse", StringComparison.Ordinal) &&
-                        IsWsTrustNamespace(ns) &&
-                        (!isCollection || (stack.Count == 1 &&
-                            string.Equals(stack[0].Local, "RequestSecurityTokenResponseCollection", StringComparison.Ordinal) &&
-                            IsWsTrustNamespace(stack[0].Ns))))
-                    {
-                        results.Add(null);
-                        activeRstrIndex = results.Count - 1;
-                    }
-                    else if (depth == expectedTokenDepth &&
-                        activeRstrIndex >= 0 &&
-                        IsExactRequestedSecurityTokenChain(stack, isCollection))
-                    {
-                        if (results[activeRstrIndex] is not null || activeTokenStart >= 0)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_WST_MULTIPLE_TOKENS");
-                        activeTokenStart = start;
-                    }
-
-                    stack.Add((local, ns, start));
                     continue;
                 }
 
-                if (reader.TokenType == XmlTokenType.EndElement && stack.Count > 0)
+                if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 {
-                    (_, _, int closedStart) = stack[^1];
-                    int depth = stack.Count;
-                    stack.RemoveAt(depth - 1);
-                    nsResolver.PopScope();
-
-                    if (depth == expectedTokenDepth && closedStart == activeTokenStart && activeTokenStart >= 0 && activeRstrIndex >= 0)
+                    if (leaf != RstrLeaf.None)
+                        WsSecurityXmlHelpers.AppendReaderValueUtf8(in reader, textBuffer);
+                }
+                else if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    if (leaf != RstrLeaf.None && activeRstr is not null)
                     {
-                        int end = checked((int)reader.BytesConsumed);
-                        results[activeRstrIndex] = utf8Xml.Slice(activeTokenStart, end - activeTokenStart).ToArray();
-                        activeTokenStart = -1;
+                        switch (leaf)
+                        {
+                            case RstrLeaf.TokenType when depth == rstrChildDepth:
+                                activeRstr.TokenType = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                break;
+                            case RstrLeaf.KeySize when depth == rstrChildDepth:
+                                activeRstr.KeySize = ParsePositiveInt(textBuffer.WrittenSpan);
+                                break;
+                            case RstrLeaf.LifetimeCreated when depth == rstrChildDepth + 1:
+                                lifetimeCreated = ParseLifetimeTimestamp(textBuffer.WrittenSpan);
+                                break;
+                            case RstrLeaf.LifetimeExpires when depth == rstrChildDepth + 1:
+                                lifetimeExpires = ParseLifetimeTimestamp(textBuffer.WrittenSpan);
+                                break;
+                            case RstrLeaf.EprAddress when depth == eprChildDepth:
+                                if (!eprAddressHasChild)
+                                    eprAddress = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                inEprAddress = false;
+                                break;
+                            case RstrLeaf.KeyIdentifier when depth == strChildDepth:
+                                refId = DecodeTrimmedString(textBuffer.WrittenSpan);
+                                break;
+                        }
+                        leaf = RstrLeaf.None;
                     }
-                    else if (depth == expectedRstrDepth)
+
+                    if (activeRstr is not null)
                     {
-                        activeRstrIndex = -1;
+                        if (depth == tokenDepth && childSlot == RstrSlot.RequestedSecurityToken && activeTokenStart >= 0)
+                        {
+                            int end = checked((int)reader.BytesConsumed);
+                            activeRstr.RequestedSecurityTokenUtf8 = utf8Xml.Slice(activeTokenStart, end - activeTokenStart).ToArray();
+                            hasTokenForActiveRstr = true;
+                            activeTokenStart = -1;
+                        }
+                        else if (depth == eprDepth && childSlot == RstrSlot.AppliesTo && hasAppliesToEpr && eprStart >= 0)
+                        {
+                            if (!eprRequiresFullReader)
+                            {
+                                if (string.IsNullOrWhiteSpace(eprAddress))
+                                    throw new FormatException("WS-Addressing 1.0 endpoint reference is missing required wsa:Address.");
+                                activeRstr.AppliesTo = new WsAddressingEndpointReference(eprAddress);
+                            }
+                            else
+                            {
+                                int eprEnd = checked((int)reader.BytesConsumed);
+                                ReadOnlySpan<byte> eprSlice = BuildSliceWithInheritedNamespaces(
+                                    utf8Xml.Slice(eprStart, eprEnd - eprStart),
+                                    eprNameEnd - eprStart,
+                                    ancestorNs,
+                                    eprBindingCount,
+                                    sliceScratch);
+                                activeRstr.AppliesTo = ReadEndpointReferenceFromBytes(eprSlice.ToArray(), effectiveLimits);
+                            }
+                            eprStart = -1;
+                        }
+                        else if (depth == strDepth && inStr)
+                        {
+                            inStr = false;
+                        }
+                        else if (depth == rstrChildDepth)
+                        {
+                            if (childSlot == RstrSlot.Lifetime)
+                                activeRstr.Lifetime = new WsTrustLifetime(lifetimeCreated, lifetimeExpires);
+                            else if (childSlot == RstrSlot.AppliesTo && !hasAppliesToEpr)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_APPLIES_TO");
+                            else if (childSlot == RstrSlot.RequestedAttachedReference && activeRstr.RequestedAttachedReferenceId is null)
+                                activeRstr.RequestedAttachedReferenceId = refId;
+                            else if (childSlot == RstrSlot.RequestedUnattachedReference && activeRstr.RequestedUnattachedReferenceId is null)
+                                activeRstr.RequestedUnattachedReferenceId = refId;
+
+                            childSlot = RstrSlot.None;
+                        }
+                        else if (depth == rstrDepth)
+                        {
+                            if (isCollection)
+                                collectionResult!.Responses.Add(activeRstr);
+                            else
+                                singleResult = activeRstr;
+                            activeRstr = null;
+                        }
+                    }
+
+                    if (depth <= eprDepth + 1)
+                        PopAncestorNamespaces(ancestorNs, depth);
+
+                    if (depth > 0)
+                    {
+                        depth--;
+                        nsResolver.PopScope();
                     }
                 }
 
                 more = reader.Read();
             }
         }
-        catch (XmlSecurityException)
+        catch (XmlSecurityException) { throw; }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && nsResolver.BindingCount >= effectiveLimits.MaxNamespaceBindings)
         {
-            throw;
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex);
         }
-        catch (NotSupportedException ex)
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
-        }
-        catch (XmlProcessingException ex)
-        {
-            throw SecurityFailures.FromProcessingException(ex);
-        }
-        catch (FormatException ex)
-        {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
-        }
+        catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
+        catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 
-        return results;
-    }
-
-    private static bool IsExactRequestedSecurityTokenChain(List<(string Local, string Ns, int Start)> stack, bool isCollection)
-    {
         if (isCollection)
         {
-            return stack.Count == 3 &&
-                string.Equals(stack[0].Local, "RequestSecurityTokenResponseCollection", StringComparison.Ordinal) &&
-                IsWsTrustNamespace(stack[0].Ns) &&
-                string.Equals(stack[1].Local, "RequestSecurityTokenResponse", StringComparison.Ordinal) &&
-                IsWsTrustNamespace(stack[1].Ns) &&
-                string.Equals(stack[2].Local, "RequestedSecurityToken", StringComparison.Ordinal) &&
-                IsWsTrustNamespace(stack[2].Ns);
+            if (collectionResult is null)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTRC_ROOT");
+            if (collectionResult.Responses.Count == 0)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_EMPTY_RSTRC");
+        }
+        else if (singleResult is null)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WST_INVALID_RSTR_ROOT");
+        }
+    }
+
+    private static WsAddressingEndpointReference ReadEndpointReferenceFromBytes(byte[] eprBytes, XmlSecurityLimits limits)
+    {
+        var quotas = new XmlDictionaryReaderQuotas
+        {
+            MaxDepth = limits.MaxDepth,
+            MaxStringContentLength = limits.MaxDecodedCharacters,
+            MaxBytesPerRead = limits.MaxInputBytes,
+        };
+        using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(
+            eprBytes,
+            0,
+            eprBytes.Length,
+            Encoding.UTF8,
+            quotas,
+            onClose: null);
+        return WsAddressingEndpointReference.ReadFrom(dictReader);
+    }
+
+    private static string DecodeTrimmedString(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.IsEmpty)
+            return string.Empty;
+
+        int charCount = XmlEncoding.CountUtf16Chars(utf8);
+        char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
+        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[256];
+        try
+        {
+            int actual = Encoding.UTF8.GetChars(utf8, chars);
+            return new string(chars[..actual].Trim());
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    private static int ParsePositiveInt(ReadOnlySpan<byte> utf8)
+    {
+        ReadOnlySpan<byte> trimmed = XmlWhitespace.Trim(utf8);
+        if (!Utf8Parser.TryParse(trimmed, out int value, out int consumed) || consumed != trimmed.Length || value <= 0)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_KEY_SIZE");
+        return value;
+    }
+
+    private static DateTimeOffset ParseLifetimeTimestamp(ReadOnlySpan<byte> utf8)
+    {
+        int charCount = XmlEncoding.CountUtf16Chars(utf8);
+        char[]? rented = charCount > 128 ? ArrayPool<char>.Shared.Rent(charCount) : null;
+        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[128];
+        try
+        {
+            int actual = Encoding.UTF8.GetChars(utf8, chars);
+            if (!DateTimeOffset.TryParse(
+                chars[..actual].Trim(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out DateTimeOffset dt))
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WST_INVALID_LIFETIME");
+            }
+            return dt;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    private static void CaptureNamespaceDeclarations(
+        Utf8XmlStartTag tag,
+        int depth,
+        List<(int Depth, byte[] Prefix, byte[] Uri)> ancestorNs)
+    {
+        for (int i = 0; i < tag.AttributeCount; i++)
+        {
+            if (tag.GetAttributeIsNamespaceDeclaration(i))
+            {
+                ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
+                    ? ReadOnlySpan<byte>.Empty
+                    : tag.GetAttributeLocalNameUtf8(i);
+                ancestorNs.Add((depth, declPrefix.ToArray(), tag.GetAttributeValueUtf8(i).ToArray()));
+            }
+        }
+    }
+
+    private static int CountBindingsBeforeDepth(List<(int Depth, byte[] Prefix, byte[] Uri)> ancestorNs, int depth)
+    {
+        int count = 0;
+        for (int i = 0; i < ancestorNs.Count; i++)
+        {
+            if (ancestorNs[i].Depth < depth)
+                count++;
+        }
+        return count;
+    }
+
+    private static void PopAncestorNamespaces(List<(int Depth, byte[] Prefix, byte[] Uri)> ancestorNs, int depth)
+    {
+        while (ancestorNs.Count > 0 && ancestorNs[^1].Depth >= depth)
+            ancestorNs.RemoveAt(ancestorNs.Count - 1);
+    }
+
+    private static ReadOnlySpan<byte> BuildSliceWithInheritedNamespaces(
+        ReadOnlySpan<byte> slice,
+        int nameEndRelative,
+        List<(int Depth, byte[] Prefix, byte[] Uri)> bindings,
+        int inheritedCount,
+        XmlPooledBufferWriter scratch)
+    {
+        if (inheritedCount == 0)
+            return slice;
+
+        scratch.Reset();
+        scratch.Write(slice[..nameEndRelative]);
+        bool anyAdded = false;
+
+        for (int i = 0; i < inheritedCount; i++)
+        {
+            byte[] prefix = bindings[i].Prefix;
+            bool shadowed = false;
+            for (int j = i + 1; j < bindings.Count; j++)
+            {
+                if (bindings[j].Prefix.AsSpan().SequenceEqual(prefix))
+                {
+                    shadowed = true;
+                    break;
+                }
+            }
+            if (shadowed)
+                continue;
+
+            byte[] uri = bindings[i].Uri;
+            if (prefix.Length == 0 && uri.Length == 0)
+                continue;
+
+            anyAdded = true;
+            if (prefix.Length == 0)
+            {
+                scratch.Write(" xmlns=\""u8);
+            }
+            else
+            {
+                scratch.Write(" xmlns:"u8);
+                scratch.Write(prefix);
+                scratch.Write("=\""u8);
+            }
+            WriteXmlAttributeEscapedUtf8(scratch, uri);
+            scratch.Write("\""u8);
         }
 
-        return stack.Count == 2 &&
-            string.Equals(stack[0].Local, "RequestSecurityTokenResponse", StringComparison.Ordinal) &&
-            IsWsTrustNamespace(stack[0].Ns) &&
-            string.Equals(stack[1].Local, "RequestedSecurityToken", StringComparison.Ordinal) &&
-            IsWsTrustNamespace(stack[1].Ns);
+        if (!anyAdded)
+            return slice;
+
+        scratch.Write(slice[nameEndRelative..]);
+        return scratch.WrittenSpan;
+    }
+
+    private static void WriteXmlAttributeEscapedUtf8(XmlPooledBufferWriter writer, ReadOnlySpan<byte> utf8)
+    {
+        for (int i = 0; i < utf8.Length; i++)
+        {
+            byte b = utf8[i];
+            switch (b)
+            {
+                case (byte)'&': writer.Write("&amp;"u8); break;
+                case (byte)'<': writer.Write("&lt;"u8); break;
+                case (byte)'"': writer.Write("&quot;"u8); break;
+                default:
+                    writer.GetSpan(1)[0] = b;
+                    writer.Advance(1);
+                    break;
+            }
+        }
     }
 
     private static void ValidateInputBounds(ReadOnlySpan<byte> utf8Xml, XmlSecurityLimits limits)
@@ -956,18 +1336,61 @@ public static class WsTrustSerializer
             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
     }
 
-    private static bool IsWsTrustNamespace(string? ns) =>
-        string.Equals(ns, WsTrustConstants.WsTrust13Namespace, StringComparison.Ordinal) ||
-        string.Equals(ns, WsTrustConstants.WsTrust14Namespace, StringComparison.Ordinal);
+    private static bool IsWsTrustNamespaceUtf8(ReadOnlySpan<byte> ns) =>
+        ns.SequenceEqual(WsTrust13NamespaceUtf8) || ns.SequenceEqual(WsTrust14NamespaceUtf8);
 
-    private static bool TryFindFirstChildElement(XmlElementView parent, out XmlElementView firstChild)
+    private enum RstSlot : byte
     {
-        foreach (XmlElementView elem in parent.EnumerateElements())
-        {
-            firstChild = elem;
-            return true;
-        }
-        firstChild = default;
-        return false;
+        None = 0,
+        ActAs,
+        AppliesTo,
+        Lifetime,
+        UseKey,
+        Claims,
     }
+
+    private enum RstLeaf : byte
+    {
+        None = 0,
+        RequestType,
+        TokenType,
+        KeyType,
+        KeySize,
+        LifetimeCreated,
+        LifetimeExpires,
+        EprAddress,
+    }
+
+    private enum RstrSlot : byte
+    {
+        None = 0,
+        AppliesTo,
+        Lifetime,
+        RequestedSecurityToken,
+        RequestedAttachedReference,
+        RequestedUnattachedReference,
+    }
+
+    private enum RstrLeaf : byte
+    {
+        None = 0,
+        TokenType,
+        KeySize,
+        LifetimeCreated,
+        LifetimeExpires,
+        EprAddress,
+        KeyIdentifier,
+    }
+
+    private enum ExtractSlot : byte
+    {
+        None = 0,
+        RstrCollection,
+        Rstr,
+        RequestedSecurityToken,
+        Assertion,
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct ExtractFrame(ExtractSlot Slot, int Start);
 }

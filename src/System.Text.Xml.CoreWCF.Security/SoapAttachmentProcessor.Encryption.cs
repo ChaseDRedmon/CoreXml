@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
@@ -17,29 +18,45 @@ public static partial class SoapAttachmentProcessor
         long currentAggregateEncoded,
         CancellationToken cancellationToken)
     {
-        byte[]? plaintextBytes = null;
+        byte[]? rentedPlaintext = null;
+        int plainTotalLen = 0;
         try
         {
             byte[] headerPrefix = profile.Model == SoapAttachmentSecurityModel.SwaComplete
                 ? BuildCanonicalProtectedHeadersUtf8(plain.Headers, profile.ProtectedMimeHeaders)
                 : [];
 
-            int plainTotalLen = checked((int)(headerPrefix.Length + plain.Length));
-            plaintextBytes = new byte[plainTotalLen];
-            if (headerPrefix.Length > 0)
-                headerPrefix.CopyTo(plaintextBytes, 0);
-
-            using (Stream src = plain.OpenReadStream())
+            ReadOnlySpan<byte> plainSpan;
+            if (headerPrefix.Length == 0 && plain.TryGetMemorySpan(out ReadOnlySpan<byte> directSpan))
             {
-                int offset = headerPrefix.Length;
-                while (offset < plainTotalLen)
+                plainSpan = directSpan;
+            }
+            else
+            {
+                plainTotalLen = checked((int)(headerPrefix.Length + plain.Length));
+                rentedPlaintext = ArrayPool<byte>.Shared.Rent(plainTotalLen);
+                if (headerPrefix.Length > 0)
+                    headerPrefix.CopyTo(rentedPlaintext, 0);
+
+                if (plain.TryGetMemorySpan(out ReadOnlySpan<byte> memPayload))
                 {
-                    int n = await src.ReadAsync(plaintextBytes.AsMemory(offset, plainTotalLen - offset), cancellationToken).ConfigureAwait(false);
-                    if (n == 0) break;
-                    offset += n;
+                    memPayload.CopyTo(rentedPlaintext.AsSpan(headerPrefix.Length));
                 }
-                if (offset != plainTotalLen)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_TRUNCATED_PART");
+                else
+                {
+                    using Stream src = plain.OpenReadStream();
+                    int offset = headerPrefix.Length;
+                    while (offset < plainTotalLen)
+                    {
+                        int n = await src.ReadAsync(rentedPlaintext.AsMemory(offset, plainTotalLen - offset), cancellationToken).ConfigureAwait(false);
+                        if (n == 0) break;
+                        offset += n;
+                    }
+                    if (offset != plainTotalLen)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_TRUNCATED_PART");
+                }
+
+                plainSpan = rentedPlaintext.AsSpan(0, plainTotalLen);
             }
 
             var encOptions = new XmlEncryptionOptions
@@ -49,7 +66,7 @@ public static partial class SoapAttachmentProcessor
             };
 
             using DetachedEncryptedBinaryResult encrypted = XmlEncryption.EncryptDetachedBinary(
-                plaintextBytes,
+                plainSpan,
                 "cid:" + plain.ContentId,
                 swaTypeUri,
                 recipient,
@@ -79,8 +96,11 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            if (plaintextBytes is not null)
-                CryptographicOperations.ZeroMemory(plaintextBytes);
+            if (rentedPlaintext is not null)
+            {
+                CryptographicOperations.ZeroMemory(rentedPlaintext.AsSpan(0, plainTotalLen));
+                ArrayPool<byte>.Shared.Return(rentedPlaintext);
+            }
         }
     }
 
@@ -97,22 +117,32 @@ public static partial class SoapAttachmentProcessor
         if (cipherPart.Length < GcmNonceBytes + GcmTagBytes)
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
 
-        byte[]? cipherBytes = null;
+        byte[]? rentedCipher = null;
+        int cipherLen = 0;
         try
         {
-            int cipherLen = checked((int)cipherPart.Length);
-            cipherBytes = new byte[cipherLen];
-            using (Stream src = cipherPart.OpenReadStream())
+            ReadOnlySpan<byte> cipherSpan;
+            if (cipherPart.TryGetMemorySpan(out ReadOnlySpan<byte> directCipher))
             {
-                int off = 0;
-                while (off < cipherLen)
+                cipherSpan = directCipher;
+            }
+            else
+            {
+                cipherLen = checked((int)cipherPart.Length);
+                rentedCipher = ArrayPool<byte>.Shared.Rent(cipherLen);
+                using (Stream src = cipherPart.OpenReadStream())
                 {
-                    int n = await src.ReadAsync(cipherBytes.AsMemory(off, cipherLen - off), cancellationToken).ConfigureAwait(false);
-                    if (n == 0) break;
-                    off += n;
+                    int off = 0;
+                    while (off < cipherLen)
+                    {
+                        int n = await src.ReadAsync(rentedCipher.AsMemory(off, cipherLen - off), cancellationToken).ConfigureAwait(false);
+                        if (n == 0) break;
+                        off += n;
+                    }
+                    if (off != cipherLen)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
                 }
-                if (off != cipherLen)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
+                cipherSpan = rentedCipher.AsSpan(0, cipherLen);
             }
 
             var decOptions = new XmlDecryptionOptions
@@ -122,7 +152,7 @@ public static partial class SoapAttachmentProcessor
             };
 
             using DetachedDecryptedBinaryResult decrypted = XmlEncryption.DecryptDetachedBinary(
-                cipherBytes,
+                cipherSpan,
                 descriptor.CryptoDescriptor,
                 keyResolver,
                 decOptions);
@@ -143,22 +173,21 @@ public static partial class SoapAttachmentProcessor
                     if (splitIdx < 0 || splitIdx > limits.MaxHeaderBytesPerPart)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
 
-                    string headerBlock = Encoding.UTF8.GetString(plainSpan[..splitIdx]);
-                    ReadOnlySpan<char> blockSpan = headerBlock.AsSpan();
+                    ReadOnlySpan<byte> blockSpan = plainSpan[..splitIdx];
                     int headerCount = 0;
-                    foreach (Range range in blockSpan.Split("\r\n"))
+                    foreach (Range range in blockSpan.Split("\r\n"u8))
                     {
-                        ReadOnlySpan<char> line = blockSpan[range];
+                        ReadOnlySpan<byte> line = blockSpan[range];
                         if (line.IsEmpty)
                             continue;
                         if (++headerCount > limits.MaxHeadersPerPart)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_HEADERS");
 
-                        int colon = line.IndexOf(':');
+                        int colon = line.IndexOf((byte)':');
                         if (colon <= 0)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
-                        string hName = line[..colon].Trim().ToString();
-                        string hVal = line[(colon + 1)..].Trim().ToString();
+                        string hName = Encoding.UTF8.GetString(XmlWhitespace.Trim(line[..colon]));
+                        string hVal = Encoding.UTF8.GetString(XmlWhitespace.Trim(line[(colon + 1)..]));
                         restoredHeaders[hName] = hVal;
                     }
                     contentOffset = splitIdx + 4;
@@ -192,8 +221,11 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            if (cipherBytes is not null)
-                CryptographicOperations.ZeroMemory(cipherBytes);
+            if (rentedCipher is not null)
+            {
+                CryptographicOperations.ZeroMemory(rentedCipher.AsSpan(0, cipherLen));
+                ArrayPool<byte>.Shared.Return(rentedCipher);
+            }
         }
     }
 
@@ -243,7 +275,7 @@ public static partial class SoapAttachmentProcessor
     {
         SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, cancellationToken);
         byte[] savedSec = soapWithSecurity.Slice(summary.SecurityStart, summary.SecurityEnd - summary.SecurityStart).ToArray();
-        byte[] withoutSec = RemoveRange(soapWithSecurity, summary.SecurityStart, summary.SecurityEnd);
+        byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithSecurity, summary.SecurityStart, summary.SecurityEnd);
         byte[]? encryptedWithoutSec = null;
         try
         {
@@ -255,7 +287,7 @@ public static partial class SoapAttachmentProcessor
                 new XmlEncryptionOptions { Limits = limits },
                 encryptedDataId: "_stx_body_enc_" + Guid.NewGuid().ToString("N"),
                 cancellationToken: cancellationToken);
-            return InsertRange(encryptedWithoutSec, summary.SecurityStart, savedSec);
+            return WsSecurityXmlHelpers.InsertBytesAt(encryptedWithoutSec, summary.SecurityStart, savedSec);
         }
         finally
         {
@@ -285,7 +317,7 @@ public static partial class SoapAttachmentProcessor
         }
 
         byte[] savedSec = soapWithEncryptedBody.Slice(summary.SecurityStart, summary.SecurityEnd - summary.SecurityStart).ToArray();
-        byte[] withoutSec = RemoveRange(soapWithEncryptedBody, summary.SecurityStart, summary.SecurityEnd);
+        byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithEncryptedBody, summary.SecurityStart, summary.SecurityEnd);
         byte[]? decryptedWithoutSec = null;
         try
         {
@@ -296,7 +328,7 @@ public static partial class SoapAttachmentProcessor
                 new XmlDecryptionOptions { Limits = limits },
                 cancellationToken);
             decryptedWithoutSec = decBody.ToReconstructedDocumentUtf8Bytes();
-            byte[] restored = InsertRange(decryptedWithoutSec, summary.SecurityStart, savedSec);
+            byte[] restored = WsSecurityXmlHelpers.InsertBytesAt(decryptedWithoutSec, summary.SecurityStart, savedSec);
 
             // Confirm zero residual encryption after body decryption.
             SoapHeaderSummary postSummary = InspectSoapForAttachmentVerify(restored, soapProfile, limits, cancellationToken);

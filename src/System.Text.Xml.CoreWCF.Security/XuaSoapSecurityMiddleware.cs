@@ -1,6 +1,5 @@
-using System.Buffers;
 using System.Diagnostics;
-using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -47,73 +46,66 @@ public sealed class XuaSoapSecurityMiddleware
 
         long startTs = Stopwatch.GetTimestamp();
         string endpointPath = context.Request.Path.Value ?? "/";
-        byte[]? buffered = null;
-        int bufferedLen = 0;
 
+        using var bodyBuffer = new XmlPooledBufferWriter(
+            Math.Min(_options.Limits.MaxInputBytes, 16 * 1024),
+            zeroBuffersOnDispose: true,
+            maxBytes: _options.Limits.MaxInputBytes);
+
+        AuthenticatedXuaContext authenticated;
+        string stage = "preflight";
+        string? replayKeyHash = null;
         try
         {
-            AuthenticatedXuaContext authenticated;
-            string stage = "preflight";
-            string? replayKeyHash = null;
-            try
-            {
-                (buffered, bufferedLen) = await ReadBoundedRequestBodyAsync(
-                    context.Request.Body,
-                    _options.Limits.MaxInputBytes,
-                    context.RequestAborted).ConfigureAwait(false);
+            if (!await bodyBuffer.TryReadFromAsync(context.Request.Body, context.RequestAborted).ConfigureAwait(false))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-                XuaProofOfPossession? proof = context.Connection.ClientCertificate is { } tlsClientCert
-                    ? new XuaProofOfPossession { TlsClientCertificate = tlsClientCert }
-                    : null;
+            XuaProofOfPossession? proof = context.Connection.ClientCertificate is { } tlsClientCert
+                ? new XuaProofOfPossession { TlsClientCertificate = tlsClientCert }
+                : null;
 
-                authenticated = _validator.ValidateCore(
-                    buffered.AsSpan(0, bufferedLen),
-                    proof,
-                    out stage,
-                    out replayKeyHash,
-                    context.RequestAborted);
-            }
-            catch (XmlSecurityException ex)
-            {
-                EmitAudit(false, stage, ex.FailureKind, ex.FailureCode, endpointPath, replayKeyHash, null, startTs);
-                await Soap12FaultWriter.WriteSecurityFaultAsync(context.Response, ex.FailureKind, context.RequestAborted).ConfigureAwait(false);
-                return;
-            }
+            authenticated = _validator.ValidateCore(
+                bodyBuffer.WrittenSpan,
+                proof,
+                out stage,
+                out replayKeyHash,
+                context.RequestAborted);
+        }
+        catch (XmlSecurityException ex)
+        {
+            EmitAudit(false, stage, ex.FailureKind, ex.FailureCode, endpointPath, replayKeyHash, null, startTs);
+            await Soap12FaultWriter.WriteSecurityFaultAsync(context.Response, ex.FailureKind, context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
 
-            EmitAudit(
-                true,
-                "accepted",
-                null,
-                null,
-                endpointPath,
-                authenticated.ReplayKeyHashSha256,
-                authenticated.Signer.ThumbprintSha256,
-                startTs);
+        EmitAudit(
+            true,
+            "accepted",
+            null,
+            null,
+            endpointPath,
+            authenticated.ReplayKeyHashSha256,
+            authenticated.Signer.ThumbprintSha256,
+            startTs);
 
-            // Rewind exact original wire bytes for CoreWCF (preserving whitespace & namespace context).
-            // Downstream middleware/service exceptions intentionally propagate out of XUA without
-            // emitting a spurious second XUA audit or attempting to write a fault over a started response.
-            Stream originalBody = context.Request.Body;
-            using var replayStream = new MemoryStream(buffered, 0, bufferedLen, writable: false);
-            try
-            {
-                context.Request.Body = replayStream;
-                context.User = authenticated.Principal;
-                context.Features.Set(authenticated);
-                await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
-            }
-            finally
-            {
-                context.Request.Body = originalBody;
-            }
+        // Rewind exact original wire bytes for CoreWCF (preserving whitespace & namespace context).
+        // Downstream middleware/service exceptions intentionally propagate out of XUA without
+        // emitting a spurious second XUA audit or attempting to write a fault over a started response.
+        Stream originalBody = context.Request.Body;
+        if (!MemoryMarshal.TryGetArray(bodyBuffer.WrittenMemory, out ArraySegment<byte> bodySegment) || bodySegment.Array is null)
+            throw new InvalidOperationException("Pooled buffer writer must expose an array segment.");
+
+        using var replayStream = new MemoryStream(bodySegment.Array, bodySegment.Offset, bodySegment.Count, writable: false);
+        try
+        {
+            context.Request.Body = replayStream;
+            context.User = authenticated.Principal;
+            context.Features.Set(authenticated);
+            await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
         }
         finally
         {
-            if (buffered is not null)
-            {
-                CryptographicOperations.ZeroMemory(buffered.AsSpan(0, bufferedLen));
-                ArrayPool<byte>.Shared.Return(buffered);
-            }
+            context.Request.Body = originalBody;
         }
     }
 
@@ -144,7 +136,7 @@ public sealed class XuaSoapSecurityMiddleware
         if (callback is null)
             return;
 
-        double elapsedUs = (Stopwatch.GetTimestamp() - startTs) * 1_000_000.0 / Stopwatch.Frequency;
+        double elapsedUs = Stopwatch.GetElapsedTime(startTs).TotalMicroseconds;
         callback(new SoapSecurityAuditEvent(
             succeeded,
             stage,
@@ -155,62 +147,6 @@ public sealed class XuaSoapSecurityMiddleware
             signerThumbprint,
             elapsedUs,
             _options.TimeProvider.GetUtcNow()));
-    }
-
-    private static async ValueTask<(byte[] Buffer, int Length)> ReadBoundedRequestBodyAsync(
-        Stream stream,
-        int maxBytes,
-        CancellationToken cancellationToken)
-    {
-        int initialCap = Math.Min(maxBytes, 16 * 1024);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(initialCap);
-        int totalRead = 0;
-        try
-        {
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (totalRead >= maxBytes)
-                {
-                    byte[] probe = ArrayPool<byte>.Shared.Rent(1);
-                    try
-                    {
-                        if (await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) > 0)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-                    }
-                    finally
-                    {
-                        CryptographicOperations.ZeroMemory(probe.AsSpan(0, 1));
-                        ArrayPool<byte>.Shared.Return(probe);
-                    }
-                    break;
-                }
-
-                if (totalRead == buffer.Length)
-                {
-                    int nextSize = (int)Math.Min((long)buffer.Length * 2, maxBytes);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, totalRead).CopyTo(grown);
-                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-
-                int space = Math.Min(buffer.Length - totalRead, maxBytes - totalRead);
-                int read = await stream.ReadAsync(buffer.AsMemory(totalRead, space), cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                    break;
-                totalRead += read;
-            }
-
-            return (buffer, totalRead);
-        }
-        catch
-        {
-            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-            ArrayPool<byte>.Shared.Return(buffer);
-            throw;
-        }
     }
 }
 
