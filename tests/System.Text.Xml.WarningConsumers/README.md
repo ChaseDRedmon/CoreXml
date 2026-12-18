@@ -1,5 +1,7 @@
 # Actual consumer compiler diagnostics (#14)
 
+> **Current live fixture contract (`main`):** `NegativeConsumer.cs` covers **126 serializer routes** (`Route00`–`Route125`) plus **6 reflection acquisitions** (`Reflection0`–`Reflection5`) = **132 sites**, matching `route-policy.json` (`126` `serializerRoutes` + `6` `reflectionAcquisitions`) and `expected.json` (`132` `IL2026` + `132` `IL3050` diagnostics in `current`, `0` in `positive` and `analysis-disabled`). This `README.md` is retained as a required fixture contract file for `tools/stx-workflow` (`warnings.rs`). The subsections below record the historical epoch migrations (`42 -> 46 -> 58 -> 126` routes) in reverse chronological order.
+
 ## Staged text ranges
 
 Relative to `64c98c8164bcd4dd5fc103ddf0e0f1b85cf4e488`, the two flat async writer routes

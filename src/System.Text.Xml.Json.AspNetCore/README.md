@@ -26,3 +26,10 @@ The destination is always the opposite format. An absent `Accept` permits it. Sp
 For large conversions use a client that consumes the response during upload, or provision sufficient HTTP flow-control credit for the bounded exchange. Apply a transport timeout to both directions. The caller handles authorization, decompression, transport timeouts, rate limits, resource validation, failure responses and audit policy. Streaming allows response bytes to reach a peer before the entire input is accepted. Conversion errors and cancellation propagate to the caller. Abort an already started response on failure. Handle unstarted failures according to local policy. Avoid logging sensitive payloads. This helper does not implement a FHIR server or preserve digital signatures.
 
 The benchmark host has a separate `--fhir-transcode --verify` command. It checks both directions on synthetic 50- and 500-entry directory Bundles over loopback HTTP/2. For three measured trials use `--fhir-transcode --csv <new-path> --commit <40-hex>` on the Release build.
+
+## Documentation
+
+- [System.Text.Xml.Json](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/src/System.Text.Xml.Json/README.md)
+- [Getting Started](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md)
+- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

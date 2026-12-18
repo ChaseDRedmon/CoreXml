@@ -31,7 +31,7 @@ The separate Release runs used a single sequential client and Kestrel in one pro
 
 ## Repeat
 
-From this directory use Bash on Linux with Python 3, the repository SDK, Java 21, iproute2, util-linux with user and network namespaces enabled, and Poppler. Keep the isolated package cache between runs. The initial online setup uses the published synthetic IHE example only. The archive and JAR digests below guard against a newer release replacing either file. [packages.sha256](packages.sha256) pins the exact dependency versions and their package manifest bytes.
+From this directory use Bash on Linux with Python 3, the repository SDK (`11.0.101` per `global.json`, building `net10.0` and `net11.0`), Java 21, iproute2, util-linux with user and network namespaces enabled, and Poppler. Keep the isolated package cache between runs. The initial online setup uses the published synthetic IHE example only. The archive and JAR digests below guard against a newer release replacing either file. [packages.sha256](packages.sha256) pins the exact dependency versions and their package manifest bytes.
 
 ```bash
 set -euo pipefail

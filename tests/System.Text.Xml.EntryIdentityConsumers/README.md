@@ -1,6 +1,8 @@
 # Packaged entry-identity consumers (#15)
 
 This is a finite **current-analyzer** acceptance fixture, not a historical generator replay.
+(Note: while the repository `global.json` pins SDK `11.0.101`, this standalone fixture explicitly
+targets the pinned `.NET 10.0.8` / SDK `10.0.300` compiler lane below.)
 `Consumer.cs` selects cases through preprocessing; `Lookalikes.cs` defines only the requested
 source controls or compiler-input DLLs; `RuntimeWitness.cs` is included only in positive execution
 profiles. None is a production dependency or added to the solution as an ordinary consumer project.

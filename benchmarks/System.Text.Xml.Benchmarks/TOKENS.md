@@ -1,5 +1,7 @@
 # Equivalent UTF-8 token probe (#9 / #155)
 
+> **Historical note:** Built today under repository SDK `11.0.101` (`global.json`, `net10.0` default or `net11.0` with `EnableNet11Benchmarks=true`). The P4 tables below (`SDK10.0.300` / `.NET10.0.8`) are retained point-in-time observations; see [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current `P22`/`P25`/`P29` measurements.
+
 ## BenchmarkDotNet namespace-aware token matrix (#157)
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the

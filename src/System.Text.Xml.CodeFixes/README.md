@@ -1,11 +1,11 @@
 # System.Text.Xml.Analyzers
 
-Roslyn `DiagnosticAnalyzer` and `CodeFixProvider` suite for `System.Text.Xml` and its companion packages (`System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.Json`, `System.Text.Xml.Json.AspNetCore`, `System.Text.Xml.Compression`, `System.Text.Xml.CoreWCF`, `System.Text.Xml.CoreWCF.Security`, `System.Text.Xml.Cryptography`, `System.Text.Xml.XPath`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron`).
+Roslyn `DiagnosticAnalyzer` and `CodeFixProvider` suite (`PackageId`: `System.Text.Xml.Analyzers`, `netstandard2.0`, `DevelopmentDependency=true`, zero runtime dependencies) providing **106** `STX*` diagnostics (`STX1001`–`STX7016`) and **69** automated code fixes (covering `STX*` rules plus `STXG001`–`STXG011` source-generator diagnostics) across `System.Text.Xml` and all **13** companion/target packages (`System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.Json`, `System.Text.Xml.Json.AspNetCore`, `System.Text.Xml.Compression`, `System.Text.Xml.CoreWCF`, `System.Text.Xml.CoreWCF.Security`, `System.Text.Xml.Cryptography`, `System.Text.Xml.XPath`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron` — **14** packable packages total including this standalone package).
 
 ## Packaging
 
-- **`System.Text.Xml`** automatically bundles `System.Text.Xml.Analyzers.dll` and `System.Text.Xml.CodeFixes.dll` under `analyzers/dotnet/cs/`. Installing `System.Text.Xml` or any companion package enables the analyzers with no additional package reference.
-- **`System.Text.Xml.Analyzers`** (this standalone `DevelopmentDependency` package) can also be installed directly into legacy `System.Xml`, `System.Security.Cryptography.Xml`, or CoreWCF projects to audit migration candidates before adding runtime dependencies.
+- **`System.Text.Xml`** automatically bundles `System.Text.Xml.Analyzers.dll` and `System.Text.Xml.CodeFixes.dll` under `analyzers/dotnet/cs/`. Installing `System.Text.Xml` or any companion runtime package enables the analyzers with no additional package reference.
+- **`System.Text.Xml.Analyzers`** (this standalone `DevelopmentDependency` package built from `src/System.Text.Xml.CodeFixes`) can also be installed directly into legacy `System.Xml`, `System.Security.Cryptography.Xml`, or CoreWCF projects to audit migration candidates before adding runtime dependencies.
 
 ## Diagnostic Categories
 
