@@ -1,4 +1,4 @@
-"""Pack and verify all 13 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
+"""Pack and verify all 14 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
 
 import argparse
 import hashlib
@@ -27,7 +27,14 @@ ALL_TFM_RUNTIME = (
 )
 NET11_ONLY_RUNTIME = ("System.Text.Xml.Compression",)
 GENERATOR = "System.Text.Xml.SourceGeneration"
-PACKAGES = (*ALL_TFM_RUNTIME, *NET11_ONLY_RUNTIME, GENERATOR)
+ANALYZERS = "System.Text.Xml.Analyzers"
+DEV_PACKAGES = frozenset({GENERATOR, ANALYZERS})
+PROJECT_DIR_OVERRIDES = {ANALYZERS: "System.Text.Xml.CodeFixes"}
+BUNDLED_ANALYZER_DLLS = (
+    "System.Text.Xml.Analyzers.dll",
+    "System.Text.Xml.CodeFixes.dll",
+)
+PACKAGES = (*ALL_TFM_RUNTIME, *NET11_ONLY_RUNTIME, GENERATOR, ANALYZERS)
 DOTNET_LICENSE_PACKAGES = frozenset({"System.Text.Xml", "System.Text.Xml.CoreWCF"})
 VERSION = "0.1.0-localverify"
 HOSTS = (("net10.0", "10.0.300", "10.0.8"), ("net11.0", "11.0.101", "11.0.1"))
@@ -72,7 +79,7 @@ def check_readme_and_metadata(name, package, manifest):
         if cleaned.startswith(("http://", "https://", "#", "mailto:")):
             continue
         raise ValueError(f"{name} packed README.md contains relative link: {cleaned!r}")
-    if name == GENERATOR:
+    if name in DEV_PACKAGES:
         dev_dep = manifest.findtext("./{*}metadata/{*}developmentDependency")
         if dev_dep != "true":
             raise ValueError(f"{name}.nuspec must set <developmentDependency>true</developmentDependency>, got {dev_dep!r}")
@@ -83,15 +90,16 @@ def check_readme_and_metadata(name, package, manifest):
 def pack(feed, configuration):
     hashes = {}
     for name in PACKAGES:
-        project = ROOT / "src" / name
+        project_name = PROJECT_DIR_OVERRIDES.get(name, name)
+        project = ROOT / "src" / project_name
         # Use the checkout's SDK selection for packing, even when the output is external.
         log = feed / (name + ".log")
         with log.open("x") as output:
-            subprocess.run(["dotnet", "pack", project / (name + ".csproj"), "--no-build",
+            subprocess.run(["dotnet", "pack", project / (project_name + ".csproj"), "--no-build",
                             "--no-restore", "-c", configuration, "-o", feed, "-p:Version=" + VERSION],
                            cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=300)
         nupkg = feed / f"{name}.{VERSION}.nupkg"
-        if name != GENERATOR:
+        if name not in DEV_PACKAGES:
             snupkg = feed / f"{name}.{VERSION}.snupkg"
             if not snupkg.is_file():
                 raise ValueError(f"Missing symbol package for {name}: {snupkg}")
@@ -102,19 +110,33 @@ def pack(feed, configuration):
                 check_adapter_groups(manifest)
             elif name == "System.Text.Xml.CoreWCF.Security":
                 check_corewcf_security_groups(manifest)
+            codefixes_bin = ROOT / "src" / "System.Text.Xml.CodeFixes" / "bin" / configuration / "netstandard2.0"
             if name == GENERATOR:
-                assets = {"analyzers/dotnet/cs": "net10.0"}
+                expected_assets = {
+                    f"analyzers/dotnet/cs/{name}.dll": project / "bin" / configuration / "net10.0" / f"{name}.dll",
+                }
+            elif name == ANALYZERS:
+                expected_assets = {
+                    f"analyzers/dotnet/cs/{dll}": codefixes_bin / dll
+                    for dll in BUNDLED_ANALYZER_DLLS
+                }
             elif name in NET11_ONLY_RUNTIME:
-                assets = {"lib/net11.0": "net11.0"}
+                expected_assets = {
+                    f"lib/net11.0/{name}.dll": project / "bin" / configuration / "net11.0" / f"{name}.dll",
+                }
             else:
-                assets = {f"lib/{tfm}": tfm for tfm, _, _ in HOSTS}
-            expected = {f"{folder}/{name}.dll" for folder in assets}
+                expected_assets = {
+                    f"lib/{tfm}/{name}.dll": project / "bin" / configuration / tfm / f"{name}.dll"
+                    for tfm, _, _ in HOSTS
+                }
+                if name == "System.Text.Xml":
+                    for dll in BUNDLED_ANALYZER_DLLS:
+                        expected_assets[f"analyzers/dotnet/cs/{dll}"] = codefixes_bin / dll
             dlls = [item for item in package.namelist() if item.lower().endswith(".dll")]
-            if sorted(dlls) != sorted(expected):
-                raise ValueError(f"Unexpected DLLs in {name}: {dlls} (expected {sorted(expected)})")
-            for folder, tfm in assets.items():
-                asset = f"{folder}/{name}.dll"
-                sha = digest(project / "bin" / configuration / tfm / (name + ".dll"))
+            if sorted(dlls) != sorted(expected_assets):
+                raise ValueError(f"Unexpected DLLs in {name}: {dlls} (expected {sorted(expected_assets)})")
+            for asset, binary_path in expected_assets.items():
+                sha = digest(binary_path)
                 if hashlib.sha256(package.read(asset)).hexdigest() != sha:
                     raise ValueError(f"Packaged binary differs from selected build: {asset}")
                 hashes[asset] = sha
@@ -196,6 +218,11 @@ internal static class Binding
         path = f"analyzers/dotnet/cs/{name}.dll" if name == GENERATOR else f"lib/{tfm}/{name}.dll"
         if digest(package / path) != hashes[path]:
             raise ValueError(f"Wrong restored binary for {name}")
+        if name == "System.Text.Xml":
+            for dll in BUNDLED_ANALYZER_DLLS:
+                bundled_path = f"analyzers/dotnet/cs/{dll}"
+                if digest(package / bundled_path) != hashes[bundled_path]:
+                    raise ValueError(f"Wrong restored bundled analyzer for {name}: {bundled_path}")
     run(work, "build", "build", "-c", configuration, "--no-restore")
     binaries = work / "bin" / configuration / tfm
     for name in active_runtime:
@@ -203,6 +230,9 @@ internal static class Binding
             raise ValueError(f"Wrong consumer asset for {name}")
     if (binaries / (GENERATOR + ".dll")).exists():
         raise ValueError("Generator must only be an analyzer")
+    for dll in BUNDLED_ANALYZER_DLLS:
+        if (binaries / dll).exists():
+            raise ValueError(f"Bundled analyzer must not copy to consumer output: {dll}")
     stdout = run(work, "execute", "--fx-version", runtime, "--roll-forward", "Disable",
                  binaries / "Consumer.dll", "jit")
     if f"RUNTIME {runtime} jit" not in stdout.splitlines() or not stdout.endswith("PASS aot-gate"):
