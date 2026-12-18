@@ -5,7 +5,12 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../../src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Json/System.Text.Xml.Json.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Json.AspNetCore/System.Text.Xml.Json.AspNetCore.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Analyzers/System.Text.Xml.Analyzers.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj" />
@@ -13,5 +18,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <ProjectReference Include="../../src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
   </ItemGroup>
 </Project>

@@ -41,3 +41,32 @@ STX3011 | System.Text.Xml.Migration | Info | Migrate System.Xml.XmlDocument to D
 STX3012 | System.Text.Xml.Migration | Info | Migrate System.Xml.XmlReader to Utf8XmlReader or CoreXmlReader
 STX3013 | System.Text.Xml.Migration | Info | Migrate System.Xml.XmlWriter to Utf8XmlWriter or Utf8XmlStreamWriter
 STX3014 | System.Text.Xml.Migration | Info | Migrate XmlSerializerAssembly or sgen to System.Text.Xml.SourceGeneration
+STX4001 | System.Text.Xml.Performance | Info | Use PostAsXmlAsync/PutAsXmlAsync/PatchAsXmlAsync or XmlContent.Create instead of StringContent
+STX4002 | System.Text.Xml.Performance | Info | Use streaming ReadFromXmlAsync or GetFromXmlAsync instead of buffering string or byte[]
+STX4003 | System.Text.Xml.Performance | Info | Consider GetFromXmlAsAsyncEnumerable for streaming XML collection enumeration
+STX4004 | System.Text.Xml.AOT | Info | Prefer XmlSerializerContext overload on HTTP XML extension methods and XmlContent.Create
+STX4005 | System.Text.Xml.Usage | Warning | Type passed to HTTP XML helper is not registered on XmlSerializerContext
+STX4006 | System.Text.Xml.Usage | Warning | Dispose HttpResponseMessage or standalone XmlContent
+STX4007 | System.Text.Xml.Usage | Info | Forward CancellationToken to HTTP XML helper method
+STX4008 | System.Text.Xml.Migration | Info | Migrate manual HttpClient + System.Xml.Serialization.XmlSerializer to System.Net.Http.Xml
+STX4020 | System.Text.Xml.AOT | Warning | Pass XmlSerializerContext directly instead of wrapping in SystemTextXmlOptions
+STX4021 | System.Text.Xml.Usage | Warning | Do not register both BCL XML formatters and System.Text.Xml formatters
+STX4022 | System.Text.Xml.Usage | Warning | Do not mutate XmlSerializerOptions after passing to System.Text.Xml.AspNetCore
+STX4023 | System.Text.Xml.Usage | Warning | Incompatible XmlSerializerOptions passed to System.Text.Xml.AspNetCore formatter
+STX4024 | System.Text.Xml.Performance | Info | Avoid enabling AllowSynchronousIO when using System.Text.Xml.AspNetCore
+STX4025 | System.Text.Xml.Usage | Warning | Invalid or reserved XML key written to ProblemDetails.Extensions
+STX4026 | System.Text.Xml.AOT | Info | Use XmlSerializerContext and register [FromBody] models in System.Text.Xml.AspNetCore
+STX4027 | System.Text.Xml.Migration | Info | Migrate Microsoft.AspNetCore.Mvc.Formatters.Xml to System.Text.Xml.AspNetCore
+STX4040 | System.Text.Xml.Performance | Warning | Cache and reuse XmlJsonTranscoder and FhirDirectoryBridge instances
+STX4041 | System.Text.Xml.Usage | Warning | Invalid XmlJsonTranscodeOptions configuration
+STX4042 | System.Text.Xml.AOT | Info | Prefer XmlJsonTranscoder.FromContext over FromOptions when XmlSerializerContext is available
+STX4043 | System.Text.Xml.Usage | Warning | Unsupported or incomplete model configuration for XmlJsonTranscoder
+STX4044 | System.Text.Xml.Performance | Info | Consider streaming XmlJsonTranscoder instead of deserializing and re-serializing POCO
+STX4045 | System.Text.Xml.Migration | Info | Migrate Newtonsoft.Json XML/JSON conversion to streaming System.Text.Xml.Json
+STX4060 | System.Text.Xml.Security | Warning | Specify a finite maxDecompressedBytes limit on ZstandardPipeReader
+STX4061 | System.Text.Xml.Usage | Warning | Dispose ZstandardPipeReader, ZstandardPipeWriter, or ZstdXmlDirectory resource properly
+STX4062 | System.Text.Xml.Usage | Warning | Complete ZstandardPipeWriter before disposing after direct XmlSerializer.SerializeAsync
+STX4063 | System.Text.Xml.AOT | Info | Prefer XmlSerializerContext overload on ZstandardPipeWriter.SerializeAsync
+STX4064 | System.Text.Xml.Usage | Warning | Check the boolean return value of ZstdXmlDirectoryStore.TryWriteHttpAsync
+STX4065 | System.Text.Xml.Security | Warning | Review ZstdXmlDictionary HTTP negotiation and RFC 9842 authorization requirements
+STX4066 | System.Text.Xml.Performance | Warning | Build ZstdXmlDirectoryBuilder off the ASP.NET Core request path

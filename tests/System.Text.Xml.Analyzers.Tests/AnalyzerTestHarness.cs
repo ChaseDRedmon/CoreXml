@@ -27,6 +27,23 @@ internal static class AnalyzerTestHarness
     private static readonly MetadataReference s_stxCoreReference =
         MetadataReference.CreateFromFile(typeof(System.Text.Xml.XmlSerializer).Assembly.Location);
 
+    public static MetadataReference HttpXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Net.Http.Xml.XmlContent).Assembly.Location);
+
+    public static MetadataReference AspNetCoreXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.AspNetCore.SystemTextXmlOptions).Assembly.Location);
+
+    public static MetadataReference JsonXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Json.XmlJsonTranscoder).Assembly.Location);
+
+    public static MetadataReference JsonAspNetCoreXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Json.AspNetCore.FhirDirectoryBridge).Assembly.Location);
+
+#if NET11_0_OR_GREATER
+    public static MetadataReference CompressionXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Compression.ZstandardPipeReader).Assembly.Location);
+#endif
+
     private static ImmutableArray<MetadataReference> BuildBclReferences()
     {
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
