@@ -13,6 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The build and verification workflows select .NET SDK 11.0.101 with the 11.0.1 runtime. The dual-target smoke consumer checks the exact patch on deployment.
 
 ### Added
+- **Milestone P29 — Core Primitives, Single-Pass Cryptography & Hot-Path Optimization (`#879`–`#890`, PRs `#891`–`#901`):**
+  - Core upstream primitives (`P29.2`): `Utf8XmlReader.{LocalName,Name,Prefix}ByteLength` & `TryCopy*To`, `Utf8XmlReaderOptions.FragmentMode`, `XmlWriterOptions.FragmentMode`, `Utf8XmlStartTag`, `Utf8XmlWriter.AddInheritedNamespace*`, `Utf8XmlStreamWriter.AddInheritedNamespace*`, `XmlPooledBufferWriter.MaxBytes` / `TryReadFrom*`, `XmlPrefixedReadStream`, `XmlWhitespace.{CharSearchValues,Utf8SearchValues,IsAllXmlWhitespace}`, `XmlEncoding.CountUtf16Chars`, and `IEquatable` value semantics on `XmlEncryptedKeyHint`, `XmlResolvedDecryptionKey`, and `XmlXPathValue`.
+  - Fixed `System.Net.Http.Xml` `XmlContent` synchronization-context preservation and zero-alloc async preambles (`fcc571f3`).
+  - Vectorized `XmlEncoding.CountUtf16Chars` (**24.6×** at `64 B` / **25.9×** at `4 KiB` vs. BCL `Encoding.UTF8.GetCharCount` on `HostDefault`) and improved `Base64_RemoveSpacing` (`-31.7%` / `-36.9%` on `Vector128`) alongside core serializer/reader/writer hot-path optimizations (`effc8c3b`, `95bf202f`).
+  - Single-pass streaming scans in `System.Text.Xml.Cryptography` and `System.Text.Xml.CoreWCF.Security` (`stx-enveloped-verify` `-50.3%` time / `-72.4%` alloc on `xua-saml-envelope`, `clinical-64k` preflight `-82.4%` / `Exc-C14N` `-66.3%` time / `-90.7%` alloc, `xmlenc-element-1mb` `-46.1%` time / `-69.5%` alloc, `mtom-diskspill` protect `-97.9%` alloc), CoreWCF MTOM/DataContract cleanups, and Schema/XPath/Schematron/Compression/Json/AspNetCore/Analyzers/SourceGen hot-path reductions + normative NCName enforcement (`#886`) and benchmark/tools cleanup (`#901`).
+- **Milestone P28 — .NET 10/11 BCL Duplication Audit & Consolidation (`#864`–`#871`, PRs `#872`–`#878`):**
+  - Audited and consolidated all 45 actionable BCL delegation sites (`29 REPLACE`, `16 WRAP`) across all 14 packable packages with zero `#if NET*` preprocessor blocks in `src/` and zero `System.Xml` / `SignedXml` runtime delegations.
+  - Replaced custom float/`Half`/`Guid`/hex/UTF-8/`SearchValues`/`HashSet.GetAlternateLookup`/zeroing loops with direct .NET 10/11 BCL primitives and added 5 permanent regression suites (`P28*Tests.cs`).
+- **Milestone P27 — Architecture Primitives & Residual `XmlConvert` Removal (`#855`–`#863`):**
+  - Added typed `XmlProcessingException` / `XmlProcessingFailureKind` quota exceptions on `Dom.XmlDocument` and bounded CoreWCF MTOM buffering.
+  - Added `XmlName.IsValidXmlChars`, `XmlScalar.TryParse{Int64,UInt64,DateTimeOffset}`, `XmlPooledBufferWriter`, `XmlMultipartReader` / `XmlMultipartReaderOptions` / `XmlMultipartSection`, and `XmlWriterOptions.MaxNamespaceDeclarations`; removed all 12 remaining `XmlConvert` calls in core and CoreWCF.
+- **Milestone P26 — Roslyn Analyzers, Code Fixes & `System.Xml` Migration (`#845`–`#852`):**
+  - Added 106 Roslyn diagnostics (`STX1001`–`STX7016`), 69 automated IDE / `dotnet format` code fixes (including `STXG*` generator fixes), `.editorconfig` migration presets, standalone `System.Text.Xml.Analyzers` package (`netstandard2.0`), and automatic analyzer bundling in `System.Text.Xml.nupkg`.
 - **Security, Fuzzing & BCL Parity Suites (`#824`, `#825`):**
   - Added multi-target SharpFuzz + in-process mutation fuzzing harness (`tools/System.Text.Xml.Fuzzing`, 7 targets: `reader`, `pipe`, `c14n`, `xsw`, `zstd`, `soap`, `json`), seed corpora, runbook ([docs/FUZZING-AND-SECURITY-AUDIT.md](docs/FUZZING-AND-SECURITY-AUDIT.md)), and permanent CI regression suite (`tests/System.Text.Xml.FuzzRegressions`).
   - Expanded security and protocol conformance test suites across CoreWCF SOAP 1.1/1.2, Cryptography (Exc-C14N/C14N 1.1 idempotency, XMLDSig XSW, XML Encryption 1.1), CoreWCF.Security (WS-Security clock skew/timestamp limits, IHE XUA SAML 2.0, SwA/MTOM), Zstandard decompression bombs, and XML↔JSON / FHIR R4 bridge limits.
@@ -30,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added streaming MTOM/XOP on `XmlSerializer` (`XmlMtomSerializer`) and CoreWCF (`StxMtomMessageEncodingBindingElement`).
   - Added WS-Addressing 1.0 (`WsAddressingHeaders`, `WsAddressingEndpointReference`), typed SOAP faults (`[UseSystemTextXml(FormatFaults = true)]`, `StxSoapFaultSerializer`), WS-Trust 1.3/1.4 (`WsTrustSerializer`), and SAML 2.0 Holder-of-Key & Sender-Vouches confirmation.
 - **Milestone P19 — Query, Schema, Schematron, C14N 1.1 & `System.Xml.Linq` Ergonomics (`#734`–`#737`, `#746`):**
-  - Added companion packages `System.Text.Xml.XPath` (bounded W3C XPath 1.0 + XMLDSig XPath Filter 2.0), `System.Text.Xml.Schema` (bounded XSD 1.0/1.1 validator), and `System.Text.Xml.Schematron` (ISO Schematron).
+  - Added companion packages `System.Text.Xml.XPath` (bounded W3C XPath 1.0 + XMLDSig XPath Filter 2.0), `System.Text.Xml.Schema` (bounded W3C XSD 1.0 validator; no XSD 1.1 support), and `System.Text.Xml.Schematron` (ISO Schematron).
   - Added Canonical XML 1.1 (`InclusiveC14n11WithoutComments`, `InclusiveC14n11WithComments`) in `System.Text.Xml.Cryptography`.
   - Added `System.Xml.Linq`-style helpers (`XmlDocumentNode`, `XmlDeclarationNode`, `XmlNamespace`, `DeepEquals`, extension methods).
 - **Milestone P18 — BCL Contract Parity, Choices, Identity Preservation & Mixed Content (`#520`, `#729`–`#733`):**

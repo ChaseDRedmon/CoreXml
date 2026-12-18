@@ -1,11 +1,19 @@
-# XML conformance: measured, incomplete
+# XML Conformance Status & Historical Corpus Baseline
 
-## Specification profiles
+> **Current Shipping Engine Status (post-`#491` / P21 / P28 / P29):**
+> `XmlSerializer`, `Utf8XmlReader` / `Utf8XmlWriter` / `Utf8XmlStreamWriter`, and `System.Text.Xml.Dom.XmlDocument` now run on **`System.Text.Xml`'s owned XML engines** (zero `System.Xml` / `SignedXml` runtime delegations). Both **XML 1.0 (Fourth & Fifth Editions, `Xml10Edition`)** and **XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`, P21)** are supported, along with opt-in bounded external DTDs (`ExternalDtdResolver`), `EncodingProvider` encodings, `xml:id` / `xml:base`, and opt-in XInclude 1.0/1.1.
+>
+> Current automated conformance coverage executes in:
+> - `tests/System.Text.Xml.Conformance.Tests` (**318/318** passing on `net10.0` & `net11.0`, P29 `2020cc54`)
+> - `tests/System.Text.Xml.Tests` (unfiltered **10,349/10,349** on `net10.0` and **10,391/10,391** on `net11.0` against pinned `corpus/w3c-20130923/xmlconf`, P29 `2020cc54`)
+>
+> The historical P2/P3 sections below document the earlier `xmlts20130923.zip` / `System.Xml` comparison baseline (`conformance-step2-summary.json`, `1398 pass / 320 mismatch / 867 not-run`) and initial parser-independence design notes prior to `#491` and P21.
 
-Target research: XML 1.0 Fifth Edition and Namespaces in XML 1.0 Third Edition.
-XML1.1/Namespaces1.1 are separate unsupported profiles, not implicitly covered.
-The library's default is a secure, nonvalidating, namespace-aware document reader.
-The conformance runner opts into internal DTD processing to exercise more grammar; external access is still denied.
+## Historical Specification Profiles (P2/P3 Baseline Context)
+
+Target research in the initial P2/P3 baseline focused on XML 1.0 Fifth Edition and Namespaces in XML 1.0 Third Edition, at a time when XML 1.1/Namespaces 1.1 were separate unsupported profiles prior to P21 (`XmlVersion.Xml11`).
+The library's default remains a secure, nonvalidating, namespace-aware document reader.
+The conformance runner opts into internal DTD processing to exercise more grammar; external access remains denied by default.
 
 ## Synchronous native value chunks (source only)
 
@@ -1305,15 +1313,8 @@ This is missing verification of implemented experimental code, not production pa
 public Utf8XmlReader/nonfinal checkpoints or ReadOnlySequence support. No native conformance
 counts above are upgraded (historical boundary evidence is preserved in git history).
 
-## What this does NOT establish
+## What the Historical Harness Does NOT Establish
 
-This is a syntax accept/reject harness, not full XML certification.
-Full canonical OUTPUT/OUTPUT3 conformance (the bounded opt-in evaluator above is not certification),
-DTD validity checking, external-entity conformance, complete
-encoding coverage, namespace-disabled parsing, XML1.1 and full recommendation-rule traceability remain open.
-A negative rejection can still be for the wrong syntax reason; diagnostics need individual triage.
-Focused xUnit tests cover binding/security behavior and the harness itself, not the entire specification.
-
-[Blocker #7](https://github.com/ChaseDRedmon/System.Text.Xml/issues/7):
-native System.Xml alone does not meet the Fifth-Edition goal. Rewriting names/text before parsing would
-hide semantics and is not an acceptable fix. A conforming parser/dependency strategy is required.
+The `XmlConformance` CLI harness (`1398 pass / 320 mismatch / 867 not-run` in `evidence/conformance-step2-summary.json`) is a historical syntax accept/reject baseline against `xmlts20130923.zip`, not full W3C XML certification:
+- Full canonical OUTPUT/OUTPUT3 conformance, arbitrary external-entity DTD validity checking, and complete recommendation-rule traceability remain bounded to the documented profiles.
+- **Historical Blocker #7 Resolution:** In the pre-`#491` baseline, native `System.Xml` alone could not meet the Fifth-Edition goal (`#7`). That blocker was subsequently resolved by migrating `XmlSerializer`, `Utf8XmlReader`/`Writer`, and `Dom.XmlDocument` onto `System.Text.Xml`'s owned XML engines (`#491`) and adding `XmlVersion.Xml11` (P21) and zero `System.Xml` runtime delegations (P28).

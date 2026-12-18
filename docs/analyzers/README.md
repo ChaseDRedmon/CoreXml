@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **106 Roslyn diagnostics (`STX1001`–`STX7016`)** and **69 automated IDE / `dotnet format` code fixes** (including code fixes for `STXG*` source generator diagnostics) covering all 13 `System.Text.Xml` packages plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
+`System.Text.Xml` ships **106 Roslyn diagnostics (`STX1001`–`STX7016`)** and **69 automated IDE / `dotnet format` code fixes** (including code fixes for `STXG001`–`STXG011` source generator diagnostics) covering all 13 target packages (14 total packable packages including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
 
 ## Installation
 
@@ -212,7 +212,7 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX6008](STX6008.md) | `System.Text.Xml.Migration` | `Info` | Yes | Migrate XmlDsigExcC14NTransform or legacy algorithm URIs to System.Text.Xml.Cryptography |
 | [STX6009](STX6009.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate SignedXml, EncryptedXml, or XmlDsigXPathTransform to System.Text.Xml.Cryptography |
 
-### XPath 1.0, XSD 1.0/1.1 & ISO Schematron (`XPath`, `Schema`, `Schematron`)
+### XPath 1.0, XSD 1.0 & ISO Schematron (`XPath`, `Schema`, `Schematron`)
 
 | Rule ID | Category | Default Severity | Code Fix | Summary |
 | --- | --- | --- | :---: | --- |

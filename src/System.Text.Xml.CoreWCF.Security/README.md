@@ -66,3 +66,19 @@ byte[] rstUtf8 = WsTrustSerializer.SerializeRst(new WsTrustRequestSecurityToken
 // Extract the issued SAML 2.0 assertion from an RSTR or RSTRC without altering signed bytes:
 byte[] samlAssertionUtf8 = WsTrustSerializer.ExtractIssuedSaml2AssertionUtf8(rstrOrRstrcUtf8);
 ```
+
+## Performance & Optimization (P28/P29)
+
+P28.6 and P29.7 consolidated replay-cache key hashing (`stackalloc` / pooled `ComputeHashedKey`), WS-Security/XUA header scanning (`Utf8XmlStartTag`, `FragmentMode`), zero-copy attachment prefix/buffer handling (`XmlPrefixedReadStream`, `XmlPooledBufferWriter`), and namespace preservation (`AddInheritedNamespace`). In verified `--stages-only` comparisons (`2020cc54` vs. P28 `65414b54`, Ryzen 9 5900X, SDK `11.0.101`):
+
+- `xua-saml-envelope`: `stx-xua-single-verify` `-38.5%` time / `-35.9%` alloc; `stx-xua-dual-verify` `-53.2%` time / `-35.9%` alloc
+- `wssec-688` (`soap12-iti55-signed-only` / `stx-wssec-validate`): `-33.9%` time / `-72.0%` alloc
+- `att-689` (`mtom-2doc-2mb-signed-inmem` / `stx-att-validate`): `-36.8%` time / `-66.7%` alloc
+- `att-689` (`mtom-2doc-2mb-signed-diskspill`): `stx-att-protect` `-14.2%` time / `-97.9%` alloc; `stx-att-validate` `-17.5%` time / `-71.0%` alloc
+
+## Documentation
+
+- [XML Cryptography & Message Security](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md)
+- [Performance & Benchmarks](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md)
+- [Security Policy](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/SECURITY.md)
+- [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

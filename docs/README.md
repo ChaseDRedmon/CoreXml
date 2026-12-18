@@ -1,6 +1,6 @@
 # System.Text.Xml Documentation Hub
 
-Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, targeting `net10.0` and `net11.0`).
+Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK `11.0.101`, 15 `src/*` projects / **14** packable NuGet packages targeting `net10.0` and `net11.0` — 13 on `net10.0`, all 14 on `net11.0`).
 
 ---
 
@@ -10,8 +10,9 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, tar
 - [Feature Guide](FEATURE-GUIDE.md) — reading/writing, `XmlElementNode` editable trees, wildcards, collections, dictionaries, scalars, choices, `DataContract`, `IXmlSerializable`, async streaming, and XML editions.
 - [Feature Map](FEATURES.md) — capability matrix comparing `System.Text.Json` / `System.Xml` areas to `System.Text.Xml` support and tracking issues.
 - [UTF-8 Token APIs](UTF8-TOKENS.md) — low-level `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, and `XmlWriterOptions`.
-- [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, and SwA/MTOM attachments.
+- [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, SwA/MTOM attachments, and PQ / XAdES architecture decisions.
 - [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 106 diagnostics (`STX1001`–`STX7016`), 69 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
+- [Backlog & Next-Steps Assessment](BACKLOG-AND-NEXT-STEPS.md) — open GitHub issues (`#660`, `#537`, `#536`), CI/release workflow gaps, pre-`1.0` API freeze & `CS1591` readiness, hardware SIMD status, and deferred standards roadmap.
 
 ---
 
@@ -33,7 +34,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, tar
 
 ### Query & Validation
 - [System.Text.Xml.XPath](../src/System.Text.Xml.XPath/README.md) — bounded W3C XPath 1.0 compiler and evaluator
-- [System.Text.Xml.Schema](../src/System.Text.Xml.Schema/README.md) — bounded W3C XSD 1.0 & 1.1 validator
+- [System.Text.Xml.Schema](../src/System.Text.Xml.Schema/README.md) — bounded W3C XSD 1.0 schema compiler and streaming validator (XSD 1.0 only; no XSD 1.1 support)
 - [System.Text.Xml.Schematron](../src/System.Text.Xml.Schematron/README.md) — ISO Schematron compiler and validator
 
 ### Compression & JSON Interop
@@ -57,7 +58,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, tar
 
 ## Performance & Engineering
 
-- [Performance & Benchmarks](PERFORMANCE.md) — full BenchmarkDotNet, E2E Kestrel/CoreWCF, SIMD, Runtime Async, and transport measurements + reproduction scripts.
+- [Performance & Benchmarks](PERFORMANCE.md) — full BenchmarkDotNet, E2E Kestrel/CoreWCF, SIMD, Runtime Async, P29 stage/SIMD measurements, and transport reproduction scripts.
 - [Post-P22 SIMD Qualification Report](evidence/p22/p22-simd-qualification.md) — full `.NET 10` & `.NET 11` E2E, DOM, Core, and Cryptography evidence.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, and audit profiles.
-- [Provenance](PROVENANCE.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-Party Notices](../THIRD-PARTY-NOTICES.md)
+- [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) · [Provenance](PROVENANCE.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-Party Notices](../THIRD-PARTY-NOTICES.md)

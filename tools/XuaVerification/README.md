@@ -1,6 +1,6 @@
 # Receiving a signed SAML 2.0 assertion before CoreWCF dispatch
 
-This loopback test covers a selected bearer assertion in a SOAP 1.2 WS-Security header. [ITI-40](https://profiles.ihe.net/ITI/TF/Volume2/ITI-40.html) requires the provider to sign the assertion. The [WS-Security SAML Token Profile](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-SAMLTokenProfile-v1.1.1-os.html) and [XML Signature core validation](https://www.w3.org/TR/xmldsig-core1/#sec-CoreValidation) inform the fixture. All identities, keys, service addresses and patient data are synthetic.
+This loopback test covers a selected bearer assertion in a SOAP 1.2 WS-Security header. [ITI-40](https://profiles.ihe.net/ITI/TF/Volume2/ITI-40.html) requires the provider to sign the assertion. The [WS-Security SAML Token Profile](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-SAMLTokenProfile-v1.1.1-os.html) and [XML Signature core validation](https://www.w3.org/TR/xmldsig-core1/#sec-CoreValidation) inform the fixture. All identities, keys, service addresses and patient data are synthetic. *(Note: `Host/Receiver.cs` in this standalone tool is a historical `SignedXml` witness; the library's production XMLDSig and XUA validators live in `System.Text.Xml.Cryptography` and `System.Text.Xml.CoreWCF.Security`.)*
 
 ## Where validation happens
 

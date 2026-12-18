@@ -1,5 +1,7 @@
 # Equivalent UTF-8 token probe (#9 / #155)
 
+> **Historical note:** Built today under repository SDK `11.0.101` (`global.json`, `net10.0` default or `net11.0` with `EnableNet11Benchmarks=true`). The P4 tables below (`SDK10.0.300` / `.NET10.0.8`) are retained point-in-time observations; see [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current `P22`/`P25`/`P29` measurements.
+
 ## BenchmarkDotNet namespace-aware token matrix (#157)
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
@@ -257,8 +259,8 @@ Report absolute whole-process resident high-water, including launch, runtime/JIT
 managed/native resident memory, stacks, mappings and receipt emission. No subtraction
 of baseline maxima, exact managed live-heap peak, physical disk throughput or
 controlled cache/transport claim. BDN B/op and post-GC retention are different metrics.
-The [final local measured report](../../docs/PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157)
-records the 12 actual observations on the pinned measured revision. This is
+The [performance documentation](../../docs/PERFORMANCE.md) (with the historical P4 warm summary in [p4-final-warm-summary.csv](../../docs/evidence/p4-final-warm-summary.csv))
+records the actual observations on the measured revision. This is
 finite descriptive process RSS evidence, not controlled release acceptance.
 
 ## Legacy namespace-free probe

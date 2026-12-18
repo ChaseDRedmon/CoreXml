@@ -89,5 +89,15 @@ byte[] digest = Utf8Canonicalizer.ComputeDigest(
     ```
 - **Bounded `<ds:KeyInfo>` Matching (`XmlKeyInfoMatcher`):**
   - `XmlKeyInfoMatcher.ParseKeyInfo` parses `<ds:X509Certificate>`, `<ds:X509SKI>`, `<ds:RSAKeyValue>`, and `<dsig11:ECKeyValue>` into an immutable `XmlParsedKeyInfo` (rejecting `<ds:RetrievalMethod>` and conflicting key bindings fail-closed), and `MatchesCertificate` / `MatchesSigner` perform constant-time comparisons in `XmlKeyInfoMatchMode.PublicKey` (SPKI/SKI) or `XmlKeyInfoMatchMode.CertificateThumbprint` mode.
+- **Value Equality & Single-Pass Optimization (P28/P29):**
+  - `XmlEncryptedKeyHint` and `XmlResolvedDecryptionKey` implement `IEquatable<T>` (`==` / `!=`).
+  - P29.6 collapsed multi-pass `XmlSecurityPreflight`, `Utf8Canonicalizer`, `XmlEnvelopedSignature`, `XmlStreamingSignature`, and `XmlEncryption` scans onto `Utf8XmlStartTag`, `XmlPrefixedReadStream`, `XmlPooledBufferWriter`, `FragmentMode`, and `AddInheritedNamespace` primitives. In verified `--stages-only` runs (`2020cc54` vs. P28 `65414b54`, Ryzen 9 5900X, SDK `11.0.101`): `xua-saml-envelope` `stx-enveloped-verify` dropped `-50.3%` time / `-72.4%` alloc, `clinical-4k` `stx-enveloped-verify` dropped `-54.0%` time / `-75.4%` alloc, `clinical-64k` `stx-utf8-preflight` dropped `-82.4%` time (`-51.4%` alloc) and `stx-exc-c14n-sha256` dropped `-66.3%` time (`-90.7%` alloc), and `xmlenc-element-1mb` `stx-xmlenc11-encrypt` dropped `-46.1%` time (`-69.5%` alloc).
 - **Explicitly Excluded (Fail Closed):**
   - Historical Draft 1 canonical forms (kept distinct in `tools/XmlConformance/CANONICAL-CORPUS.md`), SHA-1, RSA < 2048 bits, unreviewed ECDSA suites, unauthenticated AES-CBC (`#aes256-cbc`), RSA v1.5 (`#rsa-1_5`), RSA-OAEP 1.0 SHA-1 (`#rsa-oaep-mgf1p`), explicit `<xenc:OAEPparams>`, automatic/external `<xenc:CipherReference>` dereferencing (detached `<xenc:CipherReference>` requires explicit caller-bound bytes via `DetachedAes256GcmRsaOaepSha256V1`, preventing CVE-2026-50527), `<ds:RetrievalMethod>`, recursive `<xenc:EncryptedKey>`, file/network/general URI resolution, DTDs/entities, legacy XMLDSig XPath 1.0 transform (`http://www.w3.org/TR/1999/REC-xpath-19991116`), XSLT, reordered transforms, duplicate IDs, and relocated/multiple signatures.
+
+## Documentation
+
+- [XML Cryptography & Message Security](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md)
+- [Performance & Benchmarks](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md)
+- [Security Policy](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/SECURITY.md)
+- [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

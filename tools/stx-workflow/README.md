@@ -1,5 +1,9 @@
 # Reusable local workflows
 
+> **Current status (`main`):** Built with Rust `1.93+` alongside `.NET` SDK `11.0.101` (`global.json`). Note two scope boundaries for the Rust subcommands below:
+> - `verify-packages` covers the legacy 2-package (`System.Text.Xml` + `System.Text.Xml.SourceGeneration`) check; full **14-package** verification across `net10.0` and `net11.0` runs via `tests/System.Text.Xml.PublishSmoke/verify_packages.py`.
+> - `tests/System.Text.Xml.WarningConsumers/` has since expanded to **126 serializer routes + 6 reflection acquisitions = 132 sites** (`expected.json` `current: 132`); the subsections below preserve the earlier epoch notes (`46+6=52` / `104` diagnostics).
+
 ## Additive async warning migration (#14 comment 7172807163)
 
 At base `159286d1e69fe9d2344c5877024d1d21947118ed`, the live contract is **46 serializer routes + 6 reflection acquisitions = 52 sites**, requiring **52 IL2026 + 52 IL3050 errors (104 total)**. Positive and analysis-disabled roles still require zero diagnostics. The standalone recipe and shared CLI use the additively extended `expected.json` and unchanged exact jq checker; aggregate counts alone are not acceptance.
@@ -274,11 +278,11 @@ Old evidence references to loose Python paths describe their original epochs; re
 change an old failure into a success or revalidate old input manifests.
 
 The completed local migration removed all 549 inventoried files; the post-cleanup inventory
-contains zero Python sources or bytecode. Original paths, bytes and modes remain in:
+contains zero Python sources or bytecode. Original paths, bytes and modes remain in local gitignored archive paths:
 
-- [Removal inventory](../../artifacts/rust-workflow-migration-20261107T003000Z/python-removal-inventory.json)
-- [Original source archive](../../artifacts/rust-workflow-migration-20261107T003000Z/original-python-sources.zip)
-- [Cleanup receipt](../../artifacts/rust-workflow-migration-20261107T003000Z/source-cleanup.completed.json)
+- `artifacts/rust-workflow-migration-20261107T003000Z/python-removal-inventory.json`
+- `artifacts/rust-workflow-migration-20261107T003000Z/original-python-sources.zip`
+- `artifacts/rust-workflow-migration-20261107T003000Z/source-cleanup.completed.json`
 
 These are local ignored evidence, not published artifacts. Verification includes 23 passing
 Rust tests after removal, a separate release build, the corpus path self-check, and four real

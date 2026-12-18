@@ -1,5 +1,7 @@
 # Matrix engine identity (#147)
 
+> **Current status (`main`):** The consolidated owned Core engine (`owned-core-reader` / `RoutingContract: "consolidated-core-reader-source-v2"`) is active and verified in `System.Text.Xml.Conformance.Tests` (`318/318`) and `System.Text.Xml.Tests` (`10,349` on `net10.0`, `10,391` on `net11.0`), supporting both XML 1.0 (4e/5e) and XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`). The sections below record the historical `v1`/`v2` contract specification and audit schema.
+
 EditionMatrix includes `MatrixEngineIdentity.Capture(engine)` as `EngineIdentity`
 in its JSON report. A null engine means inventory only;
 unknown engine names throw rather than acquiring a production identity.

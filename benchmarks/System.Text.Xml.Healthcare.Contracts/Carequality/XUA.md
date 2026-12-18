@@ -12,7 +12,7 @@ This is a selected set of unsigned attribute examples. The loopback SOAP 1.2 ope
 
 Unknown CE types and nested SAML Value elements are rejected by the converter.
 
-Run from the repository root with the .NET 11 SDK.
+Run from the repository root with the repository's pinned SDK `11.0.101` (`net10.0` default, or `EnableNet11Benchmarks=true` for `net11.0`).
 
 ```bash
 dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter 'FullyQualifiedName~XuaValueTests|FullyQualifiedName~CarequalitySoap12Tests|FullyQualifiedName~RebuiltConverterTests'
