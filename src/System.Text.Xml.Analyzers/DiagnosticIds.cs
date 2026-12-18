@@ -101,5 +101,55 @@ internal static class DiagnosticIds
     public const string InvalidZstdHttpDictionaryNegotiation = "STX4065";
     public const string ZstdDirectoryBuilderOnRequestPath = "STX4066";
 
+    // System.Text.Xml.CoreWCF (P26.11)
+    public const string UnsupportedCoreWcfFormat = "STX5001";
+    public const string InvalidCoreWcfContextType = "STX5002";
+    public const string UnsupportedCoreWcfOperationOrMessageContract = "STX5003";
+    public const string InvalidUseSystemTextXmlUsage = "STX5004";
+    public const string CoreWcfWsdlAttributeDrift = "STX5005";
+    public const string PreferCoreWcfContextAndFaultFormatting = "STX5006";
+    public const string MigrateStockCoreWcfToStx = "STX5007";
+
+    // System.Text.Xml.CoreWCF.Security (P26.11)
+    public const string SecurityMiddlewareRegisteredAfterServiceModel = "STX5010";
+    public const string UndisposedSoapSecurityResource = "STX5011";
+    public const string InvalidSoapSecurityOptions = "STX5012";
+    public const string MissingSharedReplayCache = "STX5013";
+    public const string WeakenedSoapSecurityTrustScope = "STX5014";
+    public const string ReparsingWsTrustAssertionWithDom = "STX5015";
+    public const string MigrateStockCoreWcfSecurity = "STX5016";
+
+    // System.Text.Xml.Cryptography (P26.12)
+    public const string UndisposedXmlCryptoResource = "STX6001";
+    public const string ReadUntrustedXmlAfterVerifyOrDecrypt = "STX6002";
+    public const string WeakenedXmlCryptoTrustOrSelector = "STX6003";
+    public const string InvalidXmlCryptoConfiguration = "STX6004";
+    public const string PreferXmlCryptoSerializerContext = "STX6005";
+    public const string UseStreamingCanonicalComputeDigest = "STX6006";
+    public const string PreferAsyncOrFusedXmlCrypto = "STX6007";
+    public const string MigrateLegacyXmlC14nAndUris = "STX6008";
+    public const string MigrateLegacySignedAndEncryptedXml = "STX6009";
+
+    // System.Text.Xml.XPath (P26.13)
+    public const string InvalidXPathNamespaceOrOptions = "STX7001";
+    public const string InvalidXPathExpressionOrPrefix = "STX7002";
+    public const string EscapingXPathDocumentOrNode = "STX7003";
+    public const string UncachedXPathCompilationOrDocument = "STX7004";
+    public const string PreferTypedXPathEvaluation = "STX7005";
+    public const string MigrateLegacyBclXPath = "STX7006";
+
+    // System.Text.Xml.Schema (P26.13)
+    public const string InvalidSchemaValidationCheckOrOptions = "STX7007";
+    public const string UnsafeSchemaValidationOrResolver = "STX7008";
+    public const string UncachedSchemaCompilationOrOptions = "STX7009";
+    public const string PreferUtf8OrAsyncSchemaValidation = "STX7010";
+    public const string MigrateLegacyBclXmlSchema = "STX7011";
+
+    // System.Text.Xml.Schematron (P26.13)
+    public const string InvalidSchematronReportCheckOrOptions = "STX7013";
+    public const string UnsafeSchematronResolverOrMissingToken = "STX7014";
+    public const string UncachedSchematronCompilationOrDocument = "STX7015";
+    public const string MigrateXsltSchematronToNative = "STX7016";
+
     public static string HelpLink(string diagnosticId) => $"{HelpLinkPrefix}{diagnosticId}.md";
 }

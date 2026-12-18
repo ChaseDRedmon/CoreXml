@@ -70,3 +70,41 @@ STX4063 | System.Text.Xml.AOT | Info | Prefer XmlSerializerContext overload on Z
 STX4064 | System.Text.Xml.Usage | Warning | Check the boolean return value of ZstdXmlDirectoryStore.TryWriteHttpAsync
 STX4065 | System.Text.Xml.Security | Warning | Review ZstdXmlDictionary HTTP negotiation and RFC 9842 authorization requirements
 STX4066 | System.Text.Xml.Performance | Warning | Build ZstdXmlDirectoryBuilder off the ASP.NET Core request path
+STX5001 | System.Text.Xml.Usage | Warning | UseSystemTextXml is not supported with RPC, SOAP-encoded, or MessageVersion.None contracts
+STX5002 | System.Text.Xml.Usage | Warning | Invalid SerializerContextType passed to UseSystemTextXml
+STX5003 | System.Text.Xml.Usage | Warning | Unsupported operation signature or MessageContract shape for UseSystemTextXml
+STX5004 | System.Text.Xml.Usage | Warning | Invalid PreserveObjectReferences or missing OperationContract with UseSystemTextXml
+STX5005 | System.Text.Xml.Usage | Warning | Potential WSDL-to-wire attribute drift on XmlSerializerFormat DTO
+STX5006 | System.Text.Xml.Performance | Info | Pass XmlSerializerContext type or enable FormatFaults on UseSystemTextXml
+STX5007 | System.Text.Xml.Migration | Info | Migrate stock CoreWCF XML, MTOM, fault, or WS-Addressing usage to System.Text.Xml.CoreWCF
+STX5010 | System.Text.Xml.Security | Warning | Register System.Text.Xml.CoreWCF.Security middleware before UseServiceModel
+STX5011 | System.Text.Xml.Security | Warning | Dispose ValidatedSoapEnvelope, ValidatedSoapAttachmentPackage, or VerifiedSoapAttachment
+STX5012 | System.Text.Xml.Usage | Warning | Invalid or incomplete System.Text.Xml.CoreWCF.Security configuration
+STX5013 | System.Text.Xml.Security | Warning | Configure a shared ReplayCache for SOAP security validation options
+STX5014 | System.Text.Xml.Security | Warning | Review SOAP security trust policy and body-protection scope
+STX5015 | System.Text.Xml.Security | Info | Use WsTrustSerializer.ExtractIssuedSaml2AssertionUtf8 instead of reparsing with DOM
+STX5016 | System.Text.Xml.Migration | Info | Migrate stock CoreWCF message security or manual SAML validation to System.Text.Xml.CoreWCF.Security
+STX6001 | System.Text.Xml.Security | Warning | Dispose System.Text.Xml.Cryptography verified/decrypted result or admission resource
+STX6002 | System.Text.Xml.Security | Warning | Consume VerifiedXmlSelection or DecryptedXmlResult instead of original untrusted XML bytes
+STX6003 | System.Text.Xml.Security | Warning | Review weakened XML cryptography trust policy, key fallback, or broad WholeDocument selector
+STX6004 | System.Text.Xml.Usage | Warning | Invalid System.Text.Xml.Cryptography profile, selector, ID rule, limits, or key ownership
+STX6005 | System.Text.Xml.AOT | Info | Prefer XmlSerializerContext overload on System.Text.Xml.Cryptography serialization APIs
+STX6006 | System.Text.Xml.Performance | Warning | Use streaming ComputeDigest instead of CanonicalizeToUtf8Bytes or ApplyToUtf8Bytes plus HashData
+STX6007 | System.Text.Xml.Performance | Info | Prefer async streaming, fused serialize+sign/encrypt, or precompiled XPath filters
+STX6008 | System.Text.Xml.Migration | Info | Migrate XmlDsigExcC14NTransform or legacy algorithm URIs to System.Text.Xml.Cryptography
+STX6009 | System.Text.Xml.Migration | Info | Migrate SignedXml, EncryptedXml, or XmlDsigXPathTransform to System.Text.Xml.Cryptography
+STX7001 | System.Text.Xml.Usage | Warning | Invalid XmlNamespaceContext mutation, reserved prefix, or XPath budget/options
+STX7002 | System.Text.Xml.Usage | Warning | Invalid XPath 1.0 syntax, undeclared namespace prefix, or scalar AsNodeSet misuse
+STX7003 | System.Text.Xml.Usage | Warning | Do not escape XmlXPathDocument or XmlXPathNode past using Dom.XmlDocument scope
+STX7004 | System.Text.Xml.Performance | Warning | Cache compiled XmlXPathExpression or reuse XmlXPathDocument across queries
+STX7005 | System.Text.Xml.Performance | Info | Use typed EvaluateString/Boolean/Number/NodeSet or SelectSingleNode instead of intermediate wrappers
+STX7006 | System.Text.Xml.Migration | Info | Migrate System.Xml.XPath to System.Text.Xml.XPath
+STX7007 | System.Text.Xml.Usage | Warning | Check XmlSchemaValidationResult.IsValid and use valid schema set/options
+STX7008 | System.Text.Xml.Security | Warning | Review disabled XSD validation checks or unvalidated IXmlSchemaResolver I/O
+STX7009 | System.Text.Xml.Performance | Warning | Cache compiled XmlCompiledSchema and avoid per-call default XmlSchemaValidationOptions
+STX7010 | System.Text.Xml.Performance | Info | Pass UTF-8 bytes directly or use ValidateAsync inside async methods
+STX7011 | System.Text.Xml.Migration | Info | Migrate System.Xml.Schema validation to System.Text.Xml.Schema.XmlCompiledSchema
+STX7013 | System.Text.Xml.Usage | Warning | Check SchematronReport.IsValid, inspect Truncated, and use valid Schematron options
+STX7014 | System.Text.Xml.Security | Warning | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken
+STX7015 | System.Text.Xml.Performance | Warning | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations
+STX7016 | System.Text.Xml.Migration | Info | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron
