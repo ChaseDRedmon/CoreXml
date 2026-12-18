@@ -813,63 +813,126 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         if (headerBytes.IsEmpty)
             return headers;
 
-        string text = Encoding.UTF8.GetString(headerBytes);
-
-        // Unfold RFC 2822 header continuation lines (lines beginning with SP or HTAB) in O(N) using a single StringBuilder.
-        var unfolded = new List<string>();
-        var currentLine = new StringBuilder(128);
-        bool hasCurrentLine = false;
+        byte[]? foldBuf = null;
+        int foldLen = 0;
+        int currentStart = -1;
+        int currentLen = 0;
+        int headerCount = 0;
         int pos = 0;
-        while (pos < text.Length)
+
+        try
         {
-            int lineEnd = text.AsSpan(pos).IndexOf('\n');
-            ReadOnlySpan<char> line = lineEnd >= 0 ? text.AsSpan(pos, lineEnd) : text.AsSpan(pos);
-            pos = lineEnd >= 0 ? pos + lineEnd + 1 : text.Length;
-            if (!line.IsEmpty && line[^1] == '\r')
-                line = line[..^1];
-            if (line.IsEmpty)
-                continue;
-
-            if (line[0] is ' ' or '\t')
+            while (pos < headerBytes.Length)
             {
-                if (!hasCurrentLine)
-                    throw new XmlProcessingException("Malformed MIME part header continuation line.", XmlProcessingFailureKind.Unspecified);
-                currentLine.Append(' ').Append(line.Trim());
-            }
-            else
-            {
-                if (hasCurrentLine)
-                {
-                    unfolded.Add(currentLine.ToString());
-                    currentLine.Clear();
-                }
+                ReadOnlySpan<byte> rem = headerBytes[pos..];
+                int nl = rem.IndexOf((byte)'\n');
+                ReadOnlySpan<byte> line = nl >= 0 ? rem[..nl] : rem;
+                pos = nl >= 0 ? pos + nl + 1 : headerBytes.Length;
+                if (!line.IsEmpty && line[^1] == (byte)'\r')
+                    line = line[..^1];
+                if (line.IsEmpty)
+                    continue;
 
-                if (unfolded.Count >= maxHeadersPerPart)
+                if (line[0] is (byte)' ' or (byte)'\t')
                 {
-                    throw new XmlProcessingException(
-                        string.Create(CultureInfo.InvariantCulture, $"MIME part exceeds MaxHeadersPerPart limit ({maxHeadersPerPart})."),
-                        XmlProcessingFailureKind.MaxSizeExceeded);
-                }
+                    if (currentStart < 0 && foldLen == 0)
+                        throw new XmlProcessingException("Malformed MIME part header continuation line.", XmlProcessingFailureKind.Unspecified);
 
-                currentLine.Append(line);
-                hasCurrentLine = true;
+                    ReadOnlySpan<byte> trimmedCont = TrimHeaderValueBytes(line);
+                    if (foldLen == 0)
+                    {
+                        int needed = currentLen + 1 + trimmedCont.Length;
+                        foldBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max(256, needed));
+                        if (needed > foldBuf.Length)
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed);
+                        headerBytes.Slice(currentStart, currentLen).CopyTo(foldBuf);
+                        foldLen = currentLen;
+                        currentStart = -1;
+                        currentLen = 0;
+                    }
+                    else
+                    {
+                        int needed = foldLen + 1 + trimmedCont.Length;
+                        if (needed > foldBuf!.Length)
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed);
+                    }
+                    foldBuf[foldLen++] = (byte)' ';
+                    trimmedCont.CopyTo(foldBuf.AsSpan(foldLen));
+                    foldLen += trimmedCont.Length;
+                }
+                else
+                {
+                    if (foldLen > 0)
+                    {
+                        CommitHeaderLine(foldBuf.AsSpan(0, foldLen), headers, rejectDuplicateHeaders);
+                        foldLen = 0;
+                    }
+                    else if (currentStart >= 0)
+                    {
+                        CommitHeaderLine(headerBytes.Slice(currentStart, currentLen), headers, rejectDuplicateHeaders);
+                        currentStart = -1;
+                        currentLen = 0;
+                    }
+
+                    if (headerCount >= maxHeadersPerPart)
+                    {
+                        throw new XmlProcessingException(
+                            string.Create(CultureInfo.InvariantCulture, $"MIME part exceeds MaxHeadersPerPart limit ({maxHeadersPerPart})."),
+                            XmlProcessingFailureKind.MaxSizeExceeded);
+                    }
+
+                    headerCount++;
+                    currentStart = pos - (nl >= 0 ? nl + 1 : rem.Length);
+                    currentLen = line.Length;
+                }
             }
+
+            if (foldLen > 0)
+                CommitHeaderLine(foldBuf.AsSpan(0, foldLen), headers, rejectDuplicateHeaders);
+            else if (currentStart >= 0)
+                CommitHeaderLine(headerBytes.Slice(currentStart, currentLen), headers, rejectDuplicateHeaders);
+        }
+        finally
+        {
+            if (foldBuf is not null)
+                ArrayPool<byte>.Shared.Return(foldBuf);
         }
 
-        if (hasCurrentLine)
-            unfolded.Add(currentLine.ToString());
+        return headers;
 
-        for (int i = 0; i < unfolded.Count; i++)
+        static void GrowFoldBuffer(ref byte[] buf, int used, int needed)
         {
-            ReadOnlySpan<char> line = unfolded[i].AsSpan();
-            int colon = line.IndexOf(':');
+            byte[] next = ArrayPool<byte>.Shared.Rent(Math.Max(buf.Length * 2, needed));
+            if (used > 0) buf.AsSpan(0, used).CopyTo(next);
+            ArrayPool<byte>.Shared.Return(buf);
+            buf = next;
+        }
+
+        static ReadOnlySpan<byte> TrimHeaderValueBytes(ReadOnlySpan<byte> span)
+        {
+            int start = 0;
+            while (start < span.Length && span[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                start++;
+            int end = span.Length - 1;
+            while (end >= start && span[end] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                end--;
+            return span[start..(end + 1)];
+        }
+
+        static void CommitHeaderLine(ReadOnlySpan<byte> line, Dictionary<string, string> headers, bool rejectDuplicateHeaders)
+        {
+            int colon = line.IndexOf((byte)':');
             if (colon <= 0)
                 throw new XmlProcessingException("Malformed MIME part header line.", XmlProcessingFailureKind.Unspecified);
 
-            string name = line[..colon].Trim().ToString();
-            if (name.Length == 0)
+            ReadOnlySpan<byte> rawName = TrimHeaderValueBytes(line[..colon]);
+            if (rawName.IsEmpty)
                 throw new XmlProcessingException("Malformed MIME part header line.", XmlProcessingFailureKind.Unspecified);
-            string value = line[(colon + 1)..].Trim().ToString();
+
+            ReadOnlySpan<byte> rawVal = TrimHeaderValueBytes(line[(colon + 1)..]);
+
+            string name = DecodeCommonHeaderName(rawName);
+            string value = DecodeCommonHeaderValue(rawVal);
 
             if (!headers.TryAdd(name, value))
             {
@@ -883,7 +946,23 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             }
         }
 
-        return headers;
+        static string DecodeCommonHeaderName(ReadOnlySpan<byte> rawName)
+        {
+            if (rawName.SequenceEqual("Content-ID"u8)) return "Content-ID";
+            if (rawName.SequenceEqual("Content-Type"u8)) return "Content-Type";
+            if (rawName.SequenceEqual("Content-Transfer-Encoding"u8)) return "Content-Transfer-Encoding";
+            return Encoding.UTF8.GetString(rawName);
+        }
+
+        static string DecodeCommonHeaderValue(ReadOnlySpan<byte> rawVal)
+        {
+            if (rawVal.IsEmpty) return string.Empty;
+            if (rawVal.SequenceEqual("binary"u8)) return "binary";
+            if (rawVal.SequenceEqual("8bit"u8)) return "8bit";
+            if (rawVal.SequenceEqual("base64"u8)) return "base64";
+            if (rawVal.SequenceEqual("application/octet-stream"u8)) return "application/octet-stream";
+            return Encoding.UTF8.GetString(rawVal);
+        }
     }
 
     private sealed class SectionBodyStream(XmlMultipartReader owner, long maxBodyBytes) : Stream

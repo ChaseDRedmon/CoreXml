@@ -1,4 +1,5 @@
 #pragma warning disable MA0006 // Preserves exact method signatures and body tokens pinned by tests/System.Text.Xml.WarningConsumers/route-policy.json (route-42).
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -80,32 +81,39 @@ public static partial class XmlSerializer
         string? single = null;
         StringBuilder? combined = null;
         char[]? nilBuffer = null;
-        if (!reader.IsEmptyElement)
+        try
         {
-            while (await ReadAsyncNode(reader, cancellationToken).ConfigureAwait(false) && reader.NodeType != CoreXmlNodeType.EndElement)
+            if (!reader.IsEmptyElement)
             {
-                if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+                while (await ReadAsyncNode(reader, cancellationToken).ConfigureAwait(false) && reader.NodeType != CoreXmlNodeType.EndElement)
                 {
-                    if (isNil)
+                    if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                     {
-                        nilBuffer ??= new char[1024];
-                        if (!await IsAsyncNilValueWhitespace(reader, nilBuffer, cancellationToken).ConfigureAwait(false))
-                            throw Error(reader, "A nil element must not contain text.");
+                        if (isNil)
+                        {
+                            nilBuffer ??= ArrayPool<char>.Shared.Rent(1024);
+                            if (!await IsAsyncNilValueWhitespace(reader, nilBuffer, cancellationToken).ConfigureAwait(false))
+                                throw Error(reader, "A nil element must not contain text.");
+                        }
+                        else
+                        {
+                            string value = await reader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+                            int length = combined?.Length ?? single?.Length ?? 0;
+                            if (value.Length > options.MaxCharactersInDocument - length || value.Length > int.MaxValue - length)
+                                throw Error(reader, "Scalar exceeds the character limit.");
+                            if (single is null) single = value;
+                            else (combined ??= new StringBuilder(single)).Append(value);
+                        }
                     }
-                    else
-                    {
-                        string value = await reader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);
-                        int length = combined?.Length ?? single?.Length ?? 0;
-                        if (value.Length > options.MaxCharactersInDocument - length || value.Length > int.MaxValue - length)
-                            throw Error(reader, "Scalar exceeds the character limit.");
-                        if (single is null) single = value;
-                        else (combined ??= new StringBuilder(single)).Append(value);
-                    }
+                    else if (reader.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction))
+                        throw Error(reader, "A scalar element cannot contain child elements.");
                 }
-                else if (reader.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction))
-                    throw Error(reader, "A scalar element cannot contain child elements.");
+                if (reader.NodeType != CoreXmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
             }
-            if (reader.NodeType != CoreXmlNodeType.EndElement) throw Error(reader, "Unexpected end of XML.");
+        }
+        finally
+        {
+            if (nilBuffer is not null) ArrayPool<char>.Shared.Return(nilBuffer);
         }
         return (isNil, combined?.ToString() ?? single ?? string.Empty);
     }

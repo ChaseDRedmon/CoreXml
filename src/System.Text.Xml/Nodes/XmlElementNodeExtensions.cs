@@ -173,8 +173,11 @@ public static class XmlElementNodeExtensions
     public static IEnumerable<XmlElementNode> InDocumentOrder(this IEnumerable<XmlElementNode> source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var unique = new List<XmlElementNode>();
-        var seen = new HashSet<XmlElementNode>(ReferenceEqualityComparer.Instance);
+        int cap = source is ICollection<XmlElementNode> col ? col.Count : 0;
+        var unique = cap > 0 ? new List<XmlElementNode>(cap) : new List<XmlElementNode>();
+        var seen = cap > 0
+            ? new HashSet<XmlElementNode>(cap, ReferenceEqualityComparer.Instance)
+            : new HashSet<XmlElementNode>(ReferenceEqualityComparer.Instance);
         foreach (XmlElementNode? elem in source)
         {
             if (elem is not null && seen.Add(elem))
@@ -207,34 +210,48 @@ public static class XmlElementNodeExtensions
         if (ReferenceEquals(a, b))
             return 0;
 
-        var pathA = BuildAncestorChain(a);
-        var pathB = BuildAncestorChain(b);
-
-        if (!ReferenceEquals(pathA[^1], pathB[^1]))
-            throw new InvalidOperationException("Cannot order XmlElementNode instances that do not share a common root element.");
-
-        int idxA = pathA.Count - 1;
-        int idxB = pathB.Count - 1;
-        while (idxA >= 0 && idxB >= 0 && ReferenceEquals(pathA[idxA], pathB[idxB]))
+        int depthA = 0;
+        XmlElementNode rootA = a;
+        while (rootA.Parent is { } pa)
         {
-            idxA--;
-            idxB--;
+            rootA = pa;
+            depthA++;
         }
 
-        if (idxA < 0) return -1; // a is ancestor of b
-        if (idxB < 0) return 1;  // b is ancestor of a
+        int depthB = 0;
+        XmlElementNode rootB = b;
+        while (rootB.Parent is { } pb)
+        {
+            rootB = pb;
+            depthB++;
+        }
 
-        XmlElementNode lca = pathA[idxA + 1];
-        int posA = lca.IndexOfChild(pathA[idxA]);
-        int posB = lca.IndexOfChild(pathB[idxB]);
-        return posA.CompareTo(posB);
-    }
+        if (!ReferenceEquals(rootA, rootB))
+            throw new InvalidOperationException("Cannot order XmlElementNode instances that do not share a common root element.");
 
-    private static List<XmlElementNode> BuildAncestorChain(XmlElementNode node)
-    {
-        var chain = new List<XmlElementNode>(8);
-        for (XmlElementNode? cur = node; cur is not null; cur = cur.Parent)
-            chain.Add(cur);
-        return chain;
+        while (depthA > depthB)
+        {
+            if (ReferenceEquals(a.Parent, b))
+                return 1; // b is ancestor of a
+            a = a.Parent!;
+            depthA--;
+        }
+
+        while (depthB > depthA)
+        {
+            if (ReferenceEquals(b.Parent, a))
+                return -1; // a is ancestor of b
+            b = b.Parent!;
+            depthB--;
+        }
+
+        while (!ReferenceEquals(a.Parent, b.Parent))
+        {
+            a = a.Parent!;
+            b = b.Parent!;
+        }
+
+        XmlElementNode lca = a.Parent!;
+        return lca.IndexOfChild(a).CompareTo(lca.IndexOfChild(b));
     }
 }

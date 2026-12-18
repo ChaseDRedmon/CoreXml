@@ -202,6 +202,7 @@ public static partial class XmlSerializer
     private static async Task WriteFramedAsyncSequenceAsync<T>(StreamingBufferSink sink, IAsyncEnumerable<T> value,
         XmlSerializerOptions options, XmlTypeInfo<T>? itemTypeInfo, CancellationToken cancellationToken)
     {
+        CoreUtf8XmlWriter? writer = null;
         try
         {
             IAsyncEnumerator<T> enumerator = value.GetAsyncEnumerator(cancellationToken);
@@ -220,7 +221,10 @@ public static partial class XmlSerializer
                     framePrefix[0] = RecordSeparatorByte;
                     sink.Advance(1);
 
-                    var writer = CoreUtf8XmlWriter.Create(sink, options);
+                    if (writer is null)
+                        writer = CoreUtf8XmlWriter.Create(sink, options);
+                    else
+                        writer.Reset();
                     if (options.IsXml11)
                         writer.WriteStartDocument();
                     await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, item, root.EffectiveType,
@@ -245,6 +249,7 @@ public static partial class XmlSerializer
         }
         finally
         {
+            writer?.Dispose();
             sink.Dispose();
         }
     }

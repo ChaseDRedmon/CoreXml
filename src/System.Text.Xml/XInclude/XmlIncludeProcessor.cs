@@ -37,9 +37,9 @@ public static class XmlIncludeProcessor
     {
         ArgumentNullException.ThrowIfNull(options);
         int initialCap = (int)Math.Min(Math.Clamp(utf8Xml.Length, 256, 65536), options.MaxOutputBytes);
-        var buffer = new ArrayBufferWriter<byte>(Math.Max(1, initialCap));
+        using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
         Process(utf8Xml, buffer, options);
-        return buffer.WrittenSpan.ToArray();
+        return buffer.ToArray();
     }
 
     /// <summary>Processes XInclude directives in <paramref name="xml"/> and returns the resolved XML string.</summary>
@@ -47,9 +47,21 @@ public static class XmlIncludeProcessor
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(options);
-        byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        byte[] result = ProcessToUtf8Bytes(bytes, options);
-        return Encoding.UTF8.GetString(result);
+        options.Validate();
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
+        try
+        {
+            int inputLen = Encoding.UTF8.GetBytes(xml, rented);
+            int initialCap = (int)Math.Min(Math.Clamp(inputLen, 256, 65536), options.MaxOutputBytes);
+            using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
+            Process(rented.AsSpan(0, inputLen), buffer, options);
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     /// <summary>Processes XInclude directives in <paramref name="utf8Xml"/> and parses the result into an <see cref="XmlDocument"/>.</summary>
@@ -60,7 +72,7 @@ public static class XmlIncludeProcessor
     {
         ArgumentNullException.ThrowIfNull(options);
         int initialCap = (int)Math.Min(Math.Clamp(utf8Xml.Length, 256, 65536), options.MaxOutputBytes);
-        var buffer = new ArrayBufferWriter<byte>(Math.Max(1, initialCap));
+        using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
         Process(utf8Xml, buffer, options);
         return XmlDocument.Parse(buffer.WrittenSpan, ResolveOutputDocumentOptions(options, documentOptions));
     }
@@ -76,11 +88,11 @@ public static class XmlIncludeProcessor
         cancellationToken.ThrowIfCancellationRequested();
 
         int initialCap = (int)Math.Min(Math.Clamp(utf8Xml.Length, 256, 65536), options.MaxOutputBytes);
-        var buffer = new ArrayBufferWriter<byte>(Math.Max(1, initialCap));
+        using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
         using XmlDocument rootDoc = ParseIncludedXmlDocument(utf8Xml.Span, options.BaseUri, options, isRoot: true);
         var state = new ProcessorState(options);
         await state.RunAsync(rootDoc, buffer, cancellationToken).ConfigureAwait(false);
-        return buffer.WrittenSpan.ToArray();
+        return buffer.ToArray();
     }
 
     /// <summary>Asynchronously processes XInclude directives in <paramref name="xml"/> and returns the resolved XML string.</summary>
@@ -91,9 +103,25 @@ public static class XmlIncludeProcessor
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(options);
-        byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        byte[] result = await ProcessToUtf8BytesAsync(bytes, options, cancellationToken).ConfigureAwait(false);
-        return Encoding.UTF8.GetString(result);
+        options.Validate();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
+        try
+        {
+            int inputLen = Encoding.UTF8.GetBytes(xml, rented);
+            int initialCap = (int)Math.Min(Math.Clamp(inputLen, 256, 65536), options.MaxOutputBytes);
+            using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
+            using XmlDocument rootDoc = ParseIncludedXmlDocument(rented.AsSpan(0, inputLen), options.BaseUri, options, isRoot: true);
+            var state = new ProcessorState(options);
+            await state.RunAsync(rootDoc, buffer, cancellationToken).ConfigureAwait(false);
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     /// <summary>Asynchronously processes XInclude directives from <paramref name="utf8Xml"/> into <paramref name="destination"/> without closing either stream.</summary>
@@ -109,9 +137,14 @@ public static class XmlIncludeProcessor
         options.Validate();
         cancellationToken.ThrowIfCancellationRequested();
 
-        byte[] input = await ReadStreamBoundedAsync(utf8Xml, options.MaxTotalInputBytes, cancellationToken).ConfigureAwait(false);
-        byte[] output = await ProcessToUtf8BytesAsync(input, options, cancellationToken).ConfigureAwait(false);
-        await destination.WriteAsync(output, cancellationToken).ConfigureAwait(false);
+        using var inputBuffer = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
+        await ReadStreamBoundedIntoAsync(utf8Xml, inputBuffer, options.MaxTotalInputBytes, cancellationToken).ConfigureAwait(false);
+        int initialCap = (int)Math.Min(Math.Clamp(inputBuffer.WrittenSpan.Length, 256, 65536), options.MaxOutputBytes);
+        using var outputBuffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
+        using XmlDocument rootDoc = ParseIncludedXmlDocument(inputBuffer.WrittenSpan, options.BaseUri, options, isRoot: true);
+        var state = new ProcessorState(options);
+        await state.RunAsync(rootDoc, outputBuffer, cancellationToken).ConfigureAwait(false);
+        await destination.WriteAsync(outputBuffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Asynchronously processes XInclude directives in <paramref name="utf8Xml"/> and parses the result into an <see cref="XmlDocument"/>.</summary>
@@ -122,8 +155,15 @@ public static class XmlIncludeProcessor
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        byte[] output = await ProcessToUtf8BytesAsync(utf8Xml, options, cancellationToken).ConfigureAwait(false);
-        return XmlDocument.Parse(output, ResolveOutputDocumentOptions(options, documentOptions));
+        options.Validate();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        int initialCap = (int)Math.Min(Math.Clamp(utf8Xml.Length, 256, 65536), options.MaxOutputBytes);
+        using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
+        using XmlDocument rootDoc = ParseIncludedXmlDocument(utf8Xml.Span, options.BaseUri, options, isRoot: true);
+        var state = new ProcessorState(options);
+        await state.RunAsync(rootDoc, buffer, cancellationToken).ConfigureAwait(false);
+        return XmlDocument.Parse(buffer.WrittenSpan, ResolveOutputDocumentOptions(options, documentOptions));
     }
 
     private static XmlDocumentOptions ResolveOutputDocumentOptions(XmlIncludeOptions options, XmlDocumentOptions? documentOptions)
@@ -223,56 +263,47 @@ public static class XmlIncludeProcessor
 
     private static byte[] ReadStreamBounded(Stream stream, long maxBytes)
     {
-        byte[] chunk = ArrayPool<byte>.Shared.Rent(4096);
-        try
+        using var buffer = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
+        long total = 0;
+        while (true)
         {
-            using var ms = new MemoryStream();
-            long total = 0;
-            while (true)
-            {
-                long remaining = maxBytes - total;
-                int toRead = remaining == 0 ? 1 : (int)Math.Min(chunk.Length, remaining);
-                int read = stream.Read(chunk, 0, toRead);
-                if (read == 0)
-                    break;
-                if (remaining == 0 || read > remaining)
-                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {maxBytes} bytes."));
-                ms.Write(chunk, 0, read);
-                total += read;
-            }
-            return ms.ToArray();
+            long remaining = maxBytes - total;
+            int toRead = remaining == 0 ? 1 : (int)Math.Min(4096, remaining);
+            Span<byte> dest = buffer.GetSpan(toRead);
+            int read = stream.Read(dest[..toRead]);
+            if (read == 0)
+                break;
+            if (remaining == 0 || read > remaining)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {maxBytes} bytes."));
+            buffer.Advance(read);
+            total += read;
         }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
-        }
+        return buffer.ToArray();
     }
 
     private static async ValueTask<byte[]> ReadStreamBoundedAsync(Stream stream, long maxBytes, CancellationToken cancellationToken)
     {
-        byte[] chunk = ArrayPool<byte>.Shared.Rent(4096);
-        try
+        using var buffer = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
+        await ReadStreamBoundedIntoAsync(stream, buffer, maxBytes, cancellationToken).ConfigureAwait(false);
+        return buffer.ToArray();
+    }
+
+    private static async ValueTask ReadStreamBoundedIntoAsync(Stream stream, XmlPooledBufferWriter buffer, long maxBytes, CancellationToken cancellationToken)
+    {
+        long total = 0;
+        while (true)
         {
-            using var ms = new MemoryStream();
-            long total = 0;
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                long remaining = maxBytes - total;
-                int toRead = remaining == 0 ? 1 : (int)Math.Min(chunk.Length, remaining);
-                int read = await stream.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                    break;
-                if (remaining == 0 || read > remaining)
-                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {maxBytes} bytes."));
-                ms.Write(chunk, 0, read);
-                total += read;
-            }
-            return ms.ToArray();
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            cancellationToken.ThrowIfCancellationRequested();
+            long remaining = maxBytes - total;
+            int toRead = remaining == 0 ? 1 : (int)Math.Min(4096, remaining);
+            Memory<byte> dest = buffer.GetMemory(toRead);
+            int read = await stream.ReadAsync(dest[..toRead], cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+                break;
+            if (remaining == 0 || read > remaining)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {maxBytes} bytes."));
+            buffer.Advance(read);
+            total += read;
         }
     }
 

@@ -1,8 +1,10 @@
+using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -22,6 +24,12 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_cwWriteNestedArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedArrayToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_cwWriteStringListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringListToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_cwWriteStringArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringArrayToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_cwWriteByteArrayListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayListToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_cwWriteByteArrayArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayArrayToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_cwWriteScalarListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarListToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_cwWriteScalarArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarArrayToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_cwWriteNullableScalarListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarListToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_cwWriteNullableScalarArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarArrayToCoreWriterHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -296,6 +304,7 @@ internal static partial class ReflectionFastWrite
 
     // ---- JIT-Compiled DynamicMethod CoreXmlWriter body emitter ----
 
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static CompiledCoreBodyWriter? TryEnsureCompiledCoreWriter(FastWritePlan plan)
     {
@@ -325,7 +334,7 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
-                if (p.Scalar != FastScalarKind.String) return null;
+                if (p.Scalar == FastScalarKind.None) return null;
             }
             else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
             {
@@ -519,8 +528,34 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldarg_S, (byte)4);
                 il.Emit(OpCodes.Call, s_cwWriteNestedArrayElem);
             }
-            else if (p.Kind == FastPropKind.ScalarList)
+            else if (p.Kind is FastPropKind.ScalarList or FastPropKind.ScalarArray)
             {
+                MethodInfo helper;
+                if (p.Scalar == FastScalarKind.String)
+                {
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_cwWriteStringArrayElem : s_cwWriteStringListElem;
+                }
+                else if (p.Scalar == FastScalarKind.ByteArray)
+                {
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_cwWriteByteArrayArrayElem : s_cwWriteByteArrayListElem;
+                }
+                else
+                {
+                    Type elemType = p.Kind == FastPropKind.ScalarArray
+                        ? p.MemberType.GetElementType()!
+                        : p.MemberType.GetGenericArguments()[0];
+                    if (p.IsNullableValueType)
+                    {
+                        Type underlying = Nullable.GetUnderlyingType(elemType)!;
+                        helper = (p.Kind == FastPropKind.ScalarArray ? s_cwWriteNullableScalarArrayElem : s_cwWriteNullableScalarListElem)
+                            .MakeGenericMethod(underlying);
+                    }
+                    else
+                    {
+                        helper = (p.Kind == FastPropKind.ScalarArray ? s_cwWriteScalarArrayElem : s_cwWriteScalarListElem)
+                            .MakeGenericMethod(elemType);
+                    }
+                }
                 il.Emit(OpCodes.Ldloc, elemsLocal!);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
@@ -528,18 +563,7 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Callvirt, getter);
                 il.Emit(OpCodes.Ldarg_2);
                 il.Emit(OpCodes.Ldarg_3);
-                il.Emit(OpCodes.Call, s_cwWriteStringListElem);
-            }
-            else if (p.Kind == FastPropKind.ScalarArray)
-            {
-                il.Emit(OpCodes.Ldloc, elemsLocal!);
-                il.Emit(OpCodes.Ldc_I4, i);
-                il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldloc, typed);
-                il.Emit(OpCodes.Callvirt, getter);
-                il.Emit(OpCodes.Ldarg_2);
-                il.Emit(OpCodes.Ldarg_3);
-                il.Emit(OpCodes.Call, s_cwWriteStringArrayElem);
+                il.Emit(OpCodes.Call, helper);
             }
         }
 
@@ -688,5 +712,219 @@ internal static partial class ReflectionFastWrite
         }
         if (!p.IsUnwrapped)
             writer.WriteEndElement();
+    }
+
+    private static void WriteByteArrayListToCoreWriterHelper(
+        FastWriteProp p, object? listObj, CoreXmlWriter writer, bool ignoreNull)
+    {
+        if (listObj is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        if (p.IsDerivedList(listObj))
+        {
+            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            return;
+        }
+        var list = (List<byte[]?>)listObj;
+        WriteByteArraySpanToCoreWriter(p, CollectionsMarshal.AsSpan(list), writer);
+    }
+
+    private static void WriteByteArrayArrayToCoreWriterHelper(
+        FastWriteProp p, object? arrObj, CoreXmlWriter writer, bool ignoreNull)
+    {
+        if (arrObj is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        WriteByteArraySpanToCoreWriter(p, ((byte[]?[])arrObj).AsSpan(), writer);
+    }
+
+    private static void WriteByteArraySpanToCoreWriter(FastWriteProp p, ReadOnlySpan<byte[]?> span, CoreXmlWriter writer)
+    {
+        if (span.Length == 0)
+        {
+            if (!p.IsUnwrapped)
+            {
+                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                writer.WriteEndElement();
+            }
+            return;
+        }
+        if (!p.IsUnwrapped)
+            writer.WriteStartElement(p.Name, p.NamespaceUri);
+        for (int i = 0; i < span.Length; i++)
+            CoreXmlFastHelper.WriteBase64Element(writer, p.ItemName, p.ItemNamespace, span[i], ignoreNull: false);
+        if (!p.IsUnwrapped)
+            writer.WriteEndElement();
+    }
+
+    private static void WriteScalarListToCoreWriterHelper<T>(
+        FastWriteProp p, object? listObj, CoreXmlWriter writer, bool ignoreNull)
+    {
+        if (listObj is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        if (p.IsDerivedList(listObj))
+        {
+            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            return;
+        }
+        var list = (List<T>)listObj;
+        WriteScalarSpanToCoreWriter(p, CollectionsMarshal.AsSpan(list), writer);
+    }
+
+    private static void WriteScalarArrayToCoreWriterHelper<T>(
+        FastWriteProp p, object? arrObj, CoreXmlWriter writer, bool ignoreNull)
+    {
+        if (arrObj is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        WriteScalarSpanToCoreWriter(p, ((T[])arrObj).AsSpan(), writer);
+    }
+
+    private static void WriteScalarSpanToCoreWriter<T>(FastWriteProp p, ReadOnlySpan<T> span, CoreXmlWriter writer)
+    {
+        if (span.Length == 0)
+        {
+            if (!p.IsUnwrapped)
+            {
+                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                writer.WriteEndElement();
+            }
+            return;
+        }
+        if (!p.IsUnwrapped)
+            writer.WriteStartElement(p.Name, p.NamespaceUri);
+        for (int i = 0; i < span.Length; i++)
+            WriteScalarItemToCoreWriter(writer, p.ItemName, p.ItemNamespace, span[i]);
+        if (!p.IsUnwrapped)
+            writer.WriteEndElement();
+    }
+
+    private static void WriteNullableScalarListToCoreWriterHelper<T>(
+        FastWriteProp p, object? listObj, CoreXmlWriter writer, bool ignoreNull)
+        where T : struct
+    {
+        if (listObj is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        if (p.IsDerivedList(listObj))
+        {
+            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            return;
+        }
+        var list = (List<T?>)listObj;
+        WriteNullableScalarSpanToCoreWriter(p, CollectionsMarshal.AsSpan(list), writer);
+    }
+
+    private static void WriteNullableScalarArrayToCoreWriterHelper<T>(
+        FastWriteProp p, object? arrObj, CoreXmlWriter writer, bool ignoreNull)
+        where T : struct
+    {
+        if (arrObj is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            return;
+        }
+        WriteNullableScalarSpanToCoreWriter(p, ((T?[])arrObj).AsSpan(), writer);
+    }
+
+    private static void WriteNullableScalarSpanToCoreWriter<T>(FastWriteProp p, ReadOnlySpan<T?> span, CoreXmlWriter writer)
+        where T : struct
+    {
+        if (span.Length == 0)
+        {
+            if (!p.IsUnwrapped)
+            {
+                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                writer.WriteEndElement();
+            }
+            return;
+        }
+        if (!p.IsUnwrapped)
+            writer.WriteStartElement(p.Name, p.NamespaceUri);
+        for (int i = 0; i < span.Length; i++)
+        {
+            T? item = span[i];
+            if (!item.HasValue)
+                CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
+            else
+                WriteScalarItemToCoreWriter(writer, p.ItemName, p.ItemNamespace, item.Value);
+        }
+        if (!p.IsUnwrapped)
+            writer.WriteEndElement();
+    }
+
+    private static void WriteScalarItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, T value)
+    {
+        if (typeof(T) == typeof(int)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, int>(ref value)); return; }
+        if (typeof(T) == typeof(long)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, Unsafe.As<T, long>(ref value)); return; }
+        if (typeof(T) == typeof(bool)) { CoreXmlFastHelper.WriteBooleanElement(writer, name, ns, Unsafe.As<T, bool>(ref value)); return; }
+        if (typeof(T) == typeof(decimal)) { CoreXmlFastHelper.WriteDecimalElement(writer, name, ns, Unsafe.As<T, decimal>(ref value)); return; }
+        if (typeof(T) == typeof(byte)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, byte>(ref value)); return; }
+        if (typeof(T) == typeof(sbyte)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, sbyte>(ref value)); return; }
+        if (typeof(T) == typeof(short)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, short>(ref value)); return; }
+        if (typeof(T) == typeof(ushort)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, ushort>(ref value)); return; }
+        if (typeof(T) == typeof(uint)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, Unsafe.As<T, uint>(ref value)); return; }
+        writer.WriteStartElement(name, ns);
+        if (writer is Writer.CoreUtf8XmlWriter feWriter)
+        {
+            Span<byte> utf8 = stackalloc byte[64];
+            int written = 0;
+            if (typeof(T) == typeof(ulong))
+            {
+                Utf8Formatter.TryFormat(Unsafe.As<T, ulong>(ref value), utf8, out written);
+            }
+            else if (typeof(T) == typeof(Guid))
+            {
+                Utf8Formatter.TryFormat(Unsafe.As<T, Guid>(ref value), utf8, out written);
+            }
+            else if (typeof(T) == typeof(double))
+            {
+                double d = Unsafe.As<T, double>(ref value);
+                if (double.IsNegativeInfinity(d)) { feWriter.WriteValidatedAscii("-INF"u8); writer.WriteEndElement(); return; }
+                if (double.IsPositiveInfinity(d)) { feWriter.WriteValidatedAscii("INF"u8); writer.WriteEndElement(); return; }
+                if (d == 0 && double.IsNegative(d)) { feWriter.WriteValidatedAscii("-0"u8); writer.WriteEndElement(); return; }
+                d.TryFormat(utf8, out written, "R", System.Globalization.NumberFormatInfo.InvariantInfo);
+            }
+            else if (typeof(T) == typeof(float))
+            {
+                float f = Unsafe.As<T, float>(ref value);
+                if (float.IsNegativeInfinity(f)) { feWriter.WriteValidatedAscii("-INF"u8); writer.WriteEndElement(); return; }
+                if (float.IsPositiveInfinity(f)) { feWriter.WriteValidatedAscii("INF"u8); writer.WriteEndElement(); return; }
+                if (f == 0 && float.IsNegative(f)) { feWriter.WriteValidatedAscii("-0"u8); writer.WriteEndElement(); return; }
+                f.TryFormat(utf8, out written, "R", System.Globalization.NumberFormatInfo.InvariantInfo);
+            }
+            else if (typeof(T) == typeof(DateTime))
+            {
+                written = FastUtf8Buffer.FormatDateTime(utf8, Unsafe.As<T, DateTime>(ref value));
+            }
+            else if (typeof(T) == typeof(DateTimeOffset))
+            {
+                written = FastUtf8Buffer.FormatDateTimeOffset(utf8, Unsafe.As<T, DateTimeOffset>(ref value));
+            }
+            else if (typeof(T) == typeof(TimeSpan))
+            {
+                written = FastUtf8Buffer.FormatTimeSpan(utf8, Unsafe.As<T, TimeSpan>(ref value));
+            }
+            if (written > 0)
+                feWriter.WriteValidatedAscii(utf8[..written]);
+        }
+        else
+        {
+            string formatted = Scalar.Format(value!, typeof(T));
+            if (formatted.Length > 0)
+                writer.WriteString(formatted);
+        }
+        writer.WriteEndElement();
     }
 }

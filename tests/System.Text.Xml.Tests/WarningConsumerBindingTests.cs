@@ -703,7 +703,7 @@ string.Equals(Tokens(creation.ArgumentList!), "(CoreUtf8XmlWriter.AsyncPendingTa
                             Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStreamWriter")) &&
                         constructor.DeclaredAccessibility == Accessibility.Internal &&
                         constructor.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(new[] {
-                            "System.IO.Stream", "int", "int", "int", "long", "int", "bool", "bool", "bool", "bool", "bool", "int" }, StringComparer.Ordinal) &&
+                            "System.IO.Stream", "int", "int", "int", "long", "int", "bool", "bool", "bool", "bool", "bool", "int", "bool" }, StringComparer.Ordinal) &&
                         constructor.Parameters.All(p => p.RefKind == RefKind.None) &&
                         Binds(creation.ArgumentList!.Arguments[0].Expression, Parameter("destination")) &&
                         new[] { 1, 7, 9 }.All(i => creation.ArgumentList.Arguments[i].Expression is MemberAccessExpressionSyntax option &&

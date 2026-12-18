@@ -275,8 +275,59 @@ public static partial class XmlSerializer
             }
             if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
+                if (!options.WriteIndented && fastPlan!.CanPrecompute)
+                {
+                    try
+                    {
+                        if (Internal.ReflectionFastWrite.IsPlanWithinBudget(fastPlan, value, options.DefaultBufferSize))
+                        {
+                            var sink = new PooledStreamSink(utf8Xml, options.DefaultBufferSize);
+                            bool wroteFast = false;
+                            try
+                            {
+                                if (rootInfo is null &&
+                                    options.TypeInfoResolver is XmlSerializerContext context &&
+                                    ReferenceEquals(options, context.Options) &&
+                                    context.TrySerialize(type, value, sink))
+                                {
+                                    wroteFast = true;
+                                }
+                                else if (Internal.ReflectionFastWrite.TrySerializePlanToBufferWriterBounded(fastPlan, value, options, sink, options.DefaultBufferSize))
+                                {
+                                    wroteFast = true;
+                                }
+                            }
+                            catch
+                            {
+                                sink.Dispose();
+                                throw;
+                            }
+                            if (wroteFast)
+                                return FlushAndDisposeSinkAsync(sink, cancellationToken);
+                            sink.Dispose();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        return Task.FromException(ex);
+                    }
+                }
+                if (rootInfo is null &&
+                    options.TypeInfoResolver is XmlSerializerContext streamingContext &&
+                    ReferenceEquals(options, streamingContext.Options))
+                {
+                    if (TryStartContextPipeStreamAsync(streamingContext, type, value, utf8Xml, cancellationToken, out Task? contextTask))
+                        return contextTask!;
+                }
                 return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
                     fastPlan!, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+            }
+            if (rootInfo is null &&
+                options.TypeInfoResolver is XmlSerializerContext collectionContext &&
+                ReferenceEquals(options, collectionContext.Options))
+            {
+                if (TryStartContextPipeStreamAsync(collectionContext, type, value, utf8Xml, cancellationToken, out Task? contextTask))
+                    return contextTask!;
             }
             if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
                 value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
@@ -286,6 +337,65 @@ public static partial class XmlSerializer
             }
         }
         return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
+
+        static bool TryStartContextPipeStreamAsync(
+            XmlSerializerContext context,
+            Type type,
+            object? value,
+            Stream stream,
+            CancellationToken ct,
+            out Task? task)
+        {
+            var pipeWriter = PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true));
+            try
+            {
+                if (context.TrySerializeAsync(type, value, pipeWriter, ct, out Task? contextStreamingTask))
+                {
+                    task = CompletePipeStreamAsync(contextStreamingTask!, pipeWriter, stream, ct);
+                    return true;
+                }
+                pipeWriter.Complete();
+                task = null;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                pipeWriter.Complete(ex);
+                task = Task.FromException(ex);
+                return true;
+            }
+        }
+
+        static async Task FlushAndDisposeSinkAsync(PooledStreamSink sink, CancellationToken ct)
+        {
+            try
+            {
+                await sink.FlushFinalAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                sink.Dispose();
+            }
+        }
+
+        static async Task CompletePipeStreamAsync(Task streamingTask, PipeWriter pipeWriter, Stream stream, CancellationToken ct)
+        {
+            Exception? failure = null;
+            try
+            {
+                await streamingTask.ConfigureAwait(ConfigureAwaitOptions.None);
+                await stream.FlushAsync(ct).ConfigureAwait(ConfigureAwaitOptions.None);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                throw;
+            }
+            finally
+            {
+                await pipeWriter.CompleteAsync(failure).ConfigureAwait(false);
+            }
+        }
     }
 
     private static async Task WriteRootStreamingAsync(StreamingBufferSink sink, object? value,
