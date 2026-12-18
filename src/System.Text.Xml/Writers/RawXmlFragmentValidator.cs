@@ -182,7 +182,8 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         int maxNameLength,
         int maxAttributes,
         bool fourthEdition,
-        bool lexicalMode)
+        bool lexicalMode,
+        int maxNamespaceDeclarations = 0)
     {
         // Wrap the fragment in <r> + (']' * bracketSuffix) + fragment + </r> inside a pooled UTF-8 buffer
         // so Utf8XmlReader validates UTF-8, edition legality, ]]> boundary splits, DTDs, entities, comments,
@@ -220,6 +221,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                 MaxDepth = depthLimit,
                 MaxNameLength = readerMaxNameBytes,
                 MaxAttributes = maxAttributes,
+                MaxNamespaceDeclarations = (scope is not null && maxNamespaceDeclarations > 0) ? maxNamespaceDeclarations : null,
             };
 
             Span<byte> unescapeStack = stackalloc byte[512];
@@ -383,6 +385,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
             catch (XmlProcessingException ex) when (ex.FailureKind is
                 XmlProcessingFailureKind.MaxDepthExceeded or
                 XmlProcessingFailureKind.MaxAttributesExceeded or
+                XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded or
                 XmlProcessingFailureKind.MaxNameLengthExceeded)
             {
                 ThrowHelper.ThrowInvalidOperationException(ex.Message);

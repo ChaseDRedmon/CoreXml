@@ -133,6 +133,11 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowNamespaceDeclarationQuotaExceeded() =>
+        throw new InvalidOperationException("Namespace declaration quota exceeded.");
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowReaderElementDepthQuotaExceeded() =>
         throw new XmlProcessingException("Element depth quota exceeded.", XmlProcessingFailureKind.MaxDepthExceeded);
 

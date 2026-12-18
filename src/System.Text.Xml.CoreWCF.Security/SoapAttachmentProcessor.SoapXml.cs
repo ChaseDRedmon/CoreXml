@@ -59,7 +59,7 @@ public static partial class SoapAttachmentProcessor
                         rawAttrs.Add((al, ap, av));
                 }
 
-                string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                 string? curDocId = stack.Count > 0 ? stack[^1].DocId : null;
                 bool isXop = false;
 
@@ -195,11 +195,11 @@ public static partial class SoapAttachmentProcessor
                         rawAttrs.Add((al, ap, av));
                 }
 
-                string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                 string? wsuId = null;
                 for (int i = 0; i < rawAttrs.Count; i++)
                 {
-                    string aNs = SecurityFailures.ResolveNamespace(nsResolver, rawAttrs[i].Prefix, isAttribute: true);
+                    string aNs = nsResolver.LookupNamespaceOrEmpty(rawAttrs[i].Prefix, isAttribute: true);
                     if (string.Equals(aNs, WsSecuritySoapProtector.WsuNamespace, StringComparison.Ordinal) &&
                         string.Equals(rawAttrs[i].Local, "Id", StringComparison.Ordinal))
                     {
@@ -430,14 +430,14 @@ public static partial class SoapAttachmentProcessor
                             rawAttrs.Add((al, ap, av));
                     }
 
-                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                     string? wsuId = null;
                     string? mu = null;
                     string? soapRole = null;
                     string? typeAttr = null;
                     for (int i = 0; i < rawAttrs.Count; i++)
                     {
-                        string aNs = SecurityFailures.ResolveNamespace(nsResolver, rawAttrs[i].Prefix, isAttribute: true);
+                        string aNs = nsResolver.LookupNamespaceOrEmpty(rawAttrs[i].Prefix, isAttribute: true);
                         if (string.Equals(aNs, WsSecuritySoapProtector.WsuNamespace, StringComparison.Ordinal) && string.Equals(rawAttrs[i].Local, "Id", StringComparison.Ordinal))
                         {
                             if (string.IsNullOrWhiteSpace(rawAttrs[i].Value) || !seenWsuIds.Add(rawAttrs[i].Value))

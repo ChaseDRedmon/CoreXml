@@ -1,4 +1,7 @@
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Text.Unicode;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
 
@@ -475,12 +478,17 @@ public static class XmlEncoding
 
         if (IsUtf16(detected))
         {
-            int bom = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom ? 2 : 0;
-            Encoding enc = GetStrictEncoding(detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom
-                ? XmlDetectedEncoding.Utf16BigEndian
-                : XmlDetectedEncoding.Utf16LittleEndian);
-            string decoded = enc.GetString(xmlBytes[bom..]);
-            return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
+            using var writer = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlBytes.Length, 256), 64 * 1024));
+            TranscodeUtf16ToUtf8(
+                xmlBytes,
+                detected,
+                writer,
+                maxDecodedChars: int.MaxValue,
+                maxUtf8Bytes: int.MaxValue,
+                out _,
+                replacementDeclaredEncoding: "UTF-8",
+                rewriteOnlyUtf16Declaration: false);
+            return writer.ToArray();
         }
 
         if (IsUtf32(detected))
@@ -497,6 +505,236 @@ public static class XmlEncoding
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Transcodes UTF-16 XML bytes into strict UTF-8 directly into <paramref name="destination"/> without
+    /// allocating a full-document <see cref="string"/>, optionally rewriting a leading XML declaration
+    /// <c>encoding</c> attribute while reporting the original declared encoding name.
+    /// </summary>
+    /// <param name="utf16Bytes">UTF-16 XML bytes (with or without a BOM matching <paramref name="detected"/>).</param>
+    /// <param name="detected">Detected UTF-16 encoding variant (LE/BE, with or without BOM).</param>
+    /// <param name="destination">Destination buffer writer receiving strict UTF-8 bytes.</param>
+    /// <param name="maxDecodedChars">Maximum permitted UTF-16 code units after stripping any BOM.</param>
+    /// <param name="maxUtf8Bytes">Maximum permitted emitted UTF-8 bytes.</param>
+    /// <param name="originalDeclaredEncoding">Receives the original declared <c>encoding</c> attribute value when a declaration was rewritten; otherwise <see langword="null"/>.</param>
+    /// <param name="replacementDeclaredEncoding">Replacement encoding name written into the XML declaration (defaults to <c>"utf-8"</c>).</param>
+    /// <param name="rewriteOnlyUtf16Declaration">
+    /// When <see langword="true"/> (default), rewrites the XML declaration only when it declares <c>utf-16</c>,
+    /// <c>utf-16le</c>, or <c>utf-16be</c> (preserving mismatched declarations so downstream validators can reject them).
+    /// When <see langword="false"/>, rewrites any declared <c>encoding</c> attribute.
+    /// </param>
+    /// <returns>The total number of UTF-8 bytes written to <paramref name="destination"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="detected"/> is not a UTF-16 encoding.</exception>
+    /// <exception cref="DecoderFallbackException">Thrown when <paramref name="utf16Bytes"/> has an odd byte length or invalid surrogate sequences.</exception>
+    /// <exception cref="XmlProcessingException">Thrown with <see cref="XmlProcessingFailureKind.MaxSizeExceeded"/> when <paramref name="maxDecodedChars"/> or <paramref name="maxUtf8Bytes"/> is exceeded.</exception>
+    public static int TranscodeUtf16ToUtf8(
+        ReadOnlySpan<byte> utf16Bytes,
+        XmlDetectedEncoding detected,
+        IBufferWriter<byte> destination,
+        int maxDecodedChars,
+        int maxUtf8Bytes,
+        out string? originalDeclaredEncoding,
+        string replacementDeclaredEncoding = "utf-8",
+        bool rewriteOnlyUtf16Declaration = true)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxDecodedChars);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxUtf8Bytes);
+        ArgumentException.ThrowIfNullOrEmpty(replacementDeclaredEncoding);
+        if (!IsUtf16(detected))
+            throw new ArgumentException("A UTF-16 encoding is required.", nameof(detected));
+
+        originalDeclaredEncoding = null;
+
+        int bomOffset = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom ? 2 : 0;
+        if (utf16Bytes.Length < bomOffset)
+            throw new DecoderFallbackException("Incomplete UTF-16 byte order mark.");
+
+        ReadOnlySpan<byte> payload = utf16Bytes[bomOffset..];
+        if ((payload.Length & 1) != 0)
+            throw new DecoderFallbackException("Odd byte count in UTF-16 input.");
+
+        int totalChars = payload.Length >> 1;
+        if (totalChars > maxDecodedChars)
+            throw new XmlProcessingException("Decoded UTF-16 character limit exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+
+        if (totalChars == 0)
+            return 0;
+
+        bool bigEndian = detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom;
+        bool swapBytes = bigEndian == BitConverter.IsLittleEndian;
+
+        const int StackCharChunk = 512;
+        const int MaxDeclInspectChars = 4096;
+        Span<char> stackChars = stackalloc char[StackCharChunk];
+        char[]? rentedDeclChars = null;
+        int totalWritten = 0;
+        int byteOffset = 0;
+
+        try
+        {
+            int firstChars = Math.Min(totalChars, StackCharChunk);
+            CopyUtf16BytesToChars(payload[..(firstChars * 2)], stackChars[..firstChars], swapBytes);
+            bool reuseFirstChunk = true;
+
+            if (firstChars >= 6 &&
+                stackChars[..firstChars].StartsWith("<?xml", StringComparison.Ordinal) &&
+                XmlWhitespace.IsXmlWhitespace(stackChars[5]))
+            {
+                ReadOnlySpan<char> declInspect = stackChars[..firstChars];
+                int declEnd = declInspect.IndexOf("?>", StringComparison.Ordinal);
+                if (declEnd < 0 && totalChars > StackCharChunk)
+                {
+                    int inspectChars = Math.Min(totalChars, MaxDeclInspectChars);
+                    rentedDeclChars = ArrayPool<char>.Shared.Rent(inspectChars);
+                    CopyUtf16BytesToChars(payload[..(inspectChars * 2)], rentedDeclChars.AsSpan(0, inspectChars), swapBytes);
+                    declInspect = rentedDeclChars.AsSpan(0, inspectChars);
+                    declEnd = declInspect.IndexOf("?>", StringComparison.Ordinal);
+                }
+
+                if (declEnd >= 0 &&
+                    TryLocateXmlDeclarationEncodingValue(declInspect[..(declEnd + 2)], out int valStart, out int valLen))
+                {
+                    ReadOnlySpan<char> declared = declInspect.Slice(valStart, valLen);
+                    bool shouldRewrite = !rewriteOnlyUtf16Declaration ||
+                        declared.Equals("utf-16", StringComparison.OrdinalIgnoreCase) ||
+                        declared.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ||
+                        declared.Equals("utf-16be", StringComparison.OrdinalIgnoreCase);
+
+                    if (shouldRewrite)
+                    {
+                        if (!rewriteOnlyUtf16Declaration)
+                            ValidateUtf16Scalars(declared);
+
+                        originalDeclaredEncoding = declared.ToString();
+                        EncodeUtf16ChunkToUtf8(declInspect[..valStart], destination, maxUtf8Bytes, ref totalWritten, isFinal: true, out _);
+                        EncodeUtf16ChunkToUtf8(replacementDeclaredEncoding.AsSpan(), destination, maxUtf8Bytes, ref totalWritten, isFinal: true, out _);
+                        EncodeUtf16ChunkToUtf8(declInspect[(valStart + valLen)..(declEnd + 2)], destination, maxUtf8Bytes, ref totalWritten, isFinal: true, out _);
+                        byteOffset = (declEnd + 2) * 2;
+                        reuseFirstChunk = false;
+                    }
+                }
+            }
+
+            if (reuseFirstChunk)
+            {
+                bool isFinalFirst = (firstChars * 2) == payload.Length;
+                EncodeUtf16ChunkToUtf8(stackChars[..firstChars], destination, maxUtf8Bytes, ref totalWritten, isFinalFirst, out int consumedFirst);
+                byteOffset = consumedFirst * 2;
+            }
+
+            while (byteOffset < payload.Length)
+            {
+                int remainingChars = (payload.Length - byteOffset) >> 1;
+                int chunkChars = Math.Min(remainingChars, StackCharChunk);
+                int chunkBytes = chunkChars * 2;
+                bool isFinal = (byteOffset + chunkBytes) == payload.Length;
+
+                CopyUtf16BytesToChars(payload.Slice(byteOffset, chunkBytes), stackChars[..chunkChars], swapBytes);
+                EncodeUtf16ChunkToUtf8(stackChars[..chunkChars], destination, maxUtf8Bytes, ref totalWritten, isFinal, out int consumed);
+                byteOffset += consumed * 2;
+            }
+
+            return totalWritten;
+        }
+        finally
+        {
+            XmlPooledBufferWriter.ZeroMemory(MemoryMarshal.AsBytes(stackChars));
+            if (rentedDeclChars is not null)
+            {
+                XmlPooledBufferWriter.ZeroMemory(MemoryMarshal.AsBytes(rentedDeclChars.AsSpan()));
+                ArrayPool<char>.Shared.Return(rentedDeclChars);
+            }
+        }
+    }
+
+    private static void CopyUtf16BytesToChars(ReadOnlySpan<byte> sourceBytes, Span<char> destinationChars, bool swapBytes)
+    {
+        sourceBytes.CopyTo(MemoryMarshal.AsBytes(destinationChars));
+        if (swapBytes)
+        {
+            Span<ushort> codeUnits = MemoryMarshal.Cast<char, ushort>(destinationChars);
+            BinaryPrimitives.ReverseEndianness(codeUnits, codeUnits);
+        }
+    }
+
+    private static void ValidateUtf16Scalars(ReadOnlySpan<char> chars)
+    {
+        for (int i = 0; i < chars.Length; i++)
+        {
+            char c = chars[i];
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= chars.Length || !char.IsLowSurrogate(chars[i + 1]))
+                    throw new DecoderFallbackException("Invalid UTF-16 high surrogate.");
+                i++;
+            }
+            else if (char.IsLowSurrogate(c))
+            {
+                throw new DecoderFallbackException("Invalid UTF-16 low surrogate.");
+            }
+        }
+    }
+
+    private static void EncodeUtf16ChunkToUtf8(
+        ReadOnlySpan<char> chars,
+        IBufferWriter<byte> destination,
+        int maxUtf8Bytes,
+        ref int totalWritten,
+        bool isFinal,
+        out int charsConsumed)
+    {
+        charsConsumed = 0;
+        ReadOnlySpan<char> remaining = chars;
+        int minHint = 0;
+
+        while (!remaining.IsEmpty)
+        {
+            int budget = maxUtf8Bytes - totalWritten;
+            if (budget <= 0)
+                throw new XmlProcessingException("UTF-8 output byte limit exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+
+            int hint = Math.Min(Math.Max(Math.Max(remaining.Length, 4), minHint), Math.Min(budget, 4096));
+            Span<byte> dest = destination.GetSpan(hint);
+            if (dest.Length < hint)
+                ThrowHelper.ThrowInvalidOperationException("The destination buffer writer returned an undersized buffer.");
+            bool reachedBudget = dest.Length >= budget;
+            Span<byte> target = dest.Length > budget ? dest[..budget] : dest;
+
+            OperationStatus status = Utf8.FromUtf16(
+                remaining,
+                target,
+                out int read,
+                out int written,
+                replaceInvalidSequences: false,
+                isFinalBlock: isFinal);
+
+            if (written > 0)
+            {
+                destination.Advance(written);
+                totalWritten += written;
+            }
+
+            charsConsumed += read;
+            remaining = remaining[read..];
+
+            switch (status)
+            {
+                case OperationStatus.Done:
+                case OperationStatus.NeedMoreData:
+                    return;
+
+                case OperationStatus.InvalidData:
+                    throw new DecoderFallbackException("Invalid UTF-16 surrogate sequence.");
+
+                case OperationStatus.DestinationTooSmall:
+                    if (totalWritten >= maxUtf8Bytes || reachedBudget)
+                        throw new XmlProcessingException("UTF-8 output byte limit exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+                    minHint = Math.Max(target.Length + 4, (int)Math.Min((long)remaining.Length * 3, 4096));
+                    break;
+            }
+        }
     }
 
     /// <summary>

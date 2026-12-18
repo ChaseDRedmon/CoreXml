@@ -19,54 +19,51 @@ internal static class XmlEncodingTranscoder
     internal static bool IsUtf16(XmlDetectedEncoding detected) => XmlEncoding.IsUtf16(detected);
 
     /// <summary>
-    /// Converts bounded UTF-16 XML bytes into a temporary UTF-8 buffer strictly for UTF-8 preflight scanning,
-    /// rewriting only an <c>encoding="utf-16..."</c> declaration attribute on the temporary buffer.
+    /// Converts bounded UTF-16 XML bytes into a temporary zeroing pooled UTF-8 buffer strictly for UTF-8 preflight
+    /// scanning without allocating a full-document <see cref="string"/>, rewriting only an
+    /// <c>encoding="utf-16..."</c> declaration attribute on the temporary buffer.
     /// </summary>
-    internal static byte[] TranscodeUtf16ToPreflightUtf8(
+    internal static XmlPooledBufferWriter TranscodeUtf16ToPreflightUtf8(
         ReadOnlySpan<byte> xmlBytes,
         XmlDetectedEncoding detected,
         XmlSecurityLimits limits,
-        out int length,
         out string? originalDeclaredEncoding)
     {
         int bomOffset = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom ? 2 : 0;
-        ReadOnlySpan<byte> payload = xmlBytes[bomOffset..];
-        if ((payload.Length & 1) != 0)
+        ReadOnlySpan<byte> payload = xmlBytes.Length >= bomOffset ? xmlBytes[bomOffset..] : default;
+        if (xmlBytes.Length < bomOffset || (payload.Length & 1) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_UTF16");
+        if ((payload.Length >> 1) > limits.MaxDecodedCharacters)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DECODED_CHARS");
 
-        bool bigEndian = detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom;
-        Encoding decoder = XmlEncoding.GetStrictEncoding(bigEndian ? XmlDetectedEncoding.Utf16BigEndian : XmlDetectedEncoding.Utf16LittleEndian);
-        Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
-
-        string decoded;
+        int initialCapacity = Math.Min(Math.Max(payload.Length, 256), Math.Max(limits.MaxInputBytes, 256));
+        var writer = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true);
         try
         {
-            int charCount = decoder.GetCharCount(payload);
-            if (charCount > limits.MaxDecodedCharacters)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DECODED_CHARS");
-
-            decoded = decoder.GetString(payload);
+            _ = XmlEncoding.TranscodeUtf16ToUtf8(
+                xmlBytes,
+                detected,
+                writer,
+                limits.MaxDecodedCharacters,
+                limits.MaxInputBytes,
+                out originalDeclaredEncoding,
+                replacementDeclaredEncoding: "utf-8",
+                rewriteOnlyUtf16Declaration: true);
+            return writer;
         }
         catch (DecoderFallbackException ex)
         {
+            writer.Dispose();
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_UTF16", ex);
         }
-
-        string normalized = NormalizeXmlDeclEncodingForUtf8Preflight(decoded, out originalDeclaredEncoding);
-        int utf8ByteCount = strictUtf8.GetByteCount(normalized);
-        if (utf8ByteCount > limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-
-        byte[] rented = ArrayPool<byte>.Shared.Rent(utf8ByteCount);
-        try
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            length = strictUtf8.GetBytes(normalized, rented);
-            return rented;
+            writer.Dispose();
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES", ex);
         }
         catch
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, Math.Min(utf8ByteCount, rented.Length)));
-            ArrayPool<byte>.Shared.Return(rented);
+            writer.Dispose();
             throw;
         }
     }
@@ -136,19 +133,5 @@ internal static class XmlEncodingTranscoder
             ArrayPool<byte>.Shared.Return(buffer);
             throw;
         }
-    }
-
-    private static string NormalizeXmlDeclEncodingForUtf8Preflight(string xml, out string? originalDeclaredEncoding)
-    {
-        originalDeclaredEncoding = null;
-        if (XmlEncoding.TryExtractXmlDeclarationEncoding(xml.AsSpan(), out ReadOnlySpan<char> declared) &&
-            (declared.Equals("utf-16", StringComparison.OrdinalIgnoreCase) ||
-             declared.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ||
-             declared.Equals("utf-16be", StringComparison.OrdinalIgnoreCase)))
-        {
-            return XmlEncoding.RewriteXmlDeclarationEncoding(xml, "utf-8", out originalDeclaredEncoding);
-        }
-
-        return xml;
     }
 }

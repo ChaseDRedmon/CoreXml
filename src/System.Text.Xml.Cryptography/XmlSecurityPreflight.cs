@@ -191,7 +191,7 @@ public static class XmlSecurityPreflight
 
         var attrBuffer = new List<AttrSlice>(8);
         Utf8XmlBase64Decoder? base64Decoder = null;
-        PooledZeroBufferWriter? certCaptureWriter = null;
+        XmlPooledBufferWriter? certCaptureWriter = null;
         bool captureCurrentBase64 = false;
         StringBuilder? keyNameText = null;
         Span<byte> textScratch = stackalloc byte[512];
@@ -533,7 +533,7 @@ public static class XmlSecurityPreflight
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
                             captureCurrentBase64 = frame.InSignatureKeyInfo && firstCertDer is null;
                             if (captureCurrentBase64)
-                                (certCaptureWriter ??= new PooledZeroBufferWriter(256)).Reset();
+                                (certCaptureWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
                             break;
 
                         case ElementRole.DsKeyInfo:
@@ -1064,7 +1064,7 @@ public static class XmlSecurityPreflight
             decoder.Reset(clamped);
     }
 
-    private static void DecodeBase64Chunk(Utf8XmlBase64Decoder decoder, ReadOnlySpan<byte> chunk, PooledZeroBufferWriter? captureWriter)
+    private static void DecodeBase64Chunk(Utf8XmlBase64Decoder decoder, ReadOnlySpan<byte> chunk, XmlPooledBufferWriter? captureWriter)
     {
         try
         {
