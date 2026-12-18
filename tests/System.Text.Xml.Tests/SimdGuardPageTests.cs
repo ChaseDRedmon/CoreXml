@@ -411,6 +411,164 @@ public sealed partial class SimdGuardPageTests
         }
     }
 
+    [Fact]
+    public void XmlEncoding_CountUtf16Chars_RespectsGuardPagesAndMatchesUtf8GetCharCount()
+    {
+        using var buf = GuardPageBuffer.Create();
+
+        // Guard-page boundary check across lengths 0..136 for ASCII and mixed 1/2/3/4-byte UTF-8.
+        ReadOnlySpan<byte> pattern = "aé€😀bΩ漢𝄞"u8;
+        byte[] mixedSource = new byte[MaxLength + pattern.Length];
+        for (int pos = 0; pos < MaxLength; pos += pattern.Length)
+            pattern.CopyTo(mixedSource.AsSpan(pos));
+
+        for (int len = 0; len <= MaxLength; len++)
+        {
+            Span<byte> ascii = buf.TrailingSpan<byte>(len);
+            ascii.Fill((byte)'x');
+            Assert.Equal(len, XmlEncoding.CountUtf16Chars(ascii));
+
+            // Take a prefix that ends on a valid UTF-8 scalar boundary.
+            int validLen = len;
+            while (validLen > 0 && (mixedSource[validLen - 1] & 0xC0) == 0x80)
+                validLen--;
+            if (validLen > 0 && mixedSource[validLen - 1] >= 0xC0)
+                validLen--;
+
+            Span<byte> mixed = buf.TrailingSpan<byte>(validLen);
+            mixedSource.AsSpan(0, validLen).CopyTo(mixed);
+            Assert.Equal(Encoding.UTF8.GetCharCount(mixed), XmlEncoding.CountUtf16Chars(mixed));
+        }
+
+        // Scalar parity across lengths 0..4096 (ASCII, 2-byte, 3-byte, 4-byte, and mixed).
+        string[] tokens = ["a", "Z", "é", "Ω", "€", "漢", "😀", "𝄞"];
+        var rng = new Random(88201);
+        var sb = new StringBuilder();
+        while (Encoding.UTF8.GetByteCount(sb.ToString()) < 4120)
+            sb.Append(tokens[rng.Next(tokens.Length)]);
+        byte[] allMixed = Encoding.UTF8.GetBytes(sb.ToString());
+
+        int testLen = 0;
+        while (testLen <= 4096)
+        {
+            ReadOnlySpan<byte> slice = allMixed.AsSpan(0, testLen);
+            Assert.Equal(Encoding.UTF8.GetCharCount(slice), XmlEncoding.CountUtf16Chars(slice));
+
+            // Advance to next valid UTF-8 scalar boundary.
+            if (testLen == allMixed.Length)
+                break;
+            int step = allMixed[testLen] switch
+            {
+                < 0x80 => 1,
+                < 0xE0 => 2,
+                < 0xF0 => 3,
+                _ => 4,
+            };
+            testLen += step;
+        }
+
+        byte[] pureAscii = new byte[4097];
+        Array.Fill(pureAscii, (byte)'A');
+        for (int len = 0; len <= 4096; len += 17)
+            Assert.Equal(len, XmlEncoding.CountUtf16Chars(pureAscii.AsSpan(0, len)));
+    }
+
+    [Fact]
+    public void XmlWhitespace_AndXmlName_AndXml11Validators_MatchScalarParityAcrossBoundaries()
+    {
+        using var srcBuf = GuardPageBuffer.Create();
+        using var dstBuf = GuardPageBuffer.Create();
+
+        // XmlWhitespace.Remove(char) guard-page + scalar parity (including in-place overlap) across 0..136 and up to 4096.
+        for (int len = 0; len <= MaxLength; len++)
+        {
+            Span<char> src = srcBuf.TrailingSpan<char>(len);
+            Span<char> dst = dstBuf.TrailingSpan<char>(len);
+            var expected = new StringBuilder(len);
+            for (int i = 0; i < len; i++)
+            {
+                char c = (i % 6) switch
+                {
+                    0 => ' ',
+                    2 => '\t',
+                    4 => '\r',
+                    5 => '\n',
+                    _ => (char)('A' + (i % 26)),
+                };
+                src[i] = c;
+                if (c is not (' ' or '\t' or '\r' or '\n'))
+                    expected.Append(c);
+            }
+
+            int written = XmlWhitespace.Remove(src, dst);
+            Assert.Equal(expected.ToString(), new string(dst[..written]));
+
+            int inPlaceWritten = XmlWhitespace.Remove(src, src);
+            Assert.Equal(expected.ToString(), new string(src[..inPlaceWritten]));
+        }
+
+        // XmlWhitespace.Replace & Remove scalar parity across 0..4096.
+        var rng = new Random(88202);
+        char[] wsChoices = [' ', '\t', '\r', '\n', 'a', 'b', 'é', '\u00A0'];
+        foreach (int len in new[] { 0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 136, 512, 4096 })
+        {
+            char[] raw = new char[len];
+            for (int i = 0; i < len; i++)
+                raw[i] = wsChoices[rng.Next(wsChoices.Length)];
+            string s = new(raw);
+
+            string expectedReplace = s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+            Assert.Equal(expectedReplace, XmlWhitespace.Replace(s));
+
+            string expectedRemove = string.Concat(raw.Where(static c => c is not (' ' or '\t' or '\r' or '\n')));
+            char[] remDst = new char[len];
+            int remWritten = XmlWhitespace.Remove(s.AsSpan(), remDst);
+            Assert.Equal(expectedRemove, new string(remDst, 0, remWritten));
+        }
+
+        // XmlName.IsValidName / IsValidNmToken / IsValidXmlChars parity across boundaries up to 4096.
+        foreach (int len in new[] { 0, 1, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 136, 4096 })
+        {
+            if (len == 0)
+            {
+                Assert.False(XmlName.IsValidName(string.Empty));
+                Assert.False(XmlName.IsValidNmToken(string.Empty));
+                Assert.True(XmlName.IsValidXmlChars(string.Empty, XmlVersion.Xml10));
+                Assert.True(XmlName.IsValidXmlChars(string.Empty, XmlVersion.Xml11));
+                continue;
+            }
+
+            string asciiName = "ns:" + new string('a', Math.Max(0, len - 3));
+            asciiName = asciiName[..len];
+            Assert.True(XmlName.IsValidName(asciiName, Xml10Edition.Fifth));
+            Assert.True(XmlName.IsValidName(asciiName, Xml10Edition.Fourth));
+            Assert.True(XmlName.IsValidNmToken(asciiName, Xml10Edition.Fifth));
+            Assert.True(XmlName.IsValidXmlChars(asciiName, XmlVersion.Xml10));
+            Assert.True(XmlName.IsValidXmlChars(asciiName, XmlVersion.Xml11));
+
+            if (len >= 2)
+            {
+                string digitStart = "1" + new string('a', len - 1);
+                Assert.False(XmlName.IsValidName(digitStart, Xml10Edition.Fifth));
+                Assert.True(XmlName.IsValidNmToken(digitStart, Xml10Edition.Fifth));
+
+                string fifthOnlyTail = new string('a', len - 1) + "\u037F";
+                Assert.True(XmlName.IsValidName(fifthOnlyTail, Xml10Edition.Fifth));
+                Assert.False(XmlName.IsValidName(fifthOnlyTail, Xml10Edition.Fourth));
+                Assert.True(XmlName.IsValidNmToken(fifthOnlyTail, Xml10Edition.Fifth));
+                Assert.False(XmlName.IsValidNmToken(fifthOnlyTail, Xml10Edition.Fourth));
+            }
+
+            // XML 1.0 vs XML 1.1 C0 control and surrogate boundary at tail.
+            string withCtrl = new string('x', len - 1) + "\u000B";
+            Assert.False(XmlName.IsValidXmlChars(withCtrl, XmlVersion.Xml10));
+            Assert.True(XmlName.IsValidXmlChars(withCtrl, XmlVersion.Xml11));
+            Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(withCtrl.AsSpan()));
+            Utf8XmlWriter.ValidateXml11Characters(withCtrl.AsSpan());
+            Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateXml11LiteralCharacters(withCtrl.AsSpan()));
+        }
+    }
+
     /// <summary>
     /// Allocates 3 contiguous OS pages: [PROT_NONE leading guard][RW usable page][PROT_NONE trailing guard].
     /// Falls back to a managed array only on platforms other than Linux/Windows.

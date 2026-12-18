@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.Intrinsics;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Xml;
@@ -867,7 +868,7 @@ public sealed class FastPathMilestoneS1Tests
     [Fact]
     public void Gate2_FastWriteValidation_SimdVectorBoundariesAndSplitSurrogates()
     {
-        int w = Vector<ushort>.Count;
+        int w = Vector512<ushort>.Count;
         int[] lengths = { w - 1, w, w + 1, w + 2, 2 * w - 1, 2 * w, 2 * w + 1 };
         foreach (int len in lengths)
         {

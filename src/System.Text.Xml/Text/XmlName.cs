@@ -9,6 +9,8 @@ namespace System.Text.Xml;
 /// </summary>
 public static class XmlName
 {
+    private static readonly SearchValues<char> s_asciiNameChars =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._:");
     /// <summary>
     /// Returns <see langword="true"/> if <paramref name="name"/> is a valid XML NCName (non-colonized name)
     /// under the specified XML 1.0 <paramref name="edition"/> (Fifth Edition by default).
@@ -53,11 +55,30 @@ public static class XmlName
         bool fourth = ValidateEdition(edition);
         if (name.IsEmpty)
             return false;
-        int offset = 0;
-        if (Rune.DecodeFromUtf16(name, out Rune first, out int consumed) != OperationStatus.Done ||
-            !XmlNameCharacters.IsStart(first.Value, fourth))
-            return false;
-        offset += consumed;
+
+        int offset;
+        if (name[0] < 128)
+        {
+            if (!XmlNameCharacters.IsAsciiStartByte((byte)name[0]))
+                return false;
+            offset = 1;
+        }
+        else
+        {
+            if (Rune.DecodeFromUtf16(name, out Rune first, out int consumed) != OperationStatus.Done ||
+                !XmlNameCharacters.IsStart(first.Value, fourth))
+                return false;
+            offset = consumed;
+        }
+
+        if (offset < name.Length)
+        {
+            int bad = name[offset..].IndexOfAnyExcept(s_asciiNameChars);
+            if (bad < 0)
+                return true;
+            offset += bad;
+        }
+
         while (offset < name.Length)
         {
             if (Rune.DecodeFromUtf16(name[offset..], out Rune next, out int c) != OperationStatus.Done ||
@@ -77,7 +98,11 @@ public static class XmlName
         bool fourth = ValidateEdition(edition);
         if (token.IsEmpty)
             return false;
-        int offset = 0;
+
+        int offset = token.IndexOfAnyExcept(s_asciiNameChars);
+        if (offset < 0)
+            return true;
+
         while (offset < token.Length)
         {
             if (Rune.DecodeFromUtf16(token[offset..], out Rune next, out int c) != OperationStatus.Done ||
@@ -116,20 +141,33 @@ public static class XmlName
             _ => throw new ArgumentOutOfRangeException(nameof(version)),
         };
 
-        int offset = 0;
+        if (value.IsEmpty)
+            return true;
+
+        if (!xml11)
+            return Utf8XmlPrimitives.HasOnlyValidXmlChars(value);
+
+        int offset = value.IndexOfAnyExceptInRange('\x0001', '\uD7FF');
+        if (offset < 0)
+            return true;
+
         while (offset < value.Length)
         {
             if (Rune.DecodeFromUtf16(value[offset..], out Rune rune, out int consumed) != OperationStatus.Done)
                 return false;
 
             int scalar = rune.Value;
-            bool valid = xml11
-                ? (scalar is (>= 0x1 and <= 0xD7FF) or (>= 0xE000 and <= 0xFFFD) or (>= 0x10000 and <= 0x10FFFF))
-                : (scalar is 0x9 or 0xA or 0xD or (>= 0x20 and <= 0xD7FF) or (>= 0xE000 and <= 0xFFFD) or (>= 0x10000 and <= 0x10FFFF));
-            if (!valid)
+            if (scalar is not ((>= 0x1 and <= 0xD7FF) or (>= 0xE000 and <= 0xFFFD) or (>= 0x10000 and <= 0x10FFFF)))
                 return false;
 
             offset += consumed;
+            if (value.Length - offset >= 16)
+            {
+                int next = value[offset..].IndexOfAnyExceptInRange('\x0001', '\uD7FF');
+                if (next < 0)
+                    return true;
+                offset += next;
+            }
         }
 
         return true;

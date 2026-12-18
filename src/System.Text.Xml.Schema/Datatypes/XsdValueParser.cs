@@ -177,12 +177,17 @@ internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
 
     private static int CountCodePoints(string s)
     {
+        ReadOnlySpan<char> span = s.AsSpan();
         int count = 0;
-        for (int i = 0; i < s.Length; i++)
+        while (!span.IsEmpty)
         {
-            if (char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
-                i++;
-            count++;
+            int idx = span.IndexOfAnyInRange('\uD800', '\uDFFF');
+            if (idx < 0)
+                return count + span.Length;
+
+            count += idx + 1;
+            int step = char.IsHighSurrogate(span[idx]) && idx + 1 < span.Length && char.IsLowSurrogate(span[idx + 1]) ? 2 : 1;
+            span = span[(idx + step)..];
         }
         return count;
     }
@@ -1179,19 +1184,23 @@ internal static class XsdValueParser
     {
         // Reject malformed percent escapes and multiple '#' fragments per XSD 1.0 §3.2.17
         bool seenHash = false;
-        for (int i = 0; i < s.Length; i++)
+        while (!s.IsEmpty)
         {
-            char c = s[i];
-            if (c == '#')
+            int idx = s.IndexOfAny('#', '%');
+            if (idx < 0)
+                return true;
+
+            if (s[idx] == '#')
             {
                 if (seenHash) return false;
                 seenHash = true;
+                s = s[(idx + 1)..];
             }
-            else if (c == '%')
+            else
             {
-                if (i + 2 >= s.Length || !char.IsAsciiHexDigit(s[i + 1]) || !char.IsAsciiHexDigit(s[i + 2]))
+                if (idx + 2 >= s.Length || !char.IsAsciiHexDigit(s[idx + 1]) || !char.IsAsciiHexDigit(s[idx + 2]))
                     return false;
-                i += 2;
+                s = s[(idx + 3)..];
             }
         }
         return true;

@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text.Unicode;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
@@ -375,6 +377,106 @@ public static class XmlEncoding
         if (source.Overlaps(destination, out int elementOffset) && elementOffset > 0)
             throw new ArgumentException("Destination cannot overlap source at a higher offset.", nameof(destination));
         return XmlBase64Whitespace.RemoveSpacing(source, destination);
+    }
+
+    /// <summary>
+    /// Computes the exact UTF-16 <see cref="char"/> length of an already-validated UTF-8 span
+    /// (<c>validUtf8.Length - count((b &amp; 0xC0) == 0x80) + count((b &amp; 0xF0) == 0xF0)</c>)
+    /// using <see cref="Vector512{T}"/> / <see cref="Vector256{T}"/> / <see cref="Vector128{T}"/> / <see cref="Vector64{T}"/>
+    /// SIMD width step-down and an ASCII fast-skip without re-validating UTF-8.
+    /// </summary>
+    public static int CountUtf16Chars(ReadOnlySpan<byte> validUtf8)
+    {
+        if (validUtf8.IsEmpty)
+            return 0;
+
+        int total = validUtf8.Length;
+        if (total < Vector128<byte>.Count && Ascii.IsValid(validUtf8))
+            return total;
+
+        int delta = 0;
+
+        if (Vector512.IsHardwareAccelerated && validUtf8.Length >= Vector512<byte>.Count)
+        {
+            Vector512<sbyte> neg64 = Vector512.Create((sbyte)-64);
+            Vector512<byte> maskF0 = Vector512.Create((byte)0xF0);
+            while (validUtf8.Length >= Vector512<byte>.Count)
+            {
+                Vector512<byte> block = Vector512.Create(validUtf8);
+                if (block.ExtractMostSignificantBits() != 0)
+                {
+                    ulong cont = Vector512.LessThan(block.AsSByte(), neg64).ExtractMostSignificantBits();
+                    ulong four = Vector512.Equals(block & maskF0, maskF0).ExtractMostSignificantBits();
+                    delta += BitOperations.PopCount(four) - BitOperations.PopCount(cont);
+                }
+                validUtf8 = validUtf8[Vector512<byte>.Count..];
+            }
+        }
+
+        if (Vector256.IsHardwareAccelerated && validUtf8.Length >= Vector256<byte>.Count)
+        {
+            Vector256<sbyte> neg64 = Vector256.Create((sbyte)-64);
+            Vector256<byte> maskF0 = Vector256.Create((byte)0xF0);
+            while (validUtf8.Length >= Vector256<byte>.Count)
+            {
+                Vector256<byte> block = Vector256.Create(validUtf8);
+                if (block.ExtractMostSignificantBits() != 0)
+                {
+                    uint cont = Vector256.LessThan(block.AsSByte(), neg64).ExtractMostSignificantBits();
+                    uint four = Vector256.Equals(block & maskF0, maskF0).ExtractMostSignificantBits();
+                    delta += BitOperations.PopCount(four) - BitOperations.PopCount(cont);
+                }
+                validUtf8 = validUtf8[Vector256<byte>.Count..];
+            }
+        }
+
+        if (Vector128.IsHardwareAccelerated && validUtf8.Length >= Vector128<byte>.Count)
+        {
+            Vector128<sbyte> neg64 = Vector128.Create((sbyte)-64);
+            Vector128<byte> maskF0 = Vector128.Create((byte)0xF0);
+            while (validUtf8.Length >= Vector128<byte>.Count)
+            {
+                Vector128<byte> block = Vector128.Create(validUtf8);
+                if (block.ExtractMostSignificantBits() != 0)
+                {
+                    uint cont = Vector128.LessThan(block.AsSByte(), neg64).ExtractMostSignificantBits();
+                    uint four = Vector128.Equals(block & maskF0, maskF0).ExtractMostSignificantBits();
+                    delta += BitOperations.PopCount(four) - BitOperations.PopCount(cont);
+                }
+                validUtf8 = validUtf8[Vector128<byte>.Count..];
+            }
+        }
+
+        if (Vector64.IsHardwareAccelerated && validUtf8.Length >= Vector64<byte>.Count)
+        {
+            Vector64<sbyte> neg64 = Vector64.Create((sbyte)-64);
+            Vector64<byte> maskF0 = Vector64.Create((byte)0xF0);
+            while (validUtf8.Length >= Vector64<byte>.Count)
+            {
+                Vector64<byte> block = Vector64.Create(validUtf8);
+                if (block.ExtractMostSignificantBits() != 0)
+                {
+                    uint cont = Vector64.LessThan(block.AsSByte(), neg64).ExtractMostSignificantBits();
+                    uint four = Vector64.Equals(block & maskF0, maskF0).ExtractMostSignificantBits();
+                    delta += BitOperations.PopCount(four) - BitOperations.PopCount(cont);
+                }
+                validUtf8 = validUtf8[Vector64<byte>.Count..];
+            }
+        }
+
+        for (int i = 0; i < validUtf8.Length; i++)
+        {
+            byte b = validUtf8[i];
+            if (b >= 0x80)
+            {
+                if ((b & 0xC0) == 0x80)
+                    delta--;
+                else if (b >= 0xF0)
+                    delta++;
+            }
+        }
+
+        return total + delta;
     }
 
     /// <summary>

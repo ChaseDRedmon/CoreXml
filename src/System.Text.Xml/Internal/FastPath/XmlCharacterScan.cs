@@ -47,7 +47,7 @@ internal static class XmlCharacterScan
                 }
             }
         }
-        else if (Vector256.IsHardwareAccelerated)
+        if (Vector256.IsHardwareAccelerated)
         {
             for (; units.Length - offset >= Vector256<ushort>.Count; offset += Vector256<ushort>.Count)
             {
@@ -59,7 +59,7 @@ internal static class XmlCharacterScan
                 }
             }
         }
-        else if (Vector128.IsHardwareAccelerated)
+        if (Vector128.IsHardwareAccelerated)
         {
             for (; units.Length - offset >= Vector128<ushort>.Count; offset += Vector128<ushort>.Count)
             {
@@ -71,7 +71,7 @@ internal static class XmlCharacterScan
                 }
             }
         }
-        else if (Vector64.IsHardwareAccelerated)
+        if (Vector64.IsHardwareAccelerated)
         {
             for (; units.Length - offset >= Vector64<ushort>.Count; offset += Vector64<ushort>.Count)
             {
@@ -201,72 +201,60 @@ internal static class XmlCharacterScan
     {
         int i = 0, count = 0;
         uint prevCr = 0;
-        if (Vector512.IsHardwareAccelerated)
+        if (Vector512.IsHardwareAccelerated && value.Length - i >= Vector512<ushort>.Count)
         {
-            if (value.Length >= Vector512<ushort>.Count)
+            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            var crVec = Vector512.Create((ushort)'\r');
+            var lfVec = Vector512.Create((ushort)'\n');
+            for (; i <= value.Length - Vector512<ushort>.Count; i += Vector512<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
-                var crVec = Vector512.Create((ushort)'\r');
-                var lfVec = Vector512.Create((ushort)'\n');
-                for (; i <= value.Length - Vector512<ushort>.Count; i += Vector512<ushort>.Count)
-                {
-                    var block = Vector512.LoadUnsafe(ref first, (nuint)i);
-                    uint cr = (uint)Vector512.Equals(block, crVec).ExtractMostSignificantBits();
-                    uint lf = (uint)Vector512.Equals(block, lfVec).ExtractMostSignificantBits();
-                    count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
-                    prevCr = cr >>> 31;
-                }
+                var block = Vector512.LoadUnsafe(ref first, (nuint)i);
+                uint cr = (uint)Vector512.Equals(block, crVec).ExtractMostSignificantBits();
+                uint lf = (uint)Vector512.Equals(block, lfVec).ExtractMostSignificantBits();
+                count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
+                prevCr = cr >>> 31;
             }
         }
-        else if (Vector256.IsHardwareAccelerated)
+        if (Vector256.IsHardwareAccelerated && value.Length - i >= Vector256<ushort>.Count)
         {
-            if (value.Length >= Vector256<ushort>.Count)
+            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            var crVec = Vector256.Create((ushort)'\r');
+            var lfVec = Vector256.Create((ushort)'\n');
+            for (; i <= value.Length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
-                var crVec = Vector256.Create((ushort)'\r');
-                var lfVec = Vector256.Create((ushort)'\n');
-                for (; i <= value.Length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
-                {
-                    var block = Vector256.LoadUnsafe(ref first, (nuint)i);
-                    uint cr = Vector256.Equals(block, crVec).ExtractMostSignificantBits();
-                    uint lf = Vector256.Equals(block, lfVec).ExtractMostSignificantBits();
-                    count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
-                    prevCr = (cr >>> 15) & 1u;
-                }
+                var block = Vector256.LoadUnsafe(ref first, (nuint)i);
+                uint cr = Vector256.Equals(block, crVec).ExtractMostSignificantBits();
+                uint lf = Vector256.Equals(block, lfVec).ExtractMostSignificantBits();
+                count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
+                prevCr = (cr >>> 15) & 1u;
             }
         }
-        else if (Vector128.IsHardwareAccelerated)
+        if (Vector128.IsHardwareAccelerated && value.Length - i >= Vector128<ushort>.Count)
         {
-            if (value.Length >= Vector128<ushort>.Count)
+            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            var crVec = Vector128.Create((ushort)'\r');
+            var lfVec = Vector128.Create((ushort)'\n');
+            for (; i <= value.Length - Vector128<ushort>.Count; i += Vector128<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
-                var crVec = Vector128.Create((ushort)'\r');
-                var lfVec = Vector128.Create((ushort)'\n');
-                for (; i <= value.Length - Vector128<ushort>.Count; i += Vector128<ushort>.Count)
-                {
-                    var block = Vector128.LoadUnsafe(ref first, (nuint)i);
-                    uint cr = Vector128.Equals(block, crVec).ExtractMostSignificantBits();
-                    uint lf = Vector128.Equals(block, lfVec).ExtractMostSignificantBits();
-                    count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
-                    prevCr = (cr >>> 7) & 1u;
-                }
+                var block = Vector128.LoadUnsafe(ref first, (nuint)i);
+                uint cr = Vector128.Equals(block, crVec).ExtractMostSignificantBits();
+                uint lf = Vector128.Equals(block, lfVec).ExtractMostSignificantBits();
+                count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
+                prevCr = (cr >>> 7) & 1u;
             }
         }
-        else if (Vector64.IsHardwareAccelerated)
+        if (Vector64.IsHardwareAccelerated && value.Length - i >= Vector64<ushort>.Count)
         {
-            if (value.Length >= Vector64<ushort>.Count)
+            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            var crVec = Vector64.Create((ushort)'\r');
+            var lfVec = Vector64.Create((ushort)'\n');
+            for (; i <= value.Length - Vector64<ushort>.Count; i += Vector64<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
-                var crVec = Vector64.Create((ushort)'\r');
-                var lfVec = Vector64.Create((ushort)'\n');
-                for (; i <= value.Length - Vector64<ushort>.Count; i += Vector64<ushort>.Count)
-                {
-                    var block = Vector64.LoadUnsafe(ref first, (nuint)i);
-                    uint cr = Vector64.Equals(block, crVec).ExtractMostSignificantBits();
-                    uint lf = Vector64.Equals(block, lfVec).ExtractMostSignificantBits();
-                    count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
-                    prevCr = (cr >>> 3) & 1u;
-                }
+                var block = Vector64.LoadUnsafe(ref first, (nuint)i);
+                uint cr = Vector64.Equals(block, crVec).ExtractMostSignificantBits();
+                uint lf = Vector64.Equals(block, lfVec).ExtractMostSignificantBits();
+                count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
+                prevCr = (cr >>> 3) & 1u;
             }
         }
         for (; i < value.Length; i++)
