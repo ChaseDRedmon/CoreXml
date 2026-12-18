@@ -30,3 +30,14 @@ STX2052 | System.Text.Xml.Usage | Warning | XmlSourceGenerationOptions applied w
 STX2053 | System.Text.Xml.Usage | Warning | PreserveObjectReferences requires UseDataContractAttributes = true
 STX2054 | System.Text.Xml.Usage | Warning | XmlSerializerContext has no generated Default property; reference System.Text.Xml.SourceGeneration
 STX2055 | System.Text.Xml.Performance | Warning | Defining System.Globalization.CultureInfo disables generated fast-write handlers
+STX3001 | System.Text.Xml.Migration | Info | Migrate System.Xml.Serialization.XmlSerializer to System.Text.Xml.XmlSerializer
+STX3002 | System.Text.Xml.Migration | Info | Migrate System.Xml.Serialization attribute to System.Text.Xml.Serialization
+STX3003 | System.Text.Xml.Migration | Info | Migrate XmlAttributeOverrides to IXmlTypeInfoResolver.WithAddedModifier or XmlRootOverride
+STX3004 | System.Text.Xml.Migration | Info | Migrate DataContractSerializer to System.Text.Xml with DataContractXmlTypeInfoResolver
+STX3005 | System.Text.Xml.Migration | Info | Register IXmlSerializable types with XmlSerializableConverterFactory for System.Text.Xml
+STX3006 | System.Text.Xml.Migration | Info | Migrate System.Xml.Serialization.XmlSerializerNamespaces to System.Text.Xml.Serialization
+STX3010 | System.Text.Xml.Migration | Info | Migrate System.Xml.Linq types to System.Text.Xml.Nodes or Dom.XmlDocument
+STX3011 | System.Text.Xml.Migration | Info | Migrate System.Xml.XmlDocument to Dom.XmlDocument or Nodes.XmlDocumentNode
+STX3012 | System.Text.Xml.Migration | Info | Migrate System.Xml.XmlReader to Utf8XmlReader or CoreXmlReader
+STX3013 | System.Text.Xml.Migration | Info | Migrate System.Xml.XmlWriter to Utf8XmlWriter or Utf8XmlStreamWriter
+STX3014 | System.Text.Xml.Migration | Info | Migrate XmlSerializerAssembly or sgen to System.Text.Xml.SourceGeneration

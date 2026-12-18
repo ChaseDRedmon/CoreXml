@@ -51,5 +51,18 @@ internal static class DiagnosticIds
     public const string MissingSourceGeneratorReference = "STX2054";
     public const string ShadowedCultureInfoDisablesFastWriters = "STX2055";
 
+    // Core BCL migration (P26.5 & P26.6)
+    public const string MigrateBclXmlSerializer = "STX3001";
+    public const string MigrateLegacySerializationAttribute = "STX3002";
+    public const string MigrateXmlAttributeOverrides = "STX3003";
+    public const string MigrateDataContractSerializer = "STX3004";
+    public const string MigrateIXmlSerializable = "STX3005";
+    public const string MigrateXmlSerializerNamespaces = "STX3006";
+    public const string MigrateXmlLinq = "STX3010";
+    public const string MigrateBclXmlDocument = "STX3011";
+    public const string MigrateBclXmlReader = "STX3012";
+    public const string MigrateBclXmlWriter = "STX3013";
+    public const string MigrateXmlSerializerAssembly = "STX3014";
+
     public static string HelpLink(string diagnosticId) => $"{HelpLinkPrefix}{diagnosticId}.md";
 }
