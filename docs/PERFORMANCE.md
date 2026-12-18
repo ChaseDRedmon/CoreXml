@@ -775,7 +775,7 @@ All verification switches in `benchmarks/System.Text.Xml.Benchmarks` exited `0` 
 
 It records exact commit, SDK/runtime/OS/CPU/affinity, `core_sha256`, `mean_ns`, `median_ns`, `error_ns`, `sample_sd_ns`, `retained_n`, 99.9% CI, `managed_B_per_op`, `Gen0/1/2` per 1,000 ops, `documents_per_second`, `MiB_per_second`, comparator identity (`comparison_kind`, `comparison_case`), and latency/allocation ratios across 9 representative families (`NamespaceTokenBench`, `SuspendedTokenWriteBench`, `SuspendedTokenReadBench`, `ScalarRootBench`, `FlatBench`, `NestedBench` `Items=10,256`, `LongTextBench`, `DictionaryBench`, `DefaultNamespaceBench`).
 
-> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies in [P4-FINAL](PERFORMANCE-P4-FINAL.md) as a cross-revision timing delta.
+> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies in [p4-final-warm-summary.csv](evidence/p4-final-warm-summary.csv) as a cross-revision timing delta.
 
 Key post-R1/R2 verified outcomes on `507f78d`:
 
@@ -901,17 +901,15 @@ and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.
 The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory-157)
 uses full event validation without a materialized result array, and direct Linux
 child resident high-water observations for both multi-MiB sizes. The current
-12-child actual measurements are reported in the [final local campaign](PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157),
+12-child actual measurements are reported in [PERFORMANCE.md](PERFORMANCE.md#post-r1r2-verified-baseline-507f78d-160--285),
 not managed heap peaks or controlled release budgets.
 A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
 checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
-The [final local measured campaign](PERFORMANCE-P4-FINAL.md) adds the complete
-361-case warm numeric summary, current cold/retention and incremental RSS evidence,
-private asynchronous allocation/RSS witness, and terminal optimization dispositions.
-It is revision-qualified descriptive evidence, not controlled release acceptance.
+The retained [P4 final 361-case warm CSV](evidence/p4-final-warm-summary.csv) and [P4-R2 summary CSV](evidence/p4-r2-post-optimization-summary.csv), together with [PERFORMANCE.md](PERFORMANCE.md) and [p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md), preserve the historical P4 numeric summary and subsequent verified baselines.
+They provide revision-qualified descriptive evidence, not controlled release acceptance.
 
 ## Historical equivalent-XML string benchmark correctness foundation (#5)
 

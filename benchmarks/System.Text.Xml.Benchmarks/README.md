@@ -156,8 +156,8 @@ per-invocation validation during measurement. A separate incremental token read
 uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
 file-read children for actual Linux process-lifetime RSS high-water observations.
 It is not an additional BDN case or managed heap peak/retention measurement. The
-12 actual observations and the full361 warm campaign are recorded in the
-[final local measured report](../../docs/PERFORMANCE-P4-FINAL.md).
+12 actual observations and the full361 warm campaign are summarized in the
+[performance documentation](../../docs/PERFORMANCE.md) and [P4 final 361-case warm CSV](../../docs/evidence/p4-final-warm-summary.csv).
 Compare only like carriers.
 
 ```sh
