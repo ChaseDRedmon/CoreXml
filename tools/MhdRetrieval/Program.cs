@@ -45,15 +45,10 @@ async Task RunAsync(bool generated, bool literal, Document doc, string scenario)
     string file = $"{mode}-{source}-{doc.Id}-{scenario}.xml";
     File.WriteAllBytes(Path.Combine(output, file), metadata);
     server.MetadataBytes = metadata;
-    using var client = new HttpClient(new SocketsHttpHandler
-    {
-        UseProxy = false,
-        AllowAutoRedirect = false,
-        MaxResponseDrainSize = 0,
-    }) { BaseAddress = new Uri(origin) };
-    Attachment? found = await FindAsync(client, generated, doc, order.Length, token);
+    var baseAddress = new Uri(origin);
+    Attachment? found = await FindAsync(s_client, baseAddress, generated, doc, order.Length, token);
     Require(server.Searches == 1 && (found is null) == string.Equals(scenario, "empty", StringComparison.Ordinal), "Search count or result mismatch.");
-    object? retrieval = found is null ? null : await GetAsync(client, server, found, doc, scenario, token);
+    object? retrieval = found is null ? null : await GetAsync(s_client, baseAddress, server, found, doc, scenario, token);
     Require(server.Retrievals == (found is null ? 0 : 1), "Unexpected retrieval count.");
     await app.StopAsync(token);
     evidence.WriteLine(JsonSerializer.Serialize(new
@@ -64,4 +59,15 @@ async Task RunAsync(bool generated, bool literal, Document doc, string scenario)
         server.Retrievals, retrieval,
     }));
     ++cases;
+}
+
+internal static partial class Program
+{
+    private static readonly HttpClient s_client = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        MaxResponseDrainSize = 0,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    });
 }

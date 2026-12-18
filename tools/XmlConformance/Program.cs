@@ -94,13 +94,18 @@ if (!productionNativeReader)
     reportNode["ProductionPolicy"] = JsonSerializer.SerializeToNode(EditionMatrix.CandidateProductionPolicy());
     reportNode["Transport"] = "Public candidate original-byte Stream; strict UTF8/UTF16";
 }
-File.WriteAllText(args[1], reportNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+File.WriteAllText(args[1], reportNode.ToJsonString(XmlConformanceJson.Indented));
 Console.WriteLine(JsonSerializer.Serialize(counts));
 Console.WriteLine("Report: " + Path.GetFullPath(args[1]));
 return results.Any(r => r.Status is "fail" or "harness-error") ? 1 : 0;
 
 namespace XmlConformance
 {
+    internal static class XmlConformanceJson
+    {
+        internal static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    }
+
     public sealed record CaseResult(string Id, string Status, string Detail, Dictionary<string, string> Attributes);
 
     public static class Selection
@@ -193,14 +198,28 @@ namespace XmlConformance
 
         public static string? SkipReason(string kind, string recommendation, string version, string edition, string namespaces, string entities)
         {
-            if (recommendation.Contains("1.1", StringComparison.Ordinal) || (version.Length != 0 && !version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("1.0"))) return "unsupported XML/namespace version";
+            if (recommendation.Contains("1.1", StringComparison.Ordinal) || (version.Length != 0 && !ContainsWhitespaceToken(version, "1.0"))) return "unsupported XML/namespace version";
             // EDITION denotes the XML edition even for namespace recommendations (testcases.dtd).
-            if (edition.Length != 0 && !edition.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("5")) return "different specification edition";
+            if (edition.Length != 0 && !ContainsWhitespaceToken(edition, "5")) return "different specification edition";
             if (string.Equals(namespaces, "no", StringComparison.Ordinal)) return "namespace-disabled profile";
             if (entities.Length != 0 && !string.Equals(entities, "none", StringComparison.Ordinal)) return "external entities required by manifest";
             if (string.Equals(kind, "error", StringComparison.Ordinal)) return "optional-error case";
             if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
             return null;
+        }
+
+        private static bool ContainsWhitespaceToken(ReadOnlySpan<char> value, ReadOnlySpan<char> target)
+        {
+            int i = 0;
+            while (i < value.Length)
+            {
+                while (i < value.Length && char.IsWhiteSpace(value[i])) i++;
+                if (i >= value.Length) break;
+                int start = i;
+                while (i < value.Length && !char.IsWhiteSpace(value[i])) i++;
+                if (value[start..i].SequenceEqual(target)) return true;
+            }
+            return false;
         }
     }
 }

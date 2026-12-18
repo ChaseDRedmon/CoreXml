@@ -204,12 +204,12 @@ internal static class SoapE2EBenchmarks
                 byte[] intactEnvelope = BuildEnvelope(endpoint, intactAssertion, body);
                 byte[] changedEnvelope = BuildEnvelope(endpoint, changedAssertion, body);
 
-                results.Add(await MeasureRouteAsync(client, endpoint, route, "accepted-intact", intactEnvelope, HttpStatusCode.OK, concurrency: 1, warmup: 20, requests: 120, recorder));
-                results.Add(await MeasureRouteAsync(client, endpoint, route, "accepted-intact", intactEnvelope, HttpStatusCode.OK, concurrency: 4, warmup: 20, requests: 200, recorder));
+                results.Add(await MeasureRouteAsync(client, endpoint, route, "accepted-intact", intactEnvelope, HttpStatusCode.OK, concurrency: 1, warmup: 120, requests: 120, recorder));
+                results.Add(await MeasureRouteAsync(client, endpoint, route, "accepted-intact", intactEnvelope, HttpStatusCode.OK, concurrency: 4, warmup: 120, requests: 200, recorder));
                 if (string.Equals(route, "generated", StringComparison.Ordinal))
                 {
-                    results.Add(await MeasureRouteAsync(client, endpoint, route, "rejected-tampered", changedEnvelope, HttpStatusCode.Unauthorized, concurrency: 1, warmup: 10, requests: 120, recorder));
-                    results.Add(await MeasureRouteAsync(client, endpoint, route, "rejected-tampered", changedEnvelope, HttpStatusCode.Unauthorized, concurrency: 4, warmup: 10, requests: 200, recorder));
+                    results.Add(await MeasureRouteAsync(client, endpoint, route, "rejected-tampered", changedEnvelope, HttpStatusCode.Unauthorized, concurrency: 1, warmup: 120, requests: 120, recorder));
+                    results.Add(await MeasureRouteAsync(client, endpoint, route, "rejected-tampered", changedEnvelope, HttpStatusCode.Unauthorized, concurrency: 4, warmup: 120, requests: 200, recorder));
                 }
             }
         }
@@ -233,8 +233,30 @@ internal static class SoapE2EBenchmarks
         int requests,
         VerifySampleRecorder recorder)
     {
-        for (int i = 0; i < warmup; i++)
-            await SendOnceAsync(client, endpoint, payload, expectedStatus);
+        const double MinWarmupMs = 500.0;
+        long warmStart = Stopwatch.GetTimestamp();
+        if (concurrency <= 1)
+        {
+            for (int i = 0; i < warmup || Stopwatch.GetElapsedTime(warmStart).TotalMilliseconds < MinWarmupMs; i++)
+                await SendOnceAsync(client, endpoint, payload, expectedStatus);
+        }
+        else
+        {
+            int warmClaims = 0;
+            Task[] warmWorkers = new Task[concurrency];
+            for (int w = 0; w < concurrency; w++)
+            {
+                warmWorkers[w] = Task.Run(async () =>
+                {
+                    while (Interlocked.Increment(ref warmClaims) <= warmup ||
+                           Stopwatch.GetElapsedTime(warmStart).TotalMilliseconds < MinWarmupMs)
+                    {
+                        await SendOnceAsync(client, endpoint, payload, expectedStatus);
+                    }
+                });
+            }
+            await Task.WhenAll(warmWorkers);
+        }
 
         StageBenchmarks.CompactHeap();
 

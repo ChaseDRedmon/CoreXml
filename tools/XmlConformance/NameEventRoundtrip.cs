@@ -921,8 +921,19 @@ internal static class NameEventRoundtrip
         try { XmlConvert.VerifyName(name); return false; }
         catch (XmlException) { return true; }
     }
-    private static bool SafePath(string path) => path.Length > 0 && !path.Contains('\\') && !path.Contains(':')
-        && !path.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.Any(char.IsControl));
+    private static bool SafePath(string path)
+    {
+        if (path.Length == 0 || path.AsSpan().IndexOfAny('\\', ':') >= 0) return false;
+        ReadOnlySpan<char> span = path.AsSpan();
+        foreach (Range range in span.Split('/'))
+        {
+            ReadOnlySpan<char> segment = span[range];
+            if (segment.IsEmpty || segment is "." or "..") return false;
+            foreach (char c in segment)
+                if (char.IsControl(c)) return false;
+        }
+        return true;
+    }
     private static byte[] Snapshot(string path, int limit)
     {
         using var input = File.OpenRead(path);
@@ -932,7 +943,7 @@ internal static class NameEventRoundtrip
         Require(input.ReadByte() == -1, "Input changed while snapshotting.");
         return bytes;
     }
-    private static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidDataException(message);

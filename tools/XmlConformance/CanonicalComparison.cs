@@ -172,7 +172,7 @@ internal static class CanonicalComparison
                 report.Dispose();
                 using var comparison = File.OpenRead(args[2]);
                 var comparisonIdentity = new { Length = comparison.Length,
-                    Sha256 = Convert.ToHexString(SHA256.HashData(comparison)).ToLowerInvariant() };
+                    Sha256 = Convert.ToHexStringLower(SHA256.HashData(comparison)) };
                 using var capture = new FileStream(actualBytesPath, FileMode.CreateNew, FileAccess.Write);
                 JsonSerializer.Serialize(capture, new { ComparisonReport = comparisonIdentity, Results = captured },
                     s_indentedJson);
@@ -196,7 +196,7 @@ internal static class CanonicalComparison
     }
 
     private static object? Identity(byte[]? bytes) => bytes is null ? null : new
-    { Length = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant() };
+    { Length = bytes.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)) };
 
     private sealed class Snapshot(string root) : XmlResolver
     {

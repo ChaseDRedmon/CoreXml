@@ -44,7 +44,7 @@ internal static class StageBenchmarks
     private const string XuaAudience = "https://service.example.invalid/xua";
     private static readonly DateTime XuaClock = new(2026, 4, 1, 12, 5, 0, DateTimeKind.Utc);
 
-    internal static List<StageMetric> RunAll(string xuaFixtureDir)
+    internal static async Task<List<StageMetric>> RunAllAsync(string xuaFixtureDir)
     {
         var results = new List<StageMetric>(72);
         using var rsa2048 = RSA.Create(2048);
@@ -143,40 +143,40 @@ internal static class StageBenchmarks
         //    never contaminate peak managed memory or RSS of smaller workloads.
         {
             string iti55Body = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
-            MeasureSignedWorkload("soap-body-iti55", CreateSignedSoapBody(iti55Body, rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: true, isSoapBody: true, iters: 40, results);
+            await MeasureSignedWorkloadAsync("soap-body-iti55", CreateSignedSoapBody(iti55Body, rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: true, isSoapBody: true, iters: 40, results).ConfigureAwait(false);
         }
         CompactHeap();
 
         {
             string unsignedXml = BuildClinicalXml(4 * 1024);
-            MeasureSignedWorkload("clinical-4k", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: true, isSoapBody: false, iters: 40, results);
+            await MeasureSignedWorkloadAsync("clinical-4k", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: true, isSoapBody: false, iters: 40, results).ConfigureAwait(false);
         }
         CompactHeap();
 
         {
             string unsignedXml = BuildNamespaceWideXml(namespaceCount: 64, attrCount: 48);
-            MeasureSignedWorkload("ns-wide-64ns-48attr", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 40, results);
+            await MeasureSignedWorkloadAsync("ns-wide-64ns-48attr", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 40, results).ConfigureAwait(false);
         }
         CompactHeap();
 
         {
             string unsignedXml = BuildClinicalXml(64 * 1024);
-            MeasureSignedWorkload("clinical-64k", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 25, results);
+            await MeasureSignedWorkloadAsync("clinical-64k", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 25, results).ConfigureAwait(false);
         }
         CompactHeap();
 
         // 4. Streaming, enveloping ds:Object, detached, and multi-reference layouts (#685).
         //    Measured BEFORE clinical-16mb so XmlDocument's 1.2 GiB native allocation does not contaminate RSS.
-        MeasureStreamingSmallWorkloads(cert2048, results);
+        await MeasureStreamingSmallWorkloadsAsync(cert2048, results).ConfigureAwait(false);
         CompactHeap();
 
         {
             string unsignedXml = BuildClinicalXml(1 * 1024 * 1024);
-            MeasureSignedWorkload("clinical-1mb", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 10, results);
+            await MeasureSignedWorkloadAsync("clinical-1mb", CreateSignedDocument(unsignedXml, rsa2048, cert2048), unsignedXml, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 10, results).ConfigureAwait(false);
         }
         CompactHeap();
 
-        MeasureStreamingLargeWorkloads(cert2048, results);
+        await MeasureStreamingLargeWorkloadsAsync(cert2048, results).ConfigureAwait(false);
         CompactHeap();
 
         // 5. XML Encryption 1.1 authenticated AES-256-GCM + RSA-OAEP-SHA256 workloads (#686).
@@ -184,15 +184,15 @@ internal static class StageBenchmarks
         CompactHeap();
 
         // 6. WS-Security 1.1.1 SOAP 1.2 + WS-Addressing 1.0 message protection workloads (#688).
-        MeasureWsSecuritySoapWorkloads(cert2048, rsa2048, results);
+        await MeasureWsSecuritySoapWorkloadsAsync(cert2048, rsa2048, results).ConfigureAwait(false);
         CompactHeap();
 
         // 7. Signed & encrypted SOAP attachment workloads: SwA & MTOM/XOP binary-optimized (#689).
-        MeasureSoapAttachmentWorkloads(cert2048, rsa2048, results);
+        await MeasureSoapAttachmentWorkloadsAsync(cert2048, rsa2048, results).ConfigureAwait(false);
         CompactHeap();
 
         {
-            MeasureSignedWorkload("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results);
+            await MeasureSignedWorkloadAsync("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results).ConfigureAwait(false);
         }
         CompactHeap();
 
@@ -342,7 +342,7 @@ internal static class StageBenchmarks
         public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 
-    private static void MeasureSignedWorkload(
+    private static async Task MeasureSignedWorkloadAsync(
         string name,
         string signedXml,
         string? unsignedXml,
@@ -388,22 +388,26 @@ internal static class StageBenchmarks
         {
             _ = XmlSecurityPreflight.Analyze(utf8, selector, profile, limits: limits);
         }));
-        results.Add(Measure("workload", name, "stx-utf8-preflight-segmented-4k", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
+        using (var seg = new SegmentedMemoryStream(utf8, 4096))
         {
-            using var seg = new SegmentedMemoryStream(utf8, 4096);
-            _ = XmlSecurityPreflight.AnalyzeAsync(seg, selector, profile, limits: limits).AsTask().GetAwaiter().GetResult();
-        }));
+            results.Add(await MeasureAsync(
+                "workload", name, "stx-utf8-preflight-segmented-4k", "utf-8", utf8.Length, warmup, iters, utf8Hash,
+                async () => { _ = await XmlSecurityPreflight.AnalyzeAsync(seg, selector, profile, limits: limits).ConfigureAwait(false); },
+                beforeEach: seg.Reset).ConfigureAwait(false));
+        }
 
         // 2. Platform XmlDocument.Load (contiguous & 4 KiB segmented).
         results.Add(Measure("workload", name, "xmldoc-load", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
         {
             _ = LoadXmlDoc(utf8);
         }));
-        results.Add(Measure("workload", name, "xmldoc-load-segmented-4k", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
+        using (var seg = new SegmentedMemoryStream(utf8, 4096))
         {
-            using var seg = new SegmentedMemoryStream(utf8, 4096);
-            _ = LoadXmlDoc(seg);
-        }));
+            results.Add(Measure("workload", name, "xmldoc-load-segmented-4k", "utf-8", utf8.Length, warmup, iters, utf8Hash, () =>
+            {
+                _ = LoadXmlDoc(seg);
+            }, beforeEach: seg.Reset));
+        }
 
         // 3. Platform Exc-C14N + SHA-256 digest over a locally scoped XmlDocument so it is released before stage 4.
         {
@@ -510,22 +514,18 @@ internal static class StageBenchmarks
         byte[] decCipher = new byte[utf8.Length];
         byte[] decTag = new byte[16];
         byte[] plainOut = new byte[utf8.Length];
-        using (var gcm = new AesGcm(cek32, tagSizeInBytes: 16))
-        {
-            gcm.Encrypt(decNonce, utf8, decCipher, decTag);
-            gcm.Decrypt(decNonce, decCipher, decTag, plainOut);
-            if (!plainOut.AsSpan().SequenceEqual(utf8))
-                throw new InvalidOperationException("AES-GCM round-trip mismatch.");
-        }
+        using var gcm = new AesGcm(cek32, tagSizeInBytes: 16);
+        gcm.Encrypt(decNonce, utf8, decCipher, decTag);
+        gcm.Decrypt(decNonce, decCipher, decTag, plainOut);
+        if (!plainOut.AsSpan().SequenceEqual(utf8))
+            throw new InvalidOperationException("AES-GCM round-trip mismatch.");
 
         results.Add(Measure("workload", name, "aes256-gcm-encrypt", "utf-8", utf8.Length + 28, warmup, iters, utf8Hash, () =>
         {
-            using var gcm = new AesGcm(cek32, tagSizeInBytes: 16);
             gcm.Encrypt(encNonce, utf8, encCipher, encTag);
         }));
         results.Add(Measure("workload", name, "aes256-gcm-decrypt", "utf-8", utf8.Length + 28, warmup, iters, utf8Hash, () =>
         {
-            using var gcm = new AesGcm(cek32, tagSizeInBytes: 16);
             gcm.Decrypt(decNonce, decCipher, decTag, plainOut);
         }));
     }
@@ -562,10 +562,22 @@ internal static class StageBenchmarks
         int warmup,
         int iterations,
         string inputSha256,
-        Action action)
+        Action action,
+        Action? beforeEach = null,
+        Action? afterEach = null)
     {
         for (int i = 0; i < warmup; i++)
-            action();
+        {
+            beforeEach?.Invoke();
+            try
+            {
+                action();
+            }
+            finally
+            {
+                afterEach?.Invoke();
+            }
+        }
 
         CompactHeap();
 
@@ -578,19 +590,112 @@ internal static class StageBenchmarks
 
         for (int i = 0; i < iterations; i++)
         {
+            beforeEach?.Invoke();
             long a0 = GC.GetAllocatedBytesForCurrentThread();
             long t0 = Stopwatch.GetTimestamp();
-            action();
-            long dt = Stopwatch.GetTimestamp() - t0;
-            long a1 = GC.GetAllocatedBytesForCurrentThread();
+            try
+            {
+                action();
+            }
+            finally
+            {
+                long dt = Stopwatch.GetTimestamp() - t0;
+                long a1 = GC.GetAllocatedBytesForCurrentThread();
+                afterEach?.Invoke();
 
-            totalAlloc += a1 - a0;
-            samplesUs[i] = dt * 1_000_000.0 / Stopwatch.Frequency;
+                totalAlloc += a1 - a0;
+                samplesUs[i] = dt * 1_000_000.0 / Stopwatch.Frequency;
+            }
 
             long mem = GC.GetTotalMemory(false);
             if (mem > peakManaged) peakManaged = mem;
         }
 
+        return FinalizeMetric(suite, workload, stage, encodingName, wireBytes, iterations, inputSha256,
+            samplesUs, g0Before, g1Before, g2Before, totalAlloc, peakManaged);
+    }
+
+    private static async Task<StageMetric> MeasureAsync(
+        string suite,
+        string workload,
+        string stage,
+        string encodingName,
+        int wireBytes,
+        int warmup,
+        int iterations,
+        string inputSha256,
+        Func<ValueTask> action,
+        Action? beforeEach = null,
+        Action? afterEach = null)
+    {
+        for (int i = 0; i < warmup; i++)
+        {
+            beforeEach?.Invoke();
+            try
+            {
+                await action().ConfigureAwait(false);
+            }
+            finally
+            {
+                afterEach?.Invoke();
+            }
+        }
+
+        CompactHeap();
+
+        double[] samplesUs = new double[iterations];
+        int g0Before = GC.CollectionCount(0);
+        int g1Before = GC.CollectionCount(1);
+        int g2Before = GC.CollectionCount(2);
+        long totalAlloc = 0;
+        long peakManaged = GC.GetTotalMemory(false);
+
+        for (int i = 0; i < iterations; i++)
+        {
+            beforeEach?.Invoke();
+            int tid = Environment.CurrentManagedThreadId;
+            long a0 = GC.GetAllocatedBytesForCurrentThread();
+            long total0 = GC.GetTotalAllocatedBytes(precise: false);
+            long t0 = Stopwatch.GetTimestamp();
+            try
+            {
+                await action().ConfigureAwait(false);
+            }
+            finally
+            {
+                long dt = Stopwatch.GetTimestamp() - t0;
+                long a1 = GC.GetAllocatedBytesForCurrentThread();
+                afterEach?.Invoke();
+
+                totalAlloc += Environment.CurrentManagedThreadId == tid
+                    ? a1 - a0
+                    : Math.Max(0L, GC.GetTotalAllocatedBytes(precise: false) - total0);
+                samplesUs[i] = dt * 1_000_000.0 / Stopwatch.Frequency;
+            }
+
+            long mem = GC.GetTotalMemory(false);
+            if (mem > peakManaged) peakManaged = mem;
+        }
+
+        return FinalizeMetric(suite, workload, stage, encodingName, wireBytes, iterations, inputSha256,
+            samplesUs, g0Before, g1Before, g2Before, totalAlloc, peakManaged);
+    }
+
+    private static StageMetric FinalizeMetric(
+        string suite,
+        string workload,
+        string stage,
+        string encodingName,
+        int wireBytes,
+        int iterations,
+        string inputSha256,
+        double[] samplesUs,
+        int g0Before,
+        int g1Before,
+        int g2Before,
+        long totalAlloc,
+        long peakManaged)
+    {
         int g0 = GC.CollectionCount(0) - g0Before;
         int g1 = GC.CollectionCount(1) - g1Before;
         int g2 = GC.CollectionCount(2) - g2Before;
@@ -776,7 +881,7 @@ internal static class StageBenchmarks
         }
     }
 
-    private static void MeasureStreamingSmallWorkloads(X509Certificate2 cert, List<StageMetric> results)
+    private static async Task MeasureStreamingSmallWorkloadsAsync(X509Certificate2 cert, List<StageMetric> results)
     {
         var creds = XmlSigningCredentials.FromCertificate(cert);
         var trustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
@@ -800,12 +905,12 @@ internal static class StageBenchmarks
         {
             _ = CreatePlatformEnvelopingSignature(envPayloadStr, "obj-4k", cert);
         }));
-        results.Add(Measure("streaming-685", "enveloping-xml-4k", "stx-enveloping-verify", "utf-8", stxEnveloping.Length, 35, 40, envHash, () =>
+        results.Add(await MeasureAsync("streaming-685", "enveloping-xml-4k", "stx-enveloping-verify", "utf-8", stxEnveloping.Length, 35, 40, envHash, async () =>
         {
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyEnvelopingAsync(
-                stxEnveloping, "obj-4k", XmlEnvelopingObjectKind.CanonicalizedXml, trustPolicy).AsTask().GetAwaiter().GetResult();
+            using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyEnvelopingAsync(
+                stxEnveloping, "obj-4k", XmlEnvelopingObjectKind.CanonicalizedXml, trustPolicy).ConfigureAwait(false);
             if (b.References.Count != 1) throw new InvalidOperationException("Unexpected enveloping reference count.");
-        }));
+        }).ConfigureAwait(false));
         results.Add(Measure("streaming-685", "enveloping-xml-4k", "signedxml-enveloping-verify", "utf-8", platformEnveloping.Length, 35, 40, envHash, () =>
         {
             XmlDocument doc = LoadXmlDoc(platformEnveloping);
@@ -862,25 +967,25 @@ internal static class StageBenchmarks
             XmlExpectedReference.ForIdentifiedElement(bodyTarget),
         ];
 
-        byte[] stxMulti = XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).AsTask().GetAwaiter().GetResult();
+        byte[] stxMulti = await XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).ConfigureAwait(false);
         byte[] platformMulti = CreatePlatformMultiRefSoapSignature(soapUnsigned, cert);
         if (!ExtractDigestValues(stxMulti).SequenceEqual(ExtractDigestValues(platformMulti), StringComparer.Ordinal))
             throw new InvalidOperationException("Multi-reference SOAP DigestValue mismatch against platform SignedXml.");
 
         string multiHash = Sha256Hex(stxMulti);
-        results.Add(Measure("streaming-685", "multiref-soap-3ref", "stx-multiref-sign", "utf-8", stxMulti.Length, 35, 40, multiHash, () =>
+        results.Add(await MeasureAsync("streaming-685", "multiref-soap-3ref", "stx-multiref-sign", "utf-8", stxMulti.Length, 35, 40, multiHash, async () =>
         {
-            _ = XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).AsTask().GetAwaiter().GetResult();
-        }));
+            _ = await XmlStreamingSignature.SignMultiReferenceAsync(soapUnsignedUtf8, multiTargets, secParent, creds, null, multiSignOpts).ConfigureAwait(false);
+        }).ConfigureAwait(false));
         results.Add(Measure("streaming-685", "multiref-soap-3ref", "signedxml-multiref-sign", "utf-8", platformMulti.Length, 35, 40, multiHash, () =>
         {
             _ = CreatePlatformMultiRefSoapSignature(soapUnsigned, cert);
         }));
-        results.Add(Measure("streaming-685", "multiref-soap-3ref", "stx-multiref-verify", "utf-8", stxMulti.Length, 35, 40, multiHash, () =>
+        results.Add(await MeasureAsync("streaming-685", "multiref-soap-3ref", "stx-multiref-verify", "utf-8", stxMulti.Length, 35, 40, multiHash, async () =>
         {
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyMultiReferenceAsync(stxMulti, multiExpected, secParent, trustPolicy, multiVerOpts).AsTask().GetAwaiter().GetResult();
+            using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyMultiReferenceAsync(stxMulti, multiExpected, secParent, trustPolicy, multiVerOpts).ConfigureAwait(false);
             if (b.References.Count != 3) throw new InvalidOperationException("Unexpected multi-ref count.");
-        }));
+        }).ConfigureAwait(false));
         results.Add(Measure("streaming-685", "multiref-soap-3ref", "signedxml-multiref-verify", "utf-8", platformMulti.Length, 35, 40, multiHash, () =>
         {
             XmlDocument doc = LoadXmlDoc(platformMulti);
@@ -891,7 +996,7 @@ internal static class StageBenchmarks
         }));
     }
 
-    private static void MeasureStreamingLargeWorkloads(X509Certificate2 cert, List<StageMetric> results)
+    private static async Task MeasureStreamingLargeWorkloadsAsync(X509Certificate2 cert, List<StageMetric> results)
     {
         var creds = XmlSigningCredentials.FromCertificate(cert);
         var trustPolicy = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
@@ -900,21 +1005,35 @@ internal static class StageBenchmarks
         byte[] bin1m = new byte[1 * 1024 * 1024];
         new Random(42).NextBytes(bin1m);
         string bin1mHash = Sha256Hex(bin1m);
-        byte[] detBin1mSig = XmlStreamingSignature.SignDetachedAsync(
-            [XmlDetachedResource.FromBinary("urn:bench:bin-1m", bin1m)], creds).AsTask().GetAwaiter().GetResult();
+        byte[] detBin1mSig = await XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromBinary("urn:bench:bin-1m", bin1m)], creds).ConfigureAwait(false);
 
-        results.Add(Measure("streaming-685", "detached-binary-1mb", "stx-detached-stream-sign", "bin", bin1m.Length, 3, 10, bin1mHash, () =>
+        using (var seg1m = new SegmentedMemoryStream(bin1m, 16 * 1024))
         {
-            using var s = new SegmentedMemoryStream(bin1m, 16 * 1024);
-            _ = XmlStreamingSignature.SignDetachedAsync([XmlDetachedResource.FromBinary("urn:bench:bin-1m", s)], creds).AsTask().GetAwaiter().GetResult();
-        }));
-        results.Add(Measure("streaming-685", "detached-binary-1mb", "stx-detached-stream-verify", "bin", bin1m.Length, 3, 10, bin1mHash, () =>
-        {
-            using var s = new SegmentedMemoryStream(bin1m, 16 * 1024);
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
-                detBin1mSig, [XmlDetachedResource.FromBinary("urn:bench:bin-1m", s)], trustPolicy).AsTask().GetAwaiter().GetResult();
-            if (b.References[0].ConsumedBytes != bin1m.Length) throw new InvalidOperationException("Length mismatch.");
-        }));
+            XmlDetachedResource[]? bin1mRes = null;
+            results.Add(await MeasureAsync("streaming-685", "detached-binary-1mb", "stx-detached-stream-sign", "bin", bin1m.Length, 3, 10, bin1mHash, async () =>
+            {
+                _ = await XmlStreamingSignature.SignDetachedAsync(bin1mRes!, creds).ConfigureAwait(false);
+            },
+            beforeEach: () =>
+            {
+                seg1m.Reset();
+                bin1mRes = [XmlDetachedResource.FromBinary("urn:bench:bin-1m", seg1m)];
+            },
+            afterEach: () => bin1mRes = null).ConfigureAwait(false));
+            results.Add(await MeasureAsync("streaming-685", "detached-binary-1mb", "stx-detached-stream-verify", "bin", bin1m.Length, 3, 10, bin1mHash, async () =>
+            {
+                using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyDetachedAsync(
+                    detBin1mSig, bin1mRes!, trustPolicy).ConfigureAwait(false);
+                if (b.References[0].ConsumedBytes != bin1m.Length) throw new InvalidOperationException("Length mismatch.");
+            },
+            beforeEach: () =>
+            {
+                seg1m.Reset();
+                bin1mRes = [XmlDetachedResource.FromBinary("urn:bench:bin-1m", seg1m)];
+            },
+            afterEach: () => bin1mRes = null).ConfigureAwait(false));
+        }
 
         // D. Detached 1-pass streaming Base64 (1 MiB decoded, 0 B decoded payload staged)
         byte[] b64_1m = Encoding.ASCII.GetBytes(Convert.ToBase64String(bin1m, Base64FormattingOptions.InsertLineBreaks));
@@ -922,16 +1041,25 @@ internal static class StageBenchmarks
         var b64Limits = new XmlSecurityLimits { MaxInputBytes = b64_1m.Length + 4096, MaxDecodedBase64Bytes = bin1m.Length + 4096 };
         var b64SignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = b64Limits };
         var b64VerOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = b64Limits };
-        byte[] detB64Sig = XmlStreamingSignature.SignDetachedAsync(
-            [XmlDetachedResource.FromBase64("urn:bench:b64-1m", b64_1m)], creds, b64SignOpts).AsTask().GetAwaiter().GetResult();
+        byte[] detB64Sig = await XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromBase64("urn:bench:b64-1m", b64_1m)], creds, b64SignOpts).ConfigureAwait(false);
 
-        results.Add(Measure("streaming-685", "detached-base64-1mb", "stx-detached-stream-verify", "ascii-b64", b64_1m.Length, 3, 10, b64_1mHash, () =>
+        using (var segB64 = new SegmentedMemoryStream(b64_1m, 16 * 1024))
         {
-            using var s = new SegmentedMemoryStream(b64_1m, 16 * 1024);
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
-                detB64Sig, [XmlDetachedResource.FromBase64("urn:bench:b64-1m", s)], trustPolicy, b64VerOpts).AsTask().GetAwaiter().GetResult();
-            if (b.References.Count != 1) throw new InvalidOperationException("Base64 verify mismatch.");
-        }));
+            XmlDetachedResource[]? b64Res = null;
+            results.Add(await MeasureAsync("streaming-685", "detached-base64-1mb", "stx-detached-stream-verify", "ascii-b64", b64_1m.Length, 3, 10, b64_1mHash, async () =>
+            {
+                using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyDetachedAsync(
+                    detB64Sig, b64Res!, trustPolicy, b64VerOpts).ConfigureAwait(false);
+                if (b.References.Count != 1) throw new InvalidOperationException("Base64 verify mismatch.");
+            },
+            beforeEach: () =>
+            {
+                segB64.Reset();
+                b64Res = [XmlDetachedResource.FromBase64("urn:bench:b64-1m", segB64)];
+            },
+            afterEach: () => b64Res = null).ConfigureAwait(false));
+        }
 
         // E. Detached segmented ReadOnlySequence<byte> XML (1 MiB, 1-pass Utf8Canonicalizer into IncrementalHash)
         byte[] xml1m = Encoding.UTF8.GetBytes(BuildClinicalXml(1 * 1024 * 1024));
@@ -946,15 +1074,16 @@ internal static class StageBenchmarks
         };
         var detXmlSignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = detXmlLimits };
         var detXmlVerOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = detXmlLimits };
-        byte[] detXml1mSig = XmlStreamingSignature.SignDetachedAsync(
-            [XmlDetachedResource.FromXml("urn:bench:xml-1m", xml1mSeq)], creds, detXmlSignOpts).AsTask().GetAwaiter().GetResult();
+        byte[] detXml1mSig = await XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromXml("urn:bench:xml-1m", xml1mSeq)], creds, detXmlSignOpts).ConfigureAwait(false);
 
-        results.Add(Measure("streaming-685", "detached-xml-1mb", "stx-detached-seq-verify", "utf-8", xml1m.Length, 3, 10, xml1mHash, () =>
+        XmlDetachedResource[] xml1mRes = [XmlDetachedResource.FromXml("urn:bench:xml-1m", xml1mSeq)];
+        results.Add(await MeasureAsync("streaming-685", "detached-xml-1mb", "stx-detached-seq-verify", "utf-8", xml1m.Length, 3, 10, xml1mHash, async () =>
         {
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
-                detXml1mSig, [XmlDetachedResource.FromXml("urn:bench:xml-1m", xml1mSeq)], trustPolicy, detXmlVerOpts).AsTask().GetAwaiter().GetResult();
+            using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyDetachedAsync(
+                detXml1mSig, xml1mRes, trustPolicy, detXmlVerOpts).ConfigureAwait(false);
             if (b.References.Count != 1) throw new InvalidOperationException("XML verify mismatch.");
-        }));
+        }).ConfigureAwait(false));
 
         // F. Detached 1-pass streaming binary (16 MiB, Stream & PipeReader, O(1) staging!)
         byte[] bin16m = new byte[16 * 1024 * 1024];
@@ -963,28 +1092,59 @@ internal static class StageBenchmarks
         var limits16m = new XmlSecurityLimits { MaxInputBytes = bin16m.Length + 65536 };
         var signOpts16m = new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = limits16m };
         var verOpts16m = new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1, Limits = limits16m };
-        byte[] detBin16mSig = XmlStreamingSignature.SignDetachedAsync(
-            [XmlDetachedResource.FromBinary("urn:bench:bin-16m", bin16m)], creds, signOpts16m).AsTask().GetAwaiter().GetResult();
+        byte[] detBin16mSig = await XmlStreamingSignature.SignDetachedAsync(
+            [XmlDetachedResource.FromBinary("urn:bench:bin-16m", bin16m)], creds, signOpts16m).ConfigureAwait(false);
 
-        results.Add(Measure("streaming-685", "detached-binary-16mb", "stx-detached-stream-sign", "bin", bin16m.Length, 1, 5, bin16mHash, () =>
+        using (var seg16m = new SegmentedMemoryStream(bin16m, 64 * 1024))
         {
-            using var s = new SegmentedMemoryStream(bin16m, 64 * 1024);
-            _ = XmlStreamingSignature.SignDetachedAsync([XmlDetachedResource.FromBinary("urn:bench:bin-16m", s)], creds, signOpts16m).AsTask().GetAwaiter().GetResult();
-        }));
-        results.Add(Measure("streaming-685", "detached-binary-16mb", "stx-detached-stream-verify", "bin", bin16m.Length, 1, 5, bin16mHash, () =>
-        {
-            using var s = new SegmentedMemoryStream(bin16m, 64 * 1024);
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
-                detBin16mSig, [XmlDetachedResource.FromBinary("urn:bench:bin-16m", s)], trustPolicy, verOpts16m).AsTask().GetAwaiter().GetResult();
-            if (b.References[0].ConsumedBytes != bin16m.Length) throw new InvalidOperationException("16 MiB length mismatch.");
-        }));
-        results.Add(Measure("streaming-685", "detached-binary-16mb", "stx-detached-pipe-verify", "bin", bin16m.Length, 1, 5, bin16mHash, () =>
-        {
-            PipeReader pr = PipeReader.Create(new SegmentedMemoryStream(bin16m, 64 * 1024), new StreamPipeReaderOptions(bufferSize: 64 * 1024));
-            using VerifiedXmlSignatureBundle b = XmlStreamingSignature.VerifyDetachedAsync(
-                detBin16mSig, [XmlDetachedResource.FromBinary("urn:bench:bin-16m", pr)], trustPolicy, verOpts16m).AsTask().GetAwaiter().GetResult();
-            if (b.References[0].ConsumedBytes != bin16m.Length) throw new InvalidOperationException("16 MiB pipe length mismatch.");
-        }));
+            XmlDetachedResource[]? bin16mRes = null;
+            results.Add(await MeasureAsync("streaming-685", "detached-binary-16mb", "stx-detached-stream-sign", "bin", bin16m.Length, 1, 5, bin16mHash, async () =>
+            {
+                _ = await XmlStreamingSignature.SignDetachedAsync(bin16mRes!, creds, signOpts16m).ConfigureAwait(false);
+            },
+            beforeEach: () =>
+            {
+                seg16m.Reset();
+                bin16mRes = [XmlDetachedResource.FromBinary("urn:bench:bin-16m", seg16m)];
+            },
+            afterEach: () => bin16mRes = null).ConfigureAwait(false));
+            results.Add(await MeasureAsync("streaming-685", "detached-binary-16mb", "stx-detached-stream-verify", "bin", bin16m.Length, 1, 5, bin16mHash, async () =>
+            {
+                using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyDetachedAsync(
+                    detBin16mSig, bin16mRes!, trustPolicy, verOpts16m).ConfigureAwait(false);
+                if (b.References[0].ConsumedBytes != bin16m.Length) throw new InvalidOperationException("16 MiB length mismatch.");
+            },
+            beforeEach: () =>
+            {
+                seg16m.Reset();
+                bin16mRes = [XmlDetachedResource.FromBinary("urn:bench:bin-16m", seg16m)];
+            },
+            afterEach: () => bin16mRes = null).ConfigureAwait(false));
+
+            var pipeOpts = new StreamPipeReaderOptions(bufferSize: 64 * 1024, leaveOpen: true);
+            PipeReader? pr = null;
+            XmlDetachedResource[]? pipeRes = null;
+            results.Add(await MeasureAsync(
+                "streaming-685", "detached-binary-16mb", "stx-detached-pipe-verify", "bin", bin16m.Length, 1, 5, bin16mHash,
+                async () =>
+                {
+                    using VerifiedXmlSignatureBundle b = await XmlStreamingSignature.VerifyDetachedAsync(
+                        detBin16mSig, pipeRes!, trustPolicy, verOpts16m).ConfigureAwait(false);
+                    if (b.References[0].ConsumedBytes != bin16m.Length) throw new InvalidOperationException("16 MiB pipe length mismatch.");
+                },
+                beforeEach: () =>
+                {
+                    seg16m.Reset();
+                    pr = PipeReader.Create(seg16m, pipeOpts);
+                    pipeRes = [XmlDetachedResource.FromBinary("urn:bench:bin-16m", pr)];
+                },
+                afterEach: () =>
+                {
+                    pr?.Complete();
+                    pr = null;
+                    pipeRes = null;
+                }).ConfigureAwait(false));
+        }
     }
 
     private static byte[] CreatePlatformEnvelopingSignature(string payloadXml, string objectId, X509Certificate2 cert)
@@ -1129,7 +1289,7 @@ internal static class StageBenchmarks
         }));
     }
 
-    private static void MeasureWsSecuritySoapWorkloads(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
+    private static async Task MeasureWsSecuritySoapWorkloadsAsync(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
     {
         DateTimeOffset now = new(2026, 6, 15, 14, 0, 0, TimeSpan.Zero);
         var clock = new BenchFixedTimeProvider(now);
@@ -1173,32 +1333,32 @@ internal static class StageBenchmarks
             TimeProvider = clock,
         };
 
-        byte[] signedEnv = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, signedProtectOpts).AsTask().GetAwaiter().GetResult();
-        byte[] encEnv = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, encProtectOpts).AsTask().GetAwaiter().GetResult();
+        byte[] signedEnv = await WsSecuritySoapProtector.ProtectAsync(plainEnvelope, signedProtectOpts).ConfigureAwait(false);
+        byte[] encEnv = await WsSecuritySoapProtector.ProtectAsync(plainEnvelope, encProtectOpts).ConfigureAwait(false);
         string signedHash = Sha256Hex(signedEnv);
         string encHash = Sha256Hex(encEnv);
 
-        results.Add(Measure("wssec-688", "soap12-iti55-signed-only", "stx-wssec-protect", "utf-8", signedEnv.Length, 20, 40, signedHash, () =>
+        results.Add(await MeasureAsync("wssec-688", "soap12-iti55-signed-only", "stx-wssec-protect", "utf-8", signedEnv.Length, 20, 40, signedHash, async () =>
         {
-            _ = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, signedProtectOpts).AsTask().GetAwaiter().GetResult();
-        }));
-        results.Add(Measure("wssec-688", "soap12-iti55-signed-only", "stx-wssec-validate", "utf-8", signedEnv.Length, 20, 50, signedHash, () =>
+            _ = await WsSecuritySoapProtector.ProtectAsync(plainEnvelope, signedProtectOpts).ConfigureAwait(false);
+        }).ConfigureAwait(false));
+        results.Add(await MeasureAsync("wssec-688", "soap12-iti55-signed-only", "stx-wssec-validate", "utf-8", signedEnv.Length, 20, 50, signedHash, async () =>
         {
-            using ValidatedSoapEnvelope val = WsSecuritySoapProtector.ValidateAsync(signedEnv, signedValOpts).AsTask().GetAwaiter().GetResult();
+            using ValidatedSoapEnvelope val = await WsSecuritySoapProtector.ValidateAsync(signedEnv, signedValOpts).ConfigureAwait(false);
             if (!val.Context.SoapBodyIsProtected) throw new InvalidOperationException("Expected protected body.");
-        }));
-        results.Add(Measure("wssec-688", "soap12-iti55-sign-then-encrypt", "stx-wssec-protect", "utf-8", encEnv.Length, 20, 40, encHash, () =>
+        }).ConfigureAwait(false));
+        results.Add(await MeasureAsync("wssec-688", "soap12-iti55-sign-then-encrypt", "stx-wssec-protect", "utf-8", encEnv.Length, 20, 40, encHash, async () =>
         {
-            _ = WsSecuritySoapProtector.ProtectAsync(plainEnvelope, encProtectOpts).AsTask().GetAwaiter().GetResult();
-        }));
-        results.Add(Measure("wssec-688", "soap12-iti55-sign-then-encrypt", "stx-wssec-validate", "utf-8", encEnv.Length, 20, 50, encHash, () =>
+            _ = await WsSecuritySoapProtector.ProtectAsync(plainEnvelope, encProtectOpts).ConfigureAwait(false);
+        }).ConfigureAwait(false));
+        results.Add(await MeasureAsync("wssec-688", "soap12-iti55-sign-then-encrypt", "stx-wssec-validate", "utf-8", encEnv.Length, 20, 50, encHash, async () =>
         {
-            using ValidatedSoapEnvelope val = WsSecuritySoapProtector.ValidateAsync(encEnv, encValOpts).AsTask().GetAwaiter().GetResult();
+            using ValidatedSoapEnvelope val = await WsSecuritySoapProtector.ValidateAsync(encEnv, encValOpts).ConfigureAwait(false);
             if (!val.Context.WasEncrypted) throw new InvalidOperationException("Expected encrypted body.");
-        }));
+        }).ConfigureAwait(false));
     }
 
-    private static void MeasureSoapAttachmentWorkloads(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
+    private static async Task MeasureSoapAttachmentWorkloadsAsync(X509Certificate2 cert, RSA rsa, List<StageMetric> results)
     {
         DateTimeOffset now = new(2026, 6, 15, 14, 0, 0, TimeSpan.Zero);
         var clock = new BenchFixedTimeProvider(now);
@@ -1212,7 +1372,7 @@ internal static class StageBenchmarks
             "<xdsb:Document id=\"urn:uuid:doc-2\"><xop:Include href=\"cid:doc-2@example.invalid\"/></xdsb:Document>" +
             "</xdsb:ProvideAndRegisterDocumentSetRequest></s:Body></s:Envelope>");
 
-        void BenchPair(string workload, byte[] d1, byte[] d2, SoapAttachmentSecurityProfile profile, int warmup, int iters, int inMemThreshold)
+        async Task BenchPairAsync(string workload, byte[] d1, byte[] d2, SoapAttachmentSecurityProfile profile, int warmup, int iters, int inMemThreshold)
         {
             var limits = new SoapAttachmentLimits
             {
@@ -1252,37 +1412,46 @@ internal static class StageBenchmarks
             ];
 
             using var wireMs = new MemoryStream();
-            string ct = SoapAttachmentProcessor.WriteProtectedMultipartAsync(plainXopSoap, inputs, wireMs, protectOpts).AsTask().GetAwaiter().GetResult();
+            string ct = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(plainXopSoap, inputs, wireMs, protectOpts).ConfigureAwait(false);
             byte[] wireBytes = wireMs.ToArray();
             string hash = Sha256Hex(wireBytes);
 
-            results.Add(Measure("att-689", workload, "stx-att-protect", "multipart-bin", wireBytes.Length, warmup, iters, hash, () =>
+            using (var dest = new MemoryStream(wireBytes.Length + 512))
             {
-                using var dest = new MemoryStream(wireBytes.Length + 512);
-                _ = SoapAttachmentProcessor.WriteProtectedMultipartAsync(plainXopSoap, inputs, dest, protectOpts).AsTask().GetAwaiter().GetResult();
-            }));
-            results.Add(Measure("att-689", workload, "stx-att-validate", "multipart-bin", wireBytes.Length, warmup, iters, hash, () =>
+                results.Add(await MeasureAsync("att-689", workload, "stx-att-protect", "multipart-bin", wireBytes.Length, warmup, iters, hash, async () =>
+                {
+                    _ = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(plainXopSoap, inputs, dest, protectOpts).ConfigureAwait(false);
+                }, beforeEach: () =>
+                {
+                    dest.Position = 0;
+                    dest.SetLength(0);
+                }).ConfigureAwait(false));
+            }
+
+            using (var src = new MemoryStream(wireBytes, writable: false))
             {
-                using var src = new MemoryStream(wireBytes, writable: false);
-                using ValidatedSoapAttachmentPackage pkg = SoapAttachmentProcessor.ValidateMultipartAsync(src, ct, valOpts).AsTask().GetAwaiter().GetResult();
-                if (pkg.Attachments.Count != 2) throw new InvalidOperationException("Expected 2 attachments.");
-            }));
+                results.Add(await MeasureAsync("att-689", workload, "stx-att-validate", "multipart-bin", wireBytes.Length, warmup, iters, hash, async () =>
+                {
+                    using ValidatedSoapAttachmentPackage pkg = await SoapAttachmentProcessor.ValidateMultipartAsync(src, ct, valOpts).ConfigureAwait(false);
+                    if (pkg.Attachments.Count != 2) throw new InvalidOperationException("Expected 2 attachments.");
+                }, beforeEach: () => src.Position = 0).ConfigureAwait(false));
+            }
         }
 
         // Small 2-document MTOM/XOP (4 KiB + 8 KiB, in-memory)
         byte[] small1 = TefcaSyntheticFixtures.CreateSyntheticClinicalXmlBytes(4096);
         byte[] small2 = TefcaSyntheticFixtures.CreateSyntheticClinicalXmlBytes(8192);
-        BenchPair("mtom-2doc-12k-signed", small1, small2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 15, 35, 256 * 1024);
-        BenchPair("mtom-2doc-12k-sign-then-encrypt", small1, small2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 15, 35, 256 * 1024);
+        await BenchPairAsync("mtom-2doc-12k-signed", small1, small2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 15, 35, 256 * 1024).ConfigureAwait(false);
+        await BenchPairAsync("mtom-2doc-12k-sign-then-encrypt", small1, small2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 15, 35, 256 * 1024).ConfigureAwait(false);
 
         // Large 2-document MTOM/XOP (1 MiB + 1 MiB = 2 MiB binary payload, zero Base64 round-trip!)
         byte[] large1 = new byte[1024 * 1024];
         byte[] large2 = new byte[1024 * 1024];
         RandomNumberGenerator.Fill(large1);
         RandomNumberGenerator.Fill(large2);
-        BenchPair("mtom-2doc-2mb-signed-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 3, 10, 2 * 1024 * 1024);
-        BenchPair("mtom-2doc-2mb-sign-then-encrypt-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 3, 10, 2 * 1024 * 1024);
-        BenchPair("mtom-2doc-2mb-signed-diskspill", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 2, 8, 256 * 1024);
+        await BenchPairAsync("mtom-2doc-2mb-signed-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 3, 10, 2 * 1024 * 1024).ConfigureAwait(false);
+        await BenchPairAsync("mtom-2doc-2mb-sign-then-encrypt-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 3, 10, 2 * 1024 * 1024).ConfigureAwait(false);
+        await BenchPairAsync("mtom-2doc-2mb-signed-diskspill", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 2, 8, 256 * 1024).ConfigureAwait(false);
     }
 
     private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int chunkSize)
@@ -1317,6 +1486,7 @@ internal static class StageBenchmarks
     private sealed class SegmentedMemoryStream(byte[] data, int maxChunkSize) : Stream
     {
         private int _pos;
+        internal void Reset() => _pos = 0;
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;

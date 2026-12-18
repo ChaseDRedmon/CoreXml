@@ -14,6 +14,12 @@ namespace XmlParserAudit;
 public static class Auditor
 {
     private const int SourceLimit = 1024 * 1024;
+    private static readonly HttpClient s_httpClient = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    })
+    { Timeout = TimeSpan.FromSeconds(30) };
     public static SourcePins Pins { get; } = ReadPins<SourcePins>("source-pins.json");
     // Resolve once for the process: loaders, reports and temporary-pack helpers share these exact pins.
     private static readonly Lazy<ReferencePackPins> SelectedReferencePack = new(() =>
@@ -40,14 +46,12 @@ public static class Auditor
     // Explicit opt-in download only. Existing files must match; never replace them.
     public static async Task FetchAsync(string root)
     {
-        using var handler = new HttpClientHandler { AllowAutoRedirect = false };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
         foreach (var pin in Pins.Files)
         {
             string path = Path.Combine(root, pin.Path);
             if (File.Exists(path)) { ReadVerified(root, pin); continue; }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            using var response = await client.GetAsync(
+            using var response = await s_httpClient.GetAsync(
                 $"https://raw.githubusercontent.com/dotnet/runtime/{Pins.Revision}/{pin.Path}", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             response.EnsureSuccessStatusCode();
             await using var input = await response.Content.ReadAsStreamAsync(timeout.Token);
