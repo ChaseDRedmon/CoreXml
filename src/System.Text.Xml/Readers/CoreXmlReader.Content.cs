@@ -384,7 +384,9 @@ public abstract partial class CoreXmlReader
         if (!Internal.XmlNameCharacters.IsNCName(local, fourth) ||
             (colon >= 0 && !Internal.XmlNameCharacters.IsNCName(prefix, fourth)))
             ThrowHelper.ThrowFormatException("The content is not a valid XML qualified name.");
-        string? ns = (namespaceResolver ?? this).LookupNamespace(prefix.ToString());
+        string? ns = namespaceResolver is null || ReferenceEquals(namespaceResolver, this)
+            ? LookupNamespace(prefix)
+            : namespaceResolver.LookupNamespace(prefix.IsEmpty ? string.Empty : prefix.ToString());
         ThrowIfReaderFailed();
         if (ns is null || (prefix.Length != 0 && ns.Length == 0))
             ThrowHelper.ThrowInvalidCastException("The QName has no namespace binding in the supplied context.");

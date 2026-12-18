@@ -55,6 +55,8 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     public abstract Task<bool> ReadAsync();
     public abstract void Close();
     public abstract string? LookupNamespace(string prefix);
+    internal virtual string? LookupNamespace(ReadOnlySpan<char> prefix) =>
+        LookupNamespace(prefix.IsEmpty ? string.Empty : prefix.ToString());
     public abstract string? LookupPrefix(string namespaceName);
     public abstract IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope);
 
