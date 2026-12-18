@@ -736,6 +736,321 @@
       ],
       "case": "route-84",
       "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 102,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-85",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 103,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-86",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 104,
+      "ids": [],
+      "case": "route-87",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlSerializerContext context)"
+    },
+    {
+      "line": 105,
+      "ids": [],
+      "case": "route-88",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlSerializerContext context)"
+    },
+    {
+      "line": 106,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-89",
+      "signature": "public static ValueTask<object?> DeserializeUtf8TransportAsync(PipeReader utf8Xml, Type returnType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 107,
+      "ids": [],
+      "case": "route-90",
+      "signature": "public static ValueTask<object?> DeserializeUtf8TransportAsync(PipeReader utf8Xml, Type returnType, XmlSerializerContext context, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 108,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-91",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream xml, XmlAsyncSequenceMode mode, XmlSerializerOptions? options = null, XmlRootOverride rootOverride = default, XmlExpandedName? itemName = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 109,
+      "ids": [],
+      "case": "route-92",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream xml, XmlSerializerContext context, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlRootOverride rootOverride = default, XmlExpandedName? itemName = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 110,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-93",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlRootOverride rootOverride = default, XmlExpandedName? itemName = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 111,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-94",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(PipeReader utf8Xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 112,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-95",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(PipeReader utf8Xml, XmlAsyncSequenceMode mode, XmlSerializerOptions? options = null, XmlRootOverride rootOverride = default, XmlExpandedName? itemName = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 113,
+      "ids": [],
+      "case": "route-96",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(PipeReader utf8Xml, XmlSerializerContext context, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlRootOverride rootOverride = default, XmlExpandedName? itemName = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 114,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-97",
+      "signature": "public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlRootOverride rootOverride = default, XmlExpandedName? itemName = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 115,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-98",
+      "signature": "public static bool CanSerialize(Type? type, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 116,
+      "ids": [],
+      "case": "route-99",
+      "signature": "public static bool CanSerialize(Type? type, XmlSerializerContext context)"
+    },
+    {
+      "line": 117,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-100",
+      "signature": "public static bool CanSerialize(Type? declaredType, Type? runtimeType, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 118,
+      "ids": [],
+      "case": "route-101",
+      "signature": "public static bool CanSerialize(Type? declaredType, Type? runtimeType, XmlSerializerContext context)"
+    },
+    {
+      "line": 119,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-102",
+      "signature": "public static bool CanDeserialize(Type? type, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 120,
+      "ids": [],
+      "case": "route-103",
+      "signature": "public static bool CanDeserialize(Type? type, XmlSerializerContext context)"
+    },
+    {
+      "line": 121,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-104",
+      "signature": "public static bool CanDeserializeAsync(Type? type, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 122,
+      "ids": [],
+      "case": "route-105",
+      "signature": "public static bool CanDeserializeAsync(Type? type, XmlSerializerContext context)"
+    },
+    {
+      "line": 123,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-106",
+      "signature": "public static XmlElementNode SerializeToNode<T>(T value, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 124,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-107",
+      "signature": "public static XmlElementNode SerializeToNode(object? value, Type inputType, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 125,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-108",
+      "signature": "public static XmlElementNode SerializeToNode<T>(T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 126,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-109",
+      "signature": "public static XmlElementNode SerializeToNode<T>(T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)"
+    },
+    {
+      "line": 127,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-110",
+      "signature": "public static XmlElementNode SerializeToNode(object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo)"
+    },
+    {
+      "line": 128,
+      "ids": [],
+      "case": "route-111",
+      "signature": "public static XmlElementNode SerializeToNode<T>(T value, XmlSerializerContext context)"
+    },
+    {
+      "line": 129,
+      "ids": [],
+      "case": "route-112",
+      "signature": "public static XmlElementNode SerializeToNode(object? value, Type inputType, XmlSerializerContext context)"
+    },
+    {
+      "line": 130,
+      "ids": [],
+      "case": "route-113",
+      "signature": "public static XmlElementNode SerializeToNode<T>(T value, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 131,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-114",
+      "signature": "public static void Serialize<T>(CoreXmlWriter writer, T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 132,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-115",
+      "signature": "public static void Serialize(CoreXmlWriter writer, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 133,
+      "ids": [],
+      "case": "route-116",
+      "signature": "public static void Serialize<T>(CoreXmlWriter writer, T value, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 134,
+      "ids": [],
+      "case": "route-117",
+      "signature": "public static void Serialize(CoreXmlWriter writer, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 135,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-118",
+      "signature": "public static string Serialize<T>(T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 136,
+      "ids": [],
+      "case": "route-119",
+      "signature": "public static string Serialize<T>(T value, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 137,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-120",
+      "signature": "public static T? Deserialize<T>(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 138,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-121",
+      "signature": "public static object? Deserialize(CoreXmlReader reader, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 139,
+      "ids": [],
+      "case": "route-122",
+      "signature": "public static T? Deserialize<T>(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 140,
+      "ids": [],
+      "case": "route-123",
+      "signature": "public static object? Deserialize(CoreXmlReader reader, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 141,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-124",
+      "signature": "public static T? Deserialize<T>([StringSyntax(\"Xml\")] string xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 142,
+      "ids": [],
+      "case": "route-125",
+      "signature": "public static T? Deserialize<T>([StringSyntax(\"Xml\")] string xml, XmlRootOverride rootOverride, XmlSerializerContext context)"
     }
   ],
   "positive": [],

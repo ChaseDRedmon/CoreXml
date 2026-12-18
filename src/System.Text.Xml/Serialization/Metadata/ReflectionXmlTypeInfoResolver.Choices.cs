@@ -10,10 +10,17 @@ public sealed partial class ReflectionXmlTypeInfoResolver
 {
     private readonly record struct ChoiceElementSpec(string? Name, string Namespace, Type? Type, bool IsUnwrapped);
 
+    private static bool HasDeclaredElementOrChoiceAttribute(MemberInfo member) =>
+        Attribute.IsDefined(member, typeof(XmlChoiceIdentifierAttribute), inherit: false) ||
+        Attribute.IsDefined(member, typeof(System.Xml.Serialization.XmlChoiceIdentifierAttribute), inherit: false) ||
+        Attribute.IsDefined(member, typeof(XmlElementAttribute), inherit: false) ||
+        Attribute.IsDefined(member, typeof(System.Xml.Serialization.XmlElementAttribute), inherit: false);
+
     private static string? GetChoiceIdentifierMemberName(MemberInfo member)
     {
-        var stxAttr = member.GetCustomAttribute<XmlChoiceIdentifierAttribute>(inherit: true);
-        var bclAttr = member.GetCustomAttribute<System.Xml.Serialization.XmlChoiceIdentifierAttribute>(inherit: true);
+        bool inherit = !HasDeclaredElementOrChoiceAttribute(member);
+        var stxAttr = member.GetCustomAttribute<XmlChoiceIdentifierAttribute>(inherit);
+        var bclAttr = member.GetCustomAttribute<System.Xml.Serialization.XmlChoiceIdentifierAttribute>(inherit);
         if (stxAttr is not null && bclAttr is not null)
             throw new InvalidOperationException($"Member '{member.Name}' cannot declare both System.Text.Xml.Serialization.XmlChoiceIdentifierAttribute and System.Xml.Serialization.XmlChoiceIdentifierAttribute.");
         if (stxAttr is not null)
@@ -37,8 +44,9 @@ public sealed partial class ReflectionXmlTypeInfoResolver
         out ChoiceElementSpec[] specs,
         out XmlElementAttribute? singleStxElement)
     {
-        var stxElements = member.GetCustomAttributes<XmlElementAttribute>(inherit: true).ToArray();
-        var bclElements = member.GetCustomAttributes<System.Xml.Serialization.XmlElementAttribute>(inherit: true).ToArray();
+        bool inherit = !HasDeclaredElementOrChoiceAttribute(member);
+        var stxElements = member.GetCustomAttributes<XmlElementAttribute>(inherit).ToArray();
+        var bclElements = member.GetCustomAttributes<System.Xml.Serialization.XmlElementAttribute>(inherit).ToArray();
 
         if (stxElements.Length > 0)
         {

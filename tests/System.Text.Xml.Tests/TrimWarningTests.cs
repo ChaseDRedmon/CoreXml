@@ -17,16 +17,18 @@ public sealed class TrimWarningTests
     public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
     {
         var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(85, methods.Length);
+        Assert.Equal(126, methods.Length);
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
-        Assert.Equal(31, asyncMethods.Length);
+        Assert.Equal(40, asyncMethods.Length);
         Assert.Equal(
             new[]
             {
                 "DeserializeAsync", "DeserializeAsync", "DeserializeAsync", "DeserializeAsync",
                 "DeserializeAsync", "DeserializeAsync", "DeserializeAsync", "DeserializeAsync",
                 "DeserializeAsync", "DeserializeAsync", "DeserializeAsync", "DeserializeAsync",
-                "DeserializeAsyncEnumerable",
+                "DeserializeAsyncEnumerable", "DeserializeAsyncEnumerable", "DeserializeAsyncEnumerable", "DeserializeAsyncEnumerable",
+                "DeserializeAsyncEnumerable", "DeserializeAsyncEnumerable", "DeserializeAsyncEnumerable", "DeserializeAsyncEnumerable",
+                "DeserializeUtf8TransportAsync", "DeserializeUtf8TransportAsync",
                 "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
                 "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
                 "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
@@ -35,10 +37,10 @@ public sealed class TrimWarningTests
             },
             asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         var synchronous = methods.Except(asyncMethods).ToArray();
-        Assert.Equal(54, synchronous.Length);
-        Assert.Equal(18, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
-        Assert.Equal(18, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)));
-        Assert.Equal(18, synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)));
+        Assert.Equal(86, synchronous.Length);
+        Assert.Equal(33, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
+        Assert.Equal(33, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)));
+        Assert.Equal(20, synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)));
         Assert.All(methods, m =>
         {
             bool isContextRoute = m.GetParameters().Any(p => p.ParameterType == typeof(XmlSerializerContext));
@@ -46,6 +48,17 @@ public sealed class TrimWarningTests
             {
                 Assert.Empty(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>());
                 Assert.Empty(m.GetCustomAttributes<RequiresDynamicCodeAttribute>());
+            }
+            else if (m.Name is nameof(Serializer.CanSerialize) or nameof(Serializer.CanDeserialize) or nameof(Serializer.CanDeserializeAsync))
+            {
+                string expectedRuc = string.Equals(m.Name, nameof(Serializer.CanDeserializeAsync), StringComparison.Ordinal)
+                    ? "Asynchronous XML contract discovery may require types that cannot be statically analyzed."
+                    : "XML contract discovery may require types that cannot be statically analyzed.";
+                string expectedRdc = string.Equals(m.Name, nameof(Serializer.CanDeserializeAsync), StringComparison.Ordinal)
+                    ? "Asynchronous XML contract discovery may require runtime code generation."
+                    : "XML contract discovery may require runtime code generation.";
+                Assert.Equal(expectedRuc, Assert.Single(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
+                Assert.Equal(expectedRdc, Assert.Single(m.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
             }
             else
             {

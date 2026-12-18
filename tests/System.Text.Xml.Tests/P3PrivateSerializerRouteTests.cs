@@ -88,7 +88,9 @@ public sealed class P3PrivateSerializerRouteTests
     {
         var gates = new P3RefillGates();
         using var input = new P3AwaitedStream("<route/>", gates);
-        var options = list ? new XmlSerializerOptions() : new XmlSerializerOptions { AllowDtd = true };
+        // P18.5 (6522cfad) enabled complex item types on DeserializeAsyncEnumerable<T>;
+        // DTD-enabled options remain synchronously rejected before any transport read.
+        var options = new XmlSerializerOptions { AllowDtd = true };
         if (list)
             Assert.Throws<NotSupportedException>(() => S.DeserializeAsyncEnumerable<Payload>(input, options));
         else

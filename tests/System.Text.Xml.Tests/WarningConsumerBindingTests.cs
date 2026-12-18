@@ -32,9 +32,9 @@ public sealed class WarningConsumerBindingTests
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer))
             .Select(m => m.OriginalDefinition.GetDocumentationCommentId()!).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-        Assert.Equal(85, declared.Length);
+        Assert.Equal(126, declared.Length);
         Assert.Equal(declared, bound); // Exact equality also rejects duplicate/omitted overloads.
-        Assert.Equal(85, bound.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(126, bound.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(3, root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)));
@@ -46,7 +46,7 @@ public sealed class WarningConsumerBindingTests
         var policy = JsonNode.Parse(ReadResource("WarningConsumers.route-policy.json"))!;
         var sourceTree = ParseResource("WarningConsumers.XmlSerializer.cs");
         var resolverRoot = ParseResource("WarningConsumers.ReflectionXmlTypeInfoResolver.cs").GetRoot();
-        var partialTrees = new[] { "AsyncRead", "AsyncEnumerable", "AsyncWrite", "AsyncStreamWrite", "AsyncStreamRead", "AsyncSequenceWrite" }
+        var partialTrees = new[] { "AsyncRead", "AsyncEnumerable", "AsyncWrite", "AsyncStreamWrite", "AsyncStreamRead", "AsyncSequenceWrite", "AsyncSequenceRead", "Capabilities", "Nodes", "Read", "RootOverride" }
             .Select(n => ParseResource("WarningConsumers.XmlSerializer." + n + ".cs")).ToArray();
         var source = new RouteSource(compilation, new[] { sourceTree }.Concat(partialTrees).ToArray());
         AssertInventory(policy, expected, root, model, serializer, reflection, source, resolverRoot);
@@ -340,14 +340,20 @@ public sealed class WarningConsumerBindingTests
         var records = expected["current"]!.AsArray().Select(n => n!).ToArray();
         var serializerRecords = records.Where(n => n["signature"] is not null).ToArray();
         var reflectionRecords = records.Where(n => n["signature"] is null).ToArray();
-        Require(serializerRecords.Length == 85 && reflectionRecords.Length == 6, "coverage", "expected partition");
+        Require(serializerRecords.Length == 126 && reflectionRecords.Length == 6, "coverage", "expected partition");
         Require(serializerRecords.Count(r => (int)r["line"]! <= 58) == 42 &&
             serializerRecords.Count(r => (int)r["line"]! > 58 && (int)r["line"]! <= 62 && r["docId"] is not null) == 4 &&
             serializerRecords.Count(r => (int)r["line"]! > 62 && (int)r["line"]! <= 74) == 12 &&
             serializerRecords.Count(r => (int)r["line"]! > 74 && (int)r["line"]! <= 84) == 10 &&
             serializerRecords.Count(r => (int)r["line"]! > 84 && (int)r["line"]! <= 95) == 11 &&
-            serializerRecords.Count(r => (int)r["line"]! > 95) == 6,
-            "coverage", "retained synchronous subset, four async identities, twelve CoreXmlWriter/CoreXmlReader identities, ten streaming SerializeAsync identities, eleven streaming DeserializeAsync identities, and six SerializeAsyncEnumerable identities");
+            serializerRecords.Count(r => (int)r["line"]! > 95 && (int)r["line"]! <= 101) == 6 &&
+            serializerRecords.Count(r => (int)r["line"]! > 101 && (int)r["line"]! <= 105) == 4 &&
+            serializerRecords.Count(r => (int)r["line"]! > 105 && (int)r["line"]! <= 107) == 2 &&
+            serializerRecords.Count(r => (int)r["line"]! > 107 && (int)r["line"]! <= 114) == 7 &&
+            serializerRecords.Count(r => (int)r["line"]! > 114 && (int)r["line"]! <= 122) == 8 &&
+            serializerRecords.Count(r => (int)r["line"]! > 122 && (int)r["line"]! <= 130) == 8 &&
+            serializerRecords.Count(r => (int)r["line"]! > 130) == 12,
+            "coverage", "retained synchronous subset, four async identities, twelve CoreXmlWriter/CoreXmlReader identities, ten streaming SerializeAsync identities, eleven streaming DeserializeAsync identities, six SerializeAsyncEnumerable identities, four IBufferWriter Serialize identities, two DeserializeUtf8TransportAsync identities, seven DeserializeAsyncEnumerable sequence identities, eight Capabilities identities, eight SerializeToNode identities, and twelve RootOverride identities");
         var sourceIds = source.Methods.Select(m => source.GetModel(m).GetDeclaredSymbol(m)!
             .OriginalDefinition.GetDocumentationCommentId()).OrderBy(id => id, StringComparer.Ordinal);
         var declaredIds = serializer.GetMembers().OfType<IMethodSymbol>()
@@ -697,7 +703,7 @@ string.Equals(Tokens(creation.ArgumentList!), "(CoreUtf8XmlWriter.AsyncPendingTa
                             Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStreamWriter")) &&
                         constructor.DeclaredAccessibility == Accessibility.Internal &&
                         constructor.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(new[] {
-                            "System.IO.Stream", "int", "int", "int", "long", "int", "bool", "bool", "bool", "bool" }, StringComparer.Ordinal) &&
+                            "System.IO.Stream", "int", "int", "int", "long", "int", "bool", "bool", "bool", "bool", "bool", "int" }, StringComparer.Ordinal) &&
                         constructor.Parameters.All(p => p.RefKind == RefKind.None) &&
                         Binds(creation.ArgumentList!.Arguments[0].Expression, Parameter("destination")) &&
                         new[] { 1, 7, 9 }.All(i => creation.ArgumentList.Arguments[i].Expression is MemberAccessExpressionSyntax option &&
@@ -729,11 +735,13 @@ string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,Asyn
         {
             if (!string.Equals(terminal.ParameterList.Parameters[0].Type!.ToString(), "CoreXmlWriter", StringComparison.Ordinal))
             {
-                var call = terminal.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(c =>
-                    c.Expression is IdentifierNameSyntax { Identifier.ValueText: "CreateOwnedWriter" });
-                var symbol = GetModel(terminal).GetSymbolInfo(call).Symbol as IMethodSymbol;
-                var helpers = AllMethods.Where(m => SymbolEqualityComparer.Default.Equals(
-                    GetModel(m).GetDeclaredSymbol(m), symbol)).ToArray();
+                var calls = terminal.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(c =>
+                    c.Expression is IdentifierNameSyntax { Identifier.ValueText: "CreateOwnedWriter" }).ToArray();
+                Require(calls.Length >= 1, "chain", "missing owned writer");
+                var symbols = calls.Select(c => GetModel(terminal).GetSymbolInfo(c).Symbol as IMethodSymbol).ToArray();
+                Require(symbols.All(s => s is not null), "chain", "unbound owned writer");
+                var helpers = AllMethods.Where(m => symbols.Any(s => SymbolEqualityComparer.Default.Equals(
+                    GetModel(m).GetDeclaredSymbol(m), s))).ToArray();
                 Require(helpers.Length == 1, "chain", "unbound or ambiguous owned writer");
                 chain.Add(Definition(helpers[0], MethodKey(helpers[0])));
             }
@@ -791,7 +799,8 @@ string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,Asyn
         {
             if ((string.Equals(entry.Identifier.ValueText, "DeserializeAsync", StringComparison.Ordinal) &&
                  entry.SyntaxTree.FilePath.EndsWith("XmlSerializer.AsyncRead.cs", StringComparison.Ordinal)) ||
-                string.Equals(entry.Identifier.ValueText, "DeserializeAsyncEnumerable", StringComparison.Ordinal) ||
+                (string.Equals(entry.Identifier.ValueText, "DeserializeAsyncEnumerable", StringComparison.Ordinal) &&
+                 entry.SyntaxTree.FilePath.EndsWith("XmlSerializer.AsyncEnumerable.cs", StringComparison.Ordinal)) ||
                 (string.Equals(entry.Identifier.ValueText, "SerializeAsync", StringComparison.Ordinal) &&
                  entry.SyntaxTree.FilePath.EndsWith("XmlSerializer.AsyncWrite.cs", StringComparison.Ordinal)))
                 return AsyncChain(entry);
@@ -819,6 +828,10 @@ string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,Asyn
                         "chain", "unbound local call: " + call);
                     anchors.Add(call);
                     if (symbol!.DeclaredAccessibility != Accessibility.Public && !string.Equals(symbol.Name, "SerializeToUtf8BytesCore", StringComparison.Ordinal)) continue;
+                    if (current.SyntaxTree.FilePath.EndsWith("XmlSerializer.RootOverride.cs", StringComparison.Ordinal) &&
+                        call.Parent is ReturnStatementSyntax { Parent: IfStatementSyntax ifStmt } &&
+                        string.Equals(Tokens(ifStmt.Condition), "rootOverride.IsDefault", StringComparison.Ordinal))
+                        continue;
                     var targets = AllMethods.Where(m => SymbolEqualityComparer.Default.Equals(
                         GetModel(m).GetDeclaredSymbol(m)!.OriginalDefinition, symbol.OriginalDefinition)).ToArray();
                     Require(targets.Length == 1 && next is null, "chain", "ambiguous forwarding target");
@@ -858,7 +871,7 @@ string.Equals(parameter.Type.ToDisplayString(), "System.ReadOnlySpan<byte>", Str
                     ["forward"] = next is null ? null : MethodKey(next)
                 });
                 Require(next is not null || anchors.OfType<InvocationExpressionSyntax>().Any(c =>
-                    Model.GetSymbolInfo(c).Symbol is IMethodSymbol { Name: "ReadRoot" or "WriteRoot" or "StartStreamingToPipeAsync" or "StartStreamingToStreamAsync" or "StartStreamingFromPipeAsync" or "StartStreamingFromStreamAsync" or "SerializeAsyncEnumerableCore" }),
+                    Model.GetSymbolInfo(c).Symbol is IMethodSymbol { Name: "ReadRoot" or "ReadRootCore" or "WriteRoot" or "StartStreamingToPipeAsync" or "StartStreamingToStreamAsync" or "StartStreamingFromPipeAsync" or "StartStreamingFromStreamAsync" or "SerializeAsyncEnumerableCore" or "StartStreamingSequenceFromStream" or "StartStreamingSequenceFromPipe" or "CanSerializeCore" or "CanSerializeRuntimeCore" or "CanDeserializeCore" }),
                     "chain", "route does not reach a reader/writer engine");
                 if (next is null && anchors.OfType<InvocationExpressionSyntax>().Any(c =>
                     Model.GetSymbolInfo(c).Symbol is IMethodSymbol { Name: "WriteRoot" }))
