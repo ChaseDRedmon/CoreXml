@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Xml.Dom;
 using System.Text.Xml.XPath.Internal;
@@ -39,7 +39,7 @@ public sealed class XmlXPathExpression
                 string.Create(CultureInfo.InvariantCulture, $"XPath expression length ({expression.Length}) exceeds maximum allowed length of {effectiveOptions.MaxExpressionLength}."));
         }
 
-        ImmutableDictionary<string, string> nsMap = namespaces?.Snapshot() ?? ImmutableDictionary<string, string>.Empty;
+        FrozenDictionary<string, string> nsMap = namespaces?.Snapshot() ?? FrozenDictionary<string, string>.Empty;
         var parser = new XPathParser(expression, nsMap, effectiveOptions.MaxAstDepth);
         XPathExpr root = parser.ParseRoot();
         return new XmlXPathExpression(expression, root);

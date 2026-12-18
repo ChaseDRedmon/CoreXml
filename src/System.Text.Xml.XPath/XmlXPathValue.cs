@@ -23,7 +23,7 @@ public enum XmlXPathValueKind : byte
 
 /// <summary>Represents one of the four W3C XPath 1.0 value types (Boolean, Number, String, NodeSet).</summary>
 [StructLayout(LayoutKind.Auto)]
-public readonly struct XmlXPathValue
+public readonly struct XmlXPathValue : IEquatable<XmlXPathValue>
 {
     private readonly XmlXPathValueKind _kind;
     private readonly double _number;
@@ -237,4 +237,79 @@ public readonly struct XmlXPathValue
     internal static ReadOnlySpan<char> TrimXmlWhitespace(ReadOnlySpan<char> s) => XmlWhitespace.Trim(s);
 
     internal static bool IsXmlWhitespace(char c) => XmlWhitespace.IsXmlWhitespace(c);
+
+    /// <inheritdoc />
+    public bool Equals(XmlXPathValue other)
+    {
+        if (_kind != other._kind)
+            return false;
+
+        switch (_kind)
+        {
+            case XmlXPathValueKind.Boolean:
+                return (_number != 0.0) == (other._number != 0.0);
+
+            case XmlXPathValueKind.Number:
+                return _number.Equals(other._number);
+
+            case XmlXPathValueKind.String:
+                return string.Equals(_string, other._string, StringComparison.Ordinal);
+
+            case XmlXPathValueKind.NodeSet:
+                if (ReferenceEquals(_nodeSet, other._nodeSet))
+                    return true;
+                if (_nodeSet is null || other._nodeSet is null || _nodeSet.Count != other._nodeSet.Count)
+                    return false;
+                for (int i = 0; i < _nodeSet.Count; i++)
+                {
+                    if (!_nodeSet[i].Equals(other._nodeSet[i]))
+                        return false;
+                }
+                return true;
+
+            default:
+                return true;
+        }
+    }
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is XmlXPathValue other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        switch (_kind)
+        {
+            case XmlXPathValueKind.Boolean:
+                return HashCode.Combine(_kind, _number != 0.0);
+
+            case XmlXPathValueKind.Number:
+                return HashCode.Combine(_kind, _number);
+
+            case XmlXPathValueKind.String:
+                return HashCode.Combine(_kind, _string is null ? 0 : StringComparer.Ordinal.GetHashCode(_string));
+
+            case XmlXPathValueKind.NodeSet:
+            {
+                var hc = new HashCode();
+                hc.Add(_kind);
+                if (_nodeSet is not null)
+                {
+                    hc.Add(_nodeSet.Count);
+                    for (int i = 0; i < _nodeSet.Count; i++)
+                        hc.Add(_nodeSet[i]);
+                }
+                return hc.ToHashCode();
+            }
+
+            default:
+                return 0;
+        }
+    }
+
+    /// <summary>Determines whether two <see cref="XmlXPathValue"/> instances are equal.</summary>
+    public static bool operator ==(XmlXPathValue left, XmlXPathValue right) => left.Equals(right);
+
+    /// <summary>Determines whether two <see cref="XmlXPathValue"/> instances are not equal.</summary>
+    public static bool operator !=(XmlXPathValue left, XmlXPathValue right) => !left.Equals(right);
 }

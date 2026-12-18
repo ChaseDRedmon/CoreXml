@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+using System.Collections.Frozen;
 using System.Globalization;
 
 namespace System.Text.Xml.XPath.Internal;
@@ -7,7 +7,7 @@ namespace System.Text.Xml.XPath.Internal;
 internal ref struct XPathParser
 {
     private readonly string _source;
-    private readonly ImmutableDictionary<string, string> _namespaces;
+    private readonly FrozenDictionary<string, string> _namespaces;
     private readonly int _maxAstDepth;
     private XPathLexer _lexer;
     private XPathToken _current;
@@ -18,7 +18,7 @@ internal ref struct XPathParser
         new XPathNodeTest(XPathNodeTestKind.AnyNode, string.Empty, string.Empty, null),
         []);
 
-    public XPathParser(string source, ImmutableDictionary<string, string> namespaces, int maxAstDepth)
+    public XPathParser(string source, FrozenDictionary<string, string> namespaces, int maxAstDepth)
     {
         _source = source;
         _namespaces = namespaces;
@@ -237,9 +237,9 @@ internal ref struct XPathParser
             case XPathTokenKind.Variable:
             {
                 XPathToken tok = Advance();
-                tok.GetQNameParts(_source, out string prefix, out string local);
-                string ns = prefix.Length == 0 ? string.Empty : ResolvePrefix(prefix, tok.Position);
-                return new XPathVariableExpr(ns, local);
+                ReadOnlySpan<char> prefix = tok.GetPrefixSpan(_source);
+                string ns = prefix.IsEmpty ? string.Empty : ResolvePrefix(prefix, tok.Position);
+                return new XPathVariableExpr(ns, tok.GetLocalNameSpan(_source).ToString());
             }
             case XPathTokenKind.LeftParen:
             {
@@ -269,8 +269,9 @@ internal ref struct XPathParser
         try
         {
             XPathToken nameTok = Advance();
-            nameTok.GetQNameParts(_source, out string prefix, out string local);
-            string ns = prefix.Length == 0 ? string.Empty : ResolvePrefix(prefix, nameTok.Position);
+            ReadOnlySpan<char> prefix = nameTok.GetPrefixSpan(_source);
+            string ns = prefix.IsEmpty ? string.Empty : ResolvePrefix(prefix, nameTok.Position);
+            string local = nameTok.GetLocalNameSpan(_source).ToString();
             Expect(XPathTokenKind.LeftParen, "'('");
 
             if (_current.Kind == XPathTokenKind.RightParen)
@@ -428,11 +429,12 @@ internal ref struct XPathParser
 
             if (nameTok.ColonOffset >= 0)
             {
-                nameTok.GetQNameParts(_source, out string prefix, out string local);
+                ReadOnlySpan<char> prefix = nameTok.GetPrefixSpan(_source);
+                ReadOnlySpan<char> localSpan = nameTok.GetLocalNameSpan(_source);
                 string ns = ResolvePrefix(prefix, nameTok.Position);
-                if (string.Equals(local, "*", StringComparison.Ordinal))
+                if (localSpan is "*")
                     return new XPathNodeTest(XPathNodeTestKind.NamespaceWildcard, ns, string.Empty, null);
-                return new XPathNodeTest(XPathNodeTestKind.ExpandedName, ns, local, null);
+                return new XPathNodeTest(XPathNodeTestKind.ExpandedName, ns, localSpan.ToString(), null);
             }
 
             // Unprefixed NameTest: XPath 1.0 §2.3 never applies a default namespace; namespace URI is always "".
@@ -455,11 +457,11 @@ internal ref struct XPathParser
         return expr;
     }
 
-    private readonly string ResolvePrefix(string prefix, int position)
+    private readonly string ResolvePrefix(ReadOnlySpan<char> prefix, int position)
     {
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+        if (prefix is "xml")
             return XmlNamespaceContext.XmlNamespaceUri;
-        if (_namespaces.TryGetValue(prefix, out string? uri))
+        if (_namespaces.Count > 0 && _namespaces.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out string? uri))
             return uri;
         throw XmlXPathException.Create(
             XmlXPathFailureKind.UnknownNamespacePrefix,

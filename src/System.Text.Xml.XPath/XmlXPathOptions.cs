@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -148,10 +149,10 @@ public sealed class XmlNamespaceContext
         return _bindings.TryGetValue(prefix, out namespaceUri);
     }
 
-    internal ImmutableDictionary<string, string> Snapshot() =>
+    internal FrozenDictionary<string, string> Snapshot() =>
         _bindings.Count == 0
-            ? ImmutableDictionary<string, string>.Empty
-            : _bindings.ToImmutableDictionary(StringComparer.Ordinal);
+            ? FrozenDictionary<string, string>.Empty
+            : _bindings.ToFrozenDictionary(StringComparer.Ordinal);
 }
 
 /// <summary>Resolves XPath variable references (<c>$name</c> or <c>$prefix:name</c>) during evaluation.</summary>

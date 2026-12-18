@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,7 +10,6 @@ namespace System.Text.Xml.Schematron.Internal;
 internal static class SchematronCompiler
 {
     internal const string SchematronNamespace = "http://purl.oclc.org/dsdl/schematron";
-    private static readonly char[] WhitespaceSeparators = [' ', '\t', '\r', '\n'];
 
     private sealed class RawMessagePart
     {
@@ -500,9 +500,7 @@ internal static class SchematronCompiler
     {
         string test = el.GetAttribute("test") ?? string.Empty;
         string? diagAttr = el.GetAttribute("diagnostics");
-        string[] diagIds = string.IsNullOrWhiteSpace(diagAttr)
-            ? []
-            : diagAttr.Split(WhitespaceSeparators, StringSplitOptions.RemoveEmptyEntries);
+        string[] diagIds = SplitDiagnosticsIds(diagAttr);
 
         var ra = new RawAssertion
         {
@@ -867,6 +865,32 @@ internal static class SchematronCompiler
         return sb.ToString();
     }
 
+    private static string[] SplitDiagnosticsIds(string? diagAttr)
+    {
+        if (string.IsNullOrWhiteSpace(diagAttr))
+            return [];
+
+        ReadOnlySpan<char> span = diagAttr.AsSpan();
+        int count = 0;
+        foreach (Range r in span.SplitAny(XmlWhitespace.CharSearchValues))
+        {
+            if (!span[r].IsEmpty)
+                count++;
+        }
+        if (count == 0)
+            return [];
+
+        var result = new string[count];
+        int idx = 0;
+        foreach (Range r in span.SplitAny(XmlWhitespace.CharSearchValues))
+        {
+            ReadOnlySpan<char> token = span[r];
+            if (!token.IsEmpty)
+                result[idx++] = token.Length == diagAttr.Length ? diagAttr : token.ToString();
+        }
+        return result;
+    }
+
     private static string RewriteSingleBranch(string rawBranch)
     {
         string b = rawBranch.Trim();
@@ -878,7 +902,59 @@ internal static class SchematronCompiler
             return b; // Already absolute (/... or //...)
         if (b.StartsWith("id(", StringComparison.Ordinal))
             return b; // XSLT 1.0 §5.2 IdKeyPattern
+        if (CanRewriteFirstStepAsDescendant(b, out string stripped))
+            return "/descendant::" + stripped;
         return "/descendant-or-self::node()/" + b;
+    }
+
+    private static bool CanRewriteFirstStepAsDescendant(string branch, out string stripped)
+    {
+        ReadOnlySpan<char> span = branch.AsSpan();
+        if (span.StartsWith("child::", StringComparison.Ordinal))
+            span = span[7..];
+
+        if (span.IsEmpty || span[0] is '@' or '.' or '[')
+        {
+            stripped = string.Empty;
+            return false;
+        }
+
+        // Inspect only the first step (up to first '/' outside brackets/quotes).
+        char quote = '\0';
+        int depthBracket = 0;
+        for (int i = 0; i < span.Length; i++)
+        {
+            char c = span[i];
+            if (quote != '\0')
+            {
+                if (c == quote) quote = '\0';
+                continue;
+            }
+            if (c is '\'' or '"')
+            {
+                quote = c;
+            }
+            else if (c == '[')
+            {
+                // Predicates on the first step could be positional (e.g. a[1]) which differ between
+                // /descendant-or-self::node()/a[1] and /descendant::a[1]; let XPathEvaluator fuse instead.
+                stripped = string.Empty;
+                return false;
+            }
+            else if (c == ':' && i + 1 < span.Length && span[i + 1] == ':')
+            {
+                // Explicit non-child axis in first step (e.g., attribute::, self::, descendant-or-self::)
+                stripped = string.Empty;
+                return false;
+            }
+            else if (c == '/' && depthBracket == 0)
+            {
+                break;
+            }
+        }
+
+        stripped = span.Length == branch.Length ? branch : span.ToString();
+        return true;
     }
 
     private static List<string> SplitTopLevelUnion(string pattern)
