@@ -375,7 +375,8 @@ public sealed class P3CandidateClosureTests
         using var reader = Open(xml, 1, true);
         var error = Assert.Throws<ParserFailure>(() => reader.Read());
         Assert.Equal(ParserErrorCode.MissingPriorParameterEntityBinding, error.Code);
-        Assert.Equal(xml.IndexOf(';') + 2, error.Location.Column);
+        // P21.2 (1bf1ad1f) standardized MissingPriorParameterEntityBinding on the parameter-entity token start location (col 15), matching RecursiveEntity and GeneralEntityReference.
+        Assert.Equal(xml.IndexOf('%') + 2, error.Location.Column);
         Assert.Null(error.UnresolvedReference); Assert.Null(reader.UnresolvedReference); Assert.Null(reader.Dtd);
         Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }

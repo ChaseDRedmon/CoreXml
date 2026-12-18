@@ -75,17 +75,23 @@ public sealed class OwnedProcessingExceptionTests
         Assert.Equal("System.Text.Xml.XmlProcessingException", type.FullName);
         Assert.Same(typeof(XmlSerializerOptions).Assembly, type.Assembly);
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-        Assert.Equal(new[] { "LineNumber", "LinePosition", "SourceUri" },
+        Assert.Equal(new[] { "FailureKind", "LineNumber", "LinePosition", "SourceUri" },
             properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         foreach (var property in properties)
         {
             Assert.True(property.GetMethod!.IsPublic);
             Assert.Null(property.GetSetMethod(nonPublic: true));
             Assert.Empty(property.GetIndexParameters());
-            Assert.Equal(string.Equals(property.Name, "SourceUri", StringComparison.Ordinal) ? typeof(string) : typeof(int), property.PropertyType);
+            Assert.Equal(property.Name switch
+            {
+                "FailureKind" => typeof(XmlProcessingFailureKind),
+                "SourceUri" => typeof(string),
+                _ => typeof(int)
+            }, property.PropertyType);
         }
-        var constructor = Assert.Single(type.GetConstructors());
-        Assert.Equal(new[] { typeof(string), typeof(Exception), typeof(int), typeof(int), typeof(string) },
-            constructor.GetParameters().Select(p => p.ParameterType));
+        var constructors = type.GetConstructors();
+        Assert.Equal(2, constructors.Length);
+        Assert.Contains(constructors, c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(string), typeof(Exception), typeof(int), typeof(int), typeof(string)]));
+        Assert.Contains(constructors, c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(string), typeof(XmlProcessingFailureKind), typeof(Exception), typeof(int), typeof(int), typeof(string)]));
     }
 }

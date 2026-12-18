@@ -23,8 +23,19 @@ public static class PositiveConsumer
     public static XmlTypeInfo? Generated() => GeneratedContext.Default.GetTypeInfo(typeof(GeneratedModel));
     public static GeneratedModel? GeneratedRoundTrip()
     {
-        string xml = XmlSerializer.Serialize(new GeneratedModel { Value = 1 }, GeneratedContext.Default);
-        return XmlSerializer.Deserialize<GeneratedModel>(xml, GeneratedContext.Default);
+        var context = GeneratedContext.Default;
+        var overrideRoot = new XmlRootOverride("override");
+        string xml = XmlSerializer.Serialize(new GeneratedModel { Value = 1 }, context);
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        XmlSerializer.Serialize(buffer, new GeneratedModel { Value = 2 }, context);
+        _ = XmlSerializer.CanSerialize(typeof(GeneratedModel), context);
+        _ = XmlSerializer.CanDeserialize(typeof(GeneratedModel), context);
+        _ = XmlSerializer.CanDeserializeAsync(typeof(GeneratedModel), context);
+        _ = XmlSerializer.SerializeToNode(new GeneratedModel { Value = 3 }, context);
+        _ = XmlSerializer.SerializeToNode(new GeneratedModel { Value = 4 }, overrideRoot, context);
+        _ = XmlSerializer.Serialize(new GeneratedModel { Value = 5 }, overrideRoot, context);
+        _ = XmlSerializer.Deserialize<GeneratedModel>(xml, context);
+        return XmlSerializer.Deserialize<GeneratedModel>("<override><Value>6</Value></override>", overrideRoot, context);
     }
     public static void ReaderAndFreeze()
     {

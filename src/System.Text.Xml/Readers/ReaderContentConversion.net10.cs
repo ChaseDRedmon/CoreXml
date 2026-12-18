@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 
 namespace System.Text.Xml;
 
@@ -24,7 +25,7 @@ internal static partial class ReaderContentConversion
         if (maxBytes == 0)
         {
             if (!Convert.TryFromBase64Chars(chars, Span<byte>.Empty, out _))
-                throw new FormatException("The input is not a valid Base-64 string.");
+                ThrowInvalidBase64(chars);
             return [];
         }
 
@@ -33,7 +34,7 @@ internal static partial class ReaderContentConversion
         try
         {
             if (!Convert.TryFromBase64Chars(chars, scratch, out int written))
-                throw new FormatException("The input is not a valid Base-64 string.");
+                ThrowInvalidBase64(chars);
             return written == 0 ? [] : scratch[..written].ToArray();
         }
         finally
@@ -41,5 +42,12 @@ internal static partial class ReaderContentConversion
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    [DoesNotReturn]
+    private static void ThrowInvalidBase64(ReadOnlySpan<char> chars)
+    {
+        _ = Convert.FromBase64String(chars.ToString());
+        throw new FormatException("The input is not a valid Base-64 string.");
     }
 }

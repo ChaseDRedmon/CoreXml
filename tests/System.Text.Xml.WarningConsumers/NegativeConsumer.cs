@@ -99,4 +99,45 @@ public static class NegativeConsumer
     public static void Route82(System.IO.Pipelines.PipeWriter writer, System.Collections.Generic.IAsyncEnumerable<ProbeModel> seq, XmlSerializerOptions options) { _ = Serializer.SerializeAsyncEnumerable<ProbeModel>(writer, seq, XmlAsyncSequenceMode.WrappedDocument, options, default); }
     public static void Route83(System.IO.Pipelines.PipeWriter writer, System.Collections.Generic.IAsyncEnumerable<ProbeModel> seq, XmlSerializerContext context) { _ = Serializer.SerializeAsyncEnumerable<ProbeModel>(writer, seq, context, XmlAsyncSequenceMode.WrappedDocument, default); }
     public static void Route84(System.IO.Pipelines.PipeWriter writer, System.Collections.Generic.IAsyncEnumerable<ProbeModel> seq, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeAsyncEnumerable<ProbeModel>(writer, seq, options, typedInfo, XmlAsyncSequenceMode.WrappedDocument, default); }
+    public static void Route85(System.Buffers.IBufferWriter<byte> bufferWriter, ProbeModel model, XmlSerializerOptions options) { Serializer.Serialize<ProbeModel>(bufferWriter, model, options); }
+    public static void Route86(System.Buffers.IBufferWriter<byte> bufferWriter, ProbeModel model, XmlSerializerOptions options) { Serializer.Serialize(bufferWriter, model, typeof(ProbeModel), options); }
+    public static void Route87(System.Buffers.IBufferWriter<byte> bufferWriter, ProbeModel model, XmlSerializerContext context) { Serializer.Serialize<ProbeModel>(bufferWriter, model, context); }
+    public static void Route88(System.Buffers.IBufferWriter<byte> bufferWriter, ProbeModel model, XmlSerializerContext context) { Serializer.Serialize(bufferWriter, model, typeof(ProbeModel), context); }
+    public static void Route89(System.IO.Pipelines.PipeReader reader, XmlSerializerOptions options) { _ = Serializer.DeserializeUtf8TransportAsync(reader, typeof(ProbeModel), options, default); }
+    public static void Route90(System.IO.Pipelines.PipeReader reader, XmlSerializerContext context) { _ = Serializer.DeserializeUtf8TransportAsync(reader, typeof(ProbeModel), context, default); }
+    public static void Route91(Stream stream, XmlSerializerOptions options) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(stream, XmlAsyncSequenceMode.WrappedDocument, options, default, null, default); }
+    public static void Route92(Stream stream, XmlSerializerContext context) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(stream, context, XmlAsyncSequenceMode.WrappedDocument, default, null, default); }
+    public static void Route93(Stream stream, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(stream, options, typedInfo, XmlAsyncSequenceMode.WrappedDocument, default, null, default); }
+    public static void Route94(System.IO.Pipelines.PipeReader reader, XmlSerializerOptions options) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(reader, options, default); }
+    public static void Route95(System.IO.Pipelines.PipeReader reader, XmlSerializerOptions options) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(reader, XmlAsyncSequenceMode.WrappedDocument, options, default, null, default); }
+    public static void Route96(System.IO.Pipelines.PipeReader reader, XmlSerializerContext context) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(reader, context, XmlAsyncSequenceMode.WrappedDocument, default, null, default); }
+    public static void Route97(System.IO.Pipelines.PipeReader reader, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.DeserializeAsyncEnumerable<ProbeModel>(reader, options, typedInfo, XmlAsyncSequenceMode.WrappedDocument, default, null, default); }
+    public static void Route98(XmlSerializerOptions options) { _ = Serializer.CanSerialize(typeof(ProbeModel), options); }
+    public static void Route99(XmlSerializerContext context) { _ = Serializer.CanSerialize(typeof(ProbeModel), context); }
+    public static void Route100(XmlSerializerOptions options) { _ = Serializer.CanSerialize(typeof(ProbeModel), typeof(ProbeModel), options); }
+    public static void Route101(XmlSerializerContext context) { _ = Serializer.CanSerialize(typeof(ProbeModel), typeof(ProbeModel), context); }
+    public static void Route102(XmlSerializerOptions options) { _ = Serializer.CanDeserialize(typeof(ProbeModel), options); }
+    public static void Route103(XmlSerializerContext context) { _ = Serializer.CanDeserialize(typeof(ProbeModel), context); }
+    public static void Route104(XmlSerializerOptions options) { _ = Serializer.CanDeserializeAsync(typeof(ProbeModel), options); }
+    public static void Route105(XmlSerializerContext context) { _ = Serializer.CanDeserializeAsync(typeof(ProbeModel), context); }
+    public static void Route106(ProbeModel model, XmlSerializerOptions options) { _ = Serializer.SerializeToNode<ProbeModel>(model, options); }
+    public static void Route107(ProbeModel model, XmlSerializerOptions options) { _ = Serializer.SerializeToNode(model, typeof(ProbeModel), options); }
+    public static void Route108(ProbeModel model, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.SerializeToNode<ProbeModel>(model, rootOverride, options); }
+    public static void Route109(ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeToNode<ProbeModel>(model, options, typedInfo); }
+    public static void Route110(ProbeModel model, XmlSerializerOptions options, XmlTypeInfo info) { _ = Serializer.SerializeToNode(model, options, info); }
+    public static void Route111(ProbeModel model, XmlSerializerContext context) { _ = Serializer.SerializeToNode<ProbeModel>(model, context); }
+    public static void Route112(ProbeModel model, XmlSerializerContext context) { _ = Serializer.SerializeToNode(model, typeof(ProbeModel), context); }
+    public static void Route113(ProbeModel model, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.SerializeToNode<ProbeModel>(model, rootOverride, context); }
+    public static void Route114(CoreXmlWriter writer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerOptions options) { Serializer.Serialize<ProbeModel>(writer, model, rootOverride, options); }
+    public static void Route115(CoreXmlWriter writer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerOptions options) { Serializer.Serialize(writer, model, typeof(ProbeModel), rootOverride, options); }
+    public static void Route116(CoreXmlWriter writer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerContext context) { Serializer.Serialize<ProbeModel>(writer, model, rootOverride, context); }
+    public static void Route117(CoreXmlWriter writer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerContext context) { Serializer.Serialize(writer, model, typeof(ProbeModel), rootOverride, context); }
+    public static void Route118(ProbeModel model, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Serialize<ProbeModel>(model, rootOverride, options); }
+    public static void Route119(ProbeModel model, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Serialize<ProbeModel>(model, rootOverride, context); }
+    public static void Route120(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(reader, rootOverride, options); }
+    public static void Route121(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize(reader, typeof(ProbeModel), rootOverride, options); }
+    public static void Route122(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(reader, rootOverride, context); }
+    public static void Route123(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize(reader, typeof(ProbeModel), rootOverride, context); }
+    public static void Route124(string text, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(text, rootOverride, options); }
+    public static void Route125(string text, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(text, rootOverride, context); }
 }
