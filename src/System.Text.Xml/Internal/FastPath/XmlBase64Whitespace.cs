@@ -204,52 +204,40 @@ internal static class XmlBase64Whitespace
     {
         int i = 0;
         int count = 0;
-        if (Vector512.IsHardwareAccelerated)
+        if (Vector512.IsHardwareAccelerated && value.Length - i >= Vector512<byte>.Count)
         {
-            if (value.Length >= Vector512<byte>.Count)
+            ref byte first = ref MemoryMarshal.GetReference(value);
+            for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
             {
-                ref byte first = ref MemoryMarshal.GetReference(value);
-                for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
-                {
-                    var block = Vector512.LoadUnsafe(ref first, (nuint)i);
-                    count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
-                }
+                var block = Vector512.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
-        else if (Vector256.IsHardwareAccelerated)
+        if (Vector256.IsHardwareAccelerated && value.Length - i >= Vector256<byte>.Count)
         {
-            if (value.Length >= Vector256<byte>.Count)
+            ref byte first = ref MemoryMarshal.GetReference(value);
+            for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
             {
-                ref byte first = ref MemoryMarshal.GetReference(value);
-                for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
-                {
-                    var block = Vector256.LoadUnsafe(ref first, (nuint)i);
-                    count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
-                }
+                var block = Vector256.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
-        else if (Vector128.IsHardwareAccelerated)
+        if (Vector128.IsHardwareAccelerated && value.Length - i >= Vector128<byte>.Count)
         {
-            if (value.Length >= Vector128<byte>.Count)
+            ref byte first = ref MemoryMarshal.GetReference(value);
+            for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
             {
-                ref byte first = ref MemoryMarshal.GetReference(value);
-                for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
-                {
-                    var block = Vector128.LoadUnsafe(ref first, (nuint)i);
-                    count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
-                }
+                var block = Vector128.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
-        else if (Vector64.IsHardwareAccelerated)
+        if (Vector64.IsHardwareAccelerated && value.Length - i >= Vector64<byte>.Count)
         {
-            if (value.Length >= Vector64<byte>.Count)
+            ref byte first = ref MemoryMarshal.GetReference(value);
+            for (; i <= value.Length - Vector64<byte>.Count; i += Vector64<byte>.Count)
             {
-                ref byte first = ref MemoryMarshal.GetReference(value);
-                for (; i <= value.Length - Vector64<byte>.Count; i += Vector64<byte>.Count)
-                {
-                    var block = Vector64.LoadUnsafe(ref first, (nuint)i);
-                    count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
-                }
+                var block = Vector64.LoadUnsafe(ref first, (nuint)i);
+                count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
         for (; i < value.Length; i++)
@@ -300,7 +288,7 @@ internal static class XmlBase64Whitespace
                     span = span[Vector512<byte>.Count..];
                 }
             }
-            else if (Vector256.IsHardwareAccelerated && (Avx2.IsSupported || Avx512Vbmi2.VL.IsSupported))
+            if (Vector256.IsHardwareAccelerated && (Avx2.IsSupported || Avx512Vbmi2.VL.IsSupported))
             {
                 while (span.Length >= Vector256<byte>.Count)
                 {
@@ -322,13 +310,39 @@ internal static class XmlBase64Whitespace
                         }
                         else
                         {
-                            written += Store32(Avx2.Shuffle(block, Indices32(mask)), mask, ref target, (nuint)written);
+                            uint loMask = (ushort)mask;
+                            if (loMask == 0)
+                            {
+                                block.GetLower().StoreUnsafe(ref target, (nuint)written);
+                                written += Vector128<byte>.Count;
+                            }
+                            else if (loMask != ushort.MaxValue)
+                            {
+                                var loPacked = Vector128.Shuffle(block.GetLower(), Indices16(loMask));
+                                loPacked.GetLower().StoreUnsafe(ref target, (nuint)written);
+                                loPacked.GetUpper().StoreUnsafe(ref target, (nuint)(written + 8 - BitOperations.PopCount(loMask & 255)));
+                                written += Vector128<byte>.Count - BitOperations.PopCount(loMask);
+                            }
+
+                            uint hiMask = mask >> 16;
+                            if (hiMask == 0)
+                            {
+                                block.GetUpper().StoreUnsafe(ref target, (nuint)written);
+                                written += Vector128<byte>.Count;
+                            }
+                            else if (hiMask != ushort.MaxValue)
+                            {
+                                var hiPacked = Vector128.Shuffle(block.GetUpper(), Indices16(hiMask));
+                                hiPacked.GetLower().StoreUnsafe(ref target, (nuint)written);
+                                hiPacked.GetUpper().StoreUnsafe(ref target, (nuint)(written + 8 - BitOperations.PopCount(hiMask & 255)));
+                                written += Vector128<byte>.Count - BitOperations.PopCount(hiMask);
+                            }
                         }
                     }
                     span = span[Vector256<byte>.Count..];
                 }
             }
-            else if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported || Avx512Vbmi2.VL.IsSupported))
+            if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported || Avx512Vbmi2.VL.IsSupported))
             {
                 while (span.Length >= Vector128<byte>.Count)
                 {
@@ -381,11 +395,12 @@ internal static class XmlBase64Whitespace
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Store32(Vector256<byte> packed, uint mask, ref byte target, nuint offset)
     {
-        var lanes = packed.AsUInt64();
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset), lanes.GetElement(0));
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset + (nuint)(8 - BitOperations.PopCount(mask & 0xFF))), lanes.GetElement(1));
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset + (nuint)(16 - BitOperations.PopCount(mask & 0xFFFF))), lanes.GetElement(2));
-        Unsafe.WriteUnaligned(ref Unsafe.Add(ref target, offset + (nuint)(24 - BitOperations.PopCount(mask & 0xFFFFFF))), lanes.GetElement(3));
+        Vector128<byte> lo = packed.GetLower();
+        lo.GetLower().StoreUnsafe(ref target, offset);
+        lo.GetUpper().StoreUnsafe(ref target, offset + (nuint)(8 - BitOperations.PopCount(mask & 0xFF)));
+        Vector128<byte> hi = packed.GetUpper();
+        hi.GetLower().StoreUnsafe(ref target, offset + (nuint)(16 - BitOperations.PopCount(mask & 0xFFFF)));
+        hi.GetUpper().StoreUnsafe(ref target, offset + (nuint)(24 - BitOperations.PopCount(mask & 0xFFFFFF)));
         return Vector256<byte>.Count - BitOperations.PopCount(mask);
     }
 

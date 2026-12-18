@@ -40,7 +40,7 @@ done
 
 CORE_TESTS="$ROOT_DIR/tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj"
 CRYPTO_TESTS="$ROOT_DIR/tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj"
-CORE_FILTER="FullyQualifiedName~SimdGuardPageTests|FullyQualifiedName~ScanTests|FullyQualifiedName~P22CoreSimdTests|FullyQualifiedName~XmlLiteralRunTests|FullyQualifiedName~XmlUtf8TranscoderTests|FullyQualifiedName~FastPathMilestoneS1Tests|FullyQualifiedName~AsyncStream|FullyQualifiedName~P23TextScalarEncodingTests"
+CORE_FILTER="FullyQualifiedName~SimdGuardPageTests|FullyQualifiedName~ScanTests|FullyQualifiedName~P22CoreSimdTests|FullyQualifiedName~XmlLiteralRunTests|FullyQualifiedName~XmlUtf8TranscoderTests|FullyQualifiedName~FastPathMilestoneS1Tests|FullyQualifiedName~AsyncStream|FullyQualifiedName~P23TextScalarEncodingTests|FullyQualifiedName~XmlSingleByteDecoderTests|FullyQualifiedName~XmlEncoding|FullyQualifiedName~XmlName|FullyQualifiedName~XmlWhitespace"
 CRYPTO_FILTER="FullyQualifiedName~XmlPreflightSimdAndBase64Tests"
 
 echo "==> Building SIMD test projects ($CONFIGURATION)..."
