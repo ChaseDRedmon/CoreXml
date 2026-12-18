@@ -170,6 +170,9 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? xmlRootOverrideType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlRootOverride");
             INamedTypeSymbol? asyncSeqModeType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlAsyncSequenceMode");
             INamedTypeSymbol? cancellationTokenType = startContext.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+            INamedTypeSymbol? xmlNodeBase = symbols.StxXmlDocumentNode is not null || symbols.StxXmlElementNode is not null
+                ? startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Nodes.XmlNode")
+                : null;
 
             startContext.RegisterOperationAction(
                 ctx => AnalyzeObjectCreation(ctx, symbols, xmlTypeInfoType, asyncSeqModeType),
@@ -195,7 +198,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                 OperationKind.Binary);
 
             startContext.RegisterOperationBlockAction(
-                ctx => AnalyzeReadOnlyMutableDom(ctx, symbols));
+                ctx => AnalyzeReadOnlyMutableDom(ctx, symbols, xmlNodeBase));
         });
     }
 
@@ -593,96 +596,98 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static void AnalyzeReadOnlyMutableDom(OperationBlockAnalysisContext context, WellKnownSymbols symbols)
+    private static void AnalyzeReadOnlyMutableDom(
+        OperationBlockAnalysisContext context,
+        WellKnownSymbols symbols,
+        INamedTypeSymbol? xmlNodeBase)
     {
         if (symbols.StxXmlDocumentNode is null && symbols.StxXmlElementNode is null)
         {
             return;
         }
 
-        INamedTypeSymbol? xmlNodeBase = symbols.Compilation.GetTypeByMetadataName("System.Text.Xml.Nodes.XmlNode");
-
         foreach (IOperation block in context.OperationBlocks)
         {
-            var parsedNodeLocals = new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)>(SymbolEqualityComparer.Default);
-            var aliasToRoot = new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
-            var mutatedOrEscaped = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)>? parsedNodeLocals = null;
+            Dictionary<ILocalSymbol, ILocalSymbol>? aliasToRoot = null;
+            HashSet<ILocalSymbol>? mutatedOrEscaped = null;
 
-            // Pass 1: Collect XmlDocumentNode.Parse / XmlElementNode.Parse locals and any local node aliases derived from them
-            foreach (IOperation op in block.Descendants())
-            {
-                if (op is IVariableDeclaratorOperation decl && decl.Initializer is not null)
-                {
-                    if (decl.Symbol.Type is INamedTypeSymbol localType
-                        && (SymbolEqualityComparer.Default.Equals(localType, symbols.StxXmlDocumentNode)
-                            || SymbolEqualityComparer.Default.Equals(localType, symbols.StxXmlElementNode))
-                        && UnwrapConversion(decl.Initializer.Value) is IInvocationOperation parseCall
-                        && string.Equals(parseCall.TargetMethod.Name, "Parse", StringComparison.Ordinal)
-                        && SymbolEqualityComparer.Default.Equals(parseCall.TargetMethod.ContainingType, localType))
-                    {
-                        parsedNodeLocals[decl.Symbol] = (decl, localType);
-                    }
-                    else if (IsMutableNodeType(decl.Symbol.Type, symbols, xmlNodeBase)
-                        && TryFindRootLocal(decl.Initializer.Value, aliasToRoot, out ILocalSymbol? rootLocal)
-                        && parsedNodeLocals.ContainsKey(rootLocal!))
-                    {
-                        aliasToRoot[decl.Symbol] = rootLocal!;
-                    }
-                }
-            }
-
-            if (parsedNodeLocals.Count == 0)
-            {
-                continue;
-            }
-
-            // Pass 2: Check mutations and escaping references (including derived aliases and conditional expressions)
+            // Single pass: local declarations always precede references in C#, so we collect
+            // parsed DOM locals, aliases, and track mutations/escapes together.
             foreach (IOperation op in block.Descendants())
             {
                 switch (op)
                 {
-                    case IInvocationOperation inv:
-                        if (s_nodeMutationMethods.Contains(inv.TargetMethod.Name)
-                            && TryFindRootLocal(inv.Instance, aliasToRoot, out ILocalSymbol? mutLocal))
+                    case IVariableDeclaratorOperation decl when decl.Initializer is not null:
+                        if (decl.Symbol.Type is INamedTypeSymbol localType
+                            && (SymbolEqualityComparer.Default.Equals(localType, symbols.StxXmlDocumentNode)
+                                || SymbolEqualityComparer.Default.Equals(localType, symbols.StxXmlElementNode))
+                            && UnwrapConversion(decl.Initializer.Value) is IInvocationOperation parseCall
+                            && string.Equals(parseCall.TargetMethod.Name, "Parse", StringComparison.Ordinal)
+                            && SymbolEqualityComparer.Default.Equals(parseCall.TargetMethod.ContainingType, localType))
                         {
-                            mutatedOrEscaped.Add(mutLocal!);
+                            parsedNodeLocals ??= new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)>(SymbolEqualityComparer.Default);
+                            parsedNodeLocals[decl.Symbol] = (decl, localType);
+                        }
+                        else if (parsedNodeLocals is not null
+                            && IsMutableNodeType(decl.Symbol.Type, symbols, xmlNodeBase)
+                            && TryFindRootLocal(decl.Initializer.Value, aliasToRoot, out ILocalSymbol? rootLocal)
+                            && parsedNodeLocals.ContainsKey(rootLocal!))
+                        {
+                            aliasToRoot ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                            aliasToRoot[decl.Symbol] = rootLocal!;
+                        }
+                        break;
+
+                    case IInvocationOperation inv when parsedNodeLocals is not null:
+                        if (s_nodeMutationMethods.Contains(inv.TargetMethod.Name)
+                            && TryFindRootLocal(inv.Instance, aliasToRoot, out ILocalSymbol? mutLocal)
+                            && parsedNodeLocals.ContainsKey(mutLocal!))
+                        {
+                            (mutatedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(mutLocal!);
                         }
 
                         foreach (IArgumentOperation arg in inv.Arguments)
                         {
                             if (IsMutableNodeType(UnwrapConversion(arg.Value).Type, symbols, xmlNodeBase))
                             {
-                                CollectEscapedRootLocals(arg.Value, aliasToRoot, mutatedOrEscaped);
+                                CollectEscapedRootLocals(arg.Value, parsedNodeLocals, aliasToRoot, ref mutatedOrEscaped);
                             }
                         }
                         break;
 
-                    case ISimpleAssignmentOperation assign:
+                    case ISimpleAssignmentOperation assign when parsedNodeLocals is not null:
                         if (assign.Target is IPropertyReferenceOperation targetProp
-                            && TryFindRootLocal(targetProp.Instance, aliasToRoot, out ILocalSymbol? propLocal))
+                            && TryFindRootLocal(targetProp.Instance, aliasToRoot, out ILocalSymbol? propLocal)
+                            && parsedNodeLocals.ContainsKey(propLocal!))
                         {
-                            mutatedOrEscaped.Add(propLocal!);
+                            (mutatedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(propLocal!);
                         }
 
                         if (assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation
                             && IsMutableNodeType(UnwrapConversion(assign.Value).Type, symbols, xmlNodeBase))
                         {
-                            CollectEscapedRootLocals(assign.Value, aliasToRoot, mutatedOrEscaped);
+                            CollectEscapedRootLocals(assign.Value, parsedNodeLocals, aliasToRoot, ref mutatedOrEscaped);
                         }
                         break;
 
-                    case IReturnOperation ret when ret.ReturnedValue is not null:
+                    case IReturnOperation ret when parsedNodeLocals is not null && ret.ReturnedValue is not null:
                         if (IsMutableNodeType(UnwrapConversion(ret.ReturnedValue).Type, symbols, xmlNodeBase))
                         {
-                            CollectEscapedRootLocals(ret.ReturnedValue, aliasToRoot, mutatedOrEscaped);
+                            CollectEscapedRootLocals(ret.ReturnedValue, parsedNodeLocals, aliasToRoot, ref mutatedOrEscaped);
                         }
                         break;
                 }
             }
 
+            if (parsedNodeLocals is null)
+            {
+                continue;
+            }
+
             foreach (KeyValuePair<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)> entry in parsedNodeLocals)
             {
-                if (!mutatedOrEscaped.Contains(entry.Key))
+                if (mutatedOrEscaped is null || !mutatedOrEscaped.Contains(entry.Key))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         s_preferPooledDomRule,
@@ -707,21 +712,28 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
 
     private static void CollectEscapedRootLocals(
         IOperation expr,
-        Dictionary<ILocalSymbol, ILocalSymbol> aliasToRoot,
-        HashSet<ILocalSymbol> mutatedOrEscaped)
+        Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)> parsedNodeLocals,
+        Dictionary<ILocalSymbol, ILocalSymbol>? aliasToRoot,
+        ref HashSet<ILocalSymbol>? mutatedOrEscaped)
     {
         foreach (IOperation descendant in expr.DescendantsAndSelf())
         {
             if (descendant is ILocalReferenceOperation localRef)
             {
-                mutatedOrEscaped.Add(aliasToRoot.TryGetValue(localRef.Local, out ILocalSymbol? root) ? root : localRef.Local);
+                ILocalSymbol root = aliasToRoot is not null && aliasToRoot.TryGetValue(localRef.Local, out ILocalSymbol? resolved)
+                    ? resolved
+                    : localRef.Local;
+                if (parsedNodeLocals.ContainsKey(root))
+                {
+                    (mutatedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(root);
+                }
             }
         }
     }
 
     private static bool TryFindRootLocal(
         IOperation? op,
-        Dictionary<ILocalSymbol, ILocalSymbol> aliasToRoot,
+        Dictionary<ILocalSymbol, ILocalSymbol>? aliasToRoot,
         out ILocalSymbol? local)
     {
         while (op is not null)
@@ -730,7 +742,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
             switch (op)
             {
                 case ILocalReferenceOperation localRef:
-                    local = aliasToRoot.TryGetValue(localRef.Local, out ILocalSymbol? root) ? root : localRef.Local;
+                    local = aliasToRoot is not null && aliasToRoot.TryGetValue(localRef.Local, out ILocalSymbol? root) ? root : localRef.Local;
                     return true;
                 case IPropertyReferenceOperation propRef:
                     op = propRef.Instance;

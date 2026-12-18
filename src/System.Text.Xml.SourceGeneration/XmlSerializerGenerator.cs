@@ -180,7 +180,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
 
     private static void ReportDiagnostics(SourceProductionContext spc, EquatableArray<DiagnosticRecord> diagnostics, Compilation compilation)
     {
-        var trees = compilation.SyntaxTrees as IReadOnlyList<SyntaxTree> ?? compilation.SyntaxTrees.ToArray();
+        IReadOnlyList<SyntaxTree>? trees = null;
         foreach (var d in diagnostics)
         {
             var descriptor = d.DescriptorId switch
@@ -199,9 +199,12 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 _ => InvalidContext
             };
             Location loc;
-            if (d.SyntaxTreeIndex >= 0 && d.SyntaxTreeIndex < trees.Count)
+            if (d.SyntaxTreeIndex >= 0)
             {
-                loc = Location.Create(trees[d.SyntaxTreeIndex], d.Span);
+                trees ??= compilation.SyntaxTrees as IReadOnlyList<SyntaxTree> ?? compilation.SyntaxTrees.ToArray();
+                loc = d.SyntaxTreeIndex < trees.Count
+                    ? Location.Create(trees[d.SyntaxTreeIndex], d.Span)
+                    : Location.None;
             }
             else if (d.MetadataAssemblyName is not null && d.MetadataTypeName is not null)
             {

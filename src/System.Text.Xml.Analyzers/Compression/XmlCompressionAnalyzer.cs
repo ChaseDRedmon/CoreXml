@@ -315,10 +315,37 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
     {
         foreach (IOperation block in context.OperationBlocks)
         {
-            var writerLocals = new Dictionary<ILocalSymbol, LocalDeclarationStatementSyntax>(SymbolEqualityComparer.Default);
+            Dictionary<ILocalSymbol, LocalDeclarationStatementSyntax>? writerLocals = null;
+            HashSet<ILocalSymbol>? completedWriters = null;
+            List<(IInvocationOperation Call, ILocalSymbol Writer)>? directSerializeCalls = null;
 
             foreach (IOperation op in block.Descendants())
             {
+                if (op is IInvocationOperation inv)
+                {
+                    if (writerLocals is not null && symbols.StxXmlSerializer is not null)
+                    {
+                        if (inv.Instance is ILocalReferenceOperation instLocal
+                            && writerLocals.ContainsKey(instLocal.Local)
+                            && inv.TargetMethod.Name is "CompleteAsync" or "Complete")
+                        {
+                            (completedWriters ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+                            continue;
+                        }
+
+                        if (SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, symbols.StxXmlSerializer)
+                            && inv.TargetMethod.Name is "SerializeAsync" or "Serialize"
+                            && inv.Arguments.Length >= 1
+                            && UnwrapConversion(inv.Arguments[0].Value) is ILocalReferenceOperation writerArg
+                            && writerLocals.ContainsKey(writerArg.Local))
+                        {
+                            (directSerializeCalls ??= []).Add((inv, writerArg.Local));
+                        }
+                    }
+
+                    continue;
+                }
+
                 if (op is not IVariableDeclarationGroupOperation varGroup
                     || varGroup.Syntax is not LocalDeclarationStatementSyntax localDecl)
                 {
@@ -358,6 +385,7 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
 
                         if (isWriter)
                         {
+                            writerLocals ??= new Dictionary<ILocalSymbol, LocalDeclarationStatementSyntax>(SymbolEqualityComparer.Default);
                             writerLocals[declarator.Symbol] = localDecl;
                         }
 
@@ -392,50 +420,21 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
             }
 
             // STX4062: XmlSerializer.SerializeAsync(zstdWriter, ...) without zstdWriter.CompleteAsync()
-            if (writerLocals.Count > 0 && symbols.StxXmlSerializer is not null)
+            if (directSerializeCalls is not null)
             {
-                CheckMissingZstdCompletion(context, block, symbols.StxXmlSerializer, writerLocals);
+                ReportMissingZstdCompletions(context, directSerializeCalls, completedWriters);
             }
         }
     }
 
-    private static void CheckMissingZstdCompletion(
+    private static void ReportMissingZstdCompletions(
         OperationBlockAnalysisContext context,
-        IOperation block,
-        INamedTypeSymbol stxXmlSerializer,
-        Dictionary<ILocalSymbol, LocalDeclarationStatementSyntax> writerLocals)
+        List<(IInvocationOperation Call, ILocalSymbol Writer)> directSerializeCalls,
+        HashSet<ILocalSymbol>? completedWriters)
     {
-        var completedWriters = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var directSerializeCalls = new List<(IInvocationOperation Call, ILocalSymbol Writer)>();
-
-        foreach (IOperation op in block.Descendants())
-        {
-            if (op is not IInvocationOperation inv)
-            {
-                continue;
-            }
-
-            if (inv.Instance is ILocalReferenceOperation instLocal
-                && writerLocals.ContainsKey(instLocal.Local)
-                && inv.TargetMethod.Name is "CompleteAsync" or "Complete")
-            {
-                completedWriters.Add(instLocal.Local);
-                continue;
-            }
-
-            if (SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, stxXmlSerializer)
-                && inv.TargetMethod.Name is "SerializeAsync" or "Serialize"
-                && inv.Arguments.Length >= 1
-                && UnwrapConversion(inv.Arguments[0].Value) is ILocalReferenceOperation writerArg
-                && writerLocals.ContainsKey(writerArg.Local))
-            {
-                directSerializeCalls.Add((inv, writerArg.Local));
-            }
-        }
-
         foreach ((IInvocationOperation call, ILocalSymbol writer) in directSerializeCalls)
         {
-            if (completedWriters.Contains(writer))
+            if (completedWriters is not null && completedWriters.Contains(writer))
             {
                 continue;
             }

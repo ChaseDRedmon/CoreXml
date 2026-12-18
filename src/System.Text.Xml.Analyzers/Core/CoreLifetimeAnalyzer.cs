@@ -136,132 +136,143 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
         Dictionary<INamedTypeSymbol, (string? SyncMethod, string? AsyncMethod)> completionMethodsByType,
         INamedTypeSymbol? iAsyncDisposableType)
     {
-        var ownedLocals = new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)>(SymbolEqualityComparer.Default);
-        var disposedOrEscaped = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var completedOrPassed = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var usingDomDocs = new Dictionary<ILocalSymbol, SyntaxNode>(SymbolEqualityComparer.Default);
-        var viewDerivedFromDoc = new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
-        var asyncSeqLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var asyncSeqEnumerations = new Dictionary<ILocalSymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
-        var asyncSeqReassignments = new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+        Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)>? ownedLocals = null;
+        HashSet<ILocalSymbol>? disposedOrEscaped = null;
+        HashSet<ILocalSymbol>? completedOrPassed = null;
+        Dictionary<ILocalSymbol, SyntaxNode>? usingDomDocs = null;
+        Dictionary<ILocalSymbol, ILocalSymbol>? viewDerivedFromDoc = null;
+        HashSet<ILocalSymbol>? asyncSeqLocals = null;
+        Dictionary<ILocalSymbol, List<SyntaxNode>>? asyncSeqEnumerations = null;
+        Dictionary<ILocalSymbol, List<int>>? asyncSeqReassignments = null;
 
-        // Pass 1: Collect owned local declarations, using XmlDocuments, and DeserializeAsyncEnumerable locals
-        foreach (IOperation op in block.Descendants())
-        {
-            if (op is IVariableDeclaratorOperation decl && decl.Initializer is not null)
-            {
-                IOperation initVal = UnwrapAwaitAndConversion(decl.Initializer.Value);
-                if (decl.Symbol.Type is INamedTypeSymbol localType)
-                {
-                    INamedTypeSymbol lookupType = localType.IsGenericType ? localType.OriginalDefinition : localType;
-                    if (trackedDisposableTypes.Contains(lookupType) && IsOwningCreationOrFactory(initVal, lookupType))
-                    {
-                        bool isUsing = IsDeclaredInUsing(decl);
-                        ownedLocals[decl.Symbol] = (decl, localType, isUsing);
-                        if (isUsing && SymbolEqualityComparer.Default.Equals(localType, symbols.StxDomXmlDocument))
-                        {
-                            usingDomDocs[decl.Symbol] = GetUsingScope(decl);
-                        }
-                    }
-
-                    if (IsDomViewType(localType, symbols)
-                        && TryFindSourceDomDoc(decl.Initializer.Value, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? sourceDoc))
-                    {
-                        viewDerivedFromDoc[decl.Symbol] = sourceDoc!;
-                    }
-                }
-
-                if (initVal is IInvocationOperation initCall
-                    && SymbolEqualityComparer.Default.Equals(initCall.TargetMethod.ContainingType, symbols.StxXmlSerializer)
-                    && string.Equals(initCall.TargetMethod.Name, "DeserializeAsyncEnumerable", StringComparison.Ordinal))
-                {
-                    asyncSeqLocals.Add(decl.Symbol);
-                }
-            }
-        }
-
-        // Pass 2: Track disposal, completion, escaping, and async sequence enumerations
+        // Single pass: declarations always precede references in C#, so we collect tracked locals,
+        // using XmlDocuments, DeserializeAsyncEnumerable locals, and track disposal/completion/escapes together.
         foreach (IOperation op in block.Descendants())
         {
             switch (op)
             {
-                case IUsingOperation usingOp:
-                    // Handle `using (existingLocal) { ... }`
-                    if (usingOp.Resources is ILocalReferenceOperation usingLocal)
+                case IVariableDeclaratorOperation decl when decl.Initializer is not null:
+                    IOperation initVal = UnwrapAwaitAndConversion(decl.Initializer.Value);
+                    if (decl.Symbol.Type is INamedTypeSymbol localType)
                     {
-                        disposedOrEscaped.Add(usingLocal.Local);
+                        INamedTypeSymbol lookupType = localType.IsGenericType ? localType.OriginalDefinition : localType;
+                        if (trackedDisposableTypes.Contains(lookupType) && IsOwningCreationOrFactory(initVal, lookupType))
+                        {
+                            bool isUsing = IsDeclaredInUsing(decl);
+                            ownedLocals ??= new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)>(SymbolEqualityComparer.Default);
+                            ownedLocals[decl.Symbol] = (decl, localType, isUsing);
+                            if (isUsing && SymbolEqualityComparer.Default.Equals(localType, symbols.StxDomXmlDocument))
+                            {
+                                usingDomDocs ??= new Dictionary<ILocalSymbol, SyntaxNode>(SymbolEqualityComparer.Default);
+                                usingDomDocs[decl.Symbol] = GetUsingScope(decl);
+                            }
+                        }
+
+                        if (usingDomDocs is not null
+                            && IsDomViewType(localType, symbols)
+                            && TryFindSourceDomDoc(decl.Initializer.Value, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? sourceDoc))
+                        {
+                            viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                            viewDerivedFromDoc[decl.Symbol] = sourceDoc!;
+                        }
                     }
-                    else if (usingOp.Resources is IExpressionStatementOperation { Operation: ILocalReferenceOperation exprLocal })
+
+                    if (initVal is IInvocationOperation initCall
+                        && SymbolEqualityComparer.Default.Equals(initCall.TargetMethod.ContainingType, symbols.StxXmlSerializer)
+                        && string.Equals(initCall.TargetMethod.Name, "DeserializeAsyncEnumerable", StringComparison.Ordinal))
                     {
-                        disposedOrEscaped.Add(exprLocal.Local);
+                        asyncSeqLocals ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+                        asyncSeqLocals.Add(decl.Symbol);
                     }
                     break;
 
-                case IObjectCreationOperation objCreation:
+                case IUsingOperation usingOp when ownedLocals is not null:
+                    // Handle `using (existingLocal) { ... }`
+                    if (usingOp.Resources is ILocalReferenceOperation usingLocal && ownedLocals.ContainsKey(usingLocal.Local))
+                    {
+                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(usingLocal.Local);
+                    }
+                    else if (usingOp.Resources is IExpressionStatementOperation { Operation: ILocalReferenceOperation exprLocal }
+                        && ownedLocals.ContainsKey(exprLocal.Local))
+                    {
+                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(exprLocal.Local);
+                    }
+                    break;
+
+                case IObjectCreationOperation objCreation when ownedLocals is not null:
                     // Passing a disposable local into a constructor (e.g., new StreamWriter(transcoding)) may transfer ownership
                     foreach (IArgumentOperation arg in objCreation.Arguments)
                     {
-                        if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal)
+                        if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal && ownedLocals.ContainsKey(argLocal.Local))
                         {
-                            disposedOrEscaped.Add(argLocal.Local);
+                            (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
                             if (arg.Parameter is not null && SymbolEqualityComparer.Default.Equals(arg.Parameter.Type, argLocal.Type))
                             {
-                                completedOrPassed.Add(argLocal.Local);
+                                (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
                             }
                         }
                     }
                     break;
 
-                case IInvocationOperation invocation:
+                case IInvocationOperation invocation when ownedLocals is not null || asyncSeqLocals is not null:
                     if (invocation.Instance is ILocalReferenceOperation instLocal)
                     {
                         string name = invocation.TargetMethod.Name;
-                        if (string.Equals(name, "Dispose", StringComparison.Ordinal)
-                            || string.Equals(name, "DisposeAsync", StringComparison.Ordinal))
+                        if (ownedLocals is not null && ownedLocals.ContainsKey(instLocal.Local))
                         {
-                            disposedOrEscaped.Add(instLocal.Local);
+                            if (string.Equals(name, "Dispose", StringComparison.Ordinal)
+                                || string.Equals(name, "DisposeAsync", StringComparison.Ordinal))
+                            {
+                                (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+                            }
+
+                            if (string.Equals(name, "Complete", StringComparison.Ordinal)
+                                || string.Equals(name, "CompleteAsync", StringComparison.Ordinal)
+                                || string.Equals(name, "Finish", StringComparison.Ordinal)
+                                || string.Equals(name, "FinishAsync", StringComparison.Ordinal))
+                            {
+                                (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+                            }
                         }
 
-                        if (string.Equals(name, "Complete", StringComparison.Ordinal)
-                            || string.Equals(name, "CompleteAsync", StringComparison.Ordinal)
-                            || string.Equals(name, "Finish", StringComparison.Ordinal)
-                            || string.Equals(name, "FinishAsync", StringComparison.Ordinal))
-                        {
-                            completedOrPassed.Add(instLocal.Local);
-                        }
-
-                        if (string.Equals(name, "GetAsyncEnumerator", StringComparison.Ordinal)
+                        if (asyncSeqLocals is not null
+                            && string.Equals(name, "GetAsyncEnumerator", StringComparison.Ordinal)
                             && asyncSeqLocals.Contains(instLocal.Local))
                         {
+                            asyncSeqEnumerations ??= new Dictionary<ILocalSymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
                             RecordEnumeration(asyncSeqEnumerations, instLocal.Local, invocation.Syntax);
                         }
                     }
 
-                    foreach (IArgumentOperation arg in invocation.Arguments)
+                    if (ownedLocals is not null)
                     {
-                        if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal)
+                        foreach (IArgumentOperation arg in invocation.Arguments)
                         {
-                            disposedOrEscaped.Add(argLocal.Local);
-                            // Only treat passing as potentially completing if parameter accepts the concrete writer type
-                            // (e.g., passing XmlTranscodingWriteStream as Stream to XmlSerializer.Serialize does NOT call Finish())
-                            if (arg.Parameter is not null && SymbolEqualityComparer.Default.Equals(arg.Parameter.Type, argLocal.Type))
+                            if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal && ownedLocals.ContainsKey(argLocal.Local))
                             {
-                                completedOrPassed.Add(argLocal.Local);
+                                (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                                // Only treat passing as potentially completing if parameter accepts the concrete writer type
+                                // (e.g., passing XmlTranscodingWriteStream as Stream to XmlSerializer.Serialize does NOT call Finish())
+                                if (arg.Parameter is not null && SymbolEqualityComparer.Default.Equals(arg.Parameter.Type, argLocal.Type))
+                                {
+                                    (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                                }
                             }
                         }
                     }
                     break;
 
-                case IReturnOperation ret when ret.ReturnedValue is not null:
+                case IReturnOperation ret when ret.ReturnedValue is not null && (ownedLocals is not null || usingDomDocs is not null):
                     IOperation retVal = UnwrapConversion(ret.ReturnedValue);
-                    if (retVal is ILocalReferenceOperation retLocal)
+                    if (ownedLocals is not null && retVal is ILocalReferenceOperation retLocal && ownedLocals.ContainsKey(retLocal.Local))
                     {
-                        disposedOrEscaped.Add(retLocal.Local);
-                        completedOrPassed.Add(retLocal.Local);
+                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(retLocal.Local);
+                        (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(retLocal.Local);
                     }
 
                     // STX1008: Returning a DOM view derived from a using XmlDocument
-                    if (retVal.Type is INamedTypeSymbol retType
+                    if (usingDomDocs is not null
+                        && retVal.Type is INamedTypeSymbol retType
                         && IsDomViewType(retType, symbols)
                         && TryFindSourceDomDoc(retVal, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? escapedDoc))
                     {
@@ -273,9 +284,12 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     }
                     break;
 
-                case ISimpleAssignmentOperation assign:
-                    if (assign.Target is ILocalReferenceOperation reassignedLocal && asyncSeqLocals.Contains(reassignedLocal.Local))
+                case ISimpleAssignmentOperation assign when ownedLocals is not null || asyncSeqLocals is not null || usingDomDocs is not null:
+                    if (asyncSeqLocals is not null
+                        && assign.Target is ILocalReferenceOperation reassignedLocal
+                        && asyncSeqLocals.Contains(reassignedLocal.Local))
                     {
+                        asyncSeqReassignments ??= new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
                         if (!asyncSeqReassignments.TryGetValue(reassignedLocal.Local, out List<int>? rlist))
                         {
                             rlist = [];
@@ -286,19 +300,22 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     }
 
                     IOperation assignVal = UnwrapConversion(assign.Value);
-                    if (assignVal is ILocalReferenceOperation assignedLocal
-                        && assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation)
+                    if (ownedLocals is not null
+                        && assignVal is ILocalReferenceOperation assignedLocal
+                        && assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation
+                        && ownedLocals.ContainsKey(assignedLocal.Local))
                     {
-                        disposedOrEscaped.Add(assignedLocal.Local);
+                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(assignedLocal.Local);
                         // Only treat field/property assignment as potentially completing if target holds the concrete writer type
                         if (SymbolEqualityComparer.Default.Equals(assign.Target.Type, assignedLocal.Type))
                         {
-                            completedOrPassed.Add(assignedLocal.Local);
+                            (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(assignedLocal.Local);
                         }
                     }
 
                     // STX1008: Storing a DOM view into a field/property/out parameter or outer local outside the using scope
-                    if (assignVal.Type is INamedTypeSymbol assignType
+                    if (usingDomDocs is not null
+                        && assignVal.Type is INamedTypeSymbol assignType
                         && IsDomViewType(assignType, symbols)
                         && TryFindSourceDomDoc(assignVal, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? escapedAssignDoc))
                     {
@@ -323,11 +340,12 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     }
                     break;
 
-                case IForEachLoopOperation foreachLoop:
+                case IForEachLoopOperation foreachLoop when asyncSeqLocals is not null:
                     if (foreachLoop.IsAsynchronous
                         && UnwrapConversion(foreachLoop.Collection) is ILocalReferenceOperation seqLocal
                         && asyncSeqLocals.Contains(seqLocal.Local))
                     {
+                        asyncSeqEnumerations ??= new Dictionary<ILocalSymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
                         RecordEnumeration(asyncSeqEnumerations, seqLocal.Local, foreachLoop.Collection.Syntax);
                     }
                     break;
@@ -335,104 +353,111 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
         }
 
         // Report STX1007 (undisposed resources) and STX1009 (missing writer completion)
-        foreach (KeyValuePair<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)> entry in ownedLocals)
+        if (ownedLocals is not null)
         {
-            ILocalSymbol local = entry.Key;
-            IVariableDeclaratorOperation decl = entry.Value.Decl;
-            INamedTypeSymbol type = entry.Value.Type;
-            bool isUsing = entry.Value.IsUsing;
-            bool localIsInAsyncCallable = IsInAsyncCallable(decl.Syntax);
-
-            if (!isUsing && !disposedOrEscaped.Contains(local))
+            foreach (KeyValuePair<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)> entry in ownedLocals)
             {
-                bool preferAsyncDispose = localIsInAsyncCallable
-                    && iAsyncDisposableType is not null
-                    && type.AllInterfaces.Contains(iAsyncDisposableType, SymbolEqualityComparer.Default);
-                ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
-                    .Add(AsyncDisposeProperty, preferAsyncDispose ? "true" : "false");
+                ILocalSymbol local = entry.Key;
+                IVariableDeclaratorOperation decl = entry.Value.Decl;
+                INamedTypeSymbol type = entry.Value.Type;
+                bool isUsing = entry.Value.IsUsing;
+                bool localIsInAsyncCallable = IsInAsyncCallable(decl.Syntax);
 
-                context.ReportDiagnostic(Diagnostic.Create(
-                    s_undisposedResourceRule,
-                    decl.Syntax.GetLocation(),
-                    props,
-                    local.Name,
-                    type.Name));
-            }
+                if (!isUsing && (disposedOrEscaped is null || !disposedOrEscaped.Contains(local)))
+                {
+                    bool preferAsyncDispose = localIsInAsyncCallable
+                        && iAsyncDisposableType is not null
+                        && type.AllInterfaces.Contains(iAsyncDisposableType, SymbolEqualityComparer.Default);
+                    ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                        .Add(AsyncDisposeProperty, preferAsyncDispose ? "true" : "false");
 
-            INamedTypeSymbol lookupType = type.IsGenericType ? type.OriginalDefinition : type;
-            if (completionMethodsByType.TryGetValue(lookupType, out (string? SyncMethod, string? AsyncMethod) completion)
-                && !completedOrPassed.Contains(local))
-            {
-                string preferredCall;
-                bool canInsertCodeFix;
-                if (localIsInAsyncCallable && completion.AsyncMethod is not null)
-                {
-                    preferredCall = completion.AsyncMethod;
-                    canInsertCodeFix = true;
-                }
-                else if (completion.SyncMethod is not null)
-                {
-                    preferredCall = completion.SyncMethod;
-                    canInsertCodeFix = true;
-                }
-                else
-                {
-                    // Async-only completion (e.g. Utf8XmlStreamWriter.CompleteAsync) inside a non-async method:
-                    // report diagnostic for CompleteAsync(), but do not emit a broken `await` code fix.
-                    preferredCall = completion.AsyncMethod!;
-                    canInsertCodeFix = false;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_undisposedResourceRule,
+                        decl.Syntax.GetLocation(),
+                        props,
+                        local.Name,
+                        type.Name));
                 }
 
-                ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
-                    .Add(CompletionMethodProperty, preferredCall)
-                    .Add(CanInsertAwaitCompletionProperty, canInsertCodeFix ? "true" : "false");
+                INamedTypeSymbol lookupType = type.IsGenericType ? type.OriginalDefinition : type;
+                if (completionMethodsByType.TryGetValue(lookupType, out (string? SyncMethod, string? AsyncMethod) completion)
+                    && (completedOrPassed is null || !completedOrPassed.Contains(local)))
+                {
+                    string preferredCall;
+                    bool canInsertCodeFix;
+                    if (localIsInAsyncCallable && completion.AsyncMethod is not null)
+                    {
+                        preferredCall = completion.AsyncMethod;
+                        canInsertCodeFix = true;
+                    }
+                    else if (completion.SyncMethod is not null)
+                    {
+                        preferredCall = completion.SyncMethod;
+                        canInsertCodeFix = true;
+                    }
+                    else
+                    {
+                        // Async-only completion (e.g. Utf8XmlStreamWriter.CompleteAsync) inside a non-async method:
+                        // report diagnostic for CompleteAsync(), but do not emit a broken `await` code fix.
+                        preferredCall = completion.AsyncMethod!;
+                        canInsertCodeFix = false;
+                    }
 
-                context.ReportDiagnostic(Diagnostic.Create(
-                    s_missingWriterCompletionRule,
-                    decl.Syntax.GetLocation(),
-                    props,
-                    preferredCall + "()",
-                    local.Name));
+                    ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                        .Add(CompletionMethodProperty, preferredCall)
+                        .Add(CanInsertAwaitCompletionProperty, canInsertCodeFix ? "true" : "false");
+
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_missingWriterCompletionRule,
+                        decl.Syntax.GetLocation(),
+                        props,
+                        preferredCall + "()",
+                        local.Name));
+                }
             }
         }
 
         // Report STX1011 (multiple async enumerable enumeration) excluding mutually exclusive branches and reassignments
-        foreach (KeyValuePair<ILocalSymbol, List<SyntaxNode>> entry in asyncSeqEnumerations)
+        if (asyncSeqEnumerations is not null)
         {
-            List<SyntaxNode> uses = entry.Value;
-            if (uses.Count <= 1)
+            foreach (KeyValuePair<ILocalSymbol, List<SyntaxNode>> entry in asyncSeqEnumerations)
             {
-                continue;
-            }
-
-            asyncSeqReassignments.TryGetValue(entry.Key, out List<int>? reassigns);
-            for (int i = 1; i < uses.Count; i++)
-            {
-                SyntaxNode current = uses[i];
-                bool hasDominator = false;
-                for (int j = 0; j < i; j++)
+                List<SyntaxNode> uses = entry.Value;
+                if (uses.Count <= 1)
                 {
-                    SyntaxNode prev = uses[j];
-                    if (AreMutuallyExclusive(prev, current))
-                    {
-                        continue;
-                    }
-
-                    if (reassigns is not null && reassigns.Exists(p => p > prev.Span.End && p < current.SpanStart))
-                    {
-                        continue;
-                    }
-
-                    hasDominator = true;
-                    break;
+                    continue;
                 }
 
-                if (hasDominator)
+                List<int>? reassigns = null;
+                asyncSeqReassignments?.TryGetValue(entry.Key, out reassigns);
+                for (int i = 1; i < uses.Count; i++)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        s_multipleAsyncEnumerableRule,
-                        current.GetLocation(),
-                        entry.Key.Name));
+                    SyntaxNode current = uses[i];
+                    bool hasDominator = false;
+                    for (int j = 0; j < i; j++)
+                    {
+                        SyntaxNode prev = uses[j];
+                        if (AreMutuallyExclusive(prev, current))
+                        {
+                            continue;
+                        }
+
+                        if (reassigns is not null && reassigns.Exists(p => p > prev.Span.End && p < current.SpanStart))
+                        {
+                            continue;
+                        }
+
+                        hasDominator = true;
+                        break;
+                    }
+
+                    if (hasDominator)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_multipleAsyncEnumerableRule,
+                            current.GetLocation(),
+                            entry.Key.Name));
+                    }
                 }
             }
         }
@@ -570,7 +595,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
     private static bool TryFindSourceDomDoc(
         IOperation operation,
         Dictionary<ILocalSymbol, SyntaxNode> usingDomDocs,
-        Dictionary<ILocalSymbol, ILocalSymbol> viewDerivedFromDoc,
+        Dictionary<ILocalSymbol, ILocalSymbol>? viewDerivedFromDoc,
         out ILocalSymbol? sourceDoc)
     {
         IOperation? current = UnwrapConversion(operation);
@@ -585,7 +610,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         return true;
                     }
 
-                    if (viewDerivedFromDoc.TryGetValue(localRef.Local, out sourceDoc))
+                    if (viewDerivedFromDoc is not null && viewDerivedFromDoc.TryGetValue(localRef.Local, out sourceDoc))
                     {
                         return true;
                     }

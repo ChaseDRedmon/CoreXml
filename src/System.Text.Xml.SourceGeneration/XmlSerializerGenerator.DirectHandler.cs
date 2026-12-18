@@ -7,6 +7,11 @@ namespace System.Text.Xml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
+    private static readonly byte[] s_publicKeyToken1 = [0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e];
+    private static readonly byte[] s_publicKeyToken2 = [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a];
+    private static readonly byte[] s_publicKeyToken3 = [0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51];
+    private static readonly byte[] s_publicKeyToken4 = [0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89];
+
     private static bool SupportsDirectCapability(IAssemblySymbol coreAssembly, string memberName) =>
         CoreAssemblyCache.Get(coreAssembly).GetCapability("Direct:" + memberName, asm =>
             CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
@@ -36,35 +41,80 @@ public sealed partial class XmlSerializerGenerator
         var zero = model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsErrorObsolete(c));
         if (zero is null || !CanEmitConstructor(coreAssembly, module, binding, model, zero)) return null;
-        var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        var allProperties = Properties(model);
+        int propCount = 0;
+        for (int i = 0; i < allProperties.Length; i++)
+        {
+            if (GetKind(coreAssembly, allProperties[i]) is not null)
+                propCount++;
+        }
+        if (propCount == 0) return null;
+        var properties = new IPropertySymbol[propCount];
+        int propWriteIdx = 0;
+        for (int i = 0; i < allProperties.Length; i++)
+        {
+            if (GetKind(coreAssembly, allProperties[i]) is not null)
+                properties[propWriteIdx++] = allProperties[i];
+        }
         string rootNamespace = GetRootNamespace(coreAssembly, model);
         bool defaultNamespace = rootNamespace.Length != 0;
-        bool hasText = properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Text", StringComparison.Ordinal));
-        if (properties.Any(p => ScalarKind(p) is SpecialType.System_Int64 or SpecialType.System_Decimal) &&
-            (defaultNamespace || hasText || !SupportsDirectCapability(coreAssembly, "SupportsDirectWideNumericHandlers")))
-            return null;
-        if (properties.Any(p => AdditionalIntegral(ScalarKind(p))) &&
-            (defaultNamespace || hasText || properties.Any(p => AdditionalIntegral(ScalarKind(p)) && NullableScalar(p)) ||
-             !SupportsDirectCapability(coreAssembly, "SupportsDirectIntegralWidthHandlers")))
-            return null;
-        var nullOmitted = AllProperties(model).Where(p => GetIgnoreCondition(coreAssembly, p) == 3).ToArray();
-        if (nullOmitted.Length != 0 && (defaultNamespace || hasText ||
-            nullOmitted.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || !string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) ||
-                Find(coreAssembly, p, Required) is not null || (p.Type.SpecialType != SpecialType.System_String && !NullableScalar(p))) ||
-            !SupportsDirectCapability(coreAssembly, "SupportsDirectNullOmissionHandlers")))
+        bool hasText = false;
+        for (int i = 0; i < properties.Length; i++)
+        {
+            if (string.Equals(GetKind(coreAssembly, properties[i]), "Text", StringComparison.Ordinal))
+            {
+                hasText = true;
+                break;
+            }
+        }
+        for (int i = 0; i < properties.Length; i++)
+        {
+            var p = properties[i];
+            var sk = ScalarKind(p);
+            if (sk is SpecialType.System_Int64 or SpecialType.System_Decimal &&
+                (defaultNamespace || hasText || !SupportsDirectCapability(coreAssembly, "SupportsDirectWideNumericHandlers")))
+                return null;
+            if (AdditionalIntegral(sk) &&
+                (defaultNamespace || hasText || NullableScalar(p) || !SupportsDirectCapability(coreAssembly, "SupportsDirectIntegralWidthHandlers")))
+                return null;
+        }
+        var modelAllProps = AllProperties(model);
+        bool hasNullOmitted = false;
+        for (int i = 0; i < modelAllProps.Length; i++)
+        {
+            var p = modelAllProps[i];
+            if (GetIgnoreCondition(coreAssembly, p) != 3) continue;
+            hasNullOmitted = true;
+            if (defaultNamespace || hasText ||
+                !properties.Contains(p, SymbolEqualityComparer.Default) ||
+                !string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) ||
+                Find(coreAssembly, p, Required) is not null ||
+                (p.Type.SpecialType != SpecialType.System_String && !NullableScalar(p)))
+                return null;
+        }
+        if (hasNullOmitted && !SupportsDirectCapability(coreAssembly, "SupportsDirectNullOmissionHandlers"))
             return null;
         if (defaultNamespace && (!DirectNamespace(rootNamespace) || hasText ||
             !properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) ||
-            properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Attribute"
-, StringComparison.Ordinal) ? GetNamespace(coreAssembly, p).Length != 0 || p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean)
+            properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal)
+                ? GetNamespace(coreAssembly, p).Length != 0 || p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean)
                 : !DirectNamespace(GetNamespace(coreAssembly, p)) || NullableScalar(p)) ||
             !SupportsDirectCapability(coreAssembly, "SupportsDirectDefaultNamespaceHandlers")))
             return null;
-        var nullableAttributes = properties.Where(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) && NullableScalar(p)).ToArray();
-        if (nullableAttributes.Length != 0 && (defaultNamespace || hasText ||
-            nullableAttributes.Any(p => ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean) ||
-                Find(coreAssembly, p, Required) is not null) ||
-            !SupportsDirectCapability(coreAssembly, "SupportsDirectNullableAttributeHandlers")))
+        bool hasNullableAttr = false;
+        for (int i = 0; i < properties.Length; i++)
+        {
+            var p = properties[i];
+            if (string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) && NullableScalar(p))
+            {
+                hasNullableAttr = true;
+                if (defaultNamespace || hasText ||
+                    ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean) ||
+                    Find(coreAssembly, p, Required) is not null)
+                    return null;
+            }
+        }
+        if (hasNullableAttr && !SupportsDirectCapability(coreAssembly, "SupportsDirectNullableAttributeHandlers"))
             return null;
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") ||
@@ -127,8 +177,13 @@ public sealed partial class XmlSerializerGenerator
         const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
         const string invariantNumber = "global::System.Globalization.NumberFormatInfo.InvariantInfo";
         var formats = new Dictionary<SpecialType, IMethodSymbol>();
-        foreach (var kind in properties.Select(ScalarKind).Where(k => k is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal || AdditionalIntegral(k)).Distinct())
+        var seenKinds = new HashSet<SpecialType>();
+        for (int i = 0; i < properties.Length; i++)
         {
+            var kind = ScalarKind(properties[i]);
+            if ((kind is not (SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal) && !AdditionalIntegral(kind)) ||
+                !seenKinds.Add(kind))
+                continue;
             var scalar = compilation.GetSpecialType(kind);
             string scalarName = kind switch
             {
@@ -171,9 +226,16 @@ public sealed partial class XmlSerializerGenerator
         }
         var members = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T).Construct(propertyInfo);
         ITypeSymbol[] expected = [text, func.Construct(model), members, text, action.Construct(writer, model)];
-        var constructors = info.Construct(model).InstanceConstructors.Where(c => Ordinary(c) &&
-            expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)).Take(2).ToArray();
-        if (constructors.Length != 1) return null;
+        IMethodSymbol? matchedCtor = null;
+        foreach (var c in info.Construct(model).InstanceConstructors)
+        {
+            if (Ordinary(c) && expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default))
+            {
+                if (matchedCtor is not null) return null;
+                matchedCtor = c;
+            }
+        }
+        if (matchedCtor is null) return null;
         string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string writerName = writer.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         bool needsAttribute = defaultNamespace || properties.Any(p => p.Type.SpecialType == SpecialType.System_String || NullableScalar(p) || string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal));
@@ -271,7 +333,7 @@ public sealed partial class XmlSerializerGenerator
         var creation = SyntaxFactory.ParseExpression("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<" + full + ">(" +
             Literal(GetRoot(coreAssembly, model)) + ", static () => new " + full +
             "(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[0], " + Literal(rootNamespace) + ", " + handler + ")");
-        return SymbolEqualityComparer.Default.Equals(constructors[0], Bound(creation)) ? handler : null;
+        return SymbolEqualityComparer.Default.Equals(matchedCtor, Bound(creation)) ? handler : null;
 
         static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
             uri.All(static c => c is >= '!' and <= '~');
@@ -288,10 +350,10 @@ public sealed partial class XmlSerializerGenerator
             SymbolEqualityComparer.Default.Equals(type, Framework(name)) && IsFrameworkType(module, type, name) &&
             !type.Locations.Any(l => l.IsInSource) && !IsErrorObsolete(type) && CanEmitType(binding, type) &&
             type.ContainingAssembly.Identity.Name is ("System.Runtime" or "System.Private.CoreLib" or "mscorlib" or "System.Globalization" or "netstandard") &&
-            (type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0x7c, 0xec, 0x85, 0xd7, 0xbe, 0xa7, 0x79, 0x8e }) ||
-             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a }) ||
-             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51 }) ||
-             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89 }));
+            (type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(s_publicKeyToken1) ||
+             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(s_publicKeyToken2) ||
+             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(s_publicKeyToken3) ||
+             type.ContainingAssembly.Identity.PublicKeyToken.SequenceEqual(s_publicKeyToken4));
         IMethodSymbol? Bound(ExpressionSyntax expression) => binding.Model.GetSpeculativeSymbolInfo(binding.Position,
             expression, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
         static bool Ordinary(IMethodSymbol method) => method.DeclaredAccessibility == Accessibility.Public &&

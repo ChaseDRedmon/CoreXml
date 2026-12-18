@@ -169,22 +169,49 @@ internal static class FhirSchema
             throw new InvalidDataException("Invalid FHIR boolean.");
         }
 
-        bool readOk;
-        var number = new Utf8JsonReader(bytes);
-        try
-        {
-            readOk = number.Read();
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidDataException("Invalid FHIR numeric literal.", ex);
-        }
-
-        if (!readOk || number.TokenType != JsonTokenType.Number || number.ValueSpan.Length != bytes.Length)
+        if (!IsValidJsonNumber(bytes))
             throw new InvalidDataException("Invalid FHIR numeric literal.");
         if (kind == FhirKind.Decimal) return;
         if (!Utf8Parser.TryParse(bytes, out int n, out int length) || length != bytes.Length ||
             (kind == FhirKind.Unsigned && (n < 0 || bytes[0] == '-')))
             throw new InvalidDataException("Invalid FHIR integer.");
+    }
+
+    private static bool IsValidJsonNumber(ReadOnlySpan<byte> bytes)
+    {
+        int i = 0;
+        if (i < bytes.Length && bytes[i] == (byte)'-') i++;
+        if (i >= bytes.Length) return false;
+
+        if (bytes[i] == (byte)'0')
+        {
+            i++;
+        }
+        else if (bytes[i] is >= (byte)'1' and <= (byte)'9')
+        {
+            i++;
+            while (i < bytes.Length && bytes[i] is >= (byte)'0' and <= (byte)'9') i++;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (i < bytes.Length && bytes[i] == (byte)'.')
+        {
+            i++;
+            if (i >= bytes.Length || bytes[i] is < (byte)'0' or > (byte)'9') return false;
+            while (i < bytes.Length && bytes[i] is >= (byte)'0' and <= (byte)'9') i++;
+        }
+
+        if (i < bytes.Length && bytes[i] is (byte)'e' or (byte)'E')
+        {
+            i++;
+            if (i < bytes.Length && bytes[i] is (byte)'+' or (byte)'-') i++;
+            if (i >= bytes.Length || bytes[i] is < (byte)'0' or > (byte)'9') return false;
+            while (i < bytes.Length && bytes[i] is >= (byte)'0' and <= (byte)'9') i++;
+        }
+
+        return i == bytes.Length;
     }
 }

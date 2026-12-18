@@ -17,7 +17,7 @@ internal sealed class FhirNarrative(Utf8XmlWriter destination, XmlJsonTranscodeO
             name is not ("div" or "p" or "span" or "b" or "strong" or "i" or "em" or "br" or "ul" or "ol" or "li" or
                 "table" or "thead" or "tbody" or "tr" or "th" or "td" or "code" or "pre" or "sub" or "sup"))
             throw new InvalidDataException("Unsupported directory narrative element.");
-        writer.StartElement(name);
+        writer.StartElementUtf8(tag.Name.LocalUtf8);
         if (root) writer.Attribute("xmlns", FhirSchema.Xhtml);
         foreach (TagAttribute attribute in tag.Attributes)
         {
@@ -25,8 +25,15 @@ internal sealed class FhirNarrative(Utf8XmlWriter destination, XmlJsonTranscodeO
             if (attribute.Name.Name is not ("id" or "class" or "title" or "lang" or "dir" or "xml:lang"))
                 throw new InvalidDataException("Unsupported directory narrative attribute.");
             if (!FhirSchema.HasContent(tag.Value(attribute))) throw new InvalidDataException("Blank narrative attribute.");
-            writer.AttributeUtf8(attribute.Name.Name, tag.Value(attribute));
+            writer.AttributeUtf8(attribute.Name.Bytes, tag.Value(attribute));
         }
+    }
+
+    internal void Reset()
+    {
+        _depth = 0;
+        _hasText = false;
+        ResetSource();
     }
 
     protected override void Open(Tag tag) => Start(destination, tag, _depth++ == 0);

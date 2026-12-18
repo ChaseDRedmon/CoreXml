@@ -9,22 +9,6 @@ namespace System.Text.Xml.Analyzers.Core;
 /// </summary>
 internal sealed class XmlSerializerContextIndex
 {
-    private static readonly ImmutableHashSet<string> s_builtInScalarMetadataNames = ImmutableHashSet.Create(
-        StringComparer.Ordinal,
-        "System.Guid",
-        "System.DateTime",
-        "System.DateTimeOffset",
-        "System.TimeSpan",
-        "System.DateOnly",
-        "System.TimeOnly",
-        "System.Uri",
-        "System.Half",
-        "System.Int128",
-        "System.UInt128",
-        "System.Numerics.BFloat16",
-        "System.Numerics.Decimal128",
-        "System.Xml.XmlQualifiedName");
-
     private readonly ImmutableDictionary<INamedTypeSymbol, ImmutableHashSet<ITypeSymbol>> _contextToTypes;
     private readonly ImmutableDictionary<ITypeSymbol, ImmutableArray<INamedTypeSymbol>> _typeToContexts;
 
@@ -191,9 +175,31 @@ internal sealed class XmlSerializerContextIndex
             return true;
         }
 
-        return type is INamedTypeSymbol named
-            && s_builtInScalarMetadataNames.Contains(named.ToDisplayString());
+        if (type is not INamedTypeSymbol { ContainingType: null, Arity: 0 } named)
+        {
+            return false;
+        }
+
+        return named.Name switch
+        {
+            "Guid" or "DateTime" or "DateTimeOffset" or "TimeSpan" or "DateOnly" or "TimeOnly"
+                or "Uri" or "Half" or "Int128" or "UInt128"
+                => IsSystemNamespace(named.ContainingNamespace),
+            "BFloat16" or "Decimal128"
+                => IsSystemChildNamespace(named.ContainingNamespace, "Numerics"),
+            "XmlQualifiedName"
+                => IsSystemChildNamespace(named.ContainingNamespace, "Xml"),
+            _ => false,
+        };
     }
+
+    private static bool IsSystemNamespace(INamespaceSymbol? ns) =>
+        ns is { Name: "System", ContainingNamespace.IsGlobalNamespace: true };
+
+    private static bool IsSystemChildNamespace(INamespaceSymbol? ns, string childName) =>
+        ns is not null
+        && string.Equals(ns.Name, childName, StringComparison.Ordinal)
+        && IsSystemNamespace(ns.ContainingNamespace);
 
     public static bool IsCollectionType(INamedTypeSymbol type)
     {

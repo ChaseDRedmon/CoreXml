@@ -119,6 +119,67 @@ public sealed class BoundaryTests
         Assert.Equal("<r>0</r>", Wire.ToXml(map, json.Replace(spaces, spaces[..10_000], StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData("+1")]
+    [InlineData("01")]
+    [InlineData("-01")]
+    [InlineData("1.")]
+    [InlineData(".5")]
+    [InlineData("1e")]
+    [InlineData("1e+")]
+    public void Fhir_numeric_validation_rejects_non_json_numbers(string badNumber)
+    {
+        var fhir = XmlJsonTranscoder.ForFhirR4Directory();
+        string xml = $"<Organization xmlns=\"http://hl7.org/fhir\"><extension url=\"https://example.org/n\"><valueInteger value=\"{badNumber}\"/></extension><name value=\"Org\"/></Organization>";
+        Assert.Throws<InvalidDataException>(() => Wire.ToJson(fhir, xml));
+    }
+
+    [Fact]
+    public void Fhir_bundle_with_narratives_and_extensions_reuses_writers_with_bounded_allocations()
+    {
+        var fhir = XmlJsonTranscoder.ForFhirR4Directory();
+        var sb = new StringBuilder();
+        sb.Append("<Bundle xmlns=\"http://hl7.org/fhir\"><type value=\"searchset\"/>");
+        for (int i = 0; i < 20; i++)
+        {
+            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"<entry><fullUrl value=\"urn:uuid:{i}\"/><resource><Organization><id value=\"o{i}\"/><text><status value=\"generated\"/><div xmlns=\"http://www.w3.org/1999/xhtml\"><p id=\"p{i}\">Org {i}</p></div></text><active value=\"true\"/><name value=\"Name {i}\" id=\"n{i}\"/></Organization></resource></entry>");
+        }
+        sb.Append("</Bundle>");
+        byte[] xmlBytes = Encoding.UTF8.GetBytes(sb.ToString());
+
+        var buffer = new ArrayBufferWriter<byte>();
+        fhir.XmlToJson(xmlBytes, buffer);
+        byte[] jsonBytes = buffer.WrittenSpan.ToArray();
+
+        buffer.Clear();
+        fhir.JsonToXml(jsonBytes, buffer);
+        byte[] roundtripXml = buffer.WrittenSpan.ToArray();
+        Assert.Equal(XDocument.Parse(sb.ToString()).ToString(SaveOptions.DisableFormatting),
+            XDocument.Parse(Encoding.UTF8.GetString(roundtripXml)).ToString(SaveOptions.DisableFormatting));
+
+        long allocXmlToJson = MeasureWarm(() =>
+        {
+            buffer.Clear();
+            fhir.XmlToJson(xmlBytes, buffer);
+        });
+        long allocJsonToXml = MeasureWarm(() =>
+        {
+            buffer.Clear();
+            fhir.JsonToXml(jsonBytes, buffer);
+        });
+
+        Assert.True(allocXmlToJson < 24_576, $"Expected XmlToJson warm allocation < 24 KiB, got {allocXmlToJson} B.");
+        Assert.True(allocJsonToXml < 24_576, $"Expected JsonToXml warm allocation < 24 KiB, got {allocJsonToXml} B.");
+    }
+
+    private static long MeasureWarm(Action action)
+    {
+        action();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        action();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
     private sealed class FaultingWriter : IBufferWriter<byte>
     {
         private readonly ArrayBufferWriter<byte> _buffer = new();

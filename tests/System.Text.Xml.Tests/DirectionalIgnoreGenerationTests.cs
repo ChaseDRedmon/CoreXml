@@ -90,8 +90,8 @@ public sealed class DirectionalIgnoreGenerationTests
             "public class Model(int id){public int Id{get;}=id;[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public required string? Value{get;set;}}",
             "public class Model{[XmlAttribute(\"v\"),XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public List<int> Value{get;set;}=[];}",
             "public class Model{[XmlAttribute(\"v\"),XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public List<int> Value{get;set;}=[];}",
-            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public global::System.IO.Stream? Value{get;set;}}",
-            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public global::System.IO.Stream? Value{get;set;}}",
+            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public global::System.IO.TextReader? Value{get;set;}}",
+            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public global::System.IO.TextReader? Value{get;set;}}",
             "public class Model{[XmlElement(\"v\"),XmlAttribute(\"v\"),XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;set;}}"
         ];
         foreach (string body in bodies)
