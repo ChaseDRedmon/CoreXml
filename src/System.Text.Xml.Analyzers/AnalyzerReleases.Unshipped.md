@@ -14,3 +14,19 @@ STX1009 | System.Text.Xml.Usage | Warning | Complete System.Text.Xml streaming w
 STX1010 | System.Text.Xml.Usage | Warning | Unsafe Utf8XmlReader span access on segmented or escaped input
 STX1011 | System.Text.Xml.Usage | Warning | Do not enumerate DeserializeAsyncEnumerable more than once
 STX1012 | System.Text.Xml.AOT | Warning | Use XmlSerializableConverterFactory.CreateAotSafe in AOT or trimmed projects
+STX2001 | System.Text.Xml.Performance | Warning | Cache and reuse XmlSerializerOptions instances
+STX2002 | System.Text.Xml.AOT | Info | Prefer XmlSerializerContext overload over reflection serialization
+STX2003 | System.Text.Xml.AOT | Warning | Pass XmlSerializerContext directly instead of wrapping in XmlSerializerOptions.TypeInfoResolver
+STX2004 | System.Text.Xml.Performance | Info | Use XmlSerializer.SerializeToUtf8Bytes instead of Encoding.UTF8.GetBytes
+STX2005 | System.Text.Xml.Performance | Info | Parse or deserialize UTF-8 bytes directly instead of decoding to string first
+STX2006 | System.Text.Xml.Performance | Info | Use allocation-free UTF-8 equality helpers instead of string properties
+STX2007 | System.Text.Xml.Performance | Info | Avoid repeated UTF-16 string tag encoding in Utf8XmlWriter loops
+STX2008 | System.Text.Xml.Performance | Info | Reuse Utf8XmlWriter or Utf8XmlStreamWriter across loop iterations via Reset
+STX2009 | System.Text.Xml.Performance | Info | Consider pooled read-only Dom.XmlDocument.Parse when tree is never mutated
+STX2010 | System.Text.Xml.Performance | Info | Prefer HttpRequest.BodyReader or HttpResponse.BodyWriter pipes over Body streams
+STX2050 | System.Text.Xml.Usage | Warning | Type passed to XmlSerializerContext is not registered via [XmlSerializable]
+STX2051 | System.Text.Xml.Performance | Warning | XmlSourceGenerationMode.Metadata disables generated fast serialization handlers
+STX2052 | System.Text.Xml.Usage | Warning | XmlSourceGenerationOptions applied without any [XmlSerializable] registrations
+STX2053 | System.Text.Xml.Usage | Warning | PreserveObjectReferences requires UseDataContractAttributes = true
+STX2054 | System.Text.Xml.Usage | Warning | XmlSerializerContext has no generated Default property; reference System.Text.Xml.SourceGeneration
+STX2055 | System.Text.Xml.Performance | Warning | Defining System.Globalization.CultureInfo disables generated fast-write handlers
