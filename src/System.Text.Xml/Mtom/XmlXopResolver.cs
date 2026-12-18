@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace System.Text.Xml.Mtom;
 
@@ -133,7 +134,10 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
         ArgumentNullException.ThrowIfNull(contentId);
         if (_attachments.TryGetValue(contentId, out var entry))
         {
-            stream = new MemoryStream(entry.Data.ToArray(), writable: false);
+            if (MemoryMarshal.TryGetArray(entry.Data, out ArraySegment<byte> segment) && segment.Array is not null)
+                stream = new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false, publiclyVisible: false);
+            else
+                stream = new MemoryStream(entry.Data.ToArray(), writable: false);
             return true;
         }
         stream = null;

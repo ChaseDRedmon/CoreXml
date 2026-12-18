@@ -168,18 +168,10 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(ScanBufferSize, (_dashBoundary.Length * 4) + 1024));
     }
 
-    internal static bool IsValidBoundary([NotNullWhen(true)] string? boundary)
-    {
-        if (string.IsNullOrEmpty(boundary) || boundary.Length > 256)
-            return false;
-        for (int i = 0; i < boundary.Length; i++)
-        {
-            char c = boundary[i];
-            if (c < 0x20 || c >= 0x7F)
-                return false;
-        }
-        return true;
-    }
+    internal static bool IsValidBoundary([NotNullWhen(true)] string? boundary) =>
+        !string.IsNullOrEmpty(boundary) &&
+        boundary.Length <= 256 &&
+        !boundary.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E');
 
     private int Available => _filled - _pos;
 
@@ -321,7 +313,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             return;
         int rem = _filled - _pos;
         if (rem > 0)
-            Buffer.BlockCopy(_buffer!, _pos, _buffer!, 0, rem);
+            _buffer.AsSpan(_pos, rem).CopyTo(_buffer);
         _pos = 0;
         _filled = rem;
     }
@@ -715,7 +707,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         XmlProcessingFailureKind.MaxSizeExceeded);
                 }
                 if (endPos > 0)
-                    WriteToPooled(headerBuf, avail[..endPos]);
+                    headerBuf.Write(avail[..endPos]);
                 Consume(endPos + termLen);
                 break;
             }
@@ -732,7 +724,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         string.Create(CultureInfo.InvariantCulture, $"MIME part headers exceed MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
                         XmlProcessingFailureKind.MaxSizeExceeded);
                 }
-                WriteToPooled(headerBuf, avail[..safe]);
+                headerBuf.Write(avail[..safe]);
                 Consume(safe);
             }
 
@@ -761,7 +753,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         XmlProcessingFailureKind.MaxSizeExceeded);
                 }
                 if (endPos > 0)
-                    WriteToPooled(headerBuf, avail[..endPos]);
+                    headerBuf.Write(avail[..endPos]);
                 Consume(endPos + termLen);
                 break;
             }
@@ -778,7 +770,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         string.Create(CultureInfo.InvariantCulture, $"MIME part headers exceed MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
                         XmlProcessingFailureKind.MaxSizeExceeded);
                 }
-                WriteToPooled(headerBuf, avail[..safe]);
+                headerBuf.Write(avail[..safe]);
                 Consume(safe);
             }
 
@@ -786,13 +778,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         }
 
         return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders);
-    }
-
-    private static void WriteToPooled(XmlPooledBufferWriter writer, ReadOnlySpan<byte> data)
-    {
-        Span<byte> dest = writer.GetSpan(data.Length);
-        data.CopyTo(dest);
-        writer.Advance(data.Length);
     }
 
     private static int FindHeaderTerminator(ReadOnlySpan<byte> span, bool allowEmptyHeader, out int termLen)

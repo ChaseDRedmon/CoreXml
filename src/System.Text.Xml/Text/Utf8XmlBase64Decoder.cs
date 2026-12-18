@@ -1,6 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
-using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace System.Text.Xml;
 
@@ -260,9 +260,9 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         if (_zeroBuffersOnDispose)
         {
             if (_quartetBuf is not null)
-                ZeroMemory(_quartetBuf.AsSpan(0, Math.Min(QuartetBufferSize, _quartetBuf.Length)));
+                CryptographicOperations.ZeroMemory(_quartetBuf.AsSpan(0, Math.Min(QuartetBufferSize, _quartetBuf.Length)));
             if (_decodedBuf is not null)
-                ZeroMemory(_decodedBuf.AsSpan(0, Math.Min(DecodedBufferSize, _decodedBuf.Length)));
+                CryptographicOperations.ZeroMemory(_decodedBuf.AsSpan(0, Math.Min(DecodedBufferSize, _decodedBuf.Length)));
         }
 
         _quartetPos = 0;
@@ -283,7 +283,7 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         {
             _quartetBuf = null;
             if (_zeroBuffersOnDispose)
-                ZeroMemory(q.AsSpan(0, Math.Min(QuartetBufferSize, q.Length)));
+                CryptographicOperations.ZeroMemory(q.AsSpan(0, Math.Min(QuartetBufferSize, q.Length)));
             ArrayPool<byte>.Shared.Return(q);
         }
 
@@ -292,7 +292,7 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         {
             _decodedBuf = null;
             if (_zeroBuffersOnDispose)
-                ZeroMemory(d.AsSpan(0, Math.Min(DecodedBufferSize, d.Length)));
+                CryptographicOperations.ZeroMemory(d.AsSpan(0, Math.Min(DecodedBufferSize, d.Length)));
             ArrayPool<byte>.Shared.Return(d);
         }
 
@@ -301,9 +301,6 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         _seenPadding = false;
         _completed = false;
     }
-
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-    private static void ZeroMemory(Span<byte> buffer) => buffer.Clear();
 
     private void EnsureBuffers()
     {
@@ -339,7 +336,7 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         _decodedTotal += written;
 
         if (remainder > 0)
-            Buffer.BlockCopy(_quartetBuf!, fullQuartets, _quartetBuf!, 0, remainder);
+            _quartetBuf.AsSpan(fullQuartets, remainder).CopyTo(_quartetBuf);
         _quartetPos = remainder;
 
         return written;

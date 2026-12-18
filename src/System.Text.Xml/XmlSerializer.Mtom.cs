@@ -287,7 +287,7 @@ public static partial class XmlSerializer
                     writer.WriteBase64(buffer, 0, aligned);
                     int rem = filled - aligned;
                     if (rem > 0)
-                        Buffer.BlockCopy(buffer, aligned, buffer, 0, rem);
+                        buffer.AsSpan(aligned, rem).CopyTo(buffer);
                     filled = rem;
                 }
             }

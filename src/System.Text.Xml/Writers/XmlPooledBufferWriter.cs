@@ -1,12 +1,12 @@
 using System.Buffers;
-using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace System.Text.Xml;
 
 /// <summary>
 /// A reusable pooled <see cref="IBufferWriter{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> with
 /// optional zeroing of all written and recorded scratch extents on buffer growth, <see cref="Reset"/>,
-/// and <see cref="Dispose"/> (using a non-inlined, non-optimized clear so the JIT cannot elide writes).
+/// and <see cref="Dispose"/> (delegating to <see cref="CryptographicOperations.ZeroMemory"/>).
 /// </summary>
 public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 {
@@ -170,6 +170,5 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-    internal static void ZeroMemory(Span<byte> buffer) => buffer.Clear();
+    internal static void ZeroMemory(Span<byte> buffer) => CryptographicOperations.ZeroMemory(buffer);
 }

@@ -2558,10 +2558,10 @@ public ref partial struct Utf8XmlReader
 
     private static bool SkipDeclSpace(ref ReadOnlySpan<byte> s)
     {
-        int i = 0;
-        while (i < s.Length && IsXmlSpace(s[i])) i++;
+        if (s.IsEmpty) return false;
+        int i = XmlByteScan.IndexOfNonSpace(s);
         if (i == 0) return false;
-        s = s[i..];
+        s = i < 0 ? default : s[i..];
         return true;
     }
 
@@ -2585,15 +2585,8 @@ public ref partial struct Utf8XmlReader
         return true;
     }
 
-    private static int FindXml11LineEndLead(ReadOnlySpan<byte> span)
-    {
-        for (int i = 0; i < span.Length; i++)
-        {
-            byte b = span[i];
-            if (b is 0xC2 or 0xE2) return i;
-        }
-        return -1;
-    }
+    private static int FindXml11LineEndLead(ReadOnlySpan<byte> span) =>
+        span.IndexOfAny((byte)0xC2, (byte)0xE2);
 
     private static bool TryConsumeXml11LineEndSequence(ref SequenceReader<byte> seqReader, bool isFinalBlock, out int consumedBytes, out bool needMore)
     {
@@ -2994,11 +2987,17 @@ public ref partial struct Utf8XmlReader
         int asciiIdx = XmlByteScan.IndexOfTokenNameEnd(span);
         if (!xml11) return asciiIdx;
         int limit = asciiIdx < 0 ? span.Length : asciiIdx;
-        for (int i = 0; i < limit; i++)
+        ReadOnlySpan<byte> prefix = span[..limit];
+        int pos = 0;
+        while (pos < prefix.Length)
         {
+            int rel = prefix[pos..].IndexOfAny((byte)0xC2, (byte)0xE2);
+            if (rel < 0) break;
+            int i = pos + rel;
             byte b = span[i];
             if (b == 0xC2 && i + 1 < span.Length && span[i + 1] == 0x85) return i;
             if (b == 0xE2 && i + 2 < span.Length && span[i + 1] == 0x80 && span[i + 2] == 0xA8) return i;
+            pos = i + 1;
         }
         return asciiIdx;
     }

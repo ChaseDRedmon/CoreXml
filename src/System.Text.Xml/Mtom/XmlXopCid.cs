@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace System.Text.Xml.Mtom;
 
@@ -7,6 +9,12 @@ namespace System.Text.Xml.Mtom;
 public static class XmlXopCid
 {
     private const int MaxContentIdLength = 1024;
+    private static readonly SearchValues<char> s_validHrefChars = SearchValues.Create(
+        "!\"#$%&'()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+    private static readonly SearchValues<char> s_validNormalizedCidChars = SearchValues.Create(
+        "!#$%&()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+    private static readonly SearchValues<char> s_unreservedCidHrefChars = SearchValues.Create(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~@+=");
 
     /// <summary>
     /// Validates and decodes an <c>&lt;xop:Include href="cid:..."/&gt;</c> URI into its normalized Content-ID
@@ -27,12 +35,9 @@ public static class XmlXopCid
             throw new XmlProcessingException("XOP Include 'href' exceeds maximum permitted length.");
 
         // Reject raw control chars, whitespace, angle brackets, or backslashes before decoding.
-        for (int i = 0; i < encoded.Length; i++)
-        {
-            char ch = encoded[i];
-            if (ch <= 0x20 || ch >= 0x7F || ch is '<' or '>' or '\\')
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP Include 'href' contains forbidden character U+{(int)ch:X4}."));
-        }
+        int badIdx = encoded.IndexOfAnyExcept(s_validHrefChars);
+        if (badIdx >= 0)
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP Include 'href' contains forbidden character U+{(int)encoded[badIdx]:X4}."));
 
         string decoded = PercentDecodeCid(encoded);
         ValidateNormalizedContentId(decoded);
@@ -64,14 +69,10 @@ public static class XmlXopCid
             return false;
         }
 
-        for (int i = 0; i < encoded.Length; i++)
+        if (encoded.ContainsAnyExcept(s_validHrefChars))
         {
-            char ch = encoded[i];
-            if (ch <= 0x20 || ch >= 0x7F || ch is '<' or '>' or '\\')
-            {
-                contentId = null;
-                return false;
-            }
+            contentId = null;
+            return false;
         }
 
         if (!TryPercentDecodeCid(encoded, out string? decoded) || !IsValidNormalizedContentId(decoded.AsSpan()))
@@ -88,19 +89,29 @@ public static class XmlXopCid
     public static string FormatCidHref(string normalizedContentId)
     {
         ValidateNormalizedContentId(normalizedContentId);
+        ReadOnlySpan<char> remaining = normalizedContentId.AsSpan();
+        int firstEsc = remaining.IndexOfAnyExcept(s_unreservedCidHrefChars);
+        if (firstEsc < 0)
+            return "cid:" + normalizedContentId;
+
         var sb = new StringBuilder(normalizedContentId.Length + 8);
         sb.Append("cid:");
-        for (int i = 0; i < normalizedContentId.Length; i++)
+        sb.Append(remaining[..firstEsc]);
+        remaining = remaining[firstEsc..];
+        while (!remaining.IsEmpty)
         {
-            char ch = normalizedContentId[i];
-            if (IsUnreservedCidHrefChar(ch))
+            sb.Append(CultureInfo.InvariantCulture, $"%{(byte)remaining[0]:X2}");
+            remaining = remaining[1..];
+            int nextEsc = remaining.IndexOfAnyExcept(s_unreservedCidHrefChars);
+            if (nextEsc < 0)
             {
-                sb.Append(ch);
+                sb.Append(remaining);
+                break;
             }
-            else
+            if (nextEsc > 0)
             {
-                sb.Append('%');
-                sb.Append(((byte)ch).ToString("X2", CultureInfo.InvariantCulture));
+                sb.Append(remaining[..nextEsc]);
+                remaining = remaining[nextEsc..];
             }
         }
         return sb.ToString();
@@ -150,15 +161,8 @@ public static class XmlXopCid
     /// <summary>Determines whether <paramref name="contentId"/> is a valid normalized Content-ID token.</summary>
     public static bool IsValidNormalizedContentId(ReadOnlySpan<char> contentId)
     {
-        if (contentId.IsEmpty || contentId.Length > MaxContentIdLength)
+        if (contentId.IsEmpty || contentId.Length > MaxContentIdLength || contentId.ContainsAnyExcept(s_validNormalizedCidChars))
             return false;
-
-        for (int i = 0; i < contentId.Length; i++)
-        {
-            char ch = contentId[i];
-            if (ch <= 0x20 || ch >= 0x7F || ch is '<' or '>' or '\\' or '"' or '\'')
-                return false;
-        }
 
         return !contentId.Contains("..", StringComparison.Ordinal);
     }
@@ -168,12 +172,9 @@ public static class XmlXopCid
         if (string.IsNullOrEmpty(contentId) || contentId.Length > MaxContentIdLength)
             throw new XmlProcessingException("Invalid XOP Content-ID length.");
 
-        for (int i = 0; i < contentId.Length; i++)
-        {
-            char ch = contentId[i];
-            if (ch <= 0x20 || ch >= 0x7F || ch is '<' or '>' or '\\' or '"' or '\'')
-                throw new XmlProcessingException($"Invalid character in XOP Content-ID at index {i.ToString(CultureInfo.InvariantCulture)}.");
-        }
+        int badIdx = contentId.AsSpan().IndexOfAnyExcept(s_validNormalizedCidChars);
+        if (badIdx >= 0)
+            throw new XmlProcessingException($"Invalid character in XOP Content-ID at index {badIdx.ToString(CultureInfo.InvariantCulture)}.");
 
         if (contentId.Contains("..", StringComparison.Ordinal))
             throw new XmlProcessingException("XOP Content-ID cannot contain path traversal segments ('..').");
@@ -184,89 +185,67 @@ public static class XmlXopCid
 
     private static string PercentDecodeCid(ReadOnlySpan<char> encoded)
     {
-        if (!encoded.Contains('%'))
-            return encoded.ToString();
-
-        var bytes = new byte[encoded.Length];
-        int byteLen = 0;
-        for (int i = 0; i < encoded.Length; i++)
+        if (!TryPercentDecodeCid(encoded, out string? decoded, out bool malformedHex))
         {
-            char ch = encoded[i];
-            if (ch == '%')
-            {
-                if (i + 2 >= encoded.Length ||
-                    !TryHexValue(encoded[i + 1], out int hi) ||
-                    !TryHexValue(encoded[i + 2], out int lo))
-                {
-                    throw new XmlProcessingException("Malformed percent-encoding in XOP Include 'href'.");
-                }
-                byte decodedByte = (byte)((hi << 4) | lo);
-                if (decodedByte <= 0x20 || decodedByte >= 0x7F)
-                    throw new XmlProcessingException("Percent-decoded XOP Content-ID contains forbidden control, whitespace, or non-ASCII byte.");
-                bytes[byteLen++] = decodedByte;
-                i += 2;
-            }
-            else
-            {
-                bytes[byteLen++] = (byte)ch;
-            }
+            throw new XmlProcessingException(malformedHex
+                ? "Malformed percent-encoding in XOP Include 'href'."
+                : "Percent-decoded XOP Content-ID contains forbidden control, whitespace, or non-ASCII byte.");
         }
-        return Encoding.ASCII.GetString(bytes, 0, byteLen);
+        return decoded;
     }
 
-    private static bool TryPercentDecodeCid(ReadOnlySpan<char> encoded, [NotNullWhen(true)] out string? decoded)
+    private static bool TryPercentDecodeCid(ReadOnlySpan<char> encoded, [NotNullWhen(true)] out string? decoded) =>
+        TryPercentDecodeCid(encoded, out decoded, out _);
+
+    private static bool TryPercentDecodeCid(ReadOnlySpan<char> encoded, [NotNullWhen(true)] out string? decoded, out bool malformedHex)
     {
+        malformedHex = false;
         if (!encoded.Contains('%'))
         {
             decoded = encoded.ToString();
             return true;
         }
 
-        byte[] bytes = new byte[encoded.Length];
-        int byteLen = 0;
-        for (int i = 0; i < encoded.Length; i++)
+        byte[]? rented = encoded.Length > 256 ? ArrayPool<byte>.Shared.Rent(encoded.Length) : null;
+        Span<byte> bytes = rented is not null ? rented.AsSpan(0, encoded.Length) : stackalloc byte[encoded.Length];
+        try
         {
-            char ch = encoded[i];
-            if (ch == '%')
+            int byteLen = 0;
+            for (int i = 0; i < encoded.Length; i++)
             {
-                if (i + 2 >= encoded.Length ||
-                    !TryHexValue(encoded[i + 1], out int hi) ||
-                    !TryHexValue(encoded[i + 2], out int lo))
+                char ch = encoded[i];
+                if (ch == '%')
                 {
-                    decoded = null;
-                    return false;
+                    byte decodedByte = 0;
+                    if (i + 2 >= encoded.Length ||
+                        Convert.FromHexString(encoded.Slice(i + 1, 2), MemoryMarshal.CreateSpan(ref decodedByte, 1), out _, out int written) != OperationStatus.Done ||
+                        written != 1)
+                    {
+                        malformedHex = true;
+                        decoded = null;
+                        return false;
+                    }
+                    if (decodedByte <= 0x20 || decodedByte >= 0x7F)
+                    {
+                        decoded = null;
+                        return false;
+                    }
+                    bytes[byteLen++] = decodedByte;
+                    i += 2;
                 }
-                byte decodedByte = (byte)((hi << 4) | lo);
-                if (decodedByte <= 0x20 || decodedByte >= 0x7F)
+                else
                 {
-                    decoded = null;
-                    return false;
+                    bytes[byteLen++] = (byte)ch;
                 }
-                bytes[byteLen++] = decodedByte;
-                i += 2;
             }
-            else
-            {
-                bytes[byteLen++] = (byte)ch;
-            }
+
+            decoded = Encoding.ASCII.GetString(bytes[..byteLen]);
+            return true;
         }
-
-        decoded = Encoding.ASCII.GetString(bytes, 0, byteLen);
-        return true;
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
     }
-
-    private static bool TryHexValue(char c, out int value)
-    {
-        if (c is >= '0' and <= '9') { value = c - '0'; return true; }
-        if (c is >= 'a' and <= 'f') { value = c - 'a' + 10; return true; }
-        if (c is >= 'A' and <= 'F') { value = c - 'A' + 10; return true; }
-        value = 0;
-        return false;
-    }
-
-    private static bool IsUnreservedCidHrefChar(char ch) =>
-        (ch is >= 'A' and <= 'Z') ||
-        (ch is >= 'a' and <= 'z') ||
-        (ch is >= '0' and <= '9') ||
-        ch is '-' or '.' or '_' or '~' or '@' or '+' or '=';
 }
