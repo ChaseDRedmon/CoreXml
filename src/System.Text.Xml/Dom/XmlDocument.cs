@@ -44,7 +44,7 @@ public sealed class XmlDocument : IDisposable
         public static int Pack(XmlTokenType kind, byte flags, int prefixByteLength)
         {
             if ((uint)prefixByteLength > 0x00FF_FFFFu)
-                ThrowHelper.ThrowInvalidOperationException("The XML namespace prefix exceeds the maximum supported length.");
+                ThrowHelper.ThrowPrefixLengthLimitExceeded();
             return (((int)kind & 0xF) << 28) | ((flags & 0xF) << 24) | prefixByteLength;
         }
 
@@ -166,7 +166,7 @@ public sealed class XmlDocument : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         if (utf8Xml.Length > maxDocumentBytes)
-            ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+            ThrowHelper.ThrowDocumentByteLimitExceeded();
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         utf8Xml.CopyTo(rented);
@@ -188,7 +188,7 @@ public sealed class XmlDocument : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         if (utf8Xml.Length > maxDocumentBytes)
-            ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+            ThrowHelper.ThrowDocumentByteLimitExceeded();
         if (utf8Xml.IsSingleSegment)
             return ParseCore(utf8Xml.FirstSpan, options, maxDocumentBytes, baseUri, xmlIdMode);
 
@@ -220,7 +220,7 @@ public sealed class XmlDocument : IDisposable
             if (status == OperationStatus.InvalidData)
                 ThrowHelper.ThrowFormatException("Invalid UTF-16 surrogate in XML input.");
             if (status == OperationStatus.DestinationTooSmall)
-                ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+                ThrowHelper.ThrowDocumentByteLimitExceeded();
         }
         catch
         {
@@ -246,7 +246,7 @@ public sealed class XmlDocument : IDisposable
         {
             long remaining = utf8Xml.Length - utf8Xml.Position;
             if (remaining > maxDocumentBytes)
-                ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+                ThrowHelper.ThrowDocumentByteLimitExceeded();
             if (remaining > 0)
                 initialCap = (int)remaining;
         }
@@ -261,7 +261,7 @@ public sealed class XmlDocument : IDisposable
                 {
                     Span<byte> probe = stackalloc byte[1];
                     if (utf8Xml.Read(probe) > 0)
-                        ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+                        ThrowHelper.ThrowDocumentByteLimitExceeded();
                     break;
                 }
                 if (total == rented.Length)
@@ -304,7 +304,7 @@ public sealed class XmlDocument : IDisposable
         {
             long remaining = utf8Xml.Length - utf8Xml.Position;
             if (remaining > maxDocumentBytes)
-                ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+                ThrowHelper.ThrowDocumentByteLimitExceeded();
             if (remaining > 0)
                 initialCap = (int)remaining;
         }
@@ -319,7 +319,7 @@ public sealed class XmlDocument : IDisposable
                 {
                     byte[] probe = new byte[1];
                     if (await utf8Xml.ReadAsync(probe.AsMemory(), cancellationToken).ConfigureAwait(false) > 0)
-                        ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+                        ThrowHelper.ThrowDocumentByteLimitExceeded();
                     break;
                 }
                 if (total == rented.Length)
@@ -370,7 +370,7 @@ public sealed class XmlDocument : IDisposable
                     if (result.IsCanceled)
                         ThrowHelper.ThrowOperationCanceledException(cancellationToken);
                     if (buffer.Length > maxDocumentBytes - total)
-                        ThrowHelper.ThrowInvalidOperationException("The XML document exceeds the byte limit.");
+                        ThrowHelper.ThrowDocumentByteLimitExceeded();
 
                     int chunkLen = (int)buffer.Length;
                     if (chunkLen > 0)

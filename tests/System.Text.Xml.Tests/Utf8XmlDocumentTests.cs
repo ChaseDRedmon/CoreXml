@@ -151,7 +151,8 @@ public sealed class Utf8XmlDocumentTests
             Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r x='1'/>"u8, new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
         Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded,
             Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<long/>"u8, new Utf8XmlReaderOptions { MaxNameLength = 2 })).FailureKind);
-        Assert.Throws<InvalidOperationException>(() => XmlDocument.Parse("<r/> "u8, maxDocumentBytes: 4));
+        XmlProcessingException spanEx = Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r/> "u8, maxDocumentBytes: 4));
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, spanEx.FailureKind);
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 0));
         using var exact = XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 4);
         Assert.Equal("r", exact.RootElement.LocalName);
@@ -284,7 +285,10 @@ public sealed class Utf8XmlDocumentTests
             Assert.Equal("hello", asyncStreamDoc.RootElement.GetInnerText());
         }
         using (var overStream = new MemoryStream(bytes))
-            await Assert.ThrowsAsync<InvalidOperationException>(() => XmlDocument.ParseAsync(overStream, maxDocumentBytes: 10).AsTask());
+        {
+            XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(overStream, maxDocumentBytes: 10).AsTask());
+            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+        }
 
         // Async PipeReader (chunked + leaves PipeReader uncompleted + enforces limit)
         var pipe = new Pipe();
@@ -299,7 +303,8 @@ public sealed class Utf8XmlDocumentTests
         var overPipe = new Pipe();
         await overPipe.Writer.WriteAsync(bytes);
         await overPipe.Writer.CompleteAsync();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => XmlDocument.ParseAsync(overPipe.Reader, maxDocumentBytes: 10).AsTask());
+        XmlProcessingException pipeEx = await Assert.ThrowsAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(overPipe.Reader, maxDocumentBytes: 10).AsTask());
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, pipeEx.FailureKind);
         await overPipe.Reader.CompleteAsync();
     }
 
@@ -415,14 +420,20 @@ public sealed class Utf8XmlDocumentTests
             Assert.Equal("1", doc.RootElement.GetInnerText());
         }
         using (var ns = new NonSeekableStream(exactBytes))
-            Assert.Throws<InvalidOperationException>(() => XmlDocument.Parse(ns, maxDocumentBytes: exactBytes.Length - 1));
+        {
+            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse(ns, maxDocumentBytes: exactBytes.Length - 1));
+            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+        }
         using (var ns = new NonSeekableStream(exactBytes))
         {
             using var doc = await XmlDocument.ParseAsync(ns, maxDocumentBytes: exactBytes.Length);
             Assert.Equal("1", doc.RootElement.GetInnerText());
         }
         using (var ns = new NonSeekableStream(exactBytes))
-            await Assert.ThrowsAsync<InvalidOperationException>(() => XmlDocument.ParseAsync(ns, maxDocumentBytes: exactBytes.Length - 1).AsTask());
+        {
+            XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(ns, maxDocumentBytes: exactBytes.Length - 1).AsTask());
+            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+        }
     }
 
     [Fact]

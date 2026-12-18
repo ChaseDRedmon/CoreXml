@@ -264,6 +264,50 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.NotNull(parsed);
         }
 
+        [Fact]
+        public async Task ReadMessageAsync_NonMtomPayloadExceedingMaxRootXmlBytes_ThrowsQuotaExceeded()
+        {
+            var binding = new StxMtomMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8)
+            {
+                Limits = new XmlXopLimits { MaxRootXmlBytes = 128 },
+            };
+            MessageEncoder encoder = binding.CreateMessageEncoderFactory().Encoder;
+
+            byte[] oversized = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body>" +
+                new string('x', 512) +
+                "</s:Body></s:Envelope>");
+
+            using var seekable = new MemoryStream(oversized, writable: false);
+            await Assert.ThrowsAsync<global::CoreWCF.QuotaExceededException>(() =>
+                encoder.ReadMessageAsync(seekable, maxSizeOfHeaders: 4096, contentType: "application/soap+xml; charset=utf-8"));
+
+            using var nonSeekable = new NonSeekableReadStream(oversized);
+            await Assert.ThrowsAsync<global::CoreWCF.QuotaExceededException>(() =>
+                encoder.ReadMessageAsync(nonSeekable, maxSizeOfHeaders: 4096, contentType: "application/soap+xml; charset=utf-8"));
+        }
+
+        private sealed class NonSeekableReadStream(byte[] data) : Stream
+        {
+            private int _pos;
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int n = Math.Min(count, data.Length - _pos);
+                Buffer.BlockCopy(data, _pos, buffer, offset, n);
+                _pos += n;
+                return n;
+            }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
         private sealed class RawBinaryBodyWriter(byte[] data) : BodyWriter(isBuffered: true)
         {
             protected override void OnWriteBodyContents(XmlDictionaryWriter writer)
