@@ -134,9 +134,14 @@ public sealed class XmlContent : HttpContent
             emitPreamble: kind == XmlTransportCharsetKind.Utf16Ambiguous,
             synchronous: true,
             cancellationToken);
-        // Use options directly so non-UTF-8 transcoding streams write synchronously and incrementally
-        // through the chunked owned writer without buffering a complete UTF-8 copy or sync-over-async.
-        Serializer.Serialize(sink, Value, ObjectType, _context?.Options ?? _options);
+        if (_context is not null)
+        {
+            Serializer.Serialize(sink, Value, ObjectType, _context);
+        }
+        else
+        {
+            Serializer.Serialize(sink, Value, ObjectType, _options);
+        }
         sink.Finish();
     }
 
@@ -205,6 +210,10 @@ public sealed class XmlContent : HttpContent
         return _context.TrySerializeToString(ObjectType, Value, out xml) && xml is not null;
     }
 
+    private static readonly ReadOnlyMemory<byte> s_utf16LePreamble = new byte[] { 0xFF, 0xFE };
+    private static readonly ReadOnlyMemory<byte> s_utf16BePreamble = new byte[] { 0xFE, 0xFF };
+    private static readonly ReadOnlyMemory<byte> s_utf8Preamble = new byte[] { 0xEF, 0xBB, 0xBF };
+
     private const int MaxEncodedBytes = 16 * 1024;
     private const int MaxInputChars = MaxEncodedBytes / sizeof(char);
 
@@ -255,7 +264,7 @@ public sealed class XmlContent : HttpContent
         cancellationToken.ThrowIfCancellationRequested();
         if (kind == XmlTransportCharsetKind.Utf16Ambiguous)
         {
-            await stream.WriteAsync(encoding.GetPreamble(), cancellationToken).ConfigureAwait(false);
+            await WritePreambleAsync(stream, encoding, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -280,6 +289,60 @@ public sealed class XmlContent : HttpContent
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
+    }
+
+    private static ValueTask WritePreambleAsync(
+        Stream stream,
+        Encoding encoding,
+        CancellationToken cancellationToken)
+    {
+        ReadOnlySpan<byte> preamble = encoding.Preamble;
+        if (preamble.IsEmpty)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        if (preamble.SequenceEqual(s_utf16LePreamble.Span))
+        {
+            return stream.WriteAsync(s_utf16LePreamble, cancellationToken);
+        }
+
+        if (preamble.SequenceEqual(s_utf16BePreamble.Span))
+        {
+            return stream.WriteAsync(s_utf16BePreamble, cancellationToken);
+        }
+
+        if (preamble.SequenceEqual(s_utf8Preamble.Span))
+        {
+            return stream.WriteAsync(s_utf8Preamble, cancellationToken);
+        }
+
+        return WriteRentedPreambleAsync(stream, encoding, preamble.Length, cancellationToken);
+    }
+
+    private static async ValueTask WriteRentedPreambleAsync(
+        Stream stream,
+        Encoding encoding,
+        int preambleLength,
+        CancellationToken cancellationToken)
+    {
+        byte[] rented = ArrayPool<byte>.Shared.Rent(preambleLength);
+        try
+        {
+            int length = CopyPreamble(encoding, rented);
+            await stream.WriteAsync(rented.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static int CopyPreamble(Encoding encoding, byte[] destination)
+    {
+        ReadOnlySpan<byte> preamble = encoding.Preamble;
+        preamble.CopyTo(destination);
+        return preamble.Length;
     }
 
     private static byte[]? RentEncodingBuffer(Encoding encoding, string xml, out Encoder? encoder)
