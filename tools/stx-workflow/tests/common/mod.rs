@@ -59,4 +59,9 @@ pub fn package_inputs(root: &Path, configuration: &str) {
             fs::write(selected.join(format!("{name}.pdb")), format!("mock-PDB-{configuration}-{name}")).unwrap();
         }
     }
+    let bundled = root.join("src/System.Text.Xml.CodeFixes/bin").join(configuration).join("netstandard2.0");
+    fs::create_dir_all(&bundled).unwrap();
+    for dll in ["System.Text.Xml.Analyzers.dll", "System.Text.Xml.CodeFixes.dll"] {
+        fs::write(bundled.join(dll), format!("{configuration}-System.Text.Xml")).unwrap();
+    }
 }

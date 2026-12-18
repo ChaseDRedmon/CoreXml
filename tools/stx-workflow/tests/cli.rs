@@ -31,6 +31,8 @@ fn package(root: &Path, name: &str, configuration: &str) {
         vec![
             (format!("lib/net10.0/{name}.dll"), "net10.0"),
             (format!("lib/net11.0/{name}.dll"), "net11.0"),
+            ("analyzers/dotnet/cs/System.Text.Xml.Analyzers.dll".into(), "netstandard2.0"),
+            ("analyzers/dotnet/cs/System.Text.Xml.CodeFixes.dll".into(), "netstandard2.0"),
         ]
     };
     let description = if name == GENERATOR {
@@ -53,7 +55,17 @@ fn package(root: &Path, name: &str, configuration: &str) {
         zip.write_all(&fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt")).unwrap()).unwrap();
     }
     zip.finish().unwrap();
-    for (_, tfm) in &dlls {
+    for (dll, tfm) in &dlls {
+        if *tfm == "netstandard2.0" {
+            let file_name = Path::new(dll).file_name().unwrap();
+            let built = root
+                .join("src/System.Text.Xml.CodeFixes/bin")
+                .join(configuration)
+                .join(tfm);
+            fs::create_dir_all(&built).unwrap();
+            fs::write(built.join(file_name), &fixture).unwrap();
+            continue;
+        }
         let built = root
             .join("src")
             .join(name)

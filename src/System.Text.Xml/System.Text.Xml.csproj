@@ -33,6 +33,11 @@
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../System.Text.Xml.CodeFixes/bin/$(Configuration)/netstandard2.0/System.Text.Xml.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
+    <None Include="../System.Text.Xml.CodeFixes/bin/$(Configuration)/netstandard2.0/System.Text.Xml.CodeFixes.dll" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <InternalsVisibleTo Include="XmlConformance" />
     <InternalsVisibleTo Include="System.Text.Xml.Benchmarks" />
