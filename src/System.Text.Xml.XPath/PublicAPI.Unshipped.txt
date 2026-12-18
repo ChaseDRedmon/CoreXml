@@ -137,6 +137,7 @@ System.Text.Xml.XPath.XmlXPathValue.AsBoolean() -> bool
 System.Text.Xml.XPath.XmlXPathValue.AsNodeSet() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
 System.Text.Xml.XPath.XmlXPathValue.AsNumber() -> double
 System.Text.Xml.XPath.XmlXPathValue.AsString() -> string!
+System.Text.Xml.XPath.XmlXPathValue.Equals(System.Text.Xml.XPath.XmlXPathValue other) -> bool
 System.Text.Xml.XPath.XmlXPathValue.Kind.get -> System.Text.Xml.XPath.XmlXPathValueKind
 System.Text.Xml.XPath.XmlXPathValue.XmlXPathValue() -> void
 System.Text.Xml.XPath.XmlXPathValueKind
@@ -149,6 +150,8 @@ override System.Text.Xml.XPath.XmlXPathNode.GetHashCode() -> int
 override System.Text.Xml.XPath.XmlXPathOptions.Equals(object? obj) -> bool
 override System.Text.Xml.XPath.XmlXPathOptions.GetHashCode() -> int
 override System.Text.Xml.XPath.XmlXPathOptions.ToString() -> string!
+override System.Text.Xml.XPath.XmlXPathValue.Equals(object? obj) -> bool
+override System.Text.Xml.XPath.XmlXPathValue.GetHashCode() -> int
 static System.Text.Xml.XPath.XmlDocumentXPathExtensions.EvaluateXPath(this System.Text.Xml.Dom.XmlDocument! document, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath.XmlXPathContext? context = null) -> System.Text.Xml.XPath.XmlXPathValue
 static System.Text.Xml.XPath.XmlDocumentXPathExtensions.EvaluateXPath(this System.Text.Xml.Dom.XmlElementView element, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath.XmlXPathContext? context = null) -> System.Text.Xml.XPath.XmlXPathValue
 static System.Text.Xml.XPath.XmlDocumentXPathExtensions.SelectNodes(this System.Text.Xml.Dom.XmlDocument! document, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath.XmlXPathContext? context = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
@@ -173,3 +176,5 @@ static System.Text.Xml.XPath.XmlXPathValue.FromNode(System.Text.Xml.XPath.XmlXPa
 static System.Text.Xml.XPath.XmlXPathValue.FromNodeSet(System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>! nodes) -> System.Text.Xml.XPath.XmlXPathValue
 static System.Text.Xml.XPath.XmlXPathValue.FromNumber(double value) -> System.Text.Xml.XPath.XmlXPathValue
 static System.Text.Xml.XPath.XmlXPathValue.FromString(string! value) -> System.Text.Xml.XPath.XmlXPathValue
+static System.Text.Xml.XPath.XmlXPathValue.operator !=(System.Text.Xml.XPath.XmlXPathValue left, System.Text.Xml.XPath.XmlXPathValue right) -> bool
+static System.Text.Xml.XPath.XmlXPathValue.operator ==(System.Text.Xml.XPath.XmlXPathValue left, System.Text.Xml.XPath.XmlXPathValue right) -> bool

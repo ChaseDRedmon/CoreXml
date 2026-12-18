@@ -95,7 +95,7 @@ internal sealed class IdentityConstraintTracker
     internal void OnElementStart(
         XsdQName elementName,
         CompiledElementDecl? decl,
-        string path,
+        Func<string> getPath,
         long byteOffset)
     {
         int currentDepth = _elementStack.Count;
@@ -113,8 +113,12 @@ internal sealed class IdentityConstraintTracker
             }
         }
 
-        // 2. Check all active scopes for selector matches
+        if (_scopes.Count == 0)
+            return;
+
+        // 2. Check all active scopes for selector matches (computing path lazily only on match)
         ReadOnlySpan<XsdQName> stackSpan = CollectionsMarshal.AsSpan(_elementStack);
+        string? lazyPath = null;
         for (int s = 0; s < _scopes.Count; s++)
         {
             ConstraintScope scope = _scopes[s];
@@ -122,7 +126,8 @@ internal sealed class IdentityConstraintTracker
             int relLen = stackSpan.Length - relStart;
             if (relLen >= 0 && scope.Constraint.MatchesSelector(stackSpan.Slice(relStart, relLen)))
             {
-                scope.ActiveSelections.Add(new ActiveSelection(currentDepth, scope.Constraint.FieldBranches.Length, path, byteOffset));
+                lazyPath ??= getPath();
+                scope.ActiveSelections.Add(new ActiveSelection(currentDepth, scope.Constraint.FieldBranches.Length, lazyPath, byteOffset));
             }
         }
     }
@@ -190,6 +195,8 @@ internal sealed class IdentityConstraintTracker
             }
         }
     }
+
+    internal void OnElementEndNoScopes() => _elementStack.RemoveAt(_elementStack.Count - 1);
 
     internal void OnElementEnd(Action<XmlSchemaErrorCode, string, string, string, long> emitAt)
     {

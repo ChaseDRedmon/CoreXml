@@ -25,6 +25,12 @@ internal sealed class ContentModelValidator
         _stack.Add(new ParticleCursor(root));
     }
 
+    internal void Reset(CompiledParticle root)
+    {
+        _stack.Clear();
+        _stack.Add(new ParticleCursor(root));
+    }
+
     internal ParticleMatchStatus TryConsumeElement(
         XsdQName elementName,
         out CompiledElementDecl? matchedElement,
@@ -37,11 +43,12 @@ internal sealed class ContentModelValidator
 
         while (_stack.Count > 0)
         {
-            ParticleCursor top = _stack[^1];
+            int topIdx = _stack.Count - 1;
+            ParticleCursor top = _stack[topIdx];
             switch (top.Particle.Kind)
             {
                 case XsdParticleKind.Empty:
-                    _stack.RemoveAt(_stack.Count - 1);
+                    _stack.RemoveAt(topIdx);
                     break;
 
                 case XsdParticleKind.Element:
@@ -54,13 +61,14 @@ internal sealed class ContentModelValidator
                             // If parent can advance or repeat, pop and let parent try!
                             if (CanParentHandleOrAdvance(elementName))
                             {
-                                _stack.RemoveAt(_stack.Count - 1);
+                                _stack.RemoveAt(topIdx);
                                 continue;
                             }
                             failureDetail = string.Create(CultureInfo.InvariantCulture, $"Element '{elementName}' exceeded maxOccurs={top.Particle.MaxOccurs}.");
                             return ParticleMatchStatus.TooManyOccurrences;
                         }
                         top.Occurrences++;
+                        _stack[topIdx] = top;
                         matchedElement = resolved;
                         return ParticleMatchStatus.MatchedElement;
                     }
@@ -71,7 +79,7 @@ internal sealed class ContentModelValidator
                         return ParticleMatchStatus.UnexpectedElement;
                     }
 
-                    _stack.RemoveAt(_stack.Count - 1);
+                    _stack.RemoveAt(topIdx);
                     break;
                 }
 
@@ -84,13 +92,14 @@ internal sealed class ContentModelValidator
                         {
                             if (CanParentHandleOrAdvance(elementName))
                             {
-                                _stack.RemoveAt(_stack.Count - 1);
+                                _stack.RemoveAt(topIdx);
                                 continue;
                             }
                             failureDetail = string.Create(CultureInfo.InvariantCulture, $"Wildcard element '{elementName}' exceeded maxOccurs={top.Particle.MaxOccurs}.");
                             return ParticleMatchStatus.TooManyOccurrences;
                         }
                         top.Occurrences++;
+                        _stack[topIdx] = top;
                         matchedWildcard = wc;
                         return ParticleMatchStatus.MatchedWildcard;
                     }
@@ -101,7 +110,7 @@ internal sealed class ContentModelValidator
                         return ParticleMatchStatus.UnexpectedElement;
                     }
 
-                    _stack.RemoveAt(_stack.Count - 1);
+                    _stack.RemoveAt(topIdx);
                     break;
                 }
 
@@ -110,7 +119,7 @@ internal sealed class ContentModelValidator
                     CompiledParticle[] children = top.Particle.Children;
                     if (children.Length == 0)
                     {
-                        _stack.RemoveAt(_stack.Count - 1);
+                        _stack.RemoveAt(topIdx);
                         break;
                     }
 
@@ -119,7 +128,7 @@ internal sealed class ContentModelValidator
                     {
                         if (top.Particle.IsNullable)
                         {
-                            _stack.RemoveAt(_stack.Count - 1);
+                            _stack.RemoveAt(topIdx);
                             break;
                         }
                         failureDetail = $"Unexpected element '{elementName}' at start of sequence.";
@@ -130,12 +139,12 @@ internal sealed class ContentModelValidator
                     {
                         if (top.Occurrences >= top.Particle.MaxOccurs)
                         {
-                            _stack.RemoveAt(_stack.Count - 1);
+                            _stack.RemoveAt(topIdx);
                             break;
                         }
                         if ((top.Occurrences >= top.Particle.MinOccurs || top.Particle.IsNullable) && !top.Particle.CanMatchStart(elementName))
                         {
-                            _stack.RemoveAt(_stack.Count - 1);
+                            _stack.RemoveAt(topIdx);
                             break;
                         }
                         top.InIteration = true;
@@ -145,6 +154,7 @@ internal sealed class ContentModelValidator
                     if (top.ChildIndex < children.Length)
                     {
                         CompiledParticle child = children[top.ChildIndex++];
+                        _stack[topIdx] = top;
                         _stack.Add(new ParticleCursor(child));
                         break;
                     }
@@ -157,11 +167,12 @@ internal sealed class ContentModelValidator
                     {
                         top.InIteration = true;
                         CompiledParticle firstChild = children[top.ChildIndex++];
+                        _stack[topIdx] = top;
                         _stack.Add(new ParticleCursor(firstChild));
                         break;
                     }
 
-                    _stack.RemoveAt(_stack.Count - 1);
+                    _stack.RemoveAt(topIdx);
                     break;
                 }
 
@@ -170,7 +181,7 @@ internal sealed class ContentModelValidator
                     CompiledParticle[] children = top.Particle.Children;
                     if (top.Occurrences >= top.Particle.MaxOccurs)
                     {
-                        _stack.RemoveAt(_stack.Count - 1);
+                        _stack.RemoveAt(topIdx);
                         break;
                     }
 
@@ -187,6 +198,7 @@ internal sealed class ContentModelValidator
                     if (selected is not null)
                     {
                         top.Occurrences++;
+                        _stack[topIdx] = top;
                         _stack.Add(new ParticleCursor(selected));
                         break;
                     }
@@ -197,7 +209,7 @@ internal sealed class ContentModelValidator
                         return ParticleMatchStatus.UnexpectedElement;
                     }
 
-                    _stack.RemoveAt(_stack.Count - 1);
+                    _stack.RemoveAt(topIdx);
                     break;
                 }
 
@@ -220,11 +232,13 @@ internal sealed class ContentModelValidator
                         CompiledParticle member = children[foundIdx];
                         if (top.AllCounts[foundIdx] >= member.MaxOccurs)
                         {
+                            _stack[topIdx] = top;
                             failureDetail = string.Create(CultureInfo.InvariantCulture, $"Element '{elementName}' appeared more than maxOccurs={member.MaxOccurs} in xs:all.");
                             return ParticleMatchStatus.TooManyOccurrences;
                         }
                         top.AllCounts[foundIdx]++;
                         top.Occurrences = 1;
+                        _stack[topIdx] = top;
                         if (member.Kind == XsdParticleKind.Element &&
                             TryMatchElementOrSubstitution(member.Element!, elementName, out CompiledElementDecl? resolvedAll))
                         {
@@ -237,11 +251,12 @@ internal sealed class ContentModelValidator
 
                     if (!IsAllSatisfied(top))
                     {
+                        _stack[topIdx] = top;
                         failureDetail = $"Unexpected element '{elementName}' in xs:all group.";
                         return ParticleMatchStatus.UnexpectedElement;
                     }
 
-                    _stack.RemoveAt(_stack.Count - 1);
+                    _stack.RemoveAt(topIdx);
                     break;
                 }
             }
@@ -410,7 +425,7 @@ internal sealed class ContentModelValidator
         _ => string.Create(CultureInfo.InvariantCulture, $"Missing required child content for xs:{p.Kind.ToString().ToLowerInvariant()}."),
     };
 
-    private sealed class ParticleCursor(CompiledParticle particle)
+    private struct ParticleCursor(CompiledParticle particle)
     {
         internal CompiledParticle Particle { get; } = particle;
         internal uint Occurrences;
