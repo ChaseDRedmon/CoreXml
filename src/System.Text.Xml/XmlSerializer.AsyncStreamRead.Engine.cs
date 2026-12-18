@@ -32,6 +32,7 @@ public static partial class XmlSerializer
         public readonly XmlUnmappedMemberHandling Unmapped;
         public readonly bool HasTextByteArray;
         public readonly StreamingPropertyPlan[]? Properties;
+        public StreamingReadPlan? CollectionItemPlan;
 
         public StreamingReadPlan(Kind kind, Type type, CollectionShape? collection, XmlTypeInfo? typeInfo,
             Utf8MemberLookup? utf8Members, XmlUnmappedMemberHandling unmapped, StreamingPropertyPlan[]? properties)
@@ -928,8 +929,10 @@ public static partial class XmlSerializer
                     return;
                 }
                 Type itemType = parent.Collection!.ItemType!;
-                PushElementFrame(itemType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
-                    existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+                StreamingReadPlan? unruledParentPlan = parent.Plan;
+                StreamingReadPlan? itemPlan = unruledParentPlan?.CollectionItemPlan;
+                PushElementFrame(itemType, cachedPlan: itemPlan, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+                    existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null, parentCollectionPlan: unruledParentPlan);
                 return;
             }
 
@@ -949,9 +952,12 @@ public static partial class XmlSerializer
                 skip.SkipDepth = 1;
                 return;
             }
-            PushElementFrame(matchedItemType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+            Type declaredItemType = parent.Collection!.ItemType!;
+            StreamingReadPlan? ruledParentPlan = matchedItemType == declaredItemType ? parent.Plan : null;
+            StreamingReadPlan? matchedItemPlan = ruledParentPlan?.CollectionItemPlan;
+            PushElementFrame(matchedItemType, cachedPlan: matchedItemPlan, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
                 existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null,
-                allowNil: itemAllowNil, collectionItemRules: rules, collectionNestingLevel: nextLevel);
+                allowNil: itemAllowNil, collectionItemRules: rules, collectionNestingLevel: nextLevel, parentCollectionPlan: ruledParentPlan);
         }
 
         private void HandleDictionaryEntryStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
@@ -994,8 +1000,10 @@ public static partial class XmlSerializer
                 ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs one Value element.");
             parent.EntryValueSeen = true;
             Type targetType = parent.TargetType;
-            PushElementFrame(targetType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
-                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+            StreamingReadPlan? dictPlan = parentIdx > 0 ? _frames[parentIdx - 1].Plan : null;
+            StreamingReadPlan? valuePlan = dictPlan?.CollectionItemPlan;
+            PushElementFrame(targetType, cachedPlan: valuePlan, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null, parentCollectionPlan: dictPlan);
         }
     }
 }

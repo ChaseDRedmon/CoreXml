@@ -384,9 +384,12 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 using Utf8XmlBase64Decoder? b64Decoder = isBase64
                     ? new Utf8XmlBase64Decoder(maxDecodedForPart)
                     : null;
-                Func<ReadOnlyMemory<byte>, ValueTask>? b64AsyncSink = b64Decoder is not null
-                    ? async decoded => totalAttachmentBytes = await acc.WriteAsync(decoded, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false)
-                    : null;
+                if (b64Decoder is not null)
+                {
+                    acc.TotalAttachmentBytes = totalAttachmentBytes;
+                    acc.MaxTotalAttachmentBytes = maxTotalForPart;
+                    acc.CancellationToken = cancellationToken;
+                }
 
                 try
                 {
@@ -399,13 +402,15 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                             rawEncodedBytes += slice.Length;
                             if (rawEncodedBytes > maxEncodedForPart)
                                 throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                            await b64Decoder.DecodeAsync(slice, b64AsyncSink!, cancellationToken).ConfigureAwait(false);
+                            await b64Decoder.DecodeAsync(slice, acc, PartAccumulator.WriteDecodedChunkDelegate, cancellationToken).ConfigureAwait(false);
                         }
                         else
                         {
                             totalAttachmentBytes = await acc.WriteAsync(slice, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false);
                         }
                     }
+                    if (b64Decoder is not null)
+                        totalAttachmentBytes = acc.TotalAttachmentBytes;
 
                     b64Decoder?.Complete();
 
@@ -468,7 +473,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         private readonly long _maxPartBytes;
         private readonly int _spillThreshold;
         private readonly bool _allowSpill;
-        private MemoryStream? _mem;
+        private XmlPooledBufferWriter? _mem;
         private FileStream? _file;
         private long _length;
 
@@ -477,13 +482,46 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             _maxPartBytes = maxPartBytes;
             _spillThreshold = spillThreshold;
             _allowSpill = allowSpill;
-            _mem = new MemoryStream();
+            _mem = new XmlPooledBufferWriter(Math.Clamp(spillThreshold, 256, 4096));
         }
 
         public static PartAccumulator ForRoot(int maxRootBytes) => new(maxRootBytes, maxRootBytes, allowSpill: false);
         public static PartAccumulator ForAttachment(long maxPartBytes, int spillThreshold) => new(maxPartBytes, spillThreshold, allowSpill: true);
 
         public bool IsSpilled => _file is not null;
+
+        public long TotalAttachmentBytes;
+        public long MaxTotalAttachmentBytes;
+        public CancellationToken CancellationToken;
+        public static readonly Func<PartAccumulator, ReadOnlyMemory<byte>, ValueTask> WriteDecodedChunkDelegate =
+            static (acc, data) => acc.WriteDecodedChunkAsync(data);
+
+        public ValueTask WriteDecodedChunkAsync(ReadOnlyMemory<byte> data)
+        {
+            long newLen = _length + data.Length;
+            if (newLen > _maxPartBytes)
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+            long nextTotal = TotalAttachmentBytes;
+            if (_allowSpill)
+            {
+                nextTotal += data.Length;
+                if (nextTotal > MaxTotalAttachmentBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({MaxTotalAttachmentBytes})."));
+            }
+            if (_file is null && !(_allowSpill && newLen > _spillThreshold))
+            {
+                _length = newLen;
+                TotalAttachmentBytes = nextTotal;
+                WriteToPooledMem(_mem!, data.Span);
+                return ValueTask.CompletedTask;
+            }
+            return WriteDecodedChunkSlowAsync(data);
+        }
+
+        private async ValueTask WriteDecodedChunkSlowAsync(ReadOnlyMemory<byte> data)
+        {
+            TotalAttachmentBytes = await WriteAsync(data, TotalAttachmentBytes, MaxTotalAttachmentBytes, CancellationToken).ConfigureAwait(false);
+        }
 
         public void Write(ReadOnlySpan<byte> data, ref long totalAttachmentBytes, long maxTotalAttachmentBytes)
         {
@@ -500,11 +538,8 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (_file is null && _allowSpill && _length > _spillThreshold)
             {
                 _file = CreateSpillFile();
-                if (_mem is not null && _mem.Length > 0)
-                {
-                    _mem.Position = 0;
-                    _mem.CopyTo(_file);
-                }
+                if (_mem is not null && _mem.WrittenSpan.Length > 0)
+                    _file.Write(_mem.WrittenSpan);
                 _mem?.Dispose();
                 _mem = null;
             }
@@ -512,7 +547,15 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (_file is not null)
                 _file.Write(data);
             else
-                _mem!.Write(data);
+                WriteToPooledMem(_mem!, data);
+        }
+
+        private static void WriteToPooledMem(XmlPooledBufferWriter mem, ReadOnlySpan<byte> data)
+        {
+            if (data.IsEmpty) return;
+            Span<byte> dst = mem.GetSpan(data.Length);
+            data.CopyTo(dst);
+            mem.Advance(data.Length);
         }
 
         public async ValueTask<long> WriteAsync(ReadOnlyMemory<byte> data, long totalAttachmentBytes, long maxTotalAttachmentBytes, CancellationToken cancellationToken)
@@ -530,11 +573,8 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (_file is null && _allowSpill && _length > _spillThreshold)
             {
                 _file = CreateSpillFile();
-                if (_mem is not null && _mem.Length > 0)
-                {
-                    _mem.Position = 0;
-                    await _mem.CopyToAsync(_file, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
-                }
+                if (_mem is not null && _mem.WrittenMemory.Length > 0)
+                    await _file.WriteAsync(_mem.WrittenMemory, cancellationToken).ConfigureAwait(false);
                 _mem?.Dispose();
                 _mem = null;
             }
@@ -542,7 +582,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (_file is not null)
                 await _file.WriteAsync(data, cancellationToken).ConfigureAwait(false);
             else
-                _mem!.Write(data.Span);
+                WriteToPooledMem(_mem!, data.Span);
 
             return totalAttachmentBytes;
         }

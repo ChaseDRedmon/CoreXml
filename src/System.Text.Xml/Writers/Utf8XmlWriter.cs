@@ -74,9 +74,26 @@ public sealed class Utf8XmlWriter : IDisposable
         bool IsDeclaration,
         bool IsAsciiName,
         int NameUtf8Bytes,
-        int EscapedValueUtf8Bytes);
+        int EscapedValueUtf8Bytes,
+        int ArenaNameOffset = -1,
+        int ArenaValueOffset = -1,
+        int ArenaValueLength = 0,
+        bool Utf8ValueNeedsEscape = false);
 
-    private readonly record struct ElementEntry(string Name, byte[]? Utf8Name, bool IsAscii, int Utf8ByteCount);
+    private readonly record struct ElementEntry(string Name, byte[]? Utf8Name, bool IsAscii, int Utf8ByteCount, int ArenaOffset = -1);
+
+    private struct CachedUtf8String
+    {
+        public byte[]? Utf8Bytes;
+        public string? Value;
+    }
+
+    private CachedUtf8String _utf8Cache0, _utf8Cache1, _utf8Cache2, _utf8Cache3;
+    private int _utf8CacheNext;
+    private byte[]? _elementNameArena;
+    private int _elementNameArenaUsed;
+    private byte[]? _pendingAttrArena;
+    private int _pendingAttrArenaUsed;
 
     private struct CachedName
     {
@@ -273,9 +290,11 @@ public sealed class Utf8XmlWriter : IDisposable
     private void ResetStateCore()
     {
         _elements.Clear();
+        _elementNameArenaUsed = 0;
         _attributes?.Clear();
         _smallAttributes?.Clear();
         _pendingAttributes?.Clear();
+        _pendingAttrArenaUsed = 0;
         _pendingRegularAttributeCount = 0;
         _pendingNamespaceDeclarationCount = 0;
         _automaticDeclarations?.Clear();
@@ -309,6 +328,16 @@ public sealed class Utf8XmlWriter : IDisposable
         if (_disposed) return;
         _disposed = true;
         ResetStateCore();
+        if (_elementNameArena is not null)
+        {
+            ArrayPool<byte>.Shared.Return(_elementNameArena);
+            _elementNameArena = null;
+        }
+        if (_pendingAttrArena is not null)
+        {
+            ArrayPool<byte>.Shared.Return(_pendingAttrArena);
+            _pendingAttrArena = null;
+        }
         _namespaceScope = null;
         _sink = null!;
     }
@@ -398,22 +427,24 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
-            byte[] copied = utf8Name.ToArray();
-            string decoded = Utf8.GetString(copied);
+            int arenaOffset = AppendElementNameArena(utf8Name);
+            string decoded;
             if (_namespaceScope is null)
             {
-                WriteStartTagUtf8(copied);
+                decoded = string.Empty;
+                WriteStartTagUtf8(utf8Name);
             }
             else
             {
+                decoded = colonIndex < 0 ? string.Empty : DecodeCachedUtf8Name(utf8Name);
                 _pendingTagBytes = 0;
-                ReservePendingBytes(1L + copied.Length + 2);
+                ReservePendingBytes(1L + utf8Name.Length + 2);
                 _pendingElementValidated = colonIndex < 0;
                 _pendingElementValidQName = validQName;
                 _pendingElementColon = colonIndex < 0 ? -1 : isAscii ? colonIndex : decoded.IndexOf(':', StringComparison.Ordinal);
-                _pendingElementNameBytes = copied.Length;
+                _pendingElementNameBytes = utf8Name.Length;
             }
-            _elements.Add(new ElementEntry(decoded, copied, isAscii, copied.Length));
+            _elements.Add(new ElementEntry(decoded, null, isAscii, utf8Name.Length, arenaOffset));
             _rootStarted = true;
             _startOpen = true;
         }
@@ -488,11 +519,24 @@ public sealed class Utf8XmlWriter : IDisposable
                 CheckAndTrackNamespaceAttribute(name, isDeclaration);
                 int nameBytes = isAsciiName ? name.Length : Utf8.GetByteCount(name);
                 ReservePendingBytes(4L + nameBytes + escapedBytes); // space, equals, quotes, value
-                string decoded = value.IsEmpty ? string.Empty : Utf8.GetString(value);
+                string decoded;
+                int valOffset = -1;
+                if (isDeclaration)
+                {
+                    decoded = value.IsEmpty ? string.Empty : Utf8.GetString(value);
+                }
+                else
+                {
+                    decoded = string.Empty;
+                    if (!value.IsEmpty)
+                        valOffset = AppendPendingAttrArena(value);
+                }
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
                 pending.Add(new PendingAttribute(name, decoded, null, null, colonIndex, validQName,
-                    isDeclaration, isAsciiName, nameBytes, (int)Math.Min(escapedBytes, int.MaxValue)));
+                    isDeclaration, isAsciiName, nameBytes, (int)Math.Min(escapedBytes, int.MaxValue),
+                    ArenaNameOffset: -1, ArenaValueOffset: valOffset, ArenaValueLength: value.Length,
+                    Utf8ValueNeedsEscape: escapedBytes != value.Length));
                 if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
             else
@@ -556,16 +600,35 @@ public sealed class Utf8XmlWriter : IDisposable
                 if (charCount > _maxNameLength)
                     ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
                 long escapedBytes = _xml11 ? ValidateAndMeasureXml11Utf8Attribute(utf8Value) : ValidateAndMeasureUtf8Attribute(utf8Value);
-                string decodedName = Utf8.GetString(utf8Name);
-                bool isDeclaration = Utf8XmlNamespaceScope.IsDeclaration(decodedName);
-                CheckAndTrackNamespaceAttribute(decodedName, isDeclaration);
+                bool isDeclaration = utf8Name.Length == 5
+                    ? utf8Name.SequenceEqual("xmlns"u8)
+                    : utf8Name.Length > 5 && utf8Name.StartsWith("xmlns:"u8);
+                string decodedName = (utf8Colon >= 0 || isDeclaration) ? DecodeCachedUtf8Name(utf8Name) : string.Empty;
+                if (decodedName.Length > 0)
+                    CheckAndTrackNamespaceAttribute(decodedName, isDeclaration);
+                else
+                    CheckAndTrackNamespaceAttributeUtf8(utf8Name, charCount, isDeclaration);
                 ReservePendingBytes(4L + utf8Name.Length + escapedBytes);
-                string decodedVal = utf8Value.IsEmpty ? string.Empty : Utf8.GetString(utf8Value);
+                int nameOffset = AppendPendingAttrArena(utf8Name);
+                string decodedVal;
+                int valOffset = -1;
+                if (isDeclaration)
+                {
+                    decodedVal = utf8Value.IsEmpty ? string.Empty : Utf8.GetString(utf8Value);
+                }
+                else
+                {
+                    decodedVal = string.Empty;
+                    if (!utf8Value.IsEmpty)
+                        valOffset = AppendPendingAttrArena(utf8Value);
+                }
                 int charColon = utf8Colon < 0 ? -1 : isAsciiName ? utf8Colon : decodedName.IndexOf(':', StringComparison.Ordinal);
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
-                pending.Add(new PendingAttribute(decodedName, decodedVal, utf8Name.ToArray(), null, charColon, true,
-                    isDeclaration, isAsciiName, utf8Name.Length, (int)Math.Min(escapedBytes, int.MaxValue)));
+                pending.Add(new PendingAttribute(decodedName, decodedVal, null, null, charColon, true,
+                    isDeclaration, isAsciiName, utf8Name.Length, (int)Math.Min(escapedBytes, int.MaxValue),
+                    ArenaNameOffset: nameOffset, ArenaValueOffset: valOffset, ArenaValueLength: utf8Value.Length,
+                    Utf8ValueNeedsEscape: escapedBytes != utf8Value.Length));
                 if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
         }
@@ -861,11 +924,41 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             if (pending is not null)
             {
+                Span<byte> stackBuf = stackalloc byte[256];
                 var span = CollectionsMarshal.AsSpan(pending);
                 for (int i = 0; i < span.Length; i++)
                 {
-                    if (string.Equals(span[i].Name, name, StringComparison.Ordinal))
-                        ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+                    ref readonly PendingAttribute existing = ref span[i];
+                    if (existing.Name.Length > 0)
+                    {
+                        if (string.Equals(existing.Name, name, StringComparison.Ordinal))
+                            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+                    }
+                    else if (existing.ArenaNameOffset >= 0)
+                    {
+                        ReadOnlySpan<byte> existingUtf8 = _pendingAttrArena.AsSpan(existing.ArenaNameOffset, existing.NameUtf8Bytes);
+                        if (existing.IsAsciiName)
+                        {
+                            if (name.Length == existingUtf8.Length && Ascii.Equals(name, existingUtf8))
+                                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+                        }
+                        else
+                        {
+                            int maxBytes = Utf8.GetMaxByteCount(name.Length);
+                            byte[]? rented = maxBytes > 256 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+                            Span<byte> buf = rented is not null ? rented.AsSpan(0, maxBytes) : stackBuf[..maxBytes];
+                            try
+                            {
+                                System.Text.Unicode.Utf8.FromUtf16(name, buf, out _, out int written, replaceInvalidSequences: false);
+                                if (existingUtf8.SequenceEqual(buf[..written]))
+                                    ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+                            }
+                            finally
+                            {
+                                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -874,7 +967,15 @@ public sealed class Utf8XmlWriter : IDisposable
             var attrs = _attributes = new HashSet<string>(count + 4, StringComparer.Ordinal);
             if (pending is not null)
             {
-                foreach (var existing in pending) attrs.Add(existing.Name);
+                foreach (var existing in pending)
+                {
+                    string existingName = existing.Name.Length > 0
+                        ? existing.Name
+                        : existing.Utf8Name is { } u
+                            ? Utf8.GetString(u)
+                            : Utf8.GetString(_pendingAttrArena.AsSpan(existing.ArenaNameOffset, existing.NameUtf8Bytes));
+                    attrs.Add(existingName);
+                }
             }
             if (!attrs.Add(name))
                 ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
@@ -884,6 +985,173 @@ public sealed class Utf8XmlWriter : IDisposable
             _pendingNamespaceDeclarationCount++;
         else
             _pendingRegularAttributeCount++;
+    }
+
+    private void CheckAndTrackNamespaceAttributeUtf8(ReadOnlySpan<byte> utf8Name, int charCount, bool isDeclaration)
+    {
+        var pending = _pendingAttributes;
+        int count = pending?.Count ?? 0;
+        if (_maxNamespaceDeclarations == 0)
+        {
+            if (count == _maxAttributes)
+                ThrowHelper.ThrowAttributeQuotaExceeded();
+        }
+        else if (isDeclaration)
+        {
+            if (_pendingNamespaceDeclarationCount == _maxNamespaceDeclarations)
+                ThrowHelper.ThrowNamespaceDeclarationQuotaExceeded();
+        }
+        else
+        {
+            if (_pendingRegularAttributeCount == _maxAttributes)
+                ThrowHelper.ThrowAttributeQuotaExceeded();
+        }
+
+        if (_attributes is not null)
+        {
+            char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
+            Span<char> scratch = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[charCount];
+            try
+            {
+                int decodedLen = Utf8.GetChars(utf8Name, scratch);
+                ReadOnlySpan<char> chars = scratch[..decodedLen];
+                if (_attributes.GetAlternateLookup<ReadOnlySpan<char>>().Contains(chars))
+                    ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
+                _attributes.Add(new string(chars));
+            }
+            finally
+            {
+                if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            }
+        }
+        else if (count < 8)
+        {
+            if (pending is not null)
+            {
+                Span<byte> stackBuf = stackalloc byte[256];
+                var span = CollectionsMarshal.AsSpan(pending);
+                for (int i = 0; i < span.Length; i++)
+                {
+                    ref readonly PendingAttribute existing = ref span[i];
+                    if (existing.NameUtf8Bytes != utf8Name.Length)
+                        continue;
+                    if (existing.ArenaNameOffset >= 0)
+                    {
+                        if (utf8Name.SequenceEqual(_pendingAttrArena.AsSpan(existing.ArenaNameOffset, existing.NameUtf8Bytes)))
+                            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
+                    }
+                    else if (existing.Utf8Name is { } existingUtf8)
+                    {
+                        if (utf8Name.SequenceEqual(existingUtf8))
+                            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
+                    }
+                    else
+                    {
+                        byte[]? rented = utf8Name.Length > 256 ? ArrayPool<byte>.Shared.Rent(utf8Name.Length) : null;
+                        Span<byte> buf = rented is not null ? rented.AsSpan(0, utf8Name.Length) : stackBuf[..utf8Name.Length];
+                        try
+                        {
+                            System.Text.Unicode.Utf8.FromUtf16(existing.Name, buf, out _, out int written, replaceInvalidSequences: false);
+                            if (utf8Name.SequenceEqual(buf[..written]))
+                                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
+                        }
+                        finally
+                        {
+                            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+                        }
+                    }
+                }
+            }
+        }
+        else
+        {
+            var attrs = _attributes = new HashSet<string>(count + 4, StringComparer.Ordinal);
+            if (pending is not null)
+            {
+                foreach (var existing in pending)
+                {
+                    string existingName = existing.Name.Length > 0
+                        ? existing.Name
+                        : existing.Utf8Name is { } u
+                            ? Utf8.GetString(u)
+                            : Utf8.GetString(_pendingAttrArena.AsSpan(existing.ArenaNameOffset, existing.NameUtf8Bytes));
+                    attrs.Add(existingName);
+                }
+            }
+            string decoded = Utf8.GetString(utf8Name);
+            if (!attrs.Add(decoded))
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
+        }
+
+        if (isDeclaration)
+            _pendingNamespaceDeclarationCount++;
+        else
+            _pendingRegularAttributeCount++;
+    }
+
+    private int AppendElementNameArena(ReadOnlySpan<byte> utf8Name)
+    {
+        int offset = _elementNameArenaUsed;
+        int needed = offset + utf8Name.Length;
+        byte[]? arena = _elementNameArena;
+        if (arena is null || needed > arena.Length)
+        {
+            int newSize = arena is null ? Math.Max(256, needed) : Math.Max(arena.Length * 2, needed);
+            byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
+            if (arena is not null)
+            {
+                if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
+                ArrayPool<byte>.Shared.Return(arena);
+            }
+            arena = _elementNameArena = next;
+        }
+        utf8Name.CopyTo(arena.AsSpan(offset));
+        _elementNameArenaUsed = needed;
+        return offset;
+    }
+
+    private int AppendPendingAttrArena(ReadOnlySpan<byte> utf8Bytes)
+    {
+        int offset = _pendingAttrArenaUsed;
+        int needed = offset + utf8Bytes.Length;
+        byte[]? arena = _pendingAttrArena;
+        if (arena is null || needed > arena.Length)
+        {
+            int newSize = arena is null ? Math.Max(512, needed) : Math.Max(arena.Length * 2, needed);
+            byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
+            if (arena is not null)
+            {
+                if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
+                ArrayPool<byte>.Shared.Return(arena);
+            }
+            arena = _pendingAttrArena = next;
+        }
+        utf8Bytes.CopyTo(arena.AsSpan(offset));
+        _pendingAttrArenaUsed = needed;
+        return offset;
+    }
+
+    private string DecodeCachedUtf8Name(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.IsEmpty) return string.Empty;
+        if (_utf8Cache0.Utf8Bytes is { } b0 && utf8.SequenceEqual(b0)) return _utf8Cache0.Value!;
+        if (_utf8Cache1.Utf8Bytes is { } b1 && utf8.SequenceEqual(b1)) return _utf8Cache1.Value!;
+        if (_utf8Cache2.Utf8Bytes is { } b2 && utf8.SequenceEqual(b2)) return _utf8Cache2.Value!;
+        if (_utf8Cache3.Utf8Bytes is { } b3 && utf8.SequenceEqual(b3)) return _utf8Cache3.Value!;
+
+        string decoded = Utf8.GetString(utf8);
+        if (utf8.Length <= 64)
+        {
+            var entry = new CachedUtf8String { Utf8Bytes = utf8.ToArray(), Value = decoded };
+            switch (_utf8CacheNext++ & 3)
+            {
+                case 0: _utf8Cache0 = entry; break;
+                case 1: _utf8Cache1 = entry; break;
+                case 2: _utf8Cache2 = entry; break;
+                default: _utf8Cache3 = entry; break;
+            }
+        }
+        return decoded;
     }
 
     private void CheckAndTrackNonNamespaceUtf8Attribute(ReadOnlySpan<byte> utf8Name, bool isAsciiName, int charCount)
@@ -2041,8 +2309,10 @@ public sealed class Utf8XmlWriter : IDisposable
                 ElementEntry entry = _elements[^1];
                 WriteEndTag(entry);
             }
+            ElementEntry popped = _elements[^1];
             _namespaceScope?.Pop();
             _elements.RemoveAt(_elements.Count - 1);
+            if (popped.ArenaOffset >= 0) _elementNameArenaUsed = popped.ArenaOffset;
         }
         catch { _faulted = true; throw; }
     }
@@ -2073,6 +2343,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         WriteRawAscii("</"u8);
         if (entry.Utf8Name is { } utf8) WriteUtf8Direct(utf8);
+        else if (entry.ArenaOffset >= 0) WriteUtf8Direct(_elementNameArena.AsSpan(entry.ArenaOffset, entry.Utf8ByteCount));
         else Write(entry.Name);
         WriteRawAscii(">"u8);
     }
@@ -2180,6 +2451,7 @@ public sealed class Utf8XmlWriter : IDisposable
                         }
                     }
                     pending!.Clear();
+                    _pendingAttrArenaUsed = 0;
                     _pendingRegularAttributeCount = 0;
                     _pendingNamespaceDeclarationCount = 0;
                 }
@@ -2196,6 +2468,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
         WriteRawAscii("<"u8);
         if (entry.Utf8Name is { } nameUtf8) WriteUtf8Direct(nameUtf8);
+        else if (entry.ArenaOffset >= 0) WriteUtf8Direct(_elementNameArena.AsSpan(entry.ArenaOffset, entry.Utf8ByteCount));
         else WriteNameChars(name.AsSpan(), entry.IsAscii);
         if (hasPending)
         {
@@ -2222,6 +2495,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
             }
             pending!.Clear();
+            _pendingAttrArenaUsed = 0;
             _pendingRegularAttributeCount = 0;
             _pendingNamespaceDeclarationCount = 0;
         }
@@ -2229,12 +2503,17 @@ public sealed class Utf8XmlWriter : IDisposable
         _pendingTagBytes = 0;
     }
 
-    private static int CopyElementNameUtf8(ElementEntry entry, Span<byte> dst, int pos)
+    private int CopyElementNameUtf8(ElementEntry entry, Span<byte> dst, int pos)
     {
         if (entry.Utf8Name is { } utf8)
         {
             utf8.CopyTo(dst[pos..]);
             return pos + utf8.Length;
+        }
+        if (entry.ArenaOffset >= 0)
+        {
+            _elementNameArena.AsSpan(entry.ArenaOffset, entry.Utf8ByteCount).CopyTo(dst[pos..]);
+            return pos + entry.Utf8ByteCount;
         }
         if (entry.IsAscii)
         {
@@ -2252,10 +2531,15 @@ public sealed class Utf8XmlWriter : IDisposable
         return pos + utf8Written;
     }
 
-    private static int CopyPendingAttributeUtf8(in PendingAttribute attr, Span<byte> dst, int pos)
+    private int CopyPendingAttributeUtf8(in PendingAttribute attr, Span<byte> dst, int pos)
     {
         dst[pos++] = (byte)' ';
-        if (attr.Utf8Name is { } nameUtf8)
+        if (attr.ArenaNameOffset >= 0)
+        {
+            _pendingAttrArena.AsSpan(attr.ArenaNameOffset, attr.NameUtf8Bytes).CopyTo(dst[pos..]);
+            pos += attr.NameUtf8Bytes;
+        }
+        else if (attr.Utf8Name is { } nameUtf8)
         {
             nameUtf8.CopyTo(dst[pos..]);
             pos += nameUtf8.Length;
@@ -2287,7 +2571,20 @@ public sealed class Utf8XmlWriter : IDisposable
             valUtf8.CopyTo(dst[pos..]);
             pos += valUtf8.Length;
         }
-        else
+        else if (attr.ArenaValueOffset >= 0)
+        {
+            ReadOnlySpan<byte> rawVal = _pendingAttrArena.AsSpan(attr.ArenaValueOffset, attr.ArenaValueLength);
+            if (!attr.Utf8ValueNeedsEscape)
+            {
+                rawVal.CopyTo(dst[pos..]);
+                pos += rawVal.Length;
+            }
+            else
+            {
+                pos = WriteEscapedUtf8AttributeToSpan(rawVal, dst, pos);
+            }
+        }
+        else if (attr.Value.Length > 0)
         {
             pos = WriteEscapedCharsToUtf8Span(attr.Value.AsSpan(), attribute: true, dst, pos);
         }
@@ -2295,14 +2592,39 @@ public sealed class Utf8XmlWriter : IDisposable
         return pos;
     }
 
+    private static int WriteEscapedUtf8AttributeToSpan(ReadOnlySpan<byte> value, Span<byte> dst, int pos)
+    {
+        while (!value.IsEmpty)
+        {
+            int plain = XmlEscapeScan.IndexOf(value, attribute: true);
+            if (plain < 0)
+            {
+                value.CopyTo(dst[pos..]);
+                return pos + value.Length;
+            }
+            if (plain > 0)
+            {
+                value[..plain].CopyTo(dst[pos..]);
+                pos += plain;
+            }
+            ReadOnlySpan<byte> entity = EscapeEntity(value[plain]);
+            entity.CopyTo(dst[pos..]);
+            pos += entity.Length;
+            value = value[(plain + 1)..];
+        }
+        return pos;
+    }
+
     private void WritePendingAttribute(in PendingAttribute attr)
     {
         WriteRawAscii(" "u8);
-        if (attr.Utf8Name is { } nameUtf8) WriteUtf8Direct(nameUtf8);
+        if (attr.ArenaNameOffset >= 0) WriteUtf8Direct(_pendingAttrArena.AsSpan(attr.ArenaNameOffset, attr.NameUtf8Bytes));
+        else if (attr.Utf8Name is { } nameUtf8) WriteUtf8Direct(nameUtf8);
         else WriteNameChars(attr.Name.AsSpan(), attr.IsAsciiName);
         WriteRawAscii("=\""u8);
         if (attr.PreEscapedUtf8Value is { } valUtf8) WriteUtf8Direct(valUtf8);
-        else WriteEscaped(attr.Value.AsSpan(), attribute: true);
+        else if (attr.ArenaValueOffset >= 0) WriteEscapedUtf8(_pendingAttrArena.AsSpan(attr.ArenaValueOffset, attr.ArenaValueLength), attribute: true);
+        else if (attr.Value.Length > 0) WriteEscaped(attr.Value.AsSpan(), attribute: true);
         WriteRawAscii("\""u8);
     }
 

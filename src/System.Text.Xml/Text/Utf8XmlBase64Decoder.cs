@@ -225,6 +225,112 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         return totalWritten;
     }
 
+    internal ValueTask<int> DecodeAsync<TState>(
+        ReadOnlyMemory<byte> utf8Base64,
+        TState state,
+        Func<TState, ReadOnlyMemory<byte>, ValueTask> onDecodedAsync,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(onDecodedAsync);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_completed)
+            ThrowHelper.ThrowInvalidOperationException("The Base64 decoder has already been completed.");
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (utf8Base64.IsEmpty)
+            return ValueTask.FromResult(0);
+
+        EnsureBuffers();
+        int totalWritten = 0;
+        int offset = 0;
+
+        while (offset < utf8Base64.Length)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int space = QuartetBufferSize - _quartetPos;
+            int chunkLen = Math.Min(utf8Base64.Length - offset, space);
+            int compacted = XmlEncoding.RemoveXmlWhitespace(
+                utf8Base64.Span.Slice(offset, chunkLen),
+                _quartetBuf.AsSpan(_quartetPos, space));
+
+            if (compacted > 0)
+            {
+                if (_seenPadding)
+                    ThrowHelper.ThrowInvalidBase64();
+
+                _quartetPos += compacted;
+                int fullQuartets = _quartetPos & ~3;
+                if (fullQuartets > 0)
+                {
+                    int written = DecodeFullQuartets(fullQuartets);
+                    if (written > 0)
+                    {
+                        ValueTask vt = onDecodedAsync(state, _decodedBuf.AsMemory(0, written));
+                        if (!vt.IsCompletedSuccessfully)
+                        {
+                            return ContinueDecodeAsync(this, vt, written, totalWritten, offset, chunkLen, utf8Base64, state, onDecodedAsync, cancellationToken);
+                        }
+                        vt.GetAwaiter().GetResult();
+                        totalWritten += written;
+                    }
+                }
+            }
+
+            offset += chunkLen;
+        }
+
+        return ValueTask.FromResult(totalWritten);
+
+        static async ValueTask<int> ContinueDecodeAsync(
+            Utf8XmlBase64Decoder self,
+            ValueTask pending,
+            int pendingWritten,
+            int totalWritten,
+            int offset,
+            int chunkLen,
+            ReadOnlyMemory<byte> utf8Base64,
+            TState state,
+            Func<TState, ReadOnlyMemory<byte>, ValueTask> onDecodedAsync,
+            CancellationToken cancellationToken)
+        {
+            await pending.ConfigureAwait(false);
+            totalWritten += pendingWritten;
+            offset += chunkLen;
+
+            while (offset < utf8Base64.Length)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int space = QuartetBufferSize - self._quartetPos;
+                int len = Math.Min(utf8Base64.Length - offset, space);
+                int compacted = XmlEncoding.RemoveXmlWhitespace(
+                    utf8Base64.Span.Slice(offset, len),
+                    self._quartetBuf.AsSpan(self._quartetPos, space));
+
+                if (compacted > 0)
+                {
+                    if (self._seenPadding)
+                        ThrowHelper.ThrowInvalidBase64();
+
+                    self._quartetPos += compacted;
+                    int fullQuartets = self._quartetPos & ~3;
+                    if (fullQuartets > 0)
+                    {
+                        int written = self.DecodeFullQuartets(fullQuartets);
+                        if (written > 0)
+                        {
+                            await onDecodedAsync(state, self._decodedBuf.AsMemory(0, written)).ConfigureAwait(false);
+                            totalWritten += written;
+                        }
+                    }
+                }
+
+                offset += len;
+            }
+
+            return totalWritten;
+        }
+    }
+
     /// <summary>
     /// Finalizes the Base64 stream, verifying no trailing incomplete quartet remains.
     /// </summary>

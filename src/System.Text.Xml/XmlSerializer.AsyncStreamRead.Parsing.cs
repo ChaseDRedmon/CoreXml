@@ -235,6 +235,36 @@ public static partial class XmlSerializer
                     return sbv;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
+            if (actual == typeof(double))
+            {
+                if (Internal.Utf8XmlPrimitives.TryParseXmlDouble(trimmed, out double dv))
+                    return dv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(float))
+            {
+                if (Internal.Utf8XmlPrimitives.TryParseXmlSingle(trimmed, out float fv))
+                    return fv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(DateTime))
+            {
+                if (ScalarCalendar.TryParseDateTimeUtf8(trimmed, out DateTime dt))
+                    return dt;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(DateTimeOffset))
+            {
+                if (ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out DateTimeOffset dto))
+                    return dto;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(TimeSpan))
+            {
+                if (ScalarDuration.TryParseUtf8(trimmed, out TimeSpan ts))
+                    return ts;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
             if (actual == typeof(Guid))
             {
                 if (trimmed.Length == 36 && Utf8Parser.TryParse(trimmed, out Guid gv, out int consumed) && consumed == 36)
@@ -360,13 +390,24 @@ public static partial class XmlSerializer
             }
             if (string.Equals(prefix, "xml", StringComparison.Ordinal))
                 return XmlNamespace;
-            byte[] prefixUtf8 = Encoding.UTF8.GetBytes(prefix);
-            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
+            byte[]? rented = maxBytes > 256 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+            Span<byte> prefixBuf = rented is not null ? rented.AsSpan(0, maxBytes) : stackalloc byte[maxBytes];
+            try
             {
-                if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
-                    return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
+                int prefixLen = Encoding.UTF8.GetBytes(prefix, prefixBuf);
+                ReadOnlySpan<byte> prefixUtf8 = prefixBuf[..prefixLen];
+                for (int i = _nsBindings.Count - 1; i >= 0; i--)
+                {
+                    if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
+                        return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
+                }
+                return null;
             }
-            return null;
+            finally
+            {
+                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            }
         }
 
         private readonly object ParseQualifiedNameStreaming(string lexical, Type targetType)

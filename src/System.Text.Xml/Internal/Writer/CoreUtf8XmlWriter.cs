@@ -137,6 +137,41 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         _maxDocumentBytes = maxDocumentBytes;
     }
 
+    internal void Reset()
+    {
+        if (_busy)
+            ThrowHelper.ThrowInvalidOperationException("Reentrant writer operation.");
+        ObjectDisposedException.ThrowIf(_closed, this);
+        if (_borrowedSink is not null)
+            ThrowHelper.ThrowNotSupportedException("Reset is only supported for IBufferWriter-backed writers.");
+        _writer.Reset();
+        _nativeSpecialAttribute = false;
+        _rootStarted = false;
+        _namespaceHistory?.Clear();
+        _namespaceScopeStarts?.Clear();
+        _base64CarryCount = 0;
+        _base64Active = false;
+        _generatedDeclarations?.Clear();
+        _declarationPrefix = null;
+        _generatedPrefixNumber = 0;
+        _scopeFrames?.Clear();
+        _scopeEntries?.Clear();
+        _namespacesActive = false;
+        _contexts?.Clear();
+        _contextsActive = false;
+        _attributes?.Clear();
+        _value?.Clear();
+        _attributeValue = null;
+        _attribute = null;
+        _stagedCharacters = 0;
+        _depth = 0;
+        _uriWorkCharacters = 0;
+        _startOpen = false;
+        _failed = false;
+        _completed = false;
+        _state = CoreXmlWriteState.Start;
+    }
+
     // Finite synchronous candidate transport; public owned-output selection is in XmlSerializer.
     internal static CoreUtf8XmlWriter Create(Stream output, XmlSerializerOptions options)
     {

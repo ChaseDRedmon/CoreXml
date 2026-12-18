@@ -112,8 +112,14 @@ public sealed class XmlDocumentNode
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(utf8Xml.ToArray(), writable: false);
-        return Parse(stream, options);
+        byte[] fallbackRented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            return Parse(stream, options);
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(fallbackRented); }
     }
 
     /// <summary>Parses an XML string into an owned <see cref="XmlDocumentNode"/> preserving declaration, prolog, root, and epilog.</summary>
