@@ -1,0 +1,1726 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace System.Text.Xml.Analyzers.QueryAndValidation;
+
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
+{
+    public const string FixKindProperty = "FixKind";
+    public const string TargetMethodProperty = "TargetMethod";
+    public const string CancellationTokenParamProperty = "CancellationTokenParam";
+    public const string FixKindNewNamespaceContext = "NewNamespaceContext";
+    public const string FixKindHoistCompiled = "HoistCompiled";
+    public const string FixKindTypedEvaluate = "TypedEvaluate";
+    public const string FixKindSelectSingleNode = "SelectSingleNode";
+    public const string FixKindMigrateXPathCompile = "MigrateXPathCompile";
+    public const string FixKindMigrateXmlNsManager = "MigrateXmlNsManager";
+    public const string FixKindUseIsValid = "UseIsValid";
+    public const string FixKindPassNullOptions = "PassNullOptions";
+    public const string FixKindPassUtf8Bytes = "PassUtf8Bytes";
+    public const string FixKindValidateAsync = "ValidateAsync";
+    public const string FixKindMigrateSchemaSet = "MigrateSchemaSet";
+    public const string FixKindForwardSchematronCt = "ForwardSchematronCt";
+
+    private static readonly ImmutableHashSet<string> s_scalarXPathFunctions = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "count",
+        "string",
+        "boolean",
+        "number",
+        "sum",
+        "concat",
+        "string-length",
+        "normalize-space",
+        "starts-with",
+        "contains",
+        "substring",
+        "substring-before",
+        "substring-after",
+        "translate",
+        "floor",
+        "ceiling",
+        "round",
+        "not",
+        "true",
+        "false",
+        "position",
+        "last",
+        "local-name",
+        "namespace-uri",
+        "name");
+
+    private static readonly ImmutableHashSet<string> s_xpathAxes = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "ancestor",
+        "ancestor-or-self",
+        "attribute",
+        "child",
+        "descendant",
+        "descendant-or-self",
+        "following",
+        "following-sibling",
+        "namespace",
+        "parent",
+        "preceding",
+        "preceding-sibling",
+        "self");
+
+    private static readonly DiagnosticDescriptor s_invalidXPathNsOrOptsRule = new(
+        DiagnosticIds.InvalidXPathNamespaceOrOptions,
+        "Invalid XmlNamespaceContext mutation, reserved prefix, or XPath budget/options",
+        "{0}",
+        DiagnosticCategories.Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.InvalidXPathNamespaceOrOptions));
+
+    private static readonly DiagnosticDescriptor s_invalidXPathExprOrPrefixRule = new(
+        DiagnosticIds.InvalidXPathExpressionOrPrefix,
+        "Invalid XPath 1.0 syntax, undeclared namespace prefix, or scalar AsNodeSet misuse",
+        "{0}",
+        DiagnosticCategories.Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.InvalidXPathExpressionOrPrefix));
+
+    private static readonly DiagnosticDescriptor s_escapingXPathViewRule = new(
+        DiagnosticIds.EscapingXPathDocumentOrNode,
+        "Do not escape XmlXPathDocument or XmlXPathNode past using Dom.XmlDocument scope",
+        "'{0}' borrows from using-scoped Dom.XmlDocument '{1}' and must not escape its disposal scope",
+        DiagnosticCategories.Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.EscapingXPathDocumentOrNode));
+
+    private static readonly DiagnosticDescriptor s_uncachedXPathRule = new(
+        DiagnosticIds.UncachedXPathCompilationOrDocument,
+        "Cache compiled XmlXPathExpression or reuse XmlXPathDocument across queries",
+        "{0}",
+        DiagnosticCategories.Performance,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.UncachedXPathCompilationOrDocument));
+
+    private static readonly DiagnosticDescriptor s_preferTypedXPathRule = new(
+        DiagnosticIds.PreferTypedXPathEvaluation,
+        "Use typed EvaluateString/Boolean/Number/NodeSet or SelectSingleNode instead of intermediate wrappers",
+        "{0}",
+        DiagnosticCategories.Performance,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.PreferTypedXPathEvaluation));
+
+    private static readonly DiagnosticDescriptor s_migrateBclXPathRule = new(
+        DiagnosticIds.MigrateLegacyBclXPath,
+        "Migrate System.Xml.XPath to System.Text.Xml.XPath",
+        "{0}",
+        DiagnosticCategories.Migration,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.MigrateLegacyBclXPath));
+
+    private static readonly DiagnosticDescriptor s_invalidSchemaCheckOrOptsRule = new(
+        DiagnosticIds.InvalidSchemaValidationCheckOrOptions,
+        "Check XmlSchemaValidationResult.IsValid and use valid schema set/options",
+        "{0}",
+        DiagnosticCategories.Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.InvalidSchemaValidationCheckOrOptions));
+
+    private static readonly DiagnosticDescriptor s_unsafeSchemaOrResolverRule = new(
+        DiagnosticIds.UnsafeSchemaValidationOrResolver,
+        "Review disabled XSD validation checks or unvalidated IXmlSchemaResolver I/O",
+        "{0}",
+        DiagnosticCategories.Security,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.UnsafeSchemaValidationOrResolver));
+
+    private static readonly DiagnosticDescriptor s_uncachedSchemaRule = new(
+        DiagnosticIds.UncachedSchemaCompilationOrOptions,
+        "Cache compiled XmlCompiledSchema and avoid per-call default XmlSchemaValidationOptions",
+        "{0}",
+        DiagnosticCategories.Performance,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.UncachedSchemaCompilationOrOptions));
+
+    private static readonly DiagnosticDescriptor s_preferUtf8OrAsyncSchemaRule = new(
+        DiagnosticIds.PreferUtf8OrAsyncSchemaValidation,
+        "Pass UTF-8 bytes directly or use ValidateAsync inside async methods",
+        "{0}",
+        DiagnosticCategories.Performance,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.PreferUtf8OrAsyncSchemaValidation));
+
+    private static readonly DiagnosticDescriptor s_migrateBclSchemaRule = new(
+        DiagnosticIds.MigrateLegacyBclXmlSchema,
+        "Migrate System.Xml.Schema validation to System.Text.Xml.Schema.XmlCompiledSchema",
+        "{0}",
+        DiagnosticCategories.Migration,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.MigrateLegacyBclXmlSchema));
+
+    private static readonly DiagnosticDescriptor s_invalidSchematronCheckOrOptsRule = new(
+        DiagnosticIds.InvalidSchematronReportCheckOrOptions,
+        "Check SchematronReport.IsValid, inspect Truncated, and use valid Schematron options",
+        "{0}",
+        DiagnosticCategories.Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.InvalidSchematronReportCheckOrOptions));
+
+    private static readonly DiagnosticDescriptor s_unsafeSchematronResolverOrCtRule = new(
+        DiagnosticIds.UnsafeSchematronResolverOrMissingToken,
+        "Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken",
+        "{0}",
+        DiagnosticCategories.Security,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.UnsafeSchematronResolverOrMissingToken));
+
+    private static readonly DiagnosticDescriptor s_uncachedSchematronRule = new(
+        DiagnosticIds.UncachedSchematronCompilationOrDocument,
+        "Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations",
+        "{0}",
+        DiagnosticCategories.Performance,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.UncachedSchematronCompilationOrDocument));
+
+    private static readonly DiagnosticDescriptor s_migrateXsltSchematronRule = new(
+        DiagnosticIds.MigrateXsltSchematronToNative,
+        "Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron",
+        "Consider migrating 'XslCompiledTransform' XML rule validation to native AOT-safe 'System.Text.Xml.Schematron.SchematronSchema'",
+        DiagnosticCategories.Migration,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.MigrateXsltSchematronToNative));
+
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
+    [
+        s_invalidXPathNsOrOptsRule,
+        s_invalidXPathExprOrPrefixRule,
+        s_escapingXPathViewRule,
+        s_uncachedXPathRule,
+        s_preferTypedXPathRule,
+        s_migrateBclXPathRule,
+        s_invalidSchemaCheckOrOptsRule,
+        s_unsafeSchemaOrResolverRule,
+        s_uncachedSchemaRule,
+        s_preferUtf8OrAsyncSchemaRule,
+        s_migrateBclSchemaRule,
+        s_invalidSchematronCheckOrOptsRule,
+        s_unsafeSchematronResolverOrCtRule,
+        s_uncachedSchematronRule,
+        s_migrateXsltSchematronRule,
+    ];
+
+    public override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+
+        context.RegisterCompilationStartAction(static startContext =>
+        {
+            var symbols = new WellKnownSymbols(startContext.Compilation);
+            INamedTypeSymbol? xpathNsCtx = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlNamespaceContext");
+            INamedTypeSymbol? xpathOptions = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlXPathOptions");
+            INamedTypeSymbol? xpathBudget = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlXPathExecutionBudget");
+            INamedTypeSymbol? xpathDoc = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlXPathDocument");
+            INamedTypeSymbol? xpathNode = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlXPathNode");
+            INamedTypeSymbol? xpathValue = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlXPathValue");
+            INamedTypeSymbol? xpathDocExt = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath.XmlDocumentXPathExtensions");
+            INamedTypeSymbol? stxSchemaSet = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaSet");
+            INamedTypeSymbol? schemaCompOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaCompilationOptions");
+            INamedTypeSymbol? schemaValOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaValidationOptions");
+            INamedTypeSymbol? schemaValResult = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaValidationResult");
+            INamedTypeSymbol? schemaResolver = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.IXmlSchemaResolver");
+            INamedTypeSymbol? schCompOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.SchematronCompilationOptions");
+            INamedTypeSymbol? schValOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.SchematronValidationOptions");
+            INamedTypeSymbol? schReport = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.SchematronReport");
+            INamedTypeSymbol? schResolver = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.ISchematronIncludeResolver");
+            INamedTypeSymbol? bclNsManager = startContext.Compilation.GetTypeByMetadataName("System.Xml.XmlNamespaceManager");
+            INamedTypeSymbol? bclXPathDoc = startContext.Compilation.GetTypeByMetadataName("System.Xml.XPath.XPathDocument");
+            INamedTypeSymbol? bclXslTransform = startContext.Compilation.GetTypeByMetadataName("System.Xml.Xsl.XslCompiledTransform");
+            INamedTypeSymbol? bclXmlReaderSettings = startContext.Compilation.GetTypeByMetadataName("System.Xml.XmlReaderSettings");
+            INamedTypeSymbol? encodingType = startContext.Compilation.GetTypeByMetadataName("System.Text.Encoding");
+            INamedTypeSymbol? streamType = startContext.Compilation.GetTypeByMetadataName("System.IO.Stream");
+            INamedTypeSymbol? ctType = startContext.Compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+
+            bool hasAnyStx = symbols.StxXmlXPathExpression is not null
+                || symbols.StxXmlCompiledSchema is not null
+                || symbols.StxSchematronSchema is not null;
+            bool hasAnyBcl = symbols.BclXPathExpression is not null
+                || symbols.BclXmlSchemaSet is not null
+                || bclNsManager is not null
+                || bclXPathDoc is not null
+                || bclXslTransform is not null;
+
+            if (!hasAnyStx && !hasAnyBcl)
+            {
+                return;
+            }
+
+            startContext.RegisterOperationAction(
+                ctx => AnalyzeObjectCreation(
+                    ctx,
+                    symbols,
+                    xpathOptions,
+                    xpathBudget,
+                    schemaCompOpts,
+                    schemaValOpts,
+                    schCompOpts,
+                    schValOpts,
+                    bclNsManager,
+                    bclXPathDoc,
+                    bclXslTransform,
+                    bclXmlReaderSettings,
+                    ctType),
+                OperationKind.ObjectCreation);
+
+            startContext.RegisterOperationAction(
+                ctx => AnalyzeInvocation(
+                    ctx,
+                    symbols,
+                    xpathNsCtx,
+                    xpathValue,
+                    xpathDocExt,
+                    stxSchemaSet,
+                    schemaValOpts,
+                    encodingType,
+                    streamType),
+                OperationKind.Invocation);
+
+            if (schemaValResult is not null || schReport is not null)
+            {
+                startContext.RegisterOperationAction(
+                    ctx => AnalyzeBinaryOperator(ctx, schemaValResult, schReport),
+                    OperationKind.BinaryOperator);
+            }
+
+            if (hasAnyStx)
+            {
+                startContext.RegisterOperationBlockAction(
+                    ctx => AnalyzeBlockPatterns(ctx, symbols, xpathDoc, xpathNode, xpathDocExt, schemaResolver, schResolver));
+            }
+        });
+    }
+
+    private static void AnalyzeObjectCreation(
+        OperationAnalysisContext context,
+        WellKnownSymbols symbols,
+        INamedTypeSymbol? xpathOptions,
+        INamedTypeSymbol? xpathBudget,
+        INamedTypeSymbol? schemaCompOpts,
+        INamedTypeSymbol? schemaValOpts,
+        INamedTypeSymbol? schCompOpts,
+        INamedTypeSymbol? schValOpts,
+        INamedTypeSymbol? bclNsManager,
+        INamedTypeSymbol? bclXPathDoc,
+        INamedTypeSymbol? bclXslTransform,
+        INamedTypeSymbol? bclXmlReaderSettings,
+        INamedTypeSymbol? ctType)
+    {
+        var creation = (IObjectCreationOperation)context.Operation;
+        INamedTypeSymbol? createdType = creation.Type as INamedTypeSymbol;
+        if (createdType is null)
+        {
+            return;
+        }
+
+        // STX7001: XmlXPathExecutionBudget(maxSteps <= 0) & non-positive XmlXPathOptions
+        if (xpathBudget is not null && SymbolEqualityComparer.Default.Equals(createdType, xpathBudget)
+            && creation.Arguments.Length == 1
+            && TryGetConstantLong(creation.Arguments[0].Value, out long maxSteps) && maxSteps <= 0)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidXPathNsOrOptsRule,
+                creation.Arguments[0].Syntax.GetLocation(),
+                "XmlXPathExecutionBudget maxSteps must be greater than 0"));
+            return;
+        }
+
+        if (xpathOptions is not null && SymbolEqualityComparer.Default.Equals(createdType, xpathOptions) && creation.Initializer is not null)
+        {
+            ValidatePositiveNumericInitializers(context, creation.Initializer, s_invalidXPathNsOrOptsRule, "XmlXPathOptions");
+            return;
+        }
+
+        // STX7007 & STX7008: XmlSchemaCompilationOptions & XmlSchemaValidationOptions
+        if (schemaCompOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, schemaCompOpts) && creation.Initializer is not null)
+        {
+            ValidatePositiveNumericInitializers(context, creation.Initializer, s_invalidSchemaCheckOrOptsRule, "XmlSchemaCompilationOptions");
+            foreach (IOperation init in creation.Initializer.Initializers)
+            {
+                if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assign
+                    && string.Equals(propRef.Property.Name, "EnforceUniqueParticleAttribution", StringComparison.Ordinal)
+                    && assign.Value.ConstantValue is { HasValue: true, Value: false })
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeSchemaOrResolverRule,
+                        assign.Syntax.GetLocation(),
+                        "Disabling EnforceUniqueParticleAttribution weakens deterministic XSD content-model validation"));
+                }
+            }
+
+            return;
+        }
+
+        if (schemaValOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, schemaValOpts) && creation.Initializer is not null)
+        {
+            ValidatePositiveNumericInitializers(context, creation.Initializer, s_invalidSchemaCheckOrOptsRule, "XmlSchemaValidationOptions");
+            foreach (IOperation init in creation.Initializer.Initializers)
+            {
+                if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assign
+                    && string.Equals(propRef.Property.Name, "ValidateIdConstraints", StringComparison.Ordinal)
+                    && assign.Value.ConstantValue is { HasValue: true, Value: false })
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeSchemaOrResolverRule,
+                        assign.Syntax.GetLocation(),
+                        "Disabling ValidateIdConstraints skips XML ID/IDREF/xs:key/xs:unique integrity checks"));
+                }
+            }
+
+            return;
+        }
+
+        // STX7013 & STX7014: SchematronCompilationOptions & SchematronValidationOptions
+        if (schCompOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, schCompOpts) && creation.Initializer is not null)
+        {
+            ValidatePositiveNumericInitializers(context, creation.Initializer, s_invalidSchematronCheckOrOptsRule, "SchematronCompilationOptions");
+            return;
+        }
+
+        if (schValOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, schValOpts))
+        {
+            bool hasCtAssigned = false;
+            if (creation.Initializer is not null)
+            {
+                ValidatePositiveNumericInitializers(context, creation.Initializer, s_invalidSchematronCheckOrOptsRule, "SchematronValidationOptions");
+                foreach (IOperation init in creation.Initializer.Initializers)
+                {
+                    if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef }
+                        && string.Equals(propRef.Property.Name, "CancellationToken", StringComparison.Ordinal))
+                    {
+                        hasCtAssigned = true;
+                    }
+                }
+            }
+
+            if (!hasCtAssigned && ctType is not null && !IsCancellationTokenAssignedOnLocal(creation))
+            {
+                IParameterSymbol? ctParam = FindEnclosingCancellationTokenParameter(context, creation.Syntax, ctType);
+                if (ctParam is not null)
+                {
+                    ImmutableDictionary<string, string?>.Builder props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+                    props[FixKindProperty] = FixKindForwardSchematronCt;
+                    props[CancellationTokenParamProperty] = ctParam.Name;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeSchematronResolverOrCtRule,
+                        creation.Syntax.GetLocation(),
+                        props.ToImmutable(),
+                        $"Forward in-scope CancellationToken '{ctParam.Name}' to SchematronValidationOptions.CancellationToken"));
+                }
+            }
+
+            return;
+        }
+
+        // STX7006: System.Xml.XmlNamespaceManager / XPathDocument migration
+        if (bclNsManager is not null && SymbolEqualityComparer.Default.Equals(createdType, bclNsManager))
+        {
+            ImmutableDictionary<string, string?> props = symbols.StxXmlXPathExpression is not null
+                && IsSafeVarLocalForSimpleReplacement(creation)
+                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindMigrateXmlNsManager)
+                : ImmutableDictionary<string, string?>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_migrateBclXPathRule,
+                creation.Syntax.GetLocation(),
+                props,
+                "Consider migrating 'System.Xml.XmlNamespaceManager' to 'System.Text.Xml.XPath.XmlNamespaceContext'"));
+            return;
+        }
+
+        if (bclXPathDoc is not null && SymbolEqualityComparer.Default.Equals(createdType, bclXPathDoc))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_migrateBclXPathRule,
+                creation.Syntax.GetLocation(),
+                "Consider migrating 'System.Xml.XPath.XPathDocument' to 'System.Text.Xml.Dom.XmlDocument' + 'XmlXPathDocument.Create'"));
+            return;
+        }
+
+        // STX7011: System.Xml.Schema.XmlSchemaSet / XmlReaderSettings { ValidationType = Schema } migration
+        if (symbols.BclXmlSchemaSet is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.BclXmlSchemaSet))
+        {
+            ImmutableDictionary<string, string?> props = symbols.StxXmlCompiledSchema is not null
+                && creation.Arguments.Length == 0
+                && creation.Initializer is null
+                && IsSafeVarLocalForSimpleReplacement(creation)
+                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindMigrateSchemaSet)
+                : ImmutableDictionary<string, string?>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_migrateBclSchemaRule,
+                creation.Syntax.GetLocation(),
+                props,
+                "Consider migrating 'System.Xml.Schema.XmlSchemaSet' to 'System.Text.Xml.Schema.XmlSchemaSet' / 'XmlCompiledSchema'"));
+            return;
+        }
+
+        if (bclXmlReaderSettings is not null && SymbolEqualityComparer.Default.Equals(createdType, bclXmlReaderSettings) && creation.Initializer is not null)
+        {
+            foreach (IOperation init in creation.Initializer.Initializers)
+            {
+                if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assign
+                    && string.Equals(propRef.Property.Name, "ValidationType", StringComparison.Ordinal)
+                    && assign.Value.ConstantValue is { HasValue: true, Value: int vt }
+                    && vt == 4) // ValidationType.Schema == 4
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_migrateBclSchemaRule,
+                        assign.Syntax.GetLocation(),
+                        "Consider migrating 'XmlReaderSettings { ValidationType = ValidationType.Schema }' to streaming 'System.Text.Xml.Schema.XmlCompiledSchema'"));
+                }
+            }
+
+            return;
+        }
+
+        // STX7016: XslCompiledTransform migration
+        if (bclXslTransform is not null && SymbolEqualityComparer.Default.Equals(createdType, bclXslTransform))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_migrateXsltSchematronRule,
+                creation.Syntax.GetLocation()));
+        }
+    }
+
+    private static void AnalyzeInvocation(
+        OperationAnalysisContext context,
+        WellKnownSymbols symbols,
+        INamedTypeSymbol? xpathNsCtx,
+        INamedTypeSymbol? xpathValue,
+        INamedTypeSymbol? xpathDocExt,
+        INamedTypeSymbol? stxSchemaSet,
+        INamedTypeSymbol? schemaValOpts,
+        INamedTypeSymbol? encodingType,
+        INamedTypeSymbol? streamType)
+    {
+        var invocation = (IInvocationOperation)context.Operation;
+        IMethodSymbol method = invocation.TargetMethod;
+        INamedTypeSymbol? containing = method.ContainingType;
+
+        // STX7001: XmlNamespaceContext.Empty.AddNamespace(...) or reserved xml/xmlns prefix
+        if (xpathNsCtx is not null
+            && SymbolEqualityComparer.Default.Equals(containing, xpathNsCtx)
+            && string.Equals(method.Name, "AddNamespace", StringComparison.Ordinal))
+        {
+            if (invocation.Instance is IPropertyReferenceOperation propRef
+                && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, xpathNsCtx)
+                && string.Equals(propRef.Property.Name, "Empty", StringComparison.Ordinal))
+            {
+                ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                    .Add(FixKindProperty, FixKindNewNamespaceContext);
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_invalidXPathNsOrOptsRule,
+                    propRef.Syntax.GetLocation(),
+                    props,
+                    "Do not call AddNamespace on immutable 'XmlNamespaceContext.Empty'; construct 'new XmlNamespaceContext()' instead"));
+            }
+
+            if (invocation.Arguments.Length >= 1
+                && invocation.Arguments[0].Value.ConstantValue is { HasValue: true, Value: string prefix }
+                && (string.Equals(prefix, "xml", StringComparison.Ordinal) || string.Equals(prefix, "xmlns", StringComparison.Ordinal)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_invalidXPathNsOrOptsRule,
+                    invocation.Arguments[0].Syntax.GetLocation(),
+                    $"Reserved XML namespace prefix '{prefix}' cannot be bound in XmlNamespaceContext"));
+            }
+
+            return;
+        }
+
+        // STX7002 & STX7004: XmlXPathExpression.Compile(constantString, namespaces)
+        if (symbols.StxXmlXPathExpression is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.StxXmlXPathExpression)
+            && string.Equals(method.Name, "Compile", StringComparison.Ordinal)
+            && invocation.Arguments.Length >= 1)
+        {
+            if (invocation.Arguments[0].Value.ConstantValue is { HasValue: true, Value: string xpathLiteral })
+            {
+                bool hasNsArg = invocation.Arguments.Length >= 2
+                    && invocation.Arguments[1].ArgumentKind != ArgumentKind.DefaultValue
+                    && invocation.Arguments[1].Value.ConstantValue is not { HasValue: true, Value: null };
+                ValidateConstantXPathExpression(context, xpathLiteral, hasNsArg, invocation.Arguments[0].Syntax.GetLocation(), isAsNodeSet: false);
+
+                if (IsUncachedHotCall(invocation.Syntax))
+                {
+                    ImmutableDictionary<string, string?> props = CanHoistExpression(invocation)
+                        ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
+                        : ImmutableDictionary<string, string?>.Empty;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_uncachedXPathRule,
+                        invocation.Syntax.GetLocation(),
+                        props,
+                        "Cache compiled constant 'XmlXPathExpression' in a static readonly field instead of recompiling per call"));
+                }
+            }
+
+            return;
+        }
+
+        // STX7002 on XmlDocumentXPathExtensions.SelectNodes / SelectSingleNode / EvaluateXPath
+        if (xpathDocExt is not null
+            && SymbolEqualityComparer.Default.Equals(containing, xpathDocExt)
+            && method.Name is "SelectNodes" or "SelectSingleNode" or "EvaluateXPath"
+            && invocation.Arguments.Length >= 2
+            && invocation.Arguments[1].Value.ConstantValue is { HasValue: true, Value: string extXPath })
+        {
+            bool hasNsArg = invocation.Arguments.Length >= 3
+                && invocation.Arguments[2].ArgumentKind != ArgumentKind.DefaultValue
+                && invocation.Arguments[2].Value.ConstantValue is not { HasValue: true, Value: null };
+            ValidateConstantXPathExpression(
+                context,
+                extXPath,
+                hasNsArg,
+                invocation.Arguments[1].Syntax.GetLocation(),
+                isAsNodeSet: method.Name is "SelectNodes" or "SelectSingleNode");
+        }
+
+        // STX7005 & STX7002: expr.Evaluate(...).AsString()/AsBoolean()/AsNumber()/AsNodeSet()
+        // Note: EvaluateString/Boolean/Number/NodeSet accept XmlDocument or XmlXPathNode (not XmlElementView)
+        if (xpathValue is not null
+            && SymbolEqualityComparer.Default.Equals(containing, xpathValue)
+            && method.Name is "AsString" or "AsBoolean" or "AsNumber" or "AsNodeSet"
+            && invocation.Instance is IInvocationOperation evalCall
+            && symbols.StxXmlXPathExpression is not null
+            && SymbolEqualityComparer.Default.Equals(evalCall.TargetMethod.ContainingType, symbols.StxXmlXPathExpression)
+            && string.Equals(evalCall.TargetMethod.Name, "Evaluate", StringComparison.Ordinal)
+            && evalCall.Arguments.Length >= 1
+            && (symbols.StxXmlElementView is null
+                || !SymbolEqualityComparer.Default.Equals(evalCall.Arguments[0].Parameter?.Type, symbols.StxXmlElementView)))
+        {
+            string typedMethod = method.Name switch
+            {
+                "AsString" => "EvaluateString",
+                "AsBoolean" => "EvaluateBoolean",
+                "AsNumber" => "EvaluateNumber",
+                _ => "EvaluateNodeSet",
+            };
+
+            ImmutableDictionary<string, string?>.Builder props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            props[FixKindProperty] = FixKindTypedEvaluate;
+            props[TargetMethodProperty] = typedMethod;
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_preferTypedXPathRule,
+                invocation.Syntax.GetLocation(),
+                props.ToImmutable(),
+                $"Use '{typedMethod}(...)' directly instead of 'Evaluate(...).{method.Name}()'"));
+            return;
+        }
+
+        // STX7005: doc.SelectNodes(...).FirstOrDefault() -> doc.SelectSingleNode(...)
+        if (string.Equals(method.Name, "FirstOrDefault", StringComparison.Ordinal)
+            && invocation.Arguments.Length == 1
+            && UnwrapConversion(invocation.Arguments[0].Value) is IInvocationOperation selectNodesCall
+            && xpathDocExt is not null
+            && SymbolEqualityComparer.Default.Equals(selectNodesCall.TargetMethod.ContainingType, xpathDocExt)
+            && string.Equals(selectNodesCall.TargetMethod.Name, "SelectNodes", StringComparison.Ordinal))
+        {
+            // SelectSingleNode returns XmlXPathNode? whereas FirstOrDefault returns XmlXPathNode; only auto-fix when consumer expects nullable/discard
+            bool canFixSingleNode = IsNullableOrDiscardedConsumer(invocation);
+            ImmutableDictionary<string, string?> props = canFixSingleNode
+                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindSelectSingleNode)
+                : ImmutableDictionary<string, string?>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_preferTypedXPathRule,
+                invocation.Syntax.GetLocation(),
+                props,
+                "Use 'SelectSingleNode(...)' instead of 'SelectNodes(...).FirstOrDefault()'"));
+            return;
+        }
+
+        // STX7006: System.Xml.XPath.XPathExpression.Compile(...)
+        if (symbols.BclXPathExpression is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.BclXPathExpression)
+            && string.Equals(method.Name, "Compile", StringComparison.Ordinal))
+        {
+            ImmutableDictionary<string, string?> props = symbols.StxXmlXPathExpression is not null
+                && invocation.Arguments.Length == 1
+                && IsSafeVarLocalForSimpleReplacement(invocation)
+                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindMigrateXPathCompile)
+                : ImmutableDictionary<string, string?>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_migrateBclXPathRule,
+                invocation.Syntax.GetLocation(),
+                props,
+                "Consider migrating 'System.Xml.XPath.XPathExpression.Compile' to 'System.Text.Xml.XPath.XmlXPathExpression.Compile'"));
+            return;
+        }
+
+        // STX7009: XmlCompiledSchema.Compile(constant) inside loop/method
+        if (symbols.StxXmlCompiledSchema is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.StxXmlCompiledSchema)
+            && string.Equals(method.Name, "Compile", StringComparison.Ordinal)
+            && invocation.Arguments.Length >= 1
+            && IsConstantSchemaInput(invocation.Arguments[0].Value)
+            && IsUncachedHotCall(invocation.Syntax))
+        {
+            ImmutableDictionary<string, string?> props = CanHoistExpression(invocation)
+                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
+                : ImmutableDictionary<string, string?>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_uncachedSchemaRule,
+                invocation.Syntax.GetLocation(),
+                props,
+                "Cache compiled 'XmlCompiledSchema' in a static readonly field instead of recompiling per call"));
+            return;
+        }
+
+        // STX7007: new XmlSchemaSet().Compile() with no schemas added
+        if (stxSchemaSet is not null
+            && SymbolEqualityComparer.Default.Equals(containing, stxSchemaSet)
+            && string.Equals(method.Name, "Compile", StringComparison.Ordinal)
+            && invocation.Instance is IObjectCreationOperation)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidSchemaCheckOrOptsRule,
+                invocation.Syntax.GetLocation(),
+                "Compiling an empty XmlSchemaSet throws XmlSchemaException; call Add(...) before Compile()"));
+            return;
+        }
+
+        // STX7009 & STX7010: XmlCompiledSchema.Validate(...)
+        if (symbols.StxXmlCompiledSchema is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.StxXmlCompiledSchema)
+            && string.Equals(method.Name, "Validate", StringComparison.Ordinal)
+            && invocation.Arguments.Length >= 1)
+        {
+            // STX7009: default `new XmlSchemaValidationOptions()` with empty initializer passed per call
+            if (invocation.Arguments.Length >= 2
+                && schemaValOpts is not null
+                && UnwrapConversion(invocation.Arguments[1].Value) is IObjectCreationOperation { Arguments.Length: 0, Initializer: null } optsCtor
+                && SymbolEqualityComparer.Default.Equals(optsCtor.Type, schemaValOpts))
+            {
+                ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                    .Add(FixKindProperty, FixKindPassNullOptions);
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_uncachedSchemaRule,
+                    optsCtor.Syntax.GetLocation(),
+                    props,
+                    "Pass null instead of allocating a default 'new XmlSchemaValidationOptions()' per call"));
+            }
+
+            // STX7010(a): schema.Validate(Encoding.UTF8.GetString(bytes))
+            if (encodingType is not null
+                && UnwrapConversion(invocation.Arguments[0].Value) is IInvocationOperation getStrCall
+                && string.Equals(getStrCall.TargetMethod.Name, "GetString", StringComparison.Ordinal)
+                && getStrCall.Arguments.Length == 1
+                && getStrCall.Instance is IPropertyReferenceOperation encProp
+                && string.Equals(encProp.Property.Name, "UTF8", StringComparison.Ordinal)
+                && SymbolEqualityComparer.Default.Equals(encProp.Property.ContainingType, encodingType))
+            {
+                bool canFixUtf8 = invocation.Arguments[0].Syntax is ArgumentSyntax { NameColon: null };
+                ImmutableDictionary<string, string?> props = canFixUtf8
+                    ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindPassUtf8Bytes)
+                    : ImmutableDictionary<string, string?>.Empty;
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_preferUtf8OrAsyncSchemaRule,
+                    getStrCall.Syntax.GetLocation(),
+                    props,
+                    "Pass UTF-8 bytes directly to 'XmlCompiledSchema.Validate' instead of decoding via 'Encoding.UTF8.GetString'"));
+            }
+
+            // STX7010(b): sync schema.Validate(stream) inside async method -> await schema.ValidateAsync(stream)
+            if (streamType is not null
+                && DerivesFromOrEquals(invocation.Arguments[0].Parameter?.Type as INamedTypeSymbol, streamType)
+                && IsInsideAsyncCallable(invocation.Syntax))
+            {
+                bool canFixAsync = invocation.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax };
+                ImmutableDictionary<string, string?> props = canFixAsync
+                    ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindValidateAsync)
+                    : ImmutableDictionary<string, string?>.Empty;
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_preferUtf8OrAsyncSchemaRule,
+                    invocation.Syntax.GetLocation(),
+                    props,
+                    "Use asynchronous 'await schema.ValidateAsync(stream, ...)' instead of synchronous 'Validate(stream)' inside an async method"));
+            }
+
+            return;
+        }
+
+        // STX7015: SchematronSchema.Compile(constant) inside loop/method
+        if (symbols.StxSchematronSchema is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.StxSchematronSchema)
+            && string.Equals(method.Name, "Compile", StringComparison.Ordinal)
+            && invocation.Arguments.Length >= 1
+            && IsConstantSchemaInput(invocation.Arguments[0].Value)
+            && IsUncachedHotCall(invocation.Syntax))
+        {
+            ImmutableDictionary<string, string?> props = CanHoistExpression(invocation)
+                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
+                : ImmutableDictionary<string, string?>.Empty;
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_uncachedSchematronRule,
+                invocation.Syntax.GetLocation(),
+                props,
+                "Cache compiled 'SchematronSchema' in a static readonly field instead of recompiling per call"));
+        }
+    }
+
+    private static void AnalyzeBinaryOperator(
+        OperationAnalysisContext context,
+        INamedTypeSymbol? schemaValResult,
+        INamedTypeSymbol? schReport)
+    {
+        var bin = (IBinaryOperation)context.Operation;
+        if (bin.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals))
+        {
+            return;
+        }
+
+        IPropertyReferenceOperation? countProp = null;
+        if (bin.RightOperand.ConstantValue is { HasValue: true, Value: 0 }
+            && UnwrapConversion(bin.LeftOperand) is IPropertyReferenceOperation leftCount
+            && string.Equals(leftCount.Property.Name, "Count", StringComparison.Ordinal))
+        {
+            countProp = leftCount;
+        }
+        else if (bin.LeftOperand.ConstantValue is { HasValue: true, Value: 0 }
+            && UnwrapConversion(bin.RightOperand) is IPropertyReferenceOperation rightCount
+            && string.Equals(rightCount.Property.Name, "Count", StringComparison.Ordinal))
+        {
+            countProp = rightCount;
+        }
+
+        if (countProp?.Instance is not IPropertyReferenceOperation collProp)
+        {
+            return;
+        }
+
+        // STX7007: result.Diagnostics.Count == 0 -> result.IsValid
+        if (schemaValResult is not null
+            && string.Equals(collProp.Property.Name, "Diagnostics", StringComparison.Ordinal)
+            && SymbolEqualityComparer.Default.Equals(collProp.Property.ContainingType, schemaValResult))
+        {
+            ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                .Add(FixKindProperty, FixKindUseIsValid);
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidSchemaCheckOrOptsRule,
+                bin.Syntax.GetLocation(),
+                props,
+                "Check 'result.IsValid' instead of 'result.Diagnostics.Count == 0' (warnings do not invalidate a schema result)"));
+            return;
+        }
+
+        // STX7013: report.Findings.Count == 0 -> report.IsValid
+        if (schReport is not null
+            && string.Equals(collProp.Property.Name, "Findings", StringComparison.Ordinal)
+            && SymbolEqualityComparer.Default.Equals(collProp.Property.ContainingType, schReport))
+        {
+            ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                .Add(FixKindProperty, FixKindUseIsValid);
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidSchematronCheckOrOptsRule,
+                bin.Syntax.GetLocation(),
+                props,
+                "Check 'report.IsValid' instead of 'report.Findings.Count == 0' (warnings, information, and successful reports do not fail validation)"));
+        }
+    }
+
+    private static void AnalyzeBlockPatterns(
+        OperationBlockAnalysisContext context,
+        WellKnownSymbols symbols,
+        INamedTypeSymbol? xpathDoc,
+        INamedTypeSymbol? xpathNode,
+        INamedTypeSymbol? xpathDocExt,
+        INamedTypeSymbol? schemaResolver,
+        INamedTypeSymbol? schResolver)
+    {
+        // STX7008 & STX7014: Detect unvalidated File/HttpClient I/O inside IXmlSchemaResolver / ISchematronIncludeResolver methods
+        if (context.OwningSymbol is IMethodSymbol owningMethod)
+        {
+            bool isSchemaResolverMethod = schemaResolver is not null
+                && string.Equals(owningMethod.Name, "ResolveSchema", StringComparison.Ordinal)
+                && owningMethod.ContainingType.AllInterfaces.Contains(schemaResolver, SymbolEqualityComparer.Default);
+            bool isSchResolverMethod = schResolver is not null
+                && string.Equals(owningMethod.Name, "ResolveInclude", StringComparison.Ordinal)
+                && owningMethod.ContainingType.AllInterfaces.Contains(schResolver, SymbolEqualityComparer.Default);
+
+            if (isSchemaResolverMethod || isSchResolverMethod)
+            {
+                foreach (IOperation block in context.OperationBlocks)
+                {
+                    foreach (IOperation op in block.DescendantsAndSelf())
+                    {
+                        if (op is IInvocationOperation ioCall)
+                        {
+                            string? owner = ioCall.TargetMethod.ContainingType?.ToDisplayString();
+                            if (owner is "System.IO.File" or "System.Net.Http.HttpClient")
+                            {
+                                context.ReportDiagnostic(Diagnostic.Create(
+                                    isSchemaResolverMethod ? s_unsafeSchemaOrResolverRule : s_unsafeSchematronResolverOrCtRule,
+                                    ioCall.Syntax.GetLocation(),
+                                    $"Direct '{owner}.{ioCall.TargetMethod.Name}' inside '{owningMethod.ContainingType.Name}.{owningMethod.Name}' risks SSRF or path traversal; validate URIs against an allowlist or use a dictionary resolver"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            // STX7003: Track using-scoped Dom.XmlDocument locals and flag escaping XmlXPathDocument/XmlXPathNode
+            if (symbols.StxDomXmlDocument is not null && (xpathDoc is not null || xpathNode is not null))
+            {
+                CheckEscapingXPathViews(context, block, symbols.StxDomXmlDocument, xpathDoc, xpathNode);
+            }
+
+            // STX7004: Repeated doc.SelectNodes / SelectSingleNode / EvaluateXPath on same Dom.XmlDocument without XmlXPathDocument.Create
+            if (symbols.StxDomXmlDocument is not null && xpathDocExt is not null)
+            {
+                var docQueryCounts = new Dictionary<ISymbol, List<IInvocationOperation>>(SymbolEqualityComparer.Default);
+                foreach (IOperation op in block.DescendantsAndSelf())
+                {
+                    if (op is IInvocationOperation inv
+                        && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, xpathDocExt)
+                        && inv.TargetMethod.Name is "SelectNodes" or "SelectSingleNode" or "EvaluateXPath"
+                        && inv.Arguments.Length >= 1
+                        && SymbolEqualityComparer.Default.Equals(inv.Arguments[0].Parameter?.Type, symbols.StxDomXmlDocument))
+                    {
+                        ISymbol? docSym = ExtractReferencedSymbol(inv.Arguments[0].Value);
+                        if (docSym is not null)
+                        {
+                            if (!docQueryCounts.TryGetValue(docSym, out List<IInvocationOperation>? list))
+                            {
+                                list = [];
+                                docQueryCounts[docSym] = list;
+                            }
+
+                            list.Add(inv);
+                        }
+                    }
+                }
+
+                foreach (KeyValuePair<ISymbol, List<IInvocationOperation>> kvp in docQueryCounts)
+                {
+                    if (kvp.Value.Count >= 2)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_uncachedXPathRule,
+                            kvp.Value[1].Syntax.GetLocation(),
+                            $"Repeated XPath queries against Dom.XmlDocument '{kvp.Key.Name}' rebuild the XPath adapter each time; wrap once with 'XmlXPathDocument.Create({kvp.Key.Name})'"));
+                    }
+                }
+            }
+
+            // STX7015: Repeated SchematronSchema.Validate(string/bytes) on same input symbol in one block
+            if (symbols.StxSchematronSchema is not null)
+            {
+                var schInputCalls = new Dictionary<ISymbol, List<IInvocationOperation>>(SymbolEqualityComparer.Default);
+                foreach (IOperation op in block.DescendantsAndSelf())
+                {
+                    if (op is IInvocationOperation inv
+                        && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, symbols.StxSchematronSchema)
+                        && string.Equals(inv.TargetMethod.Name, "Validate", StringComparison.Ordinal)
+                        && inv.Arguments.Length >= 1
+                        && !SymbolEqualityComparer.Default.Equals(inv.Arguments[0].Parameter?.Type, symbols.StxDomXmlDocument))
+                    {
+                        ISymbol? inputSym = ExtractReferencedSymbol(inv.Arguments[0].Value);
+                        if (inputSym is not null)
+                        {
+                            if (!schInputCalls.TryGetValue(inputSym, out List<IInvocationOperation>? list))
+                            {
+                                list = [];
+                                schInputCalls[inputSym] = list;
+                            }
+
+                            list.Add(inv);
+                        }
+                    }
+                }
+
+                foreach (KeyValuePair<ISymbol, List<IInvocationOperation>> kvp in schInputCalls)
+                {
+                    if (kvp.Value.Count >= 2)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_uncachedSchematronRule,
+                            kvp.Value[1].Syntax.GetLocation(),
+                            $"Repeated SchematronSchema.Validate calls on '{kvp.Key.Name}' re-parse the XML each time; parse once into 'Dom.XmlDocument' and pass it to Validate(doc)"));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void CheckEscapingXPathViews(
+        OperationBlockAnalysisContext context,
+        IOperation block,
+        INamedTypeSymbol domDocType,
+        INamedTypeSymbol? xpathDoc,
+        INamedTypeSymbol? xpathNode)
+    {
+        var usingDocs = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        var borrowedXPathLocals = new Dictionary<ILocalSymbol, string>(SymbolEqualityComparer.Default);
+
+        foreach (IOperation op in block.DescendantsAndSelf())
+        {
+            if (op is IUsingDeclarationOperation usingDecl)
+            {
+                foreach (IVariableDeclarationOperation decl in usingDecl.DeclarationGroup.Declarations)
+                {
+                    foreach (IVariableDeclaratorOperation d in decl.Declarators)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(d.Symbol.Type, domDocType))
+                        {
+                            usingDocs.Add(d.Symbol);
+                        }
+                    }
+                }
+            }
+            else if (op is IUsingOperation { Resources: IVariableDeclarationGroupOperation resGroup })
+            {
+                foreach (IVariableDeclarationOperation decl in resGroup.Declarations)
+                {
+                    foreach (IVariableDeclaratorOperation d in decl.Declarators)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(d.Symbol.Type, domDocType))
+                        {
+                            usingDocs.Add(d.Symbol);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (usingDocs.Count == 0)
+        {
+            return;
+        }
+
+        // Direct return of XmlXPathDocument.Create(usingDoc) or usingDoc.SelectSingleNode(...)
+        foreach (IOperation op in block.DescendantsAndSelf())
+        {
+            if (op is IVariableDeclaratorOperation decl
+                && decl.Initializer?.Value is { } initVal
+                && IsXPathBorrowedType(decl.Symbol.Type, xpathDoc, xpathNode)
+                && ReferencesAnyDoc(initVal, usingDocs, out string? docName))
+            {
+                borrowedXPathLocals[decl.Symbol] = docName!;
+            }
+            else if (op is IReturnOperation { ReturnedValue: { } retVal }
+                && IsXPathBorrowedType(retVal.Type, xpathDoc, xpathNode))
+            {
+                if (UnwrapConversion(retVal) is ILocalReferenceOperation lRef
+                    && borrowedXPathLocals.TryGetValue(lRef.Local, out string? borrowedFrom))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_escapingXPathViewRule,
+                        retVal.Syntax.GetLocation(),
+                        FormatUnwrappedTypeName(lRef.Local.Type),
+                        borrowedFrom));
+                }
+                else if (ReferencesAnyDoc(retVal, usingDocs, out string? directDocName))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_escapingXPathViewRule,
+                        retVal.Syntax.GetLocation(),
+                        FormatUnwrappedTypeName(retVal.Type!),
+                        directDocName!));
+                }
+            }
+        }
+    }
+
+    private static bool IsXPathBorrowedType(ITypeSymbol? type, INamedTypeSymbol? xpathDoc, INamedTypeSymbol? xpathNode)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        ITypeSymbol unwrapped = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+            ? nullable.TypeArguments[0]
+            : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+
+        return (xpathDoc is not null && SymbolEqualityComparer.Default.Equals(unwrapped, xpathDoc))
+            || (xpathNode is not null && SymbolEqualityComparer.Default.Equals(unwrapped, xpathNode));
+    }
+
+    private static bool ReferencesAnyDoc(IOperation op, HashSet<ILocalSymbol> usingDocs, out string? docName)
+    {
+        foreach (IOperation child in op.DescendantsAndSelf())
+        {
+            if (child is ILocalReferenceOperation localRef && usingDocs.Contains(localRef.Local))
+            {
+                docName = localRef.Local.Name;
+                return true;
+            }
+        }
+
+        docName = null;
+        return false;
+    }
+
+    private static void ValidateConstantXPathExpression(
+        OperationAnalysisContext context,
+        string expr,
+        bool hasNamespacesArgument,
+        Location location,
+        bool isAsNodeSet)
+    {
+        string trimmed = expr.Trim();
+        if (trimmed.Length == 0)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidXPathExprOrPrefixRule,
+                location,
+                "XPath expression cannot be empty or whitespace"));
+            return;
+        }
+
+        // Check balanced quotes, parentheses, and brackets
+        if (!HasBalancedXPathDelimiters(trimmed, out string? balanceError))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidXPathExprOrPrefixRule,
+                location,
+                balanceError!));
+            return;
+        }
+
+        // Check scalar top-level function passed to SelectNodes / SelectSingleNode
+        if (isAsNodeSet && IsTopLevelScalarFunction(trimmed, out string? fnName))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidXPathExprOrPrefixRule,
+                location,
+                $"XPath expression '{fnName}(...)' returns a scalar value, not a node-set"));
+            return;
+        }
+
+        // Check undeclared namespace prefix when no XmlNamespaceContext was provided
+        if (!hasNamespacesArgument && TryFindPrefixReference(trimmed, out string? prefix))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_invalidXPathExprOrPrefixRule,
+                location,
+                $"XPath expression uses namespace prefix '{prefix}:' without supplying an XmlNamespaceContext"));
+        }
+    }
+
+    private static bool HasBalancedXPathDelimiters(string expr, out string? error)
+    {
+        int parens = 0;
+        int brackets = 0;
+        char inQuote = '\0';
+
+        for (int i = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (inQuote != '\0')
+            {
+                if (c == inQuote)
+                {
+                    inQuote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is '\'' or '"')
+            {
+                inQuote = c;
+            }
+            else if (c == '(')
+            {
+                parens++;
+            }
+            else if (c == ')')
+            {
+                parens--;
+                if (parens < 0)
+                {
+                    error = "Unmatched ')' in XPath expression";
+                    return false;
+                }
+            }
+            else if (c == '[')
+            {
+                brackets++;
+            }
+            else if (c == ']')
+            {
+                brackets--;
+                if (brackets < 0)
+                {
+                    error = "Unmatched ']' in XPath expression";
+                    return false;
+                }
+            }
+        }
+
+        if (inQuote != '\0')
+        {
+            error = "Unterminated string literal in XPath expression";
+            return false;
+        }
+
+        if (parens != 0)
+        {
+            error = "Unclosed '(' in XPath expression";
+            return false;
+        }
+
+        if (brackets != 0)
+        {
+            error = "Unclosed '[' in XPath expression";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static bool IsTopLevelScalarFunction(string expr, out string? functionName)
+    {
+        int openParen = expr.IndexOf('(');
+        if (openParen > 0 && expr[expr.Length - 1] == ')')
+        {
+            string candidate = expr.Substring(0, openParen).Trim();
+            if (s_scalarXPathFunctions.Contains(candidate))
+            {
+                // Verify the closing ')' at the end matches the opening '(' at openParen
+                int depth = 0;
+                char quote = '\0';
+                for (int i = openParen; i < expr.Length; i++)
+                {
+                    char c = expr[i];
+                    if (quote != '\0')
+                    {
+                        if (c == quote)
+                        {
+                            quote = '\0';
+                        }
+
+                        continue;
+                    }
+
+                    if (c is '\'' or '"')
+                    {
+                        quote = c;
+                    }
+                    else if (c == '(')
+                    {
+                        depth++;
+                    }
+                    else if (c == ')')
+                    {
+                        depth--;
+                        if (depth == 0 && i < expr.Length - 1)
+                        {
+                            functionName = null;
+                            return false;
+                        }
+                    }
+                }
+
+                functionName = candidate;
+                return true;
+            }
+        }
+
+        functionName = null;
+        return false;
+    }
+
+    private static bool TryFindPrefixReference(string expr, out string? prefix)
+    {
+        char quote = '\0';
+        for (int i = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (quote != '\0')
+            {
+                if (c == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is '\'' or '"')
+            {
+                quote = c;
+                continue;
+            }
+
+            if (c == ':')
+            {
+                // Skip axis specifier `::`
+                if (i + 1 < expr.Length && expr[i + 1] == ':')
+                {
+                    i++;
+                    continue;
+                }
+
+                if (i > 0 && expr[i - 1] == ':')
+                {
+                    continue;
+                }
+
+                int start = i - 1;
+                while (start >= 0 && (char.IsLetterOrDigit(expr[start]) || expr[start] is '_' or '-' or '.'))
+                {
+                    start--;
+                }
+
+                start++;
+                if (start < i)
+                {
+                    string candidate = expr.Substring(start, i - start);
+                    if (!string.Equals(candidate, "xml", StringComparison.Ordinal) && !s_xpathAxes.Contains(candidate))
+                    {
+                        prefix = candidate;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        prefix = null;
+        return false;
+    }
+
+    private static void ValidatePositiveNumericInitializers(
+        OperationAnalysisContext context,
+        IObjectOrCollectionInitializerOperation initializer,
+        DiagnosticDescriptor rule,
+        string optionsTypeName)
+    {
+        foreach (IOperation init in initializer.Initializers)
+        {
+            if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assign
+                && propRef.Property.Name.StartsWith("Max", StringComparison.Ordinal))
+            {
+                if (TryGetConstantLong(assign.Value, out long val) && val <= 0)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        rule,
+                        assign.Syntax.GetLocation(),
+                        $"{optionsTypeName}.{propRef.Property.Name} must be greater than 0"));
+                }
+            }
+        }
+    }
+
+    private static bool IsSafeVarLocalForSimpleReplacement(IOperation initOp)
+    {
+        if (initOp.Syntax.Parent is not EqualsValueClauseSyntax
+            {
+                Parent: VariableDeclaratorSyntax
+                {
+                    Parent: VariableDeclarationSyntax { Type.IsVar: true }
+                }
+            })
+        {
+            return false;
+        }
+
+        if (initOp.Parent is not IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
+        {
+            return false;
+        }
+
+        ILocalSymbol local = declarator.Symbol;
+        IOperation root = initOp;
+        while (root.Parent is not null)
+        {
+            root = root.Parent;
+        }
+
+        foreach (IOperation op in root.Descendants())
+        {
+            if (op is ILocalReferenceOperation localRef && SymbolEqualityComparer.Default.Equals(localRef.Local, local))
+            {
+                if (localRef.Parent is ISimpleAssignmentOperation { Target: IDiscardOperation } discardAssign
+                    && ReferenceEquals(discardAssign.Value, localRef))
+                {
+                    continue;
+                }
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsUncachedHotCall(SyntaxNode syntax)
+    {
+        for (SyntaxNode? cur = syntax.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is FieldDeclarationSyntax
+                || (cur is ConstructorDeclarationSyntax ctor && ctor.Modifiers.Any(SyntaxKind.StaticKeyword)))
+            {
+                return false;
+            }
+
+            if (cur is ForStatementSyntax or ForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax)
+            {
+                return true;
+            }
+
+            if (cur is MethodDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool CanHoistExpression(IOperation op)
+    {
+        if (op.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not (ClassDeclarationSyntax or StructDeclarationSyntax))
+        {
+            return false;
+        }
+
+        if (op.Syntax.FirstAncestorOrSelf<MethodDeclarationSyntax>() is null)
+        {
+            return false;
+        }
+
+        INamedTypeSymbol? enclosingType = op.SemanticModel?.GetEnclosingSymbol(op.Syntax.SpanStart)?.ContainingType;
+        bool isMultiPartPartial = enclosingType is not null && enclosingType.DeclaringSyntaxReferences.Length > 1;
+
+        foreach (IOperation child in op.DescendantsAndSelf())
+        {
+            if (child is ILocalReferenceOperation
+                or IParameterReferenceOperation
+                or IInstanceReferenceOperation
+                or IAwaitOperation
+                or IAnonymousFunctionOperation)
+            {
+                return false;
+            }
+
+            if (ContainsMethodTypeParameter(child.Type))
+            {
+                return false;
+            }
+
+            if (child is ITypeOfOperation typeOfOp && ContainsMethodTypeParameter(typeOfOp.TypeOperand))
+            {
+                return false;
+            }
+
+            if (child is IInvocationOperation childInv)
+            {
+                if (childInv.TargetMethod.MethodKind == MethodKind.LocalFunction
+                    || ContainsMethodTypeParameter(childInv.TargetMethod.ContainingType))
+                {
+                    return false;
+                }
+
+                foreach (ITypeSymbol ta in childInv.TargetMethod.TypeArguments)
+                {
+                    if (ContainsMethodTypeParameter(ta))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (child is IFieldReferenceOperation fRef)
+            {
+                if (ContainsMethodTypeParameter(fRef.Field.ContainingType)
+                    || (isMultiPartPartial
+                        && fRef.Field.IsStatic
+                        && !fRef.Field.IsConst
+                        && SymbolEqualityComparer.Default.Equals(fRef.Field.ContainingType, enclosingType)))
+                {
+                    return false;
+                }
+            }
+
+            if (child is IPropertyReferenceOperation pRef)
+            {
+                if (ContainsMethodTypeParameter(pRef.Property.ContainingType)
+                    || (isMultiPartPartial
+                        && pRef.Property.IsStatic
+                        && SymbolEqualityComparer.Default.Equals(pRef.Property.ContainingType, enclosingType)))
+                {
+                    return false;
+                }
+            }
+
+            if (child is IMethodReferenceOperation mRef
+                && (mRef.Method.MethodKind == MethodKind.LocalFunction
+                    || ContainsMethodTypeParameter(mRef.Method.ContainingType)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ContainsMethodTypeParameter(ITypeSymbol? type)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        if (type is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method })
+        {
+            return true;
+        }
+
+        if (type is IArrayTypeSymbol arr)
+        {
+            return ContainsMethodTypeParameter(arr.ElementType);
+        }
+
+        if (type is INamedTypeSymbol named)
+        {
+            if (ContainsMethodTypeParameter(named.ContainingType))
+            {
+                return true;
+            }
+
+            foreach (ITypeSymbol arg in named.TypeArguments)
+            {
+                if (ContainsMethodTypeParameter(arg))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsConstantSchemaInput(IOperation op)
+    {
+        op = UnwrapConversion(op);
+        return op.ConstantValue is { HasValue: true, Value: string }
+            || op is IUtf8StringOperation;
+    }
+
+    private static bool IsNullableOrDiscardedConsumer(IInvocationOperation invocation)
+    {
+        if (invocation.Parent is IExpressionStatementOperation)
+        {
+            return true;
+        }
+
+        if (invocation.Parent is ISimpleAssignmentOperation { Target: IDiscardOperation })
+        {
+            return true;
+        }
+
+        if (invocation.Parent is IConversionOperation conv
+            && conv.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsCancellationTokenAssignedOnLocal(IObjectCreationOperation creation)
+    {
+        if (creation.Parent is not IVariableInitializerOperation { Parent: IVariableDeclaratorOperation decl })
+        {
+            return false;
+        }
+
+        IOperation root = creation;
+        while (root.Parent is not null)
+        {
+            root = root.Parent;
+        }
+
+        foreach (IOperation op in root.Descendants())
+        {
+            if (op is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef }
+                && string.Equals(propRef.Property.Name, "CancellationToken", StringComparison.Ordinal)
+                && propRef.Instance is ILocalReferenceOperation lr
+                && SymbolEqualityComparer.Default.Equals(lr.Local, decl.Symbol))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string FormatUnwrappedTypeName(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable)
+        {
+            return nullable.TypeArguments[0].Name;
+        }
+
+        return type.Name;
+    }
+
+    private static IParameterSymbol? FindEnclosingCancellationTokenParameter(
+        OperationAnalysisContext context,
+        SyntaxNode syntax,
+        INamedTypeSymbol cancellationTokenType)
+    {
+        var shadowedNames = new HashSet<string>(StringComparer.Ordinal);
+        for (SyntaxNode? current = syntax.Parent; current is not null; current = current.Parent)
+        {
+            if (current is LocalFunctionStatementSyntax localFn)
+            {
+                if (context.Operation.SemanticModel?.GetDeclaredSymbol(localFn, context.CancellationToken) is IMethodSymbol localSym)
+                {
+                    foreach (IParameterSymbol p in localSym.Parameters)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(p.Type, cancellationTokenType) && !shadowedNames.Contains(p.Name))
+                        {
+                            return p;
+                        }
+
+                        shadowedNames.Add(p.Name);
+                    }
+                }
+
+                if (localFn.Modifiers.Any(SyntaxKind.StaticKeyword))
+                {
+                    return null;
+                }
+            }
+            else if (current is AnonymousFunctionExpressionSyntax anonFn)
+            {
+                if (context.Operation.SemanticModel?.GetSymbolInfo(anonFn, context.CancellationToken).Symbol is IMethodSymbol anonSym)
+                {
+                    foreach (IParameterSymbol p in anonSym.Parameters)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(p.Type, cancellationTokenType) && !shadowedNames.Contains(p.Name))
+                        {
+                            return p;
+                        }
+
+                        shadowedNames.Add(p.Name);
+                    }
+                }
+
+                if (anonFn.Modifiers.Any(SyntaxKind.StaticKeyword))
+                {
+                    return null;
+                }
+            }
+            else if (current is BaseMethodDeclarationSyntax)
+            {
+                if (context.ContainingSymbol is IMethodSymbol methodSym)
+                {
+                    foreach (IParameterSymbol p in methodSym.Parameters)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(p.Type, cancellationTokenType) && !shadowedNames.Contains(p.Name))
+                        {
+                            return p;
+                        }
+                    }
+                }
+
+                break;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsInsideAsyncCallable(SyntaxNode syntax)
+    {
+        for (SyntaxNode? cur = syntax; cur is not null; cur = cur.Parent)
+        {
+            switch (cur)
+            {
+                case LockStatementSyntax:
+                    return false;
+                case MethodDeclarationSyntax m:
+                    return m.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                case LocalFunctionStatementSyntax lf:
+                    return lf.Modifiers.Any(SyntaxKind.AsyncKeyword);
+                case AnonymousFunctionExpressionSyntax af:
+                    return af.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
+            }
+        }
+
+        return false;
+    }
+
+    private static ISymbol? ExtractReferencedSymbol(IOperation op)
+    {
+        op = UnwrapConversion(op);
+        return op switch
+        {
+            ILocalReferenceOperation l => l.Local,
+            IParameterReferenceOperation p => p.Parameter,
+            _ => null,
+        };
+    }
+
+    private static bool TryGetConstantLong(IOperation op, out long value)
+    {
+        if (op.ConstantValue is { HasValue: true, Value: long l })
+        {
+            value = l;
+            return true;
+        }
+
+        if (op.ConstantValue is { HasValue: true, Value: int i })
+        {
+            value = i;
+            return true;
+        }
+
+        value = 0;
+        return false;
+    }
+
+    private static bool DerivesFromOrEquals(INamedTypeSymbol? type, INamedTypeSymbol baseType)
+    {
+        for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, baseType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IOperation UnwrapConversion(IOperation op)
+    {
+        while (op is IConversionOperation conv)
+        {
+            op = conv.Operand;
+        }
+
+        return op;
+    }
+}
