@@ -8,22 +8,23 @@ namespace System.Text.Xml.Internal.Reader;
 // Atoms belong to one reader, including after its namespace context is cleared.
 internal sealed class ReaderAtomTable : CoreXmlNameTable
 {
-    private readonly Dictionary<string, string> _atoms = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _atoms = new(StringComparer.Ordinal);
     public override string Add(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (key.Length == 0) return string.Empty;
         if (_atoms.TryGetValue(key, out string? atom)) return atom;
-        _atoms.Add(key, key);
+        _atoms.Add(key);
         return key;
     }
 
-    private string Add(ReadOnlySpan<char> key)
+    internal string Add(ReadOnlySpan<char> key)
     {
         if (key.IsEmpty) return string.Empty;
-        if (_atoms.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key, out string? atom)) return atom;
+        var lookup = _atoms.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (lookup.TryGetValue(key, out string? atom)) return atom;
         atom = key.ToString();
-        _atoms.Add(atom, atom);
+        _atoms.Add(atom);
         return atom;
     }
 
@@ -55,7 +56,7 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
     public override string? Get(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return value.Length == 0 ? string.Empty : _atoms.GetValueOrDefault(value);
+        return value.Length == 0 ? string.Empty : _atoms.TryGetValue(value, out string? atom) ? atom : null;
     }
 
     private string? Get(ReadOnlySpan<char> key) => key.IsEmpty ? string.Empty
@@ -151,6 +152,9 @@ internal sealed class ReaderNamespaceContext
 
     internal string? LookupNamespace(string prefix) =>
         _active.TryGetValue(prefix, out int index) ? _declarations[index].Uri : null;
+
+    internal string? LookupNamespace(ReadOnlySpan<char> prefix) =>
+        _active.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out int index) ? _declarations[index].Uri : null;
 
     internal string? LookupPrefix(string uri)
     {

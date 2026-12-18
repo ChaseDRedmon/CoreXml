@@ -101,12 +101,12 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
             (colon >= 0 && !XmlNameCharacters.IsNCName(prefixSpan, _input.FourthEdition)))
             ThrowHelper.ThrowFormatException("The content is not a valid XML qualified name.");
 
-        string prefix = colon < 0 ? string.Empty : prefixSpan.ToString();
         string? ns;
         if (namespaceResolver is null || ReferenceEquals(namespaceResolver, this))
-            ns = LookupNamespace(prefix);
+            ns = LookupNamespace(prefixSpan);
         else
         {
+            string prefix = colon < 0 ? string.Empty : prefixSpan.ToString();
             // Fence only caller code, not owned content collection (which navigates).
             _namespaceLookupFailure = null;
             _namespaceLookupPending = true;
@@ -123,7 +123,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
             // A resolver that swallowed the failure cannot publish a successful result.
             if (_namespaceLookupFailure is { } failure) throw failure;
         }
-        if (ns is null || (prefix.Length != 0 && ns.Length == 0))
+        if (ns is null || (!prefixSpan.IsEmpty && ns.Length == 0))
             ThrowHelper.ThrowInvalidCastException("The QName has no namespace binding in the supplied context.");
         string localName = colon < 0 && name.Length == value.Length ? value : localSpan.ToString();
         return new XmlExpandedName(localName, ns);
@@ -292,6 +292,14 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
         if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) return "http://www.w3.org/2000/xmlns/";
         string? uri = Namespaces.LookupNamespace(prefix);
         return _input.Xml11 && prefix.Length != 0 && uri == "" ? null : uri;
+    }
+
+    internal override string? LookupNamespace(ReadOnlySpan<char> prefix)
+    {
+        if (prefix is "xml") return "http://www.w3.org/XML/1998/namespace";
+        if (prefix is "xmlns") return "http://www.w3.org/2000/xmlns/";
+        string? uri = Namespaces.LookupNamespace(prefix);
+        return _input.Xml11 && !prefix.IsEmpty && uri == "" ? null : uri;
     }
 
     public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)

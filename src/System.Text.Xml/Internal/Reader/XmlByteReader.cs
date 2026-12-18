@@ -399,6 +399,13 @@ internal sealed class XmlByteReader : CoreXmlReader
         return _namespaces.LookupNamespace(prefix);
     }
 
+    internal override string? LookupNamespace(ReadOnlySpan<char> prefix)
+    {
+        if (prefix is "xml") return XmlNamespaceUri;
+        if (prefix is "xmlns") return XmlNsUri;
+        return _namespaces.LookupNamespace(prefix);
+    }
+
     public override string? LookupPrefix(string namespaceName) =>
         _namespaces.LookupPrefix(namespaceName);
 
@@ -484,11 +491,6 @@ internal sealed class XmlByteReader : CoreXmlReader
             else
             {
                 (elLocal, elPrefix, elUri) = ResolveElementName(fullName);
-                if (string.Equals(elPrefix, "xmlns", StringComparison.Ordinal))
-                    RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
-                elLocal = _nameTable.Add(elLocal);
-                elPrefix = _nameTable.Add(elPrefix);
-                elUri = _nameTable.Add(elUri);
             }
 
             _depth = _elementStack.Count;
@@ -644,11 +646,6 @@ internal sealed class XmlByteReader : CoreXmlReader
         else
         {
             (local, prefix, uri) = ResolveElementName(fullName);
-            if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
-                RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
-            local = _nameTable.Add(local);
-            prefix = _nameTable.Add(prefix);
-            uri = _nameTable.Add(uri);
         }
 
         _depth = _elementStack.Count;
@@ -680,9 +677,9 @@ internal sealed class XmlByteReader : CoreXmlReader
             string av = raw.Value;
             if (raw.IsXmlns)
             {
-                string nsName = string.Equals(afn, "xmlns", StringComparison.Ordinal) ? string.Empty : afn["xmlns:".Length..];
-                string attrLocal = _nameTable.Add(string.Equals(afn, "xmlns", StringComparison.Ordinal) ? "xmlns" : nsName);
-                string attrPrefix = _nameTable.Add(string.Equals(afn, "xmlns", StringComparison.Ordinal) ? string.Empty : "xmlns");
+                bool isDefaultXmlns = string.Equals(afn, "xmlns", StringComparison.Ordinal);
+                string attrLocal = isDefaultXmlns ? _nameTable.Add("xmlns") : _nameTable.Add(afn.AsSpan("xmlns:".Length));
+                string attrPrefix = isDefaultXmlns ? string.Empty : _nameTable.Add("xmlns");
                 string attrNs = _nameTable.Add(XmlNsUri);
                 CheckDuplicateExpandedAttribute(attrLocal, attrNs, usingExpandedSet, expandedAttrs);
                 _attributes.Add(new AttributeInfo(afn, attrLocal, attrPrefix, attrNs, av, raw.Quote, raw.StartPos));
@@ -697,22 +694,22 @@ internal sealed class XmlByteReader : CoreXmlReader
                 continue;
             }
 
-            string al = afn[(colon + 1)..];
-            string ap = afn[..colon];
+            ReadOnlySpan<char> al = afn.AsSpan(colon + 1);
+            ReadOnlySpan<char> ap = afn.AsSpan(0, colon);
             string au;
-            if (string.Equals(ap, "xmlns", StringComparison.Ordinal)) au = XmlNsUri;
-            else if (string.Equals(ap, "xml", StringComparison.Ordinal))
+            if (ap is "xmlns") au = XmlNsUri;
+            else if (ap is "xml")
             {
                 au = XmlNamespaceUri;
-                if (string.Equals(al, "lang", StringComparison.Ordinal)) lang = av;
-                else if (string.Equals(al, "space", StringComparison.Ordinal))
+                if (al is "lang") lang = av;
+                else if (al is "space")
                 {
                     if (string.Equals(av, "default", StringComparison.Ordinal)) space = CoreXmlSpace.Default;
                     else RequireFallback("xml:space requires StandardXmlReader handling.");
                 }
             }
             else if (_namespaces.LookupNamespace(ap) is { Length: > 0 } resolvedUri) au = resolvedUri;
-            else { ThrowHelper.ThrowUndeclaredNamespacePrefix(ap, Location); au = string.Empty; }
+            else { ThrowHelper.ThrowUndeclaredNamespacePrefix(ap.ToString(), Location); au = string.Empty; }
 
             string atomLocal = _nameTable.Add(al);
             string atomPrefix = _nameTable.Add(ap);
@@ -1073,13 +1070,23 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (colon < 0)
             return (fullName, string.Empty, _namespaces.LookupNamespace(string.Empty) ?? string.Empty);
 
-        string prefix = fullName[..colon];
-        string local = fullName[(colon + 1)..];
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return (local, prefix, XmlNamespaceUri);
-        string? uri = _namespaces.LookupNamespace(prefix);
-        if (uri is null || uri.Length == 0)
-            ThrowHelper.ThrowUndeclaredNamespacePrefix(prefix, Location);
-        return (local, prefix, uri);
+        ReadOnlySpan<char> prefixSpan = fullName.AsSpan(0, colon);
+        ReadOnlySpan<char> localSpan = fullName.AsSpan(colon + 1);
+        if (prefixSpan is "xmlns")
+            RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
+        string uri;
+        if (prefixSpan is "xml")
+        {
+            uri = XmlNamespaceUri;
+        }
+        else
+        {
+            string? resolved = _namespaces.LookupNamespace(prefixSpan);
+            if (resolved is null || resolved.Length == 0)
+                ThrowHelper.ThrowUndeclaredNamespacePrefix(prefixSpan.ToString(), Location);
+            uri = resolved;
+        }
+        return (_nameTable.Add(localSpan), _nameTable.Add(prefixSpan), _nameTable.Add(uri));
     }
 
     private static CoreXmlNodeType ClassifyText(string value) =>
