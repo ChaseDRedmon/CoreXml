@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml;
@@ -12,11 +13,11 @@ internal static class SchemaValidationMatrix
     private const string Pin = "7bc3365c652a322f3d762021b3879eb92dae7e30";
     private const string MsMetadata = "msMeta/Additional_w3c.xml";
     private const string SunMetadata = "sunMeta/ElemDecl.testSet";
-    private static readonly Dictionary<string, string> ReviewedGroups = new(StringComparer.Ordinal)
+    private static readonly FrozenDictionary<string, string> ReviewedGroups = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["addA003"] = MsMetadata, ["addA005"] = MsMetadata,
         ["abstract00101m"] = SunMetadata
-    };
+    }.ToFrozenDictionary(StringComparer.Ordinal);
     private static readonly XNamespace Ts = "http://www.w3.org/XML/2004/xml-schema-test-suite/";
     private static readonly XNamespace Link = "http://www.w3.org/1999/xlink";
     // All identities come from the same embedded acquisition inventory.

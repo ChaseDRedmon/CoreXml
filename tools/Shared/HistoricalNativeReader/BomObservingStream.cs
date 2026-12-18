@@ -1,10 +1,12 @@
+using System.Buffers;
+using System.Text;
+
 namespace XmlTools.Shared.HistoricalNativeReader;
 
 // Observes only bytes delivered by native reader requests, from the caller's current position.
 // Only recognized marks or exact standard wide XML signatures constrain declarations.
-internal class BomObservingStream(Stream input) : Stream
+internal sealed class BomObservingStream(Stream input) : Stream
 {
-    protected Stream Input => input;
     private int prefixLength;
     private uint prefix;
     internal bool HasUtf8Bom => prefixLength >= 3 && (prefixLength == 3 ? prefix : prefix >> 8) == 0xEFBBBF;
@@ -57,7 +59,10 @@ internal class BomObservingStream(Stream input) : Stream
             || name.Equals("ucs-4", StringComparison.OrdinalIgnoreCase)
             || name.Equals("iso-10646-ucs-4", StringComparison.OrdinalIgnoreCase))
             return mark is not (ByteOrderMark.Utf32LE or ByteOrderMark.Utf32BE);
-        string normalized = name.ToLowerInvariant();
+        Span<char> lower = stackalloc char[16];
+        if (Ascii.ToLower(name, lower, out int written) != OperationStatus.Done)
+            return false;
+        ReadOnlySpan<char> normalized = lower[..written];
         var declared = normalized switch
         {
             "utf-8" => ByteOrderMark.Utf8,
@@ -73,7 +78,7 @@ internal class BomObservingStream(Stream input) : Stream
             or "us-ascii" or "ascii" or "iso-8859-2" or "windows-1252" or "utf-7";
     }
 
-    protected void Observe(ReadOnlySpan<byte> bytes)
+    private void Observe(ReadOnlySpan<byte> bytes)
     {
         foreach (byte value in bytes[..Math.Min(bytes.Length, 4 - prefixLength)])
         {
@@ -82,7 +87,7 @@ internal class BomObservingStream(Stream input) : Stream
         }
     }
 
-    protected static void ValidateReadCount(int read, int requested)
+    private static void ValidateReadCount(int read, int requested)
     {
         if (read < 0 || read > requested)
             throw new IOException("The input stream returned an invalid read count.");

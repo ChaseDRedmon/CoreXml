@@ -49,6 +49,13 @@ internal static class FhirDirectoryBenchmarks
     {
         DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull,
     };
+    private static readonly System.Xml.XmlReaderSettings s_bclReaderSettings = new()
+    {
+        DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+        XmlResolver = null,
+        CloseInput = false,
+    };
+    private static MemoryStream? s_reusableStream;
 
     internal static async Task VerifyAllAsync()
     {
@@ -154,12 +161,23 @@ internal static class FhirDirectoryBenchmarks
         {
             using HttpResponseMessage resp = await http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
-            using Stream stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms).ConfigureAwait(false);
-            ms.Position = 0;
-            using var xr = System.Xml.XmlReader.Create(ms, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
-            return (FhirBundle?)s_bclBundle.Deserialize(xr);
+            await using Stream stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            MemoryStream ms = Interlocked.Exchange(ref s_reusableStream, null) ?? new MemoryStream(64 * 1024);
+            try
+            {
+                ms.SetLength(0);
+                ms.Position = 0;
+                await stream.CopyToAsync(ms).ConfigureAwait(false);
+                ms.Position = 0;
+                using var xr = System.Xml.XmlReader.Create(ms, s_bclReaderSettings);
+                return (FhirBundle?)s_bclBundle.Deserialize(xr);
+            }
+            finally
+            {
+                ms.SetLength(0);
+                if (Interlocked.CompareExchange(ref s_reusableStream, ms, null) is not null)
+                    ms.Dispose();
+            }
         }
         if (string.Equals(mode, "stx-reflection", StringComparison.Ordinal))
         {

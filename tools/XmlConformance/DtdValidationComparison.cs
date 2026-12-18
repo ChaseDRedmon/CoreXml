@@ -1207,12 +1207,21 @@ string.Equals(fixture.Pin.Id, "ibm-valid-P54-ibm54v01.xml", StringComparison.Ord
     }
 
     private static bool HasPolicyCause(Exception e) => e is PolicyError || Selection.PolicyReason(e) is not null || (e.InnerException is not null && HasPolicyCause(e.InnerException));
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit];
     private static void CheckPath(string path)
     {
-        if (path.Length is 0 or > 1024 || path.Contains('\\') || path.Contains(':')
-            || path.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.Any(char.IsControl)))
+        if (path.Length is 0 or > 1024 || path.AsSpan().IndexOfAny('\\', ':') >= 0)
             throw new InvalidDataException("Unsafe member path.");
+        ReadOnlySpan<char> span = path.AsSpan();
+        foreach (Range range in span.Split('/'))
+        {
+            ReadOnlySpan<char> segment = span[range];
+            if (segment.IsEmpty || segment is "." or "..")
+                throw new InvalidDataException("Unsafe member path.");
+            foreach (char c in segment)
+                if (char.IsControl(c))
+                    throw new InvalidDataException("Unsafe member path.");
+        }
     }
 }

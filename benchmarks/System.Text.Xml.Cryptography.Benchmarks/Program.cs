@@ -42,7 +42,7 @@ Console.WriteLine($"SignedXml={typeof(SignedXml).Assembly.GetName().Version} Ide
 
 if (runStages)
 {
-    List<StageMetric> stageResults = StageBenchmarks.RunAll(fixturesDir);
+    List<StageMetric> stageResults = await StageBenchmarks.RunAllAsync(fixturesDir);
     Console.WriteLine();
     Console.WriteLine("=== STAGE BASELINE RESULTS ===");
     Console.WriteLine("suite | workload | stage | enc | wire_B | mean_us | p50_us | p95_us | alloc_B/op | gen0/1k | peak_MiB | rss_MiB");

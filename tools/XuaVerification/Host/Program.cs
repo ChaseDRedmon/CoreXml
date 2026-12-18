@@ -100,8 +100,6 @@ try
     Console.WriteLine($"Runtime {Environment.Version}, CoreWCF {typeof(BasicHttpBinding).Assembly.GetName().Version}, " +
         $"IdentityModel {typeof(Saml2SecurityTokenHandler).Assembly.GetName().Version}, SignedXml {typeof(SignedXml).Assembly.GetName().Version}");
     Console.WriteLine($"Trusted test certificate SHA-256 {certificate.GetCertHashString(HashAlgorithmName.SHA256)}");
-    using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-        { Timeout = TimeSpan.FromSeconds(15) };
     string body = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
     XNamespace soap = Receiver.Soap;
     XNamespace address = "http://www.w3.org/2005/08/addressing";
@@ -145,7 +143,7 @@ try
         request.Content.Headers.ContentType!.Parameters.Add(new NameValueHeaderValue("action", $"\"{Names.Read}\""));
         int before = Volatile.Read(ref observations.Calls);
         observations.Last = null;
-        using var response = await client.SendAsync(request);
+        using var response = await s_client.SendAsync(request);
         int calls = Volatile.Read(ref observations.Calls) - before;
         string stage = response.Headers.GetValues("X-Fixture-Stage").Single();
         bool accepted = string.Equals(name, "intact", StringComparison.Ordinal);
@@ -163,3 +161,14 @@ try
     }
 }
 finally { await app.StopAsync(); }
+
+internal static partial class Program
+{
+    private static readonly HttpClient s_client = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    })
+    { Timeout = TimeSpan.FromSeconds(15) };
+}

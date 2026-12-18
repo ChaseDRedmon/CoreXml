@@ -653,8 +653,14 @@ string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) ? e.InnerExcept
     private static void CheckDirectory(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) || !value.EndsWith('/') || value.StartsWith('/')
-            || value.IndexOfAny(['\\', '%', ':', '?', '#']) >= 0 || value.Split('/').Any(s => s is "." or ".."))
+            || value.IndexOfAny(['\\', '%', ':', '?', '#']) >= 0 || HasDotSegment(value))
             throw new InvalidDataException("Overlay requires plain relative directories.");
+    }
+    private static bool HasDotSegment(ReadOnlySpan<char> value)
+    {
+        foreach (Range range in value.Split('/'))
+            if (value[range] is "." or "..") return true;
+        return false;
     }
     private static byte[] ReadCanonicalOverlay(MatrixSnapshot snapshot)
     {
@@ -670,6 +676,6 @@ string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) ? e.InnerExcept
         return bytes;
     }
 
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private const string Usage = "--diagnostics <manifest> <new-report.json> [--overlay <local-json> | --canonical-overlay] [--transport-parity] [--public-candidate] --case <exact-original-id> (maximum 32)";
 }

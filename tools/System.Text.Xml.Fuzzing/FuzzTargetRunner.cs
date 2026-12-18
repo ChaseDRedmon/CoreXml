@@ -15,31 +15,21 @@ public static class FuzzTargetRunner
         if (!FuzzInput.TryParse(rawInput, out FuzzInput input))
             return;
 
-        switch (target.ToLowerInvariant())
-        {
-            case "reader":
-                ReaderFuzzTarget.Run(input);
-                break;
-            case "pipe":
-                PipeFuzzTarget.Run(input);
-                break;
-            case "c14n":
-                C14nFuzzTarget.Run(input);
-                break;
-            case "xsw":
-                XswFuzzTarget.Run(input);
-                break;
-            case "zstd":
-                ZstdFuzzTarget.Run(input);
-                break;
-            case "soap":
-                SoapFuzzTarget.Run(input);
-                break;
-            case "json":
-                JsonFuzzTarget.Run(input);
-                break;
-            default:
-                throw new ArgumentException($"Unknown fuzz target '{target}'. Expected one of: {string.Join(", ", AllTargets)}.", nameof(target));
-        }
+        if (string.Equals(target, "reader", StringComparison.OrdinalIgnoreCase))
+            ReaderFuzzTarget.Run(input);
+        else if (string.Equals(target, "pipe", StringComparison.OrdinalIgnoreCase))
+            PipeFuzzTarget.Run(input);
+        else if (string.Equals(target, "c14n", StringComparison.OrdinalIgnoreCase))
+            C14nFuzzTarget.Run(input);
+        else if (string.Equals(target, "xsw", StringComparison.OrdinalIgnoreCase))
+            XswFuzzTarget.Run(input);
+        else if (string.Equals(target, "zstd", StringComparison.OrdinalIgnoreCase))
+            ZstdFuzzTarget.Run(input);
+        else if (string.Equals(target, "soap", StringComparison.OrdinalIgnoreCase))
+            SoapFuzzTarget.Run(input);
+        else if (string.Equals(target, "json", StringComparison.OrdinalIgnoreCase))
+            JsonFuzzTarget.Run(input);
+        else
+            throw new ArgumentException($"Unknown fuzz target '{target}'. Expected one of: {string.Join(", ", AllTargets)}.", nameof(target));
     }
 }

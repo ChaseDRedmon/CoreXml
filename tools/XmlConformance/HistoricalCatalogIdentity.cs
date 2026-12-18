@@ -21,7 +21,7 @@ internal static class HistoricalCatalogIdentity
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new IOException("Historical report changed while snapshotting.");
         snapshot.Charge(bytes.Length);
-        string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         bool corrected = string.Equals(hash, OverlaySha256, StringComparison.Ordinal);
         if (!string.Equals(hash, RawSha256, StringComparison.Ordinal) && !corrected)
             throw new InvalidDataException("Historical report is not a named retained raw/overlay artifact.");

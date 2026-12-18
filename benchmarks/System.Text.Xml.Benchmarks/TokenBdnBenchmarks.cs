@@ -260,12 +260,22 @@ public class NamespaceTokenBench
         return events.ToArray();
     }
 
+    [ThreadStatic]
+    private static PullNamespaceProjector? t_projector;
+
+    private static PullNamespaceProjector RentProjector()
+    {
+        PullNamespaceProjector projector = t_projector ??= new PullNamespaceProjector();
+        projector.Reset();
+        return projector;
+    }
+
     [Benchmark, BenchmarkCategory("ReadStream")]
     public Token[] PublicStreamRead()
     {
         using var stream = new MemoryStream(_wire, writable: false);
         var events = new List<Token>();
-        long processed = ReadPullStream(stream, events.Add);
+        long processed = ReadPullStream(stream, new TokenSink(events, null));
         if (processed != _wire.Length || !stream.CanRead || stream.Position != stream.Length)
             throw new InvalidOperationException("Public stream completion/ownership mismatch.");
         return events.ToArray();
@@ -318,7 +328,8 @@ public class NamespaceTokenBench
             var state = new Utf8XmlReaderState();
             int buffered = 0;
             long totalProcessed = 0;
-            var nsState = new PullNamespaceProjector();
+            PullNamespaceProjector nsState = RentProjector();
+            var sink = new TokenSink(events, null);
             while (true)
             {
                 if (buffered == buf.Length)
@@ -331,7 +342,7 @@ public class NamespaceTokenBench
                 int read = await stream.ReadAsync(buf.AsMemory(buffered, buf.Length - buffered)).ConfigureAwait(false);
                 bool eof = read == 0;
                 buffered += read;
-                int consumed = ProjectPullChunk(buf.AsSpan(0, buffered), eof, ref state, nsState, events.Add);
+                int consumed = ProjectPullChunk(buf.AsSpan(0, buffered), eof, ref state, nsState, sink);
                 totalProcessed += consumed;
                 int leftover = buffered - consumed;
                 if (leftover > 0 && consumed > 0) buf.AsSpan(consumed, leftover).CopyTo(buf);
@@ -345,7 +356,10 @@ public class NamespaceTokenBench
         finally { ArrayPool<byte>.Shared.Return(buf); }
     }
 
-    internal static long ReadPullStream(Stream stream, Action<Token> emit)
+    internal static long ReadPullStream(Stream stream, Action<Token> emit) =>
+        ReadPullStream(stream, new TokenSink(null, emit));
+
+    private static long ReadPullStream(Stream stream, TokenSink sink)
     {
         byte[] buf = ArrayPool<byte>.Shared.Rent(4096);
         try
@@ -353,7 +367,7 @@ public class NamespaceTokenBench
             var state = new Utf8XmlReaderState();
             int buffered = 0;
             long totalProcessed = 0;
-            var nsState = new PullNamespaceProjector();
+            PullNamespaceProjector nsState = RentProjector();
             while (true)
             {
                 if (buffered == buf.Length)
@@ -366,7 +380,7 @@ public class NamespaceTokenBench
                 int read = stream.Read(buf, buffered, buf.Length - buffered);
                 bool eof = read == 0;
                 buffered += read;
-                int consumed = ProjectPullChunk(buf.AsSpan(0, buffered), eof, ref state, nsState, emit);
+                int consumed = ProjectPullChunk(buf.AsSpan(0, buffered), eof, ref state, nsState, sink);
                 totalProcessed += consumed;
                 int leftover = buffered - consumed;
                 if (leftover > 0 && consumed > 0) buf.AsSpan(consumed, leftover).CopyTo(buf);
@@ -383,8 +397,8 @@ public class NamespaceTokenBench
     {
         var events = new List<Token>();
         var state = new Utf8XmlReaderState();
-        var nsState = new PullNamespaceProjector();
-        int consumed = ProjectPullChunk(_wire.AsSpan(), isFinalBlock: true, ref state, nsState, events.Add);
+        PullNamespaceProjector nsState = RentProjector();
+        int consumed = ProjectPullChunk(_wire.AsSpan(), isFinalBlock: true, ref state, nsState, new TokenSink(events, null));
         if (consumed != _wire.Length) throw new InvalidOperationException("Incomplete span input.");
         return events.ToArray();
     }
@@ -394,106 +408,155 @@ public class NamespaceTokenBench
     {
         var events = new List<Token>();
         var reader = new Utf8XmlReader(_sequence, isFinalBlock: true, new Utf8XmlReaderState());
-        var nsState = new PullNamespaceProjector();
-        // Match the span path by capturing one callback for the entire document.
-        Action<Token> emit = events.Add;
-        while (reader.Read()) nsState.OnToken(ref reader, emit);
-        nsState.FlushPending(emit);
+        PullNamespaceProjector nsState = RentProjector();
+        var sink = new TokenSink(events, null);
+        while (reader.Read()) nsState.OnToken(ref reader, sink);
+        nsState.FlushPending(sink);
         if (reader.BytesConsumed != _wire.Length) throw new InvalidOperationException("Incomplete sequence input.");
         return events.ToArray();
     }
 
     private static int ProjectPullChunk(ReadOnlySpan<byte> data, bool isFinalBlock, ref Utf8XmlReaderState state,
-        PullNamespaceProjector nsState, Action<Token> emit)
+        PullNamespaceProjector nsState, TokenSink sink)
     {
         var reader = new Utf8XmlReader(data, isFinalBlock, state);
-        while (reader.Read()) nsState.OnToken(ref reader, emit);
-        if (isFinalBlock) nsState.FlushPending(emit);
+        while (reader.Read()) nsState.OnToken(ref reader, sink);
+        if (isFinalBlock) nsState.FlushPending(sink);
         state = reader.CurrentState;
         return (int)reader.BytesConsumed;
+    }
+
+    private readonly struct TokenSink(List<Token>? list, Action<Token>? callback)
+    {
+        internal void Emit(Token token)
+        {
+            if (list is not null) list.Add(token);
+            else callback!(token);
+        }
     }
 
     private sealed class PullNamespaceProjector
     {
         private readonly List<(int Depth, string Prefix, string Uri)> _bindings = [];
-        private readonly List<(string Name, string Prefix, string Value, bool IsNs)> _pendingAttrs = [];
+        private readonly List<(string Name, int ColonIndex, string Value, bool IsNs)> _pendingAttrs = [];
         private string? _pendingElemName;
-        private string? _pendingElemPrefix;
+        private int _pendingElemColon;
         private int _pendingDepth;
         private string? _pendingText;
+        private StringBuilder? _textBuilder;
 
-        internal void OnToken(ref Utf8XmlReader reader, Action<Token> emit)
+        internal void Reset()
+        {
+            _bindings.Clear();
+            _pendingAttrs.Clear();
+            _pendingElemName = null;
+            _pendingElemColon = -1;
+            _pendingDepth = 0;
+            _pendingText = null;
+            _textBuilder?.Clear();
+        }
+
+        internal void OnToken(ref Utf8XmlReader reader, TokenSink sink)
         {
             switch (reader.TokenType)
             {
                 case XmlTokenType.StartElement:
-                    FlushPending(emit);
-                    _pendingElemName = reader.GetName();
-                    _pendingElemPrefix = reader.GetPrefix();
+                    FlushPending(sink);
+                    string startName = reader.GetName();
+                    _pendingElemName = startName;
+                    _pendingElemColon = startName.IndexOf(':');
                     _pendingDepth = reader.CurrentDepth;
                     _pendingAttrs.Clear();
                     break;
                 case XmlTokenType.Attribute:
                     string attrName = reader.GetName();
-                    string attrPrefix = reader.GetPrefix();
+                    int attrColon = attrName.IndexOf(':');
                     string attrVal = reader.GetString();
-                    bool isNs = string.Equals(attrName, "xmlns", StringComparison.Ordinal) ||
-                        string.Equals(attrPrefix, "xmlns", StringComparison.Ordinal);
+                    bool isNs = attrColon < 0
+                        ? string.Equals(attrName, "xmlns", StringComparison.Ordinal)
+                        : attrName.AsSpan(0, attrColon).SequenceEqual("xmlns");
                     if (isNs)
                     {
-                        string declPrefix = string.Equals(attrName, "xmlns", StringComparison.Ordinal) ? "" : reader.GetLocalName();
+                        string declPrefix = attrColon < 0 ? "" : attrName[(attrColon + 1)..];
                         _bindings.Add((_pendingDepth, declPrefix, attrVal));
                     }
-                    _pendingAttrs.Add((attrName, attrPrefix, attrVal, isNs));
+                    _pendingAttrs.Add((attrName, attrColon, attrVal, isNs));
                     break;
                 case XmlTokenType.EndElement:
-                    FlushPending(emit);
+                    FlushPending(sink);
                     string endName = reader.GetName();
-                    string endPrefix = reader.GetPrefix();
-                    emit(Event(Kind.EndElement, endName, "", Resolve(endPrefix, isAttr: false)));
+                    int endColon = endName.IndexOf(':');
+                    ReadOnlySpan<char> endPrefix = endColon < 0 ? [] : endName.AsSpan(0, endColon);
+                    sink.Emit(Event(Kind.EndElement, endName, "", Resolve(endPrefix, isAttr: false)));
                     int poppedDepth = reader.CurrentDepth + 1;
                     while (_bindings.Count > 0 && _bindings[^1].Depth >= poppedDepth)
                         _bindings.RemoveAt(_bindings.Count - 1);
                     break;
                 case XmlTokenType.Text:
                 case XmlTokenType.Whitespace when reader.CurrentDepth > 0:
-                    FlushPendingStart(emit);
+                    FlushPendingStart(sink);
                     string chunk = reader.GetString();
-                    _pendingText = _pendingText is null ? chunk : _pendingText + chunk;
+                    if (_textBuilder is { Length: > 0 })
+                    {
+                        _textBuilder.Append(chunk);
+                    }
+                    else if (_pendingText is null)
+                    {
+                        _pendingText = chunk;
+                    }
+                    else
+                    {
+                        _textBuilder ??= new StringBuilder();
+                        _textBuilder.Append(_pendingText);
+                        _textBuilder.Append(chunk);
+                        _pendingText = null;
+                    }
                     break;
             }
         }
 
-        internal void FlushPending(Action<Token> emit)
+        internal void FlushPending(TokenSink sink)
         {
-            FlushPendingStart(emit);
-            if (_pendingText is not null)
+            FlushPendingStart(sink);
+            if (_textBuilder is { Length: > 0 })
             {
-                emit(Event(Kind.Text, "", _pendingText, ""));
+                sink.Emit(Event(Kind.Text, "", _textBuilder.ToString(), ""));
+                _textBuilder.Clear();
+            }
+            else if (_pendingText is not null)
+            {
+                sink.Emit(Event(Kind.Text, "", _pendingText, ""));
                 _pendingText = null;
             }
         }
 
-        private void FlushPendingStart(Action<Token> emit)
+        private void FlushPendingStart(TokenSink sink)
         {
             if (_pendingElemName is null) return;
-            emit(Event(Kind.StartElement, _pendingElemName, "", Resolve(_pendingElemPrefix!, isAttr: false)));
+            ReadOnlySpan<char> elemPrefix = _pendingElemColon < 0 ? [] : _pendingElemName.AsSpan(0, _pendingElemColon);
+            sink.Emit(Event(Kind.StartElement, _pendingElemName, "", Resolve(elemPrefix, isAttr: false)));
             foreach (var attr in _pendingAttrs)
             {
-                emit(attr.IsNs
-                    ? Event(Kind.NamespaceDeclaration, attr.Name, attr.Value, Xmlns)
-                    : Event(Kind.Attribute, attr.Name, attr.Value, Resolve(attr.Prefix, isAttr: true)));
+                if (attr.IsNs)
+                {
+                    sink.Emit(Event(Kind.NamespaceDeclaration, attr.Name, attr.Value, Xmlns));
+                }
+                else
+                {
+                    ReadOnlySpan<char> attrPrefix = attr.ColonIndex < 0 ? [] : attr.Name.AsSpan(0, attr.ColonIndex);
+                    sink.Emit(Event(Kind.Attribute, attr.Name, attr.Value, Resolve(attrPrefix, isAttr: true)));
+                }
             }
             _pendingElemName = null;
-            _pendingElemPrefix = null;
+            _pendingElemColon = -1;
             _pendingAttrs.Clear();
         }
 
-        private string Resolve(string prefix, bool isAttr)
+        private string Resolve(ReadOnlySpan<char> prefix, bool isAttr)
         {
-            if (isAttr && prefix.Length == 0) return "";
+            if (isAttr && prefix.IsEmpty) return "";
             for (int i = _bindings.Count - 1; i >= 0; i--)
-                if (string.Equals(_bindings[i].Prefix, prefix, StringComparison.Ordinal))
+                if (prefix.SequenceEqual(_bindings[i].Prefix))
                     return _bindings[i].Uri;
             return "";
         }

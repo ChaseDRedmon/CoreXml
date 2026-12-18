@@ -502,6 +502,6 @@ internal static class NamespaceCopy
         public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
         internal byte[] Bytes() => buffer.AsSpan(0, count).ToArray();
     }
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
 }

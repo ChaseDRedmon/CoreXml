@@ -12,10 +12,10 @@ internal static class Retrieval
         if (!value) throw new InvalidDataException(message);
     }
 
-    internal static async Task<Attachment?> FindAsync(HttpClient client, bool generated, Document target,
+    internal static async Task<Attachment?> FindAsync(HttpClient client, Uri baseAddress, bool generated, Document target,
         int expected, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Query);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseAddress, Query));
         request.Headers.Accept.ParseAdd(Media);
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         Require(response.StatusCode == HttpStatusCode.OK &&
@@ -26,7 +26,7 @@ internal static class Retrieval
             string.Equals(result.Total?.Value, expected.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) &&
             result.Entries.Count == expected &&
             string.Equals(result.Link?.Relation?.Value, "self", StringComparison.Ordinal) &&
-            string.Equals(result.Link?.Url?.Value, new Uri(client.BaseAddress!, Query).AbsoluteUri, StringComparison.Ordinal), "Unexpected searchset.");
+            string.Equals(result.Link?.Url?.Value, new Uri(baseAddress, Query).AbsoluteUri, StringComparison.Ordinal), "Unexpected searchset.");
         var reference = result.Entries.Where(e => string.Equals(e.Search?.Mode?.Value, "match", StringComparison.Ordinal))
             .Select(e => e.Resource!.Document!)
             .SingleOrDefault(d => string.Equals(d.MasterIdentifier?.System?.Value, "urn:ietf:rfc:3986", StringComparison.Ordinal) &&
@@ -41,15 +41,15 @@ internal static class Retrieval
         Attachment attachment = reference!.Content.Select(c => c.Attachment!)
             .Single(a => string.Equals(a.MediaType?.Value, target.MediaType, StringComparison.Ordinal));
         // Restrict the synthetic test client to its exact loopback origin and route.
-        Require(string.Equals(attachment.Url?.Value, new Uri(client.BaseAddress!, target.Path).AbsoluteUri, StringComparison.Ordinal), "Wrong attachment URL.");
+        Require(string.Equals(attachment.Url?.Value, new Uri(baseAddress, target.Path).AbsoluteUri, StringComparison.Ordinal), "Wrong attachment URL.");
         return attachment;
     }
 
-    internal static async Task<object> GetAsync(HttpClient client, Responder server, Attachment found,
+    internal static async Task<object> GetAsync(HttpClient client, Uri baseAddress, Responder server, Attachment found,
         Document doc, string scenario, CancellationToken token)
     {
         var address = new Uri(found.Url!.Value!, UriKind.Absolute);
-        if (string.Equals(scenario, "unknown", StringComparison.Ordinal)) address = new Uri(client.BaseAddress!, "/unknown");
+        if (string.Equals(scenario, "unknown", StringComparison.Ordinal)) address = new Uri(baseAddress, "/unknown");
         string accept = string.Equals(scenario, "unacceptable", StringComparison.Ordinal) ? "image/jpeg" : found.MediaType!.Value!;
         using var request = new HttpRequestMessage(HttpMethod.Get, address);
         request.Headers.Accept.ParseAdd(accept);
