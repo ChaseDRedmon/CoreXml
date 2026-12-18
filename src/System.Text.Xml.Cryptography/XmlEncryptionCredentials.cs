@@ -101,7 +101,7 @@ public readonly struct XmlEncryptedKeyHint
         CertificateDer = certificateDer;
         CertificateThumbprintSha256 = certificateDer.IsEmpty
             ? null
-            : Convert.ToHexStringLower(SHA256.HashData(certificateDer.Span));
+            : StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificateDer.Span);
     }
 }
 
@@ -162,7 +162,7 @@ public sealed class StaticRsaDecryptionKeyResolver : IXmlDecryptionKeyResolver
     {
         ArgumentNullException.ThrowIfNull(privateKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
-        string? thumb = certificate is not null ? Convert.ToHexStringLower(SHA256.HashData(certificate.RawDataMemory.Span)) : null;
+        string? thumb = certificate is not null ? ComputeSha256HexLower(certificate.RawDataMemory.Span) : null;
         var entry = new Entry(keyId, privateKey, certificate: null, thumb);
         return new StaticRsaDecryptionKeyResolver([entry], entry);
     }
@@ -173,7 +173,7 @@ public sealed class StaticRsaDecryptionKeyResolver : IXmlDecryptionKeyResolver
         ArgumentNullException.ThrowIfNull(certificate);
         if (!certificate.HasPrivateKey)
             throw new ArgumentException("Decryption certificate must have an associated private key.", nameof(certificate));
-        string thumb = Convert.ToHexStringLower(SHA256.HashData(certificate.RawDataMemory.Span));
+        string thumb = ComputeSha256HexLower(certificate.RawDataMemory.Span);
         var entry = new Entry(string.IsNullOrWhiteSpace(keyId) ? thumb : keyId, privateKey: null, certificate, thumb);
         return new StaticRsaDecryptionKeyResolver([entry], entry);
     }
@@ -197,7 +197,7 @@ public sealed class StaticRsaDecryptionKeyResolver : IXmlDecryptionKeyResolver
                 throw new ArgumentException("Recipient RSA private key cannot be null.", nameof(keys));
             if (!seenIds.Add(keyId))
                 throw new ArgumentException($"Duplicate recipient key identifier '{keyId}'.", nameof(keys));
-            string? thumb = cert is not null ? Convert.ToHexStringLower(SHA256.HashData(cert.RawDataMemory.Span)) : null;
+            string? thumb = cert is not null ? ComputeSha256HexLower(cert.RawDataMemory.Span) : null;
             builder.Add(new Entry(keyId, privateKey, certificate: null, thumb));
         }
 
@@ -206,6 +206,13 @@ public sealed class StaticRsaDecryptionKeyResolver : IXmlDecryptionKeyResolver
 
         ImmutableArray<Entry> snapshot = builder.ToImmutable();
         return new StaticRsaDecryptionKeyResolver(snapshot, allowFallbackToFirstKey ? snapshot[0] : null);
+    }
+
+    internal static string ComputeSha256HexLower(ReadOnlySpan<byte> data)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(data, hash);
+        return Convert.ToHexStringLower(hash);
     }
 
     /// <inheritdoc />
