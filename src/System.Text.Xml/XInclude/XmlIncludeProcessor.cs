@@ -178,9 +178,18 @@ public static class XmlIncludeProcessor
         {
             throw new XmlProcessingException($"Malformed XML in {(isRoot ? "source" : "included")} document: {ex.Message}", ex);
         }
-        catch (InvalidOperationException ex)
+        catch (XmlProcessingException ex) when (ex.FailureKind is
+            XmlProcessingFailureKind.MaxDepthExceeded or
+            XmlProcessingFailureKind.MaxNameLengthExceeded or
+            XmlProcessingFailureKind.MaxAttributesExceeded or
+            XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded or
+            XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            throw new XmlProcessingException($"XML document limit exceeded in {(isRoot ? "source" : "included")} document: {ex.Message}", ex);
+            throw new XmlProcessingException($"XML document limit exceeded in {(isRoot ? "source" : "included")} document: {ex.Message}", ex.FailureKind, ex);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new XmlProcessingException($"Malformed XML in {(isRoot ? "source" : "included")} document: {ex.Message}", ex.FailureKind, ex);
         }
     }
 
