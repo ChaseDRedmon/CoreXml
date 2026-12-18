@@ -262,16 +262,13 @@ namespace System.Text.Xml.CoreWCF
             ArgumentNullException.ThrowIfNull(bufferManager);
             ArgumentOutOfRangeException.ThrowIfNegative(maxMessageSize);
 
-            using var ms = new MemoryStream();
-            using (var bounded = new BoundedWriteStream(ms, maxMessageSize))
-            {
-                WriteMtomPackageSync(message, bounded);
-            }
+            using var buffer = new PooledBufferStream(maxMessageSize, "maxMessageSize");
+            WriteMtomPackageSync(message, buffer);
 
-            int totalLength = checked((int)ms.Length);
-            byte[] buffer = bufferManager.TakeBuffer(totalLength + messageOffset);
-            Buffer.BlockCopy(ms.GetBuffer(), 0, buffer, messageOffset, totalLength);
-            return new ArraySegment<byte>(buffer, messageOffset, totalLength);
+            ReadOnlySpan<byte> written = buffer.WrittenSpan;
+            byte[] rented = bufferManager.TakeBuffer(written.Length + messageOffset);
+            written.CopyTo(rented.AsSpan(messageOffset));
+            return new ArraySegment<byte>(rented, messageOffset, written.Length);
         }
 
         public override async Task WriteMessageAsync(Message message, Stream stream)
@@ -336,68 +333,20 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        private sealed class BoundedWriteStream(Stream inner, int maxBytes) : Stream
+        private sealed class PooledBufferStream(int maxBytes, string limitName = "MaxRootXmlBytes") : Stream
         {
-            private long _written;
+            private readonly XmlPooledBufferWriter _writer = new(Math.Min(Math.Max(maxBytes, 256), 16 * 1024));
+            private bool _disposed;
 
+            public ReadOnlySpan<byte> WrittenSpan => _disposed ? ReadOnlySpan<byte>.Empty : _writer.WrittenSpan;
+            public ReadOnlyMemory<byte> WrittenMemory => _disposed ? ReadOnlyMemory<byte>.Empty : _writer.WrittenMemory;
             public override bool CanRead => false;
             public override bool CanSeek => false;
             public override bool CanWrite => true;
-            public override long Length => _written;
+            public override long Length => _disposed ? 0 : _writer.WrittenCount;
             public override long Position
             {
-                get => _written;
-                set => throw new NotSupportedException();
-            }
-
-            public override void Flush() => inner.Flush();
-            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-            public override void SetLength(long value) => throw new NotSupportedException();
-
-            public override void Write(byte[] buffer, int offset, int count)
-            {
-                ValidateBufferArguments(buffer, offset, count);
-                EnsureCapacity(count);
-                inner.Write(buffer, offset, count);
-                _written += count;
-            }
-
-            public override void Write(ReadOnlySpan<byte> buffer)
-            {
-                EnsureCapacity(buffer.Length);
-                inner.Write(buffer);
-                _written += buffer.Length;
-            }
-
-            public override void WriteByte(byte value)
-            {
-                EnsureCapacity(1);
-                inner.WriteByte(value);
-                _written++;
-            }
-
-            private void EnsureCapacity(int count)
-            {
-                long next = _written + count;
-                if (next > maxBytes)
-                    throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM message size ({next}) exceeds maxMessageSize ({maxBytes})."));
-            }
-        }
-
-        private sealed class PooledBufferStream(int maxBytes) : Stream
-        {
-            private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(Math.Min(Math.Max(maxBytes, 256), 16 * 1024));
-            private int _length;
-
-            public ReadOnlyMemory<byte> WrittenMemory => _buffer is null ? ReadOnlyMemory<byte>.Empty : _buffer.AsMemory(0, _length);
-            public override bool CanRead => false;
-            public override bool CanSeek => false;
-            public override bool CanWrite => true;
-            public override long Length => _length;
-            public override long Position
-            {
-                get => _length;
+                get => Length;
                 set => throw new NotSupportedException();
             }
 
@@ -414,42 +363,35 @@ namespace System.Text.Xml.CoreWCF
 
             public override void Write(ReadOnlySpan<byte> buffer)
             {
+                ObjectDisposedException.ThrowIf(_disposed, this);
                 if (buffer.IsEmpty)
                     return;
-                EnsureSpace(buffer.Length);
-                buffer.CopyTo(_buffer.AsSpan(_length));
-                _length += buffer.Length;
+                EnsureBudget(buffer.Length);
+                buffer.CopyTo(_writer.GetSpan(buffer.Length));
+                _writer.Advance(buffer.Length);
             }
 
             public override void WriteByte(byte value)
             {
-                EnsureSpace(1);
-                _buffer![_length++] = value;
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                EnsureBudget(1);
+                _writer.GetSpan(1)[0] = value;
+                _writer.Advance(1);
             }
 
-            private void EnsureSpace(int count)
+            private void EnsureBudget(int count)
             {
-                ObjectDisposedException.ThrowIf(_buffer is null, this);
-                long next = (long)_length + count;
+                long next = (long)_writer.WrittenCount + count;
                 if (next > maxBytes)
-                    throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM root XML size ({next}) exceeds MaxRootXmlBytes ({maxBytes})."));
-                if (next <= _buffer.Length)
-                    return;
-
-                int target = (int)Math.Min(maxBytes, Math.Max((long)_buffer.Length * 2, next));
-                byte[] grown = ArrayPool<byte>.Shared.Rent(target);
-                _buffer.AsSpan(0, _length).CopyTo(grown);
-                ArrayPool<byte>.Shared.Return(_buffer);
-                _buffer = grown;
+                    throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size ({next}) exceeds {limitName} ({maxBytes})."));
             }
 
             protected override void Dispose(bool disposing)
             {
-                if (disposing && _buffer is not null)
+                if (disposing && !_disposed)
                 {
-                    byte[] toReturn = _buffer;
-                    _buffer = null;
-                    ArrayPool<byte>.Shared.Return(toReturn);
+                    _disposed = true;
+                    _writer.Dispose();
                 }
                 base.Dispose(disposing);
             }

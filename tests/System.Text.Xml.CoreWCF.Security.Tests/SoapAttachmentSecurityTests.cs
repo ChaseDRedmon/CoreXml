@@ -755,6 +755,59 @@ public sealed class SoapAttachmentSecurityTests
             Assert.Equal(XmlSecurityFailureKind.LimitExceeded, leafAttrEx.FailureKind);
             Assert.Equal("STX_SEC_LIMIT_ATTRIBUTES", leafAttrEx.FailureCode);
             Assert.Empty(Directory.GetFiles(stagingDir));
+
+            // 20. Repeated <xop:Include> amplification during CoreWCF text rehydration is strictly bounded (#862)
+            byte[] ampPayload = new byte[4096];
+            Array.Fill(ampPayload, (byte)0x42);
+            byte[] validSingleIncludeSoap = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                $"<s:Header><a:Action s:mustUnderstand=\"1\">{AttTestNames.ProvideAction}</a:Action><a:To s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To><a:MessageID>urn:uuid:amp-xop</a:MessageID></s:Header>" +
+                "<s:Body><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                "<xdsb:Item><xop:Include href=\"cid:amp@example.invalid\"/></xdsb:Item>" +
+                "</xdsb:Req></s:Body></s:Envelope>");
+            using var ampMs = new MemoryStream();
+            string ampCt = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                validSingleIncludeSoap,
+                [new SoapAttachmentInput { ContentId = "amp@example.invalid", PayloadBytes = ampPayload }],
+                ampMs,
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    TimeProvider = clock,
+                });
+            var tightRehydrateLimits = new SoapAttachmentLimits
+            {
+                StagingDirectory = stagingDir,
+                MaxDecodedBytesPerPart = 8 * 1024,
+                MaxAggregateDecodedBytes = 16 * 1024,
+                XmlLimits = new XmlSecurityLimits { MaxInputBytes = 16 * 1024 },
+            };
+            using (ValidatedSoapAttachmentPackage ampPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
+                new MemoryStream(ampMs.ToArray()),
+                ampCt,
+                MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, tightRehydrateLimits)))
+            {
+                // Valid single-include rehydration succeeds
+                byte[] validRehydrated = SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesForCoreWcf(
+                    ampPkg.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true),
+                    ampPkg,
+                    tightRehydrateLimits);
+                Assert.Contains(Convert.ToBase64String(ampPayload), Encoding.UTF8.GetString(validRehydrated), StringComparison.Ordinal);
+
+                // Defense-in-depth: even if multiple <xop:Include> elements reference the same attachment, output is strictly bounded
+                string ampIncludes = string.Concat(Enumerable.Repeat("<xdsb:Item><xop:Include href=\"cid:amp@example.invalid\"/></xdsb:Item>", 20));
+                byte[] amplifiedSoap = Encoding.UTF8.GetBytes(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body>" +
+                    "<xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                    ampIncludes +
+                    "</xdsb:Req></s:Body></s:Envelope>");
+                XmlSecurityException ampEx = Assert.Throws<XmlSecurityException>(() =>
+                    SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesForCoreWcf(amplifiedSoap, ampPkg, tightRehydrateLimits));
+                Assert.Equal(XmlSecurityFailureKind.LimitExceeded, ampEx.FailureKind);
+                Assert.Equal("STX_ATT_LIMIT_AGGREGATE_BYTES", ampEx.FailureCode);
+            }
+            Assert.Empty(Directory.GetFiles(stagingDir));
         }
         finally
         {

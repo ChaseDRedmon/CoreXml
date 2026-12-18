@@ -121,7 +121,7 @@ public sealed class SoapAttachmentMiddleware
             {
                 if (_options.ReconstructXopForTextCoreWcf && _options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized)
                 {
-                    byte[] reconstructed = ReconstructVerifiedXopIncludesForCoreWcf(dispatchBytes, pkg, _options.Limits.XmlLimits);
+                    byte[] reconstructed = ReconstructVerifiedXopIncludesForCoreWcf(dispatchBytes, pkg, _options.Limits);
                     CryptographicOperations.ZeroMemory(dispatchBytes);
                     dispatchBytes = reconstructed;
                 }
@@ -151,11 +151,12 @@ public sealed class SoapAttachmentMiddleware
         }
     }
 
-    private static byte[] ReconstructVerifiedXopIncludesForCoreWcf(
+    internal static byte[] ReconstructVerifiedXopIncludesForCoreWcf(
         ReadOnlySpan<byte> soapUtf8,
         ValidatedSoapAttachmentPackage pkg,
-        XmlSecurityLimits limits)
+        SoapAttachmentLimits limits)
     {
+        XmlSecurityLimits xmlLimits = limits.XmlLimits;
         var replacements = new List<(int Start, int End, string Cid)>(pkg.Attachments.Count);
         try
         {
@@ -163,10 +164,10 @@ public sealed class SoapAttachmentMiddleware
                 soapUtf8,
                 new Utf8XmlReaderOptions
                 {
-                    MaxDepth = limits.MaxDepth,
-                    MaxAttributes = limits.MaxAttributesPerElement,
+                    MaxDepth = xmlLimits.MaxDepth,
+                    MaxAttributes = xmlLimits.MaxAttributesPerElement,
                 },
-                maxDocumentBytes: Math.Max(limits.MaxInputBytes, soapUtf8.Length));
+                maxDocumentBytes: Math.Max(xmlLimits.MaxInputBytes, soapUtf8.Length));
 
             System.Text.Xml.Dom.XmlElementView root = doc.RootElement;
             if (root.LocalNameEquals("Envelope"u8) && root.NamespaceUriEquals("http://www.w3.org/2003/05/soap-envelope"u8))
@@ -186,58 +187,68 @@ public sealed class SoapAttachmentMiddleware
         if (replacements.Count == 0)
             return soapUtf8.ToArray();
 
-        using var ms = new MemoryStream(soapUtf8.Length + 4096);
-        try
-        {
-            int pos = 0;
-            for (int i = 0; i < replacements.Count; i++)
-            {
-                (int start, int end, string cid) = replacements[i];
-                if (start < pos)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_ATT_INVALID_XOP_INCLUDE");
-                if (start > pos)
-                    ms.Write(soapUtf8.Slice(pos, start - pos));
+        long maxExpandedAttachments = Math.Min(limits.MaxAggregateDecodedBytes, int.MaxValue / 2L);
+        long maxRehydratedBytes = Math.Min(
+            Array.MaxLength,
+            (long)xmlLimits.MaxInputBytes + (((maxExpandedAttachments + 2L) / 3L) * 4L) + 4096L);
 
-                if (pkg.TryGetAttachmentByContentId(cid, out VerifiedSoapAttachment? att) && att is not null)
+        using var output = new XmlPooledBufferWriter(
+            (int)Math.Min((long)soapUtf8.Length + 4096L, Math.Min(maxRehydratedBytes, 64 * 1024)),
+            zeroBuffersOnDispose: true);
+
+        int pos = 0;
+        for (int i = 0; i < replacements.Count; i++)
+        {
+            (int start, int end, string cid) = replacements[i];
+            if (start < pos)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_ATT_INVALID_XOP_INCLUDE");
+            if (start > pos)
+                AppendBounded(output, soapUtf8.Slice(pos, start - pos), maxRehydratedBytes);
+
+            if (pkg.TryGetAttachmentByContentId(cid, out VerifiedSoapAttachment? att) && att is not null)
+            {
+                using Stream attStream = att.OpenReadStream();
+                byte[] inBuf = ArrayPool<byte>.Shared.Rent(12 * 1024);
+                try
                 {
-                    using Stream attStream = att.OpenReadStream();
-                    byte[] inBuf = ArrayPool<byte>.Shared.Rent(12 * 1024);
-                    byte[] outBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
-                    try
+                    while (true)
                     {
-                        while (true)
+                        int total = 0;
+                        while (total < 12 * 1024)
                         {
-                            int total = 0;
-                            while (total < 12 * 1024)
-                            {
-                                int n = attStream.Read(inBuf, total, (12 * 1024) - total);
-                                if (n == 0) break;
-                                total += n;
-                            }
-                            if (total == 0) break;
-                            Base64.EncodeToUtf8(inBuf.AsSpan(0, total), outBuf, out _, out int written, isFinalBlock: total < 12 * 1024);
-                            ms.Write(outBuf, 0, written);
+                            int n = attStream.Read(inBuf, total, (12 * 1024) - total);
+                            if (n == 0) break;
+                            total += n;
                         }
-                    }
-                    finally
-                    {
-                        CryptographicOperations.ZeroMemory(inBuf.AsSpan(0, 12 * 1024));
-                        ArrayPool<byte>.Shared.Return(inBuf);
-                        CryptographicOperations.ZeroMemory(outBuf);
-                        ArrayPool<byte>.Shared.Return(outBuf);
+                        if (total == 0) break;
+                        int maxB64Len = Base64.GetMaxEncodedToUtf8Length(total);
+                        if (maxB64Len > maxRehydratedBytes - output.WrittenCount)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_AGGREGATE_BYTES");
+                        Base64.EncodeToUtf8(inBuf.AsSpan(0, total), output.GetSpan(maxB64Len), out _, out int written, isFinalBlock: total < 12 * 1024);
+                        output.Advance(written);
                     }
                 }
-                pos = end;
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(inBuf.AsSpan(0, 12 * 1024));
+                    ArrayPool<byte>.Shared.Return(inBuf);
+                }
             }
-            if (pos < soapUtf8.Length)
-                ms.Write(soapUtf8[pos..]);
-            return ms.ToArray();
+            pos = end;
         }
-        finally
-        {
-            if (ms.TryGetBuffer(out ArraySegment<byte> seg) && seg.Array is not null)
-                CryptographicOperations.ZeroMemory(seg.AsSpan());
-        }
+        if (pos < soapUtf8.Length)
+            AppendBounded(output, soapUtf8[pos..], maxRehydratedBytes);
+        return output.ToArray();
+    }
+
+    private static void AppendBounded(XmlPooledBufferWriter output, ReadOnlySpan<byte> data, long maxBytes)
+    {
+        if (data.Length > maxBytes - output.WrittenCount)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_AGGREGATE_BYTES");
+        if (data.IsEmpty)
+            return;
+        data.CopyTo(output.GetSpan(data.Length));
+        output.Advance(data.Length);
     }
 
     private static bool ContainsHeaderInjectionChar(string value)
