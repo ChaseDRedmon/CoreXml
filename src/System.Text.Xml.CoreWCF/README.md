@@ -8,9 +8,7 @@ fork CoreWCF, does not use private reflection, and does not duplicate the core s
 The stock `XmlSerializerOperationFormatter` is internal, so this package builds its own
 `OperationFormatter` and installs it via an `IOperationBehavior`.
 
-**Status:** prerelease (`0.1.0-preview.1`), aligned with the reserved System.Text.Xml family
-version. Stable 1.0 releases of both libraries are gated on proven performance parity with the
-native `System.Xml` library.
+**Status:** prerelease (`0.1.0-preview.1`), aligned with the reserved `System.Text.Xml` family version (see [Backlog & Next Steps](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/BACKLOG-AND-NEXT-STEPS.md) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
 
 ## Requirements
 
@@ -256,7 +254,9 @@ with your exported fault schema. A typed application fault is independent of a m
 ## Streaming MTOM/XOP
 
 `StxMtomMessageEncodingBindingElement` provides a streaming MTOM/XOP
-`MessageEncodingBindingElement` backed by `System.Text.Xml.Mtom`. Binary and `Stream` payloads
+`MessageEncodingBindingElement` backed by `System.Text.Xml.Mtom` (`XmlMultipartReader` and
+`XmlPooledBufferWriter` upstream primitives in `System.Text.Xml`, with zero-copy pooled MTOM writes
+and zero residual `XmlConvert` calls in P27/P29). Binary and `Stream` payloads
 above `MtomThresholdBytes` (default: 768 bytes) are externalized into MIME `multipart/related`
 attachments with bounded spill/resource controls (`Limits` / `XmlXopLimits`) and `ReaderQuotas`:
 
@@ -307,4 +307,4 @@ body ordering, binary sessions and cache saturation.
 
 ## Measured performance
 
-Post-P22 CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and reproduction commands are recorded in [docs/evidence/p22/p22-simd-qualification.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/evidence/p22/p22-simd-qualification.md).
+Post-P22 CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and reproduction commands are recorded in [docs/evidence/p22/p22-simd-qualification.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/evidence/p22/p22-simd-qualification.md), with overall performance evidence summarized in [docs/PERFORMANCE.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md).

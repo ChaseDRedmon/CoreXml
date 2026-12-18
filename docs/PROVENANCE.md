@@ -40,11 +40,7 @@ signed. GitHub web-flow signatures have a separate trust chain.
 
 ## Release packages
 
-Set `TAG` to a signed release tag such as `v0.1.0-preview.1`. Put the outputs of
-the five [release pack commands](../.github/workflows/release.yml) in a clean
-`packages` directory. Four runtime packages produce both NuGet and symbols files;
-the analyzer produces only a NuGet package. Extra or missing package files,
-including a different version, cause a failure.
+Set `TAG` to a signed release tag such as `v0.1.0-preview.1`. Currently, [release.yml](../.github/workflows/release.yml) packs **5** of the **14** packable `src/*` packages (`System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Text.Xml.AspNetCore`, `System.Net.Http.Xml`, and `System.Text.Xml.CoreWCF` — see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md) for the 9 companion packages omitted from `release.yml` vs. the full 14-package consumer verification in [verify_packages.py](../tests/System.Text.Xml.PublishSmoke/verify_packages.py)). Put the outputs of the configured release pack commands in a clean `packages` directory. Each runtime package produces both `.nupkg` and `.snupkg` symbol files; analyzer packages (`SourceGeneration`, `Analyzers`) produce only `.nupkg` files. Extra or missing package files, including a different version, cause a failure.
 
 ```bash
 python3 -I -B "$tool" create release "$TAG" release-bundle "${trust[@]}" --packages packages

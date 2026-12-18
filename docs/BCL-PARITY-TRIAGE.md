@@ -1,8 +1,8 @@
 # BCL `System.Xml` / `System.Private.Xml` Parity Triage Ledger
 
-`tests/System.Text.Xml.BclParity.Tests` is an isolated edge-case parity harness modeled on classic `dotnet/runtime` `System.Private.Xml` (`XmlSerializer` and `System.Xml.RW.XmlReader`) scenarios. It runs differential checks across `System.Text.Xml` Reflection, Roslyn Source Generation, 1-byte `PipeReader` streaming, `CoreXmlReader`, `Utf8XmlReader`, and in-box `System.Xml`.
+`tests/System.Text.Xml.BclParity.Tests` is an isolated edge-case parity harness modeled on classic `dotnet/runtime` `System.Private.Xml` (`XmlSerializer` and `System.Xml.RW.XmlReader`) scenarios. It runs differential checks across `System.Text.Xml` Reflection, Roslyn Source Generation, 1-byte `PipeReader` streaming, `CoreXmlReader`, `Utf8XmlReader`, and in-box `System.Xml` (which is used solely as a test oracle — P28 verified zero `System.Xml` or `SignedXml` runtime delegations remain in `src/`).
 
-Every finding or behavioral difference is triaged into one of three explicit buckets below.
+Every finding or behavioral difference is triaged into one of three explicit buckets below. For how `DIV-01`..`DIV-10` factor into long-term compatibility policy, see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md).
 
 ---
 

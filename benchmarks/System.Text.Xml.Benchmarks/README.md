@@ -1,5 +1,7 @@
 # BenchmarkDotNet: comparable public serializer operations (P4)
 
+> **Current SDK & Targets (`main`):** Built with repository SDK `11.0.101` (`global.json`). The default target is `net10.0` (BenchmarkDotNet `0.15.8`); set `EnableNet11Benchmarks=true` for `net11.0` (`BenchmarkDotNet` `0.16.0-preview.2`, `runtime-async=on` unless `UseRuntimeAsync=false`). See [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current `P22`/`P25`/`P29` measurements alongside the historical `P4` campaign.
+
 The default `net10.0` target uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
 exports. It compares warm public reflection, generated Default and generated
 Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serialization.XmlSerializer`.
@@ -156,8 +158,8 @@ per-invocation validation during measurement. A separate incremental token read
 uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
 file-read children for actual Linux process-lifetime RSS high-water observations.
 It is not an additional BDN case or managed heap peak/retention measurement. The
-12 actual observations and the full361 warm campaign are recorded in the
-[final local measured report](../../docs/PERFORMANCE-P4-FINAL.md).
+12 actual observations and the full361 warm campaign are summarized in the
+[performance documentation](../../docs/PERFORMANCE.md) and [P4 final 361-case warm CSV](../../docs/evidence/p4-final-warm-summary.csv).
 Compare only like carriers.
 
 ```sh
@@ -168,7 +170,24 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter '*' --noOverwrite --keepFiles
 ```
 
-Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
+## SIMD kernel microbenchmarks (`--simd-verify` / `--simd-bdn`, P25.10 / P29.10)
+
+`SimdKernelMicrobenchmarks` (`SimdKernelMicrobenchmarks.cs`, source-mode only — excluded when `STX_PACKAGE_BENCH` is defined) compares the library's SIMD kernels (`XmlBase64Whitespace`, `XmlCharacterScan`, `XmlByteScan`, `XmlAsciiWrite`, `XmlEscapeScan`, `XmlUtf8Transcoder`, `XmlBufferedScan`, `XmlSingleByteDecoder`, `XmlPreflightSimd`, `XmlEncoding.CountUtf16Chars`, `XmlName`, and `XmlWhitespace`) against scalar controls and `.NET` BCL equivalents (`SearchValues`, `MemoryExtensions.CountAny`, `Utf8.FromUtf16`, `Encoding.UTF8.GetCharCount`, `Encoding.GetChars`).
+
+`SimdWidthConfig` runs `ShortRun` jobs across width tiers: `Scalar` (`DOTNET_EnableHWIntrinsic=0`), `Vector128` (`DOTNET_EnableAVX2=0`, `DOTNET_EnableAVX512F=0`), `Vector256` (added when `Avx512F.IsSupported` with `DOTNET_EnableAVX512F=0`), and `HostDefault` (AVX2 on this x64 host; AVX-512 / ARM64 AdvSimd remain unmeasured on physical hardware). Override default lengths (`8,24,64,256,4096,16384`) via `STX_SIMD_BENCH_LENGTHS` (e.g., `STX_SIMD_BENCH_LENGTHS=64,4096`).
+
+```sh
+dotnet build benchmarks/System.Text.Xml.Benchmarks -c Release
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --simd-verify
+STX_SIMD_BENCH_LENGTHS=64,4096 dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- \
+  --simd-bdn --filter '*Base64_RemoveSpacing*' '*Encoding_CountUtf16Chars*' --noOverwrite
+```
+
+Separately, `--node-edit-verify` and `--node-edit-bdn` exercise `EditableNodeBench` (`System.Text.Xml.Nodes`).
+
+---
+
+Use `--filter` to select specific operations or shapes (for the main `--bdn` suite). Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories
 and the token owned-output category (including the completed-memory public async

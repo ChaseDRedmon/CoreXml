@@ -76,3 +76,12 @@ Previously, `XmlContent` emitted a BOM for both explicit labels. Those bodies ar
 For non-UTF-8 writes, reflection and generated models now stream UTF-8 through a strict incremental encoder. The adapter uses pooled blocks and submits at most 16 KiB per destination write. ASCII bytes can pass straight through to ASCII, Latin-1 or Windows-1252 when the UTF-8 decoder has no pending sequence. The sink leaves the destination open. The serializer can still retain individual values, attributes, pending tags and converter output.
 
 A later model, encoding, cancellation or I/O failure can leave a prefix on the wire, including a generic UTF-16 BOM. Discard that message. Callers needing atomic delivery must stage and commit their own output. Handwritten contexts without directly declared generated registrations (including subclasses that inherit a string serializer or supply an override) that provide a complete document via `TrySerializeToString` retain the existing string preflight and chunked encoding behavior. This explicit custom hook can allocate a document-sized string.
+
+`XmlContent` preserves the caller's `SynchronizationContext` during asynchronous serialization and emits UTF-16 preambles without extra per-call allocations (`P29.1`).
+
+## Documentation
+
+- [Getting Started](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md)
+- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Security Policy](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/SECURITY.md)
+- [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

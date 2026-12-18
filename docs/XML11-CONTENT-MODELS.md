@@ -1,5 +1,7 @@
 # Finite experimental XML 1.1 content-model refinement
 
+> **Current Status Note:** The sections below preserve the historical P2/P3 experimental `CandidateXmlReader` XML 1.1 content-model provenance. Shipping `System.Text.Xml` now supports **XML 1.1 and Namespaces 1.1 (`XmlVersion.Xml11`)** across `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, `Dom.XmlDocument`, and `XmlSerializer` (added in P21; see [FEATURE-GUIDE.md](FEATURE-GUIDE.md#engines-and-editions) and [CONFORMANCE.md](CONFORMANCE.md)).
+
 `CandidateXmlReader(..., xml11: true, xml11ElementDeclarations: true,
 xml11ContentModels: true, allowDtd: false)` admits internal grouped children
 and mixed ELEMENT declarations. The new internal flag defaults to false and

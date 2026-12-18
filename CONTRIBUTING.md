@@ -5,7 +5,7 @@ Thank you for your interest in contributing to `System.Text.Xml`!
 ## Prerequisites
 
 - **.NET 11 SDK** builds both solutions. `global.json` selects `11.0.101` with `latestPatch` roll-forward. Run `dotnet --version` from the checkout to verify the selection.
-- Install **.NET 10 SDK 10.0.300** alongside it for the .NET 10 runtime, ASP.NET Core runtime and the pinned `Microsoft.NETCore.App.Ref` 10.0.8 reference pack. Both solutions exercise `net10.0` and `net11.0`. Check `dotnet --list-sdks` and `dotnet --list-runtimes`.
+- Install **.NET 10 SDK 10.0.300** alongside it for the .NET 10 runtime, ASP.NET Core runtime (`10.0.8`) and the pinned `Microsoft.NETCore.App.Ref` 10.0.8 reference pack. Both solutions exercise `net10.0` and `net11.0`. Check `dotnet --list-sdks` and `dotnet --list-runtimes`.
 - For the official Linux x64 SDK 10.0.300 reference pack, set `STX_XML_AUDIT_REFERENCE_PROFILE=official-sdk-10.0.300-linux-x64` before running tests, as in CI. Leave it unset for the separately pinned local pack. See the [audit profile instructions](docs/ENGINEERING.md#additive-official-hosted-audit-profile).
 - **Rust / Cargo** only if running `tools/stx-workflow` locally (e.g., `fetch-conformance` or `verify-packages`).
 
@@ -24,13 +24,13 @@ We follow **GitHub Flow**:
 dotnet build System.Text.Xml.slnx -c Release
 dotnet build System.Text.Xml.CoreWCF.slnx -c Release
 
-# Spec-derived XML 1.0 4e/5e conformance tests (~0.7s, zero external dependencies)
+# Core unit, spec conformance, HTTP, integration, and analyzer suites
 dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c Release
-
-# Full-pipeline round-trip & two-host ASP.NET Core integration tests (~2s)
+dotnet test tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj -c Release
 
-# ASP.NET Core MVC, CoreWCF, Cryptography, Compression, JSON, XPath, Schema, Schematron tests
+# Remaining companion suites (all 16 companion projects pass with 0 warnings)
 dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj -c Release
@@ -41,6 +41,7 @@ dotnet test tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.Asp
 dotnet test tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj -c Release
 
 # Permanent fuzz regressions & isolated BCL parity harness
 dotnet test tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj -c Release

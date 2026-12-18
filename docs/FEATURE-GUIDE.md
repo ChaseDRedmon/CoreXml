@@ -21,7 +21,8 @@ Core entry points on `System.Text.Xml.XmlSerializer`:
 | Read | `Deserialize<T>` accepts strings, spans and streams; `DeserializeAsync<T>` accepts a `Stream` or `PipeReader` |
 | Root override | `XmlRootOverride` overloads on `Serialize`, `Deserialize`, `SerializeToNode`, `XmlElementNode.Deserialize<T>`, `XmlElementView.Deserialize<T>`, and `DeserializeAsyncEnumerable<T>` |
 | Node / DOM helpers | `SerializeToNode<T>` produces an `XmlElementNode`; `XmlElementNode.Deserialize<T>`, `XmlDocumentNode.Deserialize<T>`, and `XmlElementView.Deserialize<T>` bind directly back to typed contracts |
-| Streaming MTOM / XOP | `XmlMtomSerializer.Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` (returning disposable `XmlMtomDeserializationResult<T>`) for MIME `multipart/related` (`application/xop+xml`) streams |
+| Streaming MTOM / XOP | `XmlMtomSerializer.Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` (returning disposable `XmlMtomDeserializationResult<T>`) plus streaming `XmlMultipartReader` for MIME `multipart/related` (`application/xop+xml`) streams |
+| Low-level UTF-8 tokens & buffers | `Utf8XmlReader` (`FragmentMode`, `ByteLength` / `TryCopy*To`), `Utf8XmlStartTag`, `Utf8XmlWriter` / `Utf8XmlStreamWriter` (`FragmentMode`, `AddInheritedNamespace*`), `XmlPooledBufferWriter` (`MaxBytes`, `TryReadFrom*`), `XmlPrefixedReadStream`, `XmlWhitespace.{CharSearchValues,Utf8SearchValues,IsAllXmlWhitespace}`, and `XmlEncoding.CountUtf16Chars` |
 
 Ordinary object binding can lose mixed content, comments, processing instructions and lexical
 structure. An [ordered subtree member](#ordered-subtree-members) (`XmlElementNode`) or a typed
@@ -155,7 +156,7 @@ Built-in scalar text forms (invariant culture, XML whitespace tolerated around v
 - Integers: `sbyte`–`ulong`, plus `Int128`/`UInt128` (decimal text; malformed → `FormatException`,
   out-of-range → `OverflowException`).
 - Floating: `float`, `double`, `decimal`, `Half`, plus .NET 11 `BFloat16`, `Decimal32`, `Decimal64`,
-  and `Decimal128` (`XmlConvert.ToSingle` lexical admission, invariant rounding; overflow → signed
+  and `Decimal128` (W3C XML Schema / `XmlConvert`-compatible lexical admission via owned `XmlScalar` / BCL span parsing with zero `XmlConvert` runtime calls, invariant rounding; overflow → signed
   infinity where IEEE-applicable).
 - Booleans: `true`/`false` (XML Schema boolean lexical forms accepted on read).
 - Text & qualified names: `string`, `char` (written as its decimal code point), enums (**exact
@@ -328,12 +329,12 @@ For object identity and reference cycles, configure `XmlSerializerOptions.Refere
 
 - [`XmlSchemaProjection.Export`](../src/System.Text.Xml/Schema/XmlSchemaProjection.cs) projects
   a supplied flat write contract in the empty namespace and rejects open extension-data and wildcard
-  contracts with `NotSupportedException`. For full streaming W3C XSD 1.0 compilation/validation and
+  contracts with `NotSupportedException`. For full streaming W3C XSD 1.0 compilation/validation (XSD 1.0 only; no XSD 1.1 support) and
   ISO Schematron validation, use the dedicated companion packages
   [System.Text.Xml.Schema](../src/System.Text.Xml.Schema/README.md) and
   [System.Text.Xml.Schematron](../src/System.Text.Xml.Schematron/README.md).
 - General trimming/AOT: reflection-capable paths retain warnings; finite execution evidence is not
   general AOT support. Generated paths are the trim/AOT-friendly route within their bounded profiles.
-- Public NuGet publication (local preview packages only) and full conformance claims.
+- Public NuGet publication (local `0.1.0-preview.1` preview packages only), `1.0` PublicAPI freeze, and remaining roadmap items are tracked in [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md).
 
 The authoritative, per-issue status lives in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).

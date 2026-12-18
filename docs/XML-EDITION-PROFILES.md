@@ -1,5 +1,7 @@
 # Edition registry and catalog selection (#147 / #149 / #150)
 
+> **Current Status Note:** The registry and `System.Xml`-era notes below are retained as historical P2/P3 `XmlConformance` provenance (`eef2e37c` / `62d5b816` / `4d9d2451` / `8970856a`). `System.Text.Xml` now runs `XmlSerializer`, `Utf8XmlReader`/`Writer`, and `Dom.XmlDocument` on **owned XML engines** (`#491`) supporting both **XML 1.0 (Fourth & Fifth Editions, `Xml10Edition`)** and **XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`, P21)**, with `System.Text.Xml.Conformance.Tests` (`318/318`) and `System.Text.Xml.Tests` (`10,349` `net10.0` / `10,391` `net11.0`) passing in P29 Gate 1. See [CONFORMANCE.md](CONFORMANCE.md).
+
 Source-only contract, based on `eef2e37c28da35377d92a566b64d1294d2d4bfb7`.
 This is not a conformance result, processor certification or execution approval.
 `EditionProfiles.All` contains exactly these twelve recommendation editions, not

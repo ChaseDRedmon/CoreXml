@@ -62,6 +62,7 @@ unprivileged user namespaces, prefix both Python commands with
 tool=tools/CcdaValidation
 python3 -I -B "$tool/validate.py" --cache "$CACHE" --out "$EVIDENCE/input" --input-only
 
+# Uses repository global.json SDK (11.0.101) to build net10.0 and net11.0
 dotnet build "$tool/CcdaValidation.csproj" -c Release
 for framework in net10.0 net11.0
 do

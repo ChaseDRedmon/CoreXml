@@ -14,8 +14,9 @@ span searches, text encoders and Base64 conversion.
 | Character validity and UTF-8 quotas | `XmlCharacterScan`, `XmlByteScan` | 512-, 256-, 128- and 64-bit blocks where enabled. Partial UTF-8 and surrogate pairs require boundary checks. |
 | XML markup, literals and line numbers | `XmlByteScan`, `XmlBufferedScan`, `XmlTokenScan` | XML edition, delimiter, remaining data and parser state. Physical CRLF counts once, including across buffers. Multi-segment `ReadOnlySequence<byte>` scans operate in bulk over `UnreadSpan`. |
 | Escapes, encoded lengths and transcoding | `XmlEscapeScan`, `XmlAsciiWrite`, `XmlUtf8Transcoder` | Fused `Vector512`/`Vector256`/`Vector128<ushort>` validate + escape-check + ASCII narrow (`XmlAsciiWrite`, gated at `>= 16` chars) reduces plain ASCII writes to one pass; 512-bit escape shuffles require AVX-512BW. |
-| Base64 with XML whitespace | `XmlBase64Whitespace`, `XmlEncoding.RemoveXmlWhitespace` | AVX-512VBMI2 permits byte compression (`Compress` / `VL.Compress`). AVX-512BW/AVX2/SSSE3/NEON use shuffle/LUT compaction across reader, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF.Security`. |
-| Security preflight accounting | `XmlPreflightSimd` | Fused single-pass `Vector512`/`Vector256`/`Vector128<byte>` UTF-16 char-count (with ASCII MSB fast-skip) and canonical text/attribute byte estimation. |
+| Base64 with XML whitespace | `XmlBase64Whitespace`, `XmlEncoding.RemoveXmlWhitespace` | AVX-512VBMI2 permits byte compression (`Compress` / `VL.Compress`). AVX-512BW/AVX2/SSSE3/NEON use shuffle/LUT compaction across reader, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF.Security` (P29 improved `Vector128` `RemoveSpacing` by `-31.7%` to `-36.9%`). |
+| Security preflight & UTF-8 char counting | `XmlPreflightSimd`, `XmlEncoding.CountUtf16Chars` | Fused single-pass `Vector512`/`Vector256`/`Vector128<byte>` UTF-16 char-count (with ASCII MSB fast-skip) and canonical text/attribute byte estimation (`24.6×`–`25.9×` vs. BCL `Encoding.UTF8.GetCharCount` in P29). |
+| XML names & whitespace helpers | `XmlName`, `XmlWhitespace` | Self-contained per-width `Vector512`/`Vector256`/`Vector128`/`Vector64` name validation (`IsValidXmlChars`, `IsValidName`, `IsValidNmToken`), `SearchValues` (`CharSearchValues`, `Utf8SearchValues`), and `IsAllXmlWhitespace` (`22.4×`–`42.3×` vs. scalar in P29). |
 | Single-byte decoding and byte order | `XmlStreamTextReader`, `XmlSingleByteDecoder` | The selected decoder determines whether widening, Windows-1252 table lookup or UTF-16 byte swaps apply. Encoding opt-ins remain unchanged. |
 
 ## Post-P22 SIMD qualification & MVC buffer guidance
@@ -67,7 +68,7 @@ fixed when comparing results.
 
 ## Changes on the original requests
 
-[The README](../README.md#measured-performance) compares native XML, reflection
+[The README](../README.md#performance-at-a-glance) compares native XML, reflection
 and source generation on the updated inputs. For the historical comparison here,
 we held the **original** 38 requests fixed. The FHIR search entries and some
 SOAP envelopes changed during integration. Comparing the two sets directly
@@ -775,7 +776,7 @@ All verification switches in `benchmarks/System.Text.Xml.Benchmarks` exited `0` 
 
 It records exact commit, SDK/runtime/OS/CPU/affinity, `core_sha256`, `mean_ns`, `median_ns`, `error_ns`, `sample_sd_ns`, `retained_n`, 99.9% CI, `managed_B_per_op`, `Gen0/1/2` per 1,000 ops, `documents_per_second`, `MiB_per_second`, comparator identity (`comparison_kind`, `comparison_case`), and latency/allocation ratios across 9 representative families (`NamespaceTokenBench`, `SuspendedTokenWriteBench`, `SuspendedTokenReadBench`, `ScalarRootBench`, `FlatBench`, `NestedBench` `Items=10,256`, `LongTextBench`, `DictionaryBench`, `DefaultNamespaceBench`).
 
-> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies in [P4-FINAL](PERFORMANCE-P4-FINAL.md) as a cross-revision timing delta.
+> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies in [p4-final-warm-summary.csv](evidence/p4-final-warm-summary.csv) as a cross-revision timing delta.
 
 Key post-R1/R2 verified outcomes on `507f78d`:
 
@@ -901,17 +902,15 @@ and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.
 The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory-157)
 uses full event validation without a materialized result array, and direct Linux
 child resident high-water observations for both multi-MiB sizes. The current
-12-child actual measurements are reported in the [final local campaign](PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157),
+12-child actual measurements are reported in [PERFORMANCE.md](PERFORMANCE.md#post-r1r2-verified-baseline-507f78d-160--285),
 not managed heap peaks or controlled release budgets.
 A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
 checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
-The [final local measured campaign](PERFORMANCE-P4-FINAL.md) adds the complete
-361-case warm numeric summary, current cold/retention and incremental RSS evidence,
-private asynchronous allocation/RSS witness, and terminal optimization dispositions.
-It is revision-qualified descriptive evidence, not controlled release acceptance.
+The retained [P4 final 361-case warm CSV](evidence/p4-final-warm-summary.csv) and [P4-R2 summary CSV](evidence/p4-r2-post-optimization-summary.csv), together with [PERFORMANCE.md](PERFORMANCE.md) and [p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md), preserve the historical P4 numeric summary and subsequent verified baselines.
+They provide revision-qualified descriptive evidence, not controlled release acceptance.
 
 ## Historical equivalent-XML string benchmark correctness foundation (#5)
 
@@ -1012,7 +1011,7 @@ These noisy samples do not establish a speedup or prove absence of a regression.
 ## Status & open performance tracks
 
 - Closed/delivered foundation & verified baselines: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` & `#450` (PR `#451`) generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, `#284` & PR `#452` (`XmlByteReader` span reflection reader), PR `#453` (streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` + `XmlSerializerContext.Options` caching), PR `#454` (`#285` generalized reflection/metadata write optimization), and the `0fb3f61` full `DefaultJob` (`N >= 12`) 187-case steady-state baseline ([p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv)).
-- Open long-term infrastructure (`#160` / `#5`): automated dedicated-hardware `DefaultJob` CI runner integration.
+- Historical benchmark tracks (`#160` and `#5` are closed in GitHub): automated dedicated-hardware `DefaultJob` CI runner integration remains unprovisioned (see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md)).
 - The current [.NET 11 and C# 15 review](ENGINEERING.md#servicing-and-contract-review) covers P7. Deployment checks apply to the specific published test binaries.
 
 ## Reflection writing of required attributes
@@ -1074,3 +1073,76 @@ bash tools/stx-workflow/run-simd-matrix.sh
 ### Pending hardware qualification
 
 - **Physical AVX-512 (`Vector512` / `Avx512BW` / `Avx512Vbmi` / `Avx512Vbmi2`)** and **ARM64 (`AdvSimd.Arm64` / `Vector64`)** throughput measurements remain **unmeasured / pending physical hardware access** (the development host is x64 AVX2 without AVX-512). Retained `Vector512` and `Vector64` block logic is functionally covered by direct vector-width tests (`XmlCharacterScanTests`, `XmlByteScanTests`) and software fallback verification, and `SimdWidthConfig` automatically adds a `Vector256` (`DOTNET_EnableAVX512F=0`) vs `HostDefault` (AVX-512) comparison when run on an AVX-512 machine.
+
+## Milestone P29 Verified Measurements (`2020cc54` vs. `65414b54`)
+
+All Milestone P29 verification gates passed on integrated commit `2020cc54625a46be95ae91e00d2a26b76d72bcd8` (identical SIMD, security, and serialization code prior to the final `P29.10` `#901` harness/tools cleanup `088d9ea5`) on Linux CachyOS, AMD Ryzen 9 5900X (12C/24T, AVX2), `.NET SDK 11.0.101`, `.NET 10.0.8`:
+- Preflight gates: `--verify-only` (`ByteEqualToCommonWire: true`), `--simd-verify`, `--bdn-verify` (`65/65`), and `--e2e-verify` (`13.54 s`) all passed.
+- 3-mode SIMD width matrix (`tools/stx-workflow/run-simd-matrix.sh -c Release`): passed across `HostDefault`, `DOTNET_EnableAVX2=0`, and `DOTNET_EnableHWIntrinsic=0` on both `net10.0` and `net11.0` (`609/609` core + `9/9` crypto per cell).
+
+> **Methodology separation:** Do not conflate `--stages-only` micro-stage medians, `--simd-bdn` microbenchmarks (`ShortRun` / 6-iteration BDN), `DefaultJob`, and P22 E2E 38-workload comparisons. Each table below is labeled with its exact harness mode and baseline commit.
+
+### Cryptography & CoreWCF.Security Stage Deltas (`--stages-only`, `2020cc54` vs. `65414b54`)
+
+Measured with `System.Text.Xml.Cryptography.Benchmarks.dll --stages-only` against P28 baseline `65414b54`:
+
+| Suite / Workload / Stage | Baseline `mean_us` | Final `mean_us` | Delta | Baseline `alloc_B/op` | Final `alloc_B/op` | Alloc Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `xua-stages / xua-saml-envelope / stx-utf8-preflight` | 263.1 | 253.3 | -3.7% | 5,320 | **2,792** | **-47.5%** |
+| `xua-stages / xua-saml-envelope / stx-enveloped-verify` | 1,306.4 | **649.7** | **-50.3%** | 23,763 | **6,563** | **-72.4%** |
+| `xua-stages / xua-saml-envelope / stx-xua-single-verify` | 1,771.5 | **1,089.0** | **-38.5%** | 112,403 | **72,035** | **-35.9%** |
+| `xua-stages / xua-saml-envelope / stx-xua-dual-verify` | 2,927.1 | **1,371.0** | **-53.2%** | 260,727 | **167,200** | **-35.9%** |
+| `workload / soap-body-iti55 / stx-exc-c14n-sha256` | 321.2 | **198.4** | **-38.2%** | 3,533 | **589** | **-83.3%** |
+| `workload / clinical-4k / stx-enveloped-verify` | 1,364.1 | **628.1** | **-54.0%** | 21,337 | **5,241** | **-75.4%** |
+| `workload / clinical-4k / stx-enveloped-sign` | 1,927.7 | **894.3** | **-53.6%** | 22,932 | **14,036** | **-38.8%** |
+| `workload / ns-wide-64ns-48attr / stx-exc-c14n-sha256` | 3,474.2 | **2,357.9** | **-32.1%** | 28,637 | **13,549** | **-52.7%** |
+| `workload / ns-wide-64ns-48attr / stx-exc-c14n-sha256-segmented-4k` | 5,564.0 | **2,329.2** | **-58.1%** | 28,637 | **13,549** | **-52.7%** |
+| `workload / clinical-64k / stx-utf8-preflight` | 1,952.9 | **344.3** | **-82.4%** | 4,704 | **2,288** | **-51.4%** |
+| `workload / clinical-64k / stx-exc-c14n-sha256` | 4,765.0 | **1,607.8** | **-66.3%** | 2,848 | **264** | **-90.7%** |
+| `workload / clinical-64k / stx-enveloped-verify` | 2,196.4 | **1,550.9** | **-29.4%** | 21,052 | **5,196** | **-75.3%** |
+| `workload / clinical-64k / stx-enveloped-sign` | 4,794.2 | **1,708.0** | **-64.4%** | 86,323 | **77,547** | **-10.2%** |
+| `streaming-685 / enveloping-xml-4k / stx-enveloping-verify` | 532.3 | **190.6** | **-64.2%** | 22,569 | **6,625** | **-70.6%** |
+| `streaming-685 / multiref-soap-3ref / stx-multiref-verify` | 1,105.7 | **322.9** | **-70.8%** | 53,521 | **11,905** | **-77.8%** |
+| `workload / clinical-1mb / stx-utf8-preflight` | 9,024.7 | **4,872.1** | **-46.0%** | 4,704 | **2,264** | **-51.9%** |
+| `workload / clinical-1mb / stx-exc-c14n-sha256` | 13,774.2 | **5,759.7** | **-58.2%** | 2,838 | **254** | **-91.0%** |
+| `xmlenc-686 / xmlenc-element-1mb / stx-xmlenc11-encrypt` | 11,522.5 | **6,212.5** | **-46.1%** | 9,523,497 | **2,900,828** | **-69.5%** |
+| `wssec-688 / soap12-iti55-signed-only / stx-wssec-validate` | 509.1 | **336.5** | **-33.9%** | 111,078 | **31,126** | **-72.0%** |
+| `att-689 / mtom-2doc-2mb-signed-inmem / stx-att-validate` | 3,997.9 | **2,527.5** | **-36.8%** | 6,412,022 | **2,135,918** | **-66.7%** |
+| `att-689 / mtom-2doc-2mb-signed-diskspill / stx-att-protect` | 3,454.7 | **2,965.7** | **-14.2%** | 2,105,804 | **44,895** | **-97.9%** |
+| `att-689 / mtom-2doc-2mb-signed-diskspill / stx-att-validate` | 3,954.9 | **3,263.5** | **-17.5%** | 546,573 | **158,557** | **-71.0%** |
+| `workload / clinical-16mb / stx-exc-c14n-sha256` | 86,305.9 | **82,986.3** | -3.8% | 2,890 | **306** | **-89.4%** |
+| `workload / clinical-16mb / stx-enveloped-verify` | 236,121.4 | **207,373.9** | **-12.2%** | 21,258 | **5,258** | **-75.3%** |
+
+### SIMD Microbenchmarks (`--simd-bdn`, `STX_SIMD_BENCH_LENGTHS=64,4096`)
+
+SIMD code in `Text/`, `Internal/FastPath/`, and `Cryptography/` was unchanged between `6d44e55b` and `2020cc54`.
+
+Spot check on `2020cc54` (`*Base64_RemoveSpacing* *Encoding_CountUtf16Chars*`, 24 runs):
+
+| Method | Length | Job | Baseline (`65414b54`) | `2020cc54` Mean | Scalar / BCL Control (`HostDefault`) | Notes |
+|---|---:|---|---:|---:|---:|---|
+| `Base64_RemoveSpacing_Simd` | 64 | HostDefault | 9.7434 ns | **11.218 ns** | 40.660 ns (`_Scalar`) | 3.62x vs Scalar |
+| `Base64_RemoveSpacing_Simd` | 64 | Vector128 | 15.7320 ns | **10.742 ns** | 40.179 ns (`_Scalar`) | **-31.7%** vs baseline Vector128 |
+| `Base64_RemoveSpacing_Simd` | 4096 | HostDefault | 631.8423 ns | **735.975 ns** | 2,938.576 ns (`_Scalar`) | 3.99x vs Scalar |
+| `Base64_RemoveSpacing_Simd` | 4096 | Vector128 | 1,009.2057 ns | **636.507 ns** | 3,797.738 ns (`_Scalar`) | **-36.9%** vs baseline Vector128 |
+| `Encoding_CountUtf16Chars_Simd` | 64 | HostDefault | *(new)* | **2.116 ns** | 52.148 ns (`BclGetCharCount`) | **24.6x** vs BCL |
+| `Encoding_CountUtf16Chars_Simd` | 64 | Vector128 | *(new)* | **3.604 ns** | 59.996 ns (`BclGetCharCount`) | **16.6x** vs BCL |
+| `Encoding_CountUtf16Chars_Simd` | 4096 | HostDefault | *(new)* | **138.800 ns** | 3,589.508 ns (`BclGetCharCount`) | **25.9x** vs BCL |
+| `Encoding_CountUtf16Chars_Simd` | 4096 | Vector128 | *(new)* | **316.962 ns** | 4,116.456 ns (`BclGetCharCount`) | **13.0x** vs BCL |
+
+Unchanged `XmlName_*` & `XmlWhitespace_*` measurements (captured on `6d44e55b`, 96 runs):
+
+| Method | Length | `HostDefault` Mean | `Vector128` Mean | Scalar Control (`HostDefault`) | Speedup (`HostDefault` vs. Control) |
+|---|---:|---:|---:|---:|---:|
+| `XmlName_IsValidXmlChars_Simd` | 64 | 4.194 ns | 5.925 ns | 27.842 ns | 6.6x |
+| `XmlName_IsValidXmlChars_Simd` | 4096 | 119.313 ns | 231.213 ns | 1,771.505 ns | 14.8x |
+| `XmlName_IsValidName_Simd` | 64 | 3.118 ns | 4.217 ns | 56.647 ns | 18.2x |
+| `XmlName_IsValidName_Simd` | 4096 | 86.746 ns | 156.670 ns | 3,577.979 ns | 41.2x |
+| `XmlName_IsValidNmToken_Simd` | 64 | 2.526 ns | 3.547 ns | 56.679 ns | 22.4x |
+| `XmlName_IsValidNmToken_Simd` | 4096 | 84.888 ns | 156.406 ns | 3,588.898 ns | 42.3x |
+| `XmlWhitespace_IsAllXmlWhitespace_Bytes_Simd` | 64 | 1.394 ns | 2.046 ns | 31.251 ns | 22.4x |
+| `XmlWhitespace_IsAllXmlWhitespace_Bytes_Simd` | 4096 | 61.643 ns | 116.254 ns | 1,408.260 ns | 22.8x |
+| `XmlWhitespace_RemoveChars_Simd` | 64 | 13.368 ns | 13.828 ns | 37.766 ns | 2.8x |
+| `XmlWhitespace_RemoveChars_Simd` | 4096 | 882.552 ns | 690.548 ns | 2,769.346 ns | 3.1x (`Vector128`: 4.2x) |
+| `XmlWhitespace_Replace_Simd` | 64 | 16.099 ns | 16.512 ns | 32.097 ns | 2.0x |
+| `XmlWhitespace_Replace_Simd` | 4096 | 375.958 ns | 493.407 ns | 1,725.885 ns | 4.6x |
