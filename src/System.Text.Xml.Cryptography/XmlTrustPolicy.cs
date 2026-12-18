@@ -37,7 +37,29 @@ public sealed class XmlVerifiedSigner
         string? keyId = null,
         ReadOnlyMemory<byte> subjectPublicKeyInfo = default,
         ReadOnlyMemory<byte> subjectKeyIdentifier = default)
+        : this(
+            subject,
+            thumbprintSha256,
+            notBeforeUtc,
+            notAfterUtc,
+            keyId,
+            subjectPublicKeyInfo.IsEmpty ? ReadOnlyMemory<byte>.Empty : subjectPublicKeyInfo.ToArray(),
+            subjectKeyIdentifier.IsEmpty ? ReadOnlyMemory<byte>.Empty : subjectKeyIdentifier.ToArray(),
+            skipDefensiveCopy: true)
     {
+    }
+
+    private XmlVerifiedSigner(
+        string subject,
+        string thumbprintSha256,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notAfterUtc,
+        string? keyId,
+        ReadOnlyMemory<byte> subjectPublicKeyInfo,
+        ReadOnlyMemory<byte> subjectKeyIdentifier,
+        bool skipDefensiveCopy)
+    {
+        _ = skipDefensiveCopy;
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentException.ThrowIfNullOrWhiteSpace(thumbprintSha256);
         Subject = subject;
@@ -45,8 +67,8 @@ public sealed class XmlVerifiedSigner
         NotBeforeUtc = notBeforeUtc;
         NotAfterUtc = notAfterUtc;
         KeyId = keyId;
-        SubjectPublicKeyInfo = subjectPublicKeyInfo.IsEmpty ? ReadOnlyMemory<byte>.Empty : subjectPublicKeyInfo.ToArray();
-        SubjectKeyIdentifier = subjectKeyIdentifier.IsEmpty ? ReadOnlyMemory<byte>.Empty : subjectKeyIdentifier.ToArray();
+        SubjectPublicKeyInfo = subjectPublicKeyInfo;
+        SubjectKeyIdentifier = subjectKeyIdentifier;
     }
 
     internal static XmlVerifiedSigner FromCertificate(X509Certificate2 certificate, string? keyId = null)
@@ -59,8 +81,9 @@ public sealed class XmlVerifiedSigner
             new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero),
             new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero),
             keyId,
-            spki,
-            ski);
+            spki.Length > 0 ? spki : ReadOnlyMemory<byte>.Empty,
+            ski.Length > 0 ? ski : ReadOnlyMemory<byte>.Empty,
+            skipDefensiveCopy: true);
     }
 
     internal static byte[] ExtractSubjectKeyIdentifier(X509Certificate2 certificate)
@@ -152,13 +175,15 @@ public interface IXmlSignerTrustPolicy
 public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
 {
     private readonly ImmutableArray<X509Certificate2> _trustedCertificates;
+    private readonly CachedCertEntry[] _entries;
+    private readonly IReadOnlyList<X509Certificate2> _trustedCertificatesList;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _clockSkew;
     private readonly bool _enforceValidityWindow;
     private readonly bool _requireDigitalSignatureKeyUsage;
 
     /// <summary>Gets the caller-configured trusted certificates (borrowed; caller retains disposal ownership).</summary>
-    public IReadOnlyList<X509Certificate2> TrustedCertificates => _trustedCertificates;
+    public IReadOnlyList<X509Certificate2> TrustedCertificates => _trustedCertificatesList;
 
     /// <summary>Gets the configured clock skew tolerance.</summary>
     public TimeSpan ClockSkew => _clockSkew;
@@ -189,6 +214,11 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
             throw new ArgumentException("At least one trusted certificate is required.", nameof(trustedCertificates));
 
         _trustedCertificates = builder.ToImmutable();
+        _trustedCertificatesList = _trustedCertificates;
+        _entries = new CachedCertEntry[_trustedCertificates.Length];
+        for (int i = 0; i < _trustedCertificates.Length; i++)
+            _entries[i] = new CachedCertEntry(_trustedCertificates[i], requireDigitalSignatureKeyUsage);
+
         _timeProvider = timeProvider ?? TimeProvider.System;
         _clockSkew = skew;
         _enforceValidityWindow = enforceValidityWindow;
@@ -200,14 +230,14 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
     {
         ArgumentNullException.ThrowIfNull(untrustedHint);
         if (untrustedHint.RawCertificateDer.IsEmpty)
-            return _trustedCertificates;
+            return _trustedCertificatesList;
 
         ReadOnlySpan<byte> hintedDer = untrustedHint.RawCertificateDer.Span;
-        for (int i = 0; i < _trustedCertificates.Length; i++)
+        for (int i = 0; i < _entries.Length; i++)
         {
-            X509Certificate2 candidate = _trustedCertificates[i];
-            if (CryptographicOperations.FixedTimeEquals(candidate.RawDataMemory.Span, hintedDer))
-                return [candidate];
+            CachedCertEntry entry = _entries[i];
+            if (CryptographicOperations.FixedTimeEquals(entry.Certificate.RawDataMemory.Span, hintedDer))
+                return entry.SingleList;
         }
 
         // Untrusted KeyInfo certificate did not match any pinned anchor.
@@ -221,13 +251,13 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         if (minimumRsaKeySizeBits < 2048)
             throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
 
-        X509Certificate2? matched = null;
+        CachedCertEntry? matched = null;
         ReadOnlySpan<byte> actualDer = verifiedCertificate.RawDataMemory.Span;
-        for (int i = 0; i < _trustedCertificates.Length; i++)
+        for (int i = 0; i < _entries.Length; i++)
         {
-            if (CryptographicOperations.FixedTimeEquals(_trustedCertificates[i].RawDataMemory.Span, actualDer))
+            if (CryptographicOperations.FixedTimeEquals(_entries[i].Certificate.RawDataMemory.Span, actualDer))
             {
-                matched = _trustedCertificates[i];
+                matched = _entries[i];
                 break;
             }
         }
@@ -237,31 +267,27 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         if (_enforceValidityWindow)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
-            DateTimeOffset notBefore = new(matched.NotBefore.ToUniversalTime(), TimeSpan.Zero);
-            DateTimeOffset notAfter = new(matched.NotAfter.ToUniversalTime(), TimeSpan.Zero);
-            if (now + _clockSkew < notBefore)
+            if (now + _clockSkew < matched.NotBeforeUtc)
                 return XmlTrustDecision.Untrusted("STX_TRUST_CERT_NOT_YET_VALID");
-            if (now - _clockSkew >= notAfter)
+            if (now - _clockSkew >= matched.NotAfterUtc)
                 return XmlTrustDecision.Untrusted("STX_TRUST_CERT_EXPIRED");
         }
 
-        if (!IsKeyUsageAllowedForSigning(matched, _requireDigitalSignatureKeyUsage))
+        if (!matched.KeyUsageAllowed)
             return XmlTrustDecision.Untrusted("STX_TRUST_KEY_USAGE_INVALID");
 
         if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512)
         {
-            using RSA? rsa = matched.GetRSAPublicKey();
-            if (rsa is null)
+            if (matched.RsaKeySize < 0)
                 return XmlTrustDecision.Untrusted("STX_TRUST_KEY_TYPE_MISMATCH");
-            if (rsa.KeySize < minimumRsaKeySizeBits)
+            if (matched.RsaKeySize < minimumRsaKeySizeBits)
                 return XmlTrustDecision.Untrusted("STX_TRUST_KEY_SIZE_TOO_SMALL");
         }
         else if (algorithm is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
         {
-            using ECDsa? ecdsa = matched.GetECDsaPublicKey();
-            if (ecdsa is null)
+            if (matched.EcdsaKeySize < 0)
                 return XmlTrustDecision.Untrusted("STX_TRUST_KEY_TYPE_MISMATCH");
-            if (!IsEcdsaCurveAllowed(ecdsa, algorithm))
+            if (!IsEcdsaCurveAllowed(matched.EcdsaKeySize, matched.EcdsaCurveOid, algorithm))
                 return XmlTrustDecision.Untrusted("STX_TRUST_KEY_CURVE_MISMATCH");
         }
         else
@@ -269,7 +295,7 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
             return XmlTrustDecision.Untrusted("STX_TRUST_ALGORITHM_UNSUPPORTED");
         }
 
-        return XmlTrustDecision.Trusted(XmlVerifiedSigner.FromCertificate(matched));
+        return matched.GetOrCreateTrustedDecision();
     }
 
     private static bool IsKeyUsageAllowedForSigning(X509Certificate2 certificate, bool requireExtensionPresent)
@@ -287,7 +313,7 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         return foundExtension || !requireExtensionPresent;
     }
 
-    private static bool IsEcdsaCurveAllowed(ECDsa ecdsa, XmlSignatureAlgorithm algorithm)
+    private static bool IsEcdsaCurveAllowed(int keySize, string? curveOid, XmlSignatureAlgorithm algorithm)
     {
         int expectedKeySize = algorithm switch
         {
@@ -296,7 +322,7 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
             XmlSignatureAlgorithm.EcdsaSha512 => 521,
             _ => -1,
         };
-        if (ecdsa.KeySize != expectedKeySize)
+        if (keySize != expectedKeySize || curveOid is null)
             return false;
 
         string expectedOid = algorithm switch
@@ -306,9 +332,54 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
             XmlSignatureAlgorithm.EcdsaSha512 => ECCurve.NamedCurves.nistP521.Oid.Value!,
             _ => string.Empty,
         };
-        ECParameters parameters = ecdsa.ExportParameters(includePrivateParameters: false);
-        return parameters.Curve.IsNamed &&
-               string.Equals(parameters.Curve.Oid?.Value, expectedOid, StringComparison.Ordinal);
+        return string.Equals(curveOid, expectedOid, StringComparison.Ordinal);
+    }
+
+    private sealed class CachedCertEntry
+    {
+        public X509Certificate2 Certificate { get; }
+        public IReadOnlyList<X509Certificate2> SingleList { get; }
+        public DateTimeOffset NotBeforeUtc { get; }
+        public DateTimeOffset NotAfterUtc { get; }
+        public bool KeyUsageAllowed { get; }
+        public int RsaKeySize { get; }
+        public int EcdsaKeySize { get; }
+        public string? EcdsaCurveOid { get; }
+        private XmlTrustDecision? _trustedDecision;
+
+        public CachedCertEntry(X509Certificate2 certificate, bool requireDigitalSignatureKeyUsage)
+        {
+            Certificate = certificate;
+            SingleList = ImmutableArray.Create(certificate);
+            NotBeforeUtc = new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero);
+            NotAfterUtc = new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
+            KeyUsageAllowed = IsKeyUsageAllowedForSigning(certificate, requireDigitalSignatureKeyUsage);
+
+            using RSA? rsa = certificate.GetRSAPublicKey();
+            RsaKeySize = rsa is not null ? rsa.KeySize : -1;
+
+            using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
+            if (ecdsa is not null)
+            {
+                EcdsaKeySize = ecdsa.KeySize;
+                ECParameters parameters = ecdsa.ExportParameters(includePrivateParameters: false);
+                EcdsaCurveOid = parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
+            }
+            else
+            {
+                EcdsaKeySize = -1;
+            }
+        }
+
+        public XmlTrustDecision GetOrCreateTrustedDecision()
+        {
+            XmlTrustDecision? existing = Volatile.Read(ref _trustedDecision);
+            if (existing is not null)
+                return existing;
+
+            XmlTrustDecision created = XmlTrustDecision.Trusted(XmlVerifiedSigner.FromCertificate(Certificate));
+            return Interlocked.CompareExchange(ref _trustedDecision, created, null) ?? created;
+        }
     }
 }
 

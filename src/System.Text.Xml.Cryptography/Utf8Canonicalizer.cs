@@ -485,16 +485,19 @@ public static class Utf8Canonicalizer
                 targetNs = Encoding.UTF8.GetBytes(selector.ElementName.Namespace);
                 if (selector.IdAttributeRule is { } idRule)
                 {
-                    idAttrLocal = Encoding.UTF8.GetBytes(idRule.LocalName);
-                    idAttrNs = Encoding.UTF8.GetBytes(idRule.NamespaceUri);
+                    idAttrLocal = idRule.LocalNameUtf8;
+                    idAttrNs = idRule.NamespaceUriUtf8;
                 }
                 int ac = selector.ExpectedAncestorPath.Count;
-                ancestorLocals = new byte[ac][];
-                ancestorNamespaces = new byte[ac][];
-                for (int i = 0; i < ac; i++)
+                if (ac > 0)
                 {
-                    ancestorLocals[i] = Encoding.UTF8.GetBytes(selector.ExpectedAncestorPath[i].Name);
-                    ancestorNamespaces[i] = Encoding.UTF8.GetBytes(selector.ExpectedAncestorPath[i].Namespace);
+                    ancestorLocals = new byte[ac][];
+                    ancestorNamespaces = new byte[ac][];
+                    for (int i = 0; i < ac; i++)
+                    {
+                        ancestorLocals[i] = Encoding.UTF8.GetBytes(selector.ExpectedAncestorPath[i].Name);
+                        ancestorNamespaces[i] = Encoding.UTF8.GetBytes(selector.ExpectedAncestorPath[i].Namespace);
+                    }
                 }
             }
         }
@@ -502,31 +505,49 @@ public static class Utf8Canonicalizer
         // Pre-encode InclusiveNamespaces PrefixList to UTF-8 once.
         bool inclusiveHasDefault = false;
         byte[][]? inclusiveNamedPrefixes = null;
-        if (options.InclusiveNamespacePrefixes.Count > 0)
+        int prefCount = options.InclusiveNamespacePrefixes.Count;
+        if (prefCount > 0)
         {
-            var named = new List<byte[]>(options.InclusiveNamespacePrefixes.Count);
-            for (int i = 0; i < options.InclusiveNamespacePrefixes.Count; i++)
+            int namedCount = 0;
+            for (int i = 0; i < prefCount; i++)
             {
-                string p = options.InclusiveNamespacePrefixes[i];
-                if (string.Equals(p, "#default", StringComparison.Ordinal))
+                if (string.Equals(options.InclusiveNamespacePrefixes[i], "#default", StringComparison.Ordinal))
                     inclusiveHasDefault = true;
                 else
-                    named.Add(Encoding.UTF8.GetBytes(p));
+                    namedCount++;
             }
-            if (named.Count > 0)
-                inclusiveNamedPrefixes = named.ToArray();
+            if (namedCount > 0)
+            {
+                inclusiveNamedPrefixes = new byte[namedCount][];
+                int writeIdx = 0;
+                for (int i = 0; i < prefCount; i++)
+                {
+                    string p = options.InclusiveNamespacePrefixes[i];
+                    if (!string.Equals(p, "#default", StringComparison.Ordinal))
+                        inclusiveNamedPrefixes[writeIdx++] = Encoding.UTF8.GetBytes(p);
+                }
+            }
         }
 
         int arenaCap = Math.Min(Math.Max(limits.MaxDecodedCharacters, 4096), 4 * 1024 * 1024);
         var arena = new Utf8ByteArena(4096, arenaCap);
-        var elementStack = new List<ElementFrame>(16);
+        InlineBuffer16<ElementFrame> elemBuf = default;
+        InlineBuffer16<NsBinding> inScopeBuf = default;
+        InlineBuffer16<NsBinding> renderedBuf = default;
+        InlineBuffer16<XmlInheritAttr> xmlInheritBuf = default;
+        InlineBuffer16<AttrEntry> attrBuf = default;
+        InlineBuffer16<NsEmitEntry> nsEmitBuf = default;
+
+        var elementStack = new StackList<ElementFrame>(elemBuf);
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        var inScopeNs = new List<NsBinding>(16);
-        var renderedNs = new List<NsBinding>(16);
-        var xmlInheritAttrs = !isExclusive && (!isWholeDoc || isMasked) ? new List<XmlInheritAttr>(8) : null;
-        var currentAttrs = new List<AttrEntry>(16);
-        var nsToEmit = new List<NsEmitEntry>(16);
-        var seenIds = !isWholeDoc && !targetOverride.HasValue && !isMasked && idAttrLocal is not null ? new HashSet<string>(StringComparer.Ordinal) : null;
+        var inScopeNs = new StackList<NsBinding>(inScopeBuf);
+        var renderedNs = new StackList<NsBinding>(renderedBuf);
+        bool trackXmlInherit = !isExclusive && (!isWholeDoc || isMasked);
+        var xmlInheritAttrs = new StackList<XmlInheritAttr>(xmlInheritBuf);
+        var currentAttrs = new StackList<AttrEntry>(attrBuf);
+        var nsToEmit = new StackList<NsEmitEntry>(nsEmitBuf);
+        bool trackSeenIds = !isWholeDoc && !targetOverride.HasValue && !isMasked && idAttrLocal is not null;
+        var seenIds = new PooledUtf8IdSet();
 
         int elementOrdinal = 0;
         bool seenRoot = false;
@@ -556,7 +577,7 @@ public static class Utf8Canonicalizer
                         int arenaMark = arena.Mark();
                         int inScopeMark = inScopeNs.Count;
                         int renderedMark = renderedNs.Count;
-                        int xmlInheritMark = xmlInheritAttrs?.Count ?? 0;
+                        int xmlInheritMark = trackXmlInherit ? xmlInheritAttrs.Count : 0;
 
                         ArenaSlice elemName = arena.AppendName(ref reader);
                         ArenaSlice elemPrefix = arena.AppendPrefix(ref reader);
@@ -578,7 +599,7 @@ public static class Utf8Canonicalizer
                             if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(aPrefixSpan, aLocalSpan, out ReadOnlySpan<byte> declaredPrefix))
                             {
                                 ArenaSlice declPrefixSlice = declaredPrefix.IsEmpty ? ArenaSlice.Empty : aLocal;
-                                PushInScopeNamespace(nsResolver, inScopeNs, ref arena, declPrefixSlice, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
+                                PushInScopeNamespace(nsResolver, ref inScopeNs, ref arena, declPrefixSlice, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
                             }
                             else
                             {
@@ -607,12 +628,16 @@ public static class Utf8Canonicalizer
                                 arena.Equals(attr.Local, idAttrLocal) &&
                                 arena.Equals(aNs, idAttrNs!))
                             {
-                                string idVal = Encoding.UTF8.GetString(arena.GetSpan(attr.Value));
-                                ValidateNcName(idVal);
-                                if (!seenIds!.Add(idVal))
-                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
-                                if (seenIds.Count > limits.MaxIdsInDocument)
-                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_IDS");
+                                ReadOnlySpan<byte> idSpan = arena.GetSpan(attr.Value);
+                                if (!XmlName.IsValidNCName(idSpan))
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID");
+                                if (trackSeenIds)
+                                {
+                                    if (!seenIds.TryAdd(idSpan))
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
+                                    if (seenIds.Count > limits.MaxIdsInDocument)
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_IDS");
+                                }
                                 matchedIdAttr = true;
                             }
                         }
@@ -657,7 +682,7 @@ public static class Utf8Canonicalizer
                                     }
                                 }
                             }
-                            else if (xmlInheritAttrs is not null)
+                            else if (trackXmlInherit)
                             {
                                 for (int i = 0; i < currentAttrs.Count; i++)
                                 {
@@ -688,7 +713,7 @@ public static class Utf8Canonicalizer
                             else if ((idAttrLocal is null || matchedIdAttr) &&
                                 arena.Equals(elemLocal, targetLocal!) &&
                                 arena.Equals(elemNs, targetNs!) &&
-                                AncestorPathMatches(elementStack, ref arena, ancestorLocals!, ancestorNamespaces!))
+                                AncestorPathMatches(ref elementStack, ref arena, ancestorLocals, ancestorNamespaces))
                             {
                                 targetMatchCount++;
                                 if (targetMatchCount > 1)
@@ -701,7 +726,7 @@ public static class Utf8Canonicalizer
                                 inOutputSubtree = true;
                                 outputRootDepth = depth;
                             }
-                            else if (xmlInheritAttrs is not null && !inOutputSubtree)
+                            else if (trackXmlInherit && !inOutputSubtree)
                             {
                                 // Record xml:* attributes strictly from omitted ancestors (never from the subtree root itself).
                                 for (int i = 0; i < currentAttrs.Count; i++)
@@ -729,14 +754,14 @@ public static class Utf8Canonicalizer
                         if (emitThisElement)
                         {
                             // Inclusive C14N 1.0 / 1.1 §2.4: inherit/fixup omitted ancestor xml:* attributes onto subtree root.
-                            if (inheritOmittedAncestors && xmlInheritAttrs is not null && xmlInheritAttrs.Count > inheritStartIndex)
+                            if (inheritOmittedAncestors && trackXmlInherit && xmlInheritAttrs.Count > inheritStartIndex)
                             {
                                 if (isC14n11)
                                 {
                                     AppendInheritedXmlAttributesC14n11(
-                                        xmlInheritAttrs,
+                                        ref xmlInheritAttrs,
                                         inheritStartIndex,
-                                        currentAttrs,
+                                        ref currentAttrs,
                                         ref arena,
                                         limits,
                                         ref workUnits,
@@ -745,7 +770,7 @@ public static class Utf8Canonicalizer
                                 }
                                 else
                                 {
-                                    AppendInheritedXmlAttributes(xmlInheritAttrs, inheritStartIndex, currentAttrs, ref arena);
+                                    AppendInheritedXmlAttributes(ref xmlInheritAttrs, inheritStartIndex, ref currentAttrs, ref arena);
                                 }
                             }
 
@@ -758,10 +783,10 @@ public static class Utf8Canonicalizer
                                 isExclusive,
                                 inclusiveHasDefault,
                                 inclusiveNamedPrefixes,
-                                inScopeNs,
-                                renderedNs,
-                                currentAttrs,
-                                nsToEmit,
+                                ref inScopeNs,
+                                ref renderedNs,
+                                ref currentAttrs,
+                                ref nsToEmit,
                                 limits,
                                 ref workUnits,
                                 ref nextCancelCheck,
@@ -809,7 +834,7 @@ public static class Utf8Canonicalizer
                         nsResolver.PopScope();
                         inScopeNs.RemoveRange(frame.InScopeMark, inScopeNs.Count - frame.InScopeMark);
                         renderedNs.RemoveRange(frame.RenderedMark, renderedNs.Count - frame.RenderedMark);
-                        if (xmlInheritAttrs is not null)
+                        if (trackXmlInherit)
                             xmlInheritAttrs.RemoveRange(frame.XmlInheritMark, xmlInheritAttrs.Count - frame.XmlInheritMark);
                         arena.Rewind(frame.ArenaMark);
                         break;
@@ -913,6 +938,13 @@ public static class Utf8Canonicalizer
         }
         finally
         {
+            elementStack.Dispose();
+            inScopeNs.Dispose();
+            renderedNs.Dispose();
+            xmlInheritAttrs.Dispose();
+            currentAttrs.Dispose();
+            nsToEmit.Dispose();
+            seenIds.Dispose();
             arena.Dispose();
         }
     }
@@ -926,10 +958,10 @@ public static class Utf8Canonicalizer
         bool isExclusive,
         bool inclusiveHasDefault,
         byte[][]? inclusiveNamedPrefixes,
-        List<NsBinding> inScopeNs,
-        List<NsBinding> renderedNs,
-        List<AttrEntry> attrs,
-        List<NsEmitEntry> nsToEmit,
+        ref StackList<NsBinding> inScopeNs,
+        ref StackList<NsBinding> renderedNs,
+        ref StackList<AttrEntry> attrs,
+        ref StackList<NsEmitEntry> nsToEmit,
         XmlSecurityLimits limits,
         ref long workUnits,
         ref long nextCancelCheck,
@@ -940,18 +972,18 @@ public static class Utf8Canonicalizer
         if (isExclusive)
         {
             // 1. Element's own prefix (including empty "" for unprefixed element)
-            TryAddExclusiveNamespace(elemPrefix, inScopeNs, renderedNs, nsToEmit, ref arena);
+            TryAddExclusiveNamespace(elemPrefix, ref inScopeNs, ref renderedNs, ref nsToEmit, ref arena);
 
             // 2. Prefixes of visibly utilized qualified ordinary attributes
             for (int i = 0; i < attrs.Count; i++)
             {
                 if (!attrs[i].Prefix.IsEmpty)
-                    TryAddExclusiveNamespace(attrs[i].Prefix, inScopeNs, renderedNs, nsToEmit, ref arena);
+                    TryAddExclusiveNamespace(attrs[i].Prefix, ref inScopeNs, ref renderedNs, ref nsToEmit, ref arena);
             }
 
             // 3. InclusiveNamespaces PrefixList tokens (#default and named prefixes in scope)
             if (inclusiveHasDefault)
-                TryAddExclusiveNamespace(ArenaSlice.Empty, inScopeNs, renderedNs, nsToEmit, ref arena);
+                TryAddExclusiveNamespace(ArenaSlice.Empty, ref inScopeNs, ref renderedNs, ref nsToEmit, ref arena);
 
             if (inclusiveNamedPrefixes is not null)
             {
@@ -961,10 +993,10 @@ public static class Utf8Canonicalizer
                     if (prefixBytes.SequenceEqual(XmlPrefixUtf8))
                         continue;
 
-                    if (TryLookupLatestInScope(inScopeNs, ref arena, prefixBytes, out ArenaSlice prefixSlice, out ArenaSlice uriSlice) &&
+                    if (TryLookupLatestInScope(ref inScopeNs, ref arena, prefixBytes, out ArenaSlice prefixSlice, out ArenaSlice uriSlice) &&
                         !uriSlice.IsEmpty)
                     {
-                        TryAddNamespaceEmitCandidate(prefixSlice, uriSlice, renderedNs, nsToEmit, ref arena);
+                        TryAddNamespaceEmitCandidate(prefixSlice, uriSlice, ref renderedNs, ref nsToEmit, ref arena);
                     }
                 }
             }
@@ -991,7 +1023,7 @@ public static class Utf8Canonicalizer
                 if (shadowed)
                     continue;
 
-                TryAddNamespaceEmitCandidate(b.Prefix, b.Uri, renderedNs, nsToEmit, ref arena);
+                TryAddNamespaceEmitCandidate(b.Prefix, b.Uri, ref renderedNs, ref nsToEmit, ref arena);
             }
         }
 
@@ -999,12 +1031,12 @@ public static class Utf8Canonicalizer
         if (nsToEmit.Count > 1)
         {
             ChargeWork((long)nsToEmit.Count * nsToEmit.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
-            SortNamespaces(nsToEmit, ref arena);
+            SortNamespaces(ref nsToEmit, ref arena);
         }
         if (attrs.Count > 1)
         {
             ChargeWork((long)attrs.Count * attrs.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
-            SortAttributes(attrs, ref arena);
+            SortAttributes(ref attrs, ref arena);
         }
 
         // Emit <name
@@ -1049,23 +1081,23 @@ public static class Utf8Canonicalizer
 
     private static void TryAddExclusiveNamespace(
         ArenaSlice prefix,
-        List<NsBinding> inScopeNs,
-        List<NsBinding> renderedNs,
-        List<NsEmitEntry> nsToEmit,
+        ref StackList<NsBinding> inScopeNs,
+        ref StackList<NsBinding> renderedNs,
+        ref StackList<NsEmitEntry> nsToEmit,
         ref Utf8ByteArena arena)
     {
         if (arena.Equals(prefix, XmlPrefixUtf8))
             return;
 
-        ArenaSlice uri = LookupLatestUri(inScopeNs, ref arena, prefix);
-        TryAddNamespaceEmitCandidate(prefix, uri, renderedNs, nsToEmit, ref arena);
+        ArenaSlice uri = LookupLatestUri(ref inScopeNs, ref arena, prefix);
+        TryAddNamespaceEmitCandidate(prefix, uri, ref renderedNs, ref nsToEmit, ref arena);
     }
 
     private static void TryAddNamespaceEmitCandidate(
         ArenaSlice prefix,
         ArenaSlice inScopeUri,
-        List<NsBinding> renderedNs,
-        List<NsEmitEntry> nsToEmit,
+        ref StackList<NsBinding> renderedNs,
+        ref StackList<NsEmitEntry> nsToEmit,
         ref Utf8ByteArena arena)
     {
         // Already queued on this start element?
@@ -1075,7 +1107,7 @@ public static class Utf8Canonicalizer
                 return;
         }
 
-        ArenaSlice renderedUri = LookupLatestUri(renderedNs, ref arena, prefix);
+        ArenaSlice renderedUri = LookupLatestUri(ref renderedNs, ref arena, prefix);
         if (arena.Equals(inScopeUri, renderedUri))
             return;
 
@@ -1093,9 +1125,9 @@ public static class Utf8Canonicalizer
     }
 
     private static void AppendInheritedXmlAttributes(
-        List<XmlInheritAttr> xmlInheritAttrs,
+        ref StackList<XmlInheritAttr> xmlInheritAttrs,
         int startIndex,
-        List<AttrEntry> currentAttrs,
+        ref StackList<AttrEntry> currentAttrs,
         ref Utf8ByteArena arena)
     {
         // Walk innermost to outermost so nearer ancestors win.
@@ -1121,9 +1153,9 @@ public static class Utf8Canonicalizer
     }
 
     private static void AppendInheritedXmlAttributesC14n11(
-        List<XmlInheritAttr> xmlInheritAttrs,
+        ref StackList<XmlInheritAttr> xmlInheritAttrs,
         int startIndex,
-        List<AttrEntry> currentAttrs,
+        ref StackList<AttrEntry> currentAttrs,
         ref Utf8ByteArena arena,
         XmlSecurityLimits limits,
         ref long workUnits,
@@ -1243,7 +1275,7 @@ public static class Utf8Canonicalizer
         }
     }
 
-    private static void SortNamespaces(List<NsEmitEntry> list, ref Utf8ByteArena arena)
+    private static void SortNamespaces(ref StackList<NsEmitEntry> list, ref Utf8ByteArena arena)
     {
         // Insertion sort — optimal for typical small namespace counts and zero delegate/closure allocation.
         for (int i = 1; i < list.Count; i++)
@@ -1259,7 +1291,7 @@ public static class Utf8Canonicalizer
         }
     }
 
-    private static void SortAttributes(List<AttrEntry> list, ref Utf8ByteArena arena)
+    private static void SortAttributes(ref StackList<AttrEntry> list, ref Utf8ByteArena arena)
     {
         for (int i = 1; i < list.Count; i++)
         {
@@ -1460,7 +1492,7 @@ public static class Utf8Canonicalizer
 
     private static void PushInScopeNamespace(
         Utf8XmlNamespaceResolver nsResolver,
-        List<NsBinding> bindings,
+        ref StackList<NsBinding> bindings,
         ref Utf8ByteArena arena,
         ArenaSlice prefix,
         ArenaSlice uri,
@@ -1493,7 +1525,7 @@ public static class Utf8Canonicalizer
         ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
     }
 
-    private static ArenaSlice LookupLatestUri(List<NsBinding> bindings, ref Utf8ByteArena arena, ArenaSlice prefix)
+    private static ArenaSlice LookupLatestUri(ref StackList<NsBinding> bindings, ref Utf8ByteArena arena, ArenaSlice prefix)
     {
         for (int i = bindings.Count - 1; i >= 0; i--)
         {
@@ -1504,7 +1536,7 @@ public static class Utf8Canonicalizer
     }
 
     private static bool TryLookupLatestInScope(
-        List<NsBinding> bindings,
+        ref StackList<NsBinding> bindings,
         ref Utf8ByteArena arena,
         ReadOnlySpan<byte> prefixBytes,
         out ArenaSlice prefixSlice,
@@ -1525,11 +1557,13 @@ public static class Utf8Canonicalizer
     }
 
     private static bool AncestorPathMatches(
-        List<ElementFrame> stack,
+        ref StackList<ElementFrame> stack,
         ref Utf8ByteArena arena,
-        byte[][] expectedLocals,
-        byte[][] expectedNamespaces)
+        byte[][]? expectedLocals,
+        byte[][]? expectedNamespaces)
     {
+        if (expectedLocals is null || expectedNamespaces is null)
+            return stack.Count == 0;
         if (stack.Count != expectedLocals.Length)
             return false;
         for (int i = 0; i < expectedLocals.Length; i++)
@@ -1541,12 +1575,6 @@ public static class Utf8Canonicalizer
             }
         }
         return true;
-    }
-
-    private static void ValidateNcName(string value)
-    {
-        if (!XmlName.IsValidNCName(value))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID");
     }
 
     private static void ChargeWork(

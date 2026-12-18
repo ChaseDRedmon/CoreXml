@@ -442,10 +442,15 @@ static System.Text.Xml.Cryptography.XmlDecryptionOptions.Default.get -> System.T
 System.Text.Xml.Cryptography.XmlEncryptedKeyHint
 System.Text.Xml.Cryptography.XmlEncryptedKeyHint.CertificateDer.get -> System.ReadOnlyMemory<byte>
 System.Text.Xml.Cryptography.XmlEncryptedKeyHint.CertificateThumbprintSha256.get -> string?
+System.Text.Xml.Cryptography.XmlEncryptedKeyHint.Equals(System.Text.Xml.Cryptography.XmlEncryptedKeyHint other) -> bool
+override System.Text.Xml.Cryptography.XmlEncryptedKeyHint.Equals(object? obj) -> bool
+override System.Text.Xml.Cryptography.XmlEncryptedKeyHint.GetHashCode() -> int
 System.Text.Xml.Cryptography.XmlEncryptedKeyHint.KeyName.get -> string?
 System.Text.Xml.Cryptography.XmlEncryptedKeyHint.XmlEncryptedKeyHint() -> void
 System.Text.Xml.Cryptography.XmlEncryptedKeyHint.XmlEncryptedKeyHint(string? keyName, System.ReadOnlyMemory<byte> certificateDer) -> void
 static System.Text.Xml.Cryptography.XmlEncryptedKeyHint.Empty.get -> System.Text.Xml.Cryptography.XmlEncryptedKeyHint
+static System.Text.Xml.Cryptography.XmlEncryptedKeyHint.operator !=(System.Text.Xml.Cryptography.XmlEncryptedKeyHint left, System.Text.Xml.Cryptography.XmlEncryptedKeyHint right) -> bool
+static System.Text.Xml.Cryptography.XmlEncryptedKeyHint.operator ==(System.Text.Xml.Cryptography.XmlEncryptedKeyHint left, System.Text.Xml.Cryptography.XmlEncryptedKeyHint right) -> bool
 System.Text.Xml.Cryptography.XmlEncryption
 static System.Text.Xml.Cryptography.XmlEncryption.Decrypt(System.ReadOnlySpan<byte> xmlBytes, System.Text.Xml.Cryptography.XmlTargetSelector! encryptedDataSelector, System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Cryptography.DecryptedXmlResult!
 static System.Text.Xml.Cryptography.XmlEncryption.DecryptAsync(System.IO.Pipelines.PipeReader! source, System.Text.Xml.Cryptography.XmlTargetSelector! encryptedDataSelector, System.Text.Xml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.DecryptedXmlResult!>
@@ -480,11 +485,16 @@ System.Text.Xml.Cryptography.XmlEncryptionRecipient.RsaPublicKey.get -> System.S
 static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyName = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
 static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromRsaPublicKey(System.Security.Cryptography.RSA! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey
+override System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.Equals(object? obj) -> bool
+System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.Equals(System.Text.Xml.Cryptography.XmlResolvedDecryptionKey other) -> bool
+override System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.GetHashCode() -> int
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.KeyId.get -> string!
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.OwnsKey.get -> bool
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.PrivateKey.get -> System.Security.Cryptography.RSA!
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey() -> void
 System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey(string! keyId, System.Security.Cryptography.RSA! privateKey, bool ownsKey = false) -> void
+static System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.operator !=(System.Text.Xml.Cryptography.XmlResolvedDecryptionKey left, System.Text.Xml.Cryptography.XmlResolvedDecryptionKey right) -> bool
+static System.Text.Xml.Cryptography.XmlResolvedDecryptionKey.operator ==(System.Text.Xml.Cryptography.XmlResolvedDecryptionKey left, System.Text.Xml.Cryptography.XmlResolvedDecryptionKey right) -> bool
 
 System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult
 System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult.Dispose() -> void

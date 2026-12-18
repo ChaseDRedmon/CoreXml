@@ -111,6 +111,10 @@ public static class XmlSecurityAlgorithmUris
     /// <summary>XML Encryption 1.1 namespace URI.</summary>
     public const string XmlEnc11Namespace = "http://www.w3.org/2009/xmlenc11#";
 
+    internal static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
+    internal static ReadOnlySpan<byte> XmlEncNamespaceUtf8 => "http://www.w3.org/2001/04/xmlenc#"u8;
+    internal static ReadOnlySpan<byte> XmlEnc11NamespaceUtf8 => "http://www.w3.org/2009/xmlenc11#"u8;
+
     /// <summary>SHA-256 digest URI.</summary>
     public const string Sha256 = "http://www.w3.org/2001/04/xmlenc#sha256";
 
@@ -310,6 +314,173 @@ public static class XmlSecurityAlgorithmUris
         if (string.Equals(uri, RsaOaep11, StringComparison.Ordinal) &&
             string.Equals(digestMethodUri, Sha256, StringComparison.Ordinal) &&
             string.Equals(mgfUri, Mgf1Sha256, StringComparison.Ordinal))
+        {
+            algorithm = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseDigestAlgorithm(ReadOnlySpan<byte> uriUtf8, out XmlDigestAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha256"u8))
+        {
+            algorithm = XmlDigestAlgorithm.Sha256;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#sha384"u8))
+        {
+            algorithm = XmlDigestAlgorithm.Sha384;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha512"u8))
+        {
+            algorithm = XmlDigestAlgorithm.Sha512;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseSignatureAlgorithm(ReadOnlySpan<byte> uriUtf8, out XmlSignatureAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.RsaSha256;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.RsaSha384;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.RsaSha512;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.EcdsaSha256;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.EcdsaSha384;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.EcdsaSha512;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseCanonicalizationAlgorithm(ReadOnlySpan<byte> uriUtf8, out XmlCanonicalizationAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8))
+        {
+            algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#WithComments"u8))
+        {
+            algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/TR/2001/REC-xml-c14n-20010315"u8))
+        {
+            algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2006/12/xml-c14n11"u8))
+        {
+            algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2006/12/xml-c14n11#WithComments"u8))
+        {
+            algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseTransformAlgorithm(ReadOnlySpan<byte> uriUtf8, out XmlTransformAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2000/09/xmldsig#enveloped-signature"u8))
+        {
+            algorithm = XmlTransformAlgorithm.EnvelopedSignature;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8))
+        {
+            algorithm = XmlTransformAlgorithm.ExclusiveC14n10WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#WithComments"u8))
+        {
+            algorithm = XmlTransformAlgorithm.ExclusiveC14n10WithComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/TR/2001/REC-xml-c14n-20010315"u8))
+        {
+            algorithm = XmlTransformAlgorithm.InclusiveC14n10WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2006/12/xml-c14n11"u8))
+        {
+            algorithm = XmlTransformAlgorithm.InclusiveC14n11WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2006/12/xml-c14n11#WithComments"u8))
+        {
+            algorithm = XmlTransformAlgorithm.InclusiveC14n11WithComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2000/09/xmldsig#base64"u8))
+        {
+            algorithm = XmlTransformAlgorithm.Base64;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2002/06/xmldsig-filter2"u8))
+        {
+            algorithm = XmlTransformAlgorithm.XPathFilter2;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseContentEncryptionAlgorithm(ReadOnlySpan<byte> uriUtf8, out XmlContentEncryptionAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2009/xmlenc11#aes256-gcm"u8))
+        {
+            algorithm = XmlContentEncryptionAlgorithm.Aes256Gcm;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2009/xmlenc11#aes128-gcm"u8))
+        {
+            algorithm = XmlContentEncryptionAlgorithm.Aes128Gcm;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseKeyManagementAlgorithm(
+        ReadOnlySpan<byte> uriUtf8,
+        ReadOnlySpan<byte> digestMethodUriUtf8,
+        ReadOnlySpan<byte> mgfUriUtf8,
+        out XmlKeyManagementAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2009/xmlenc11#rsa-oaep"u8) &&
+            digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha256"u8) &&
+            mgfUriUtf8.SequenceEqual("http://www.w3.org/2009/xmlenc11#mgf1sha256"u8))
         {
             algorithm = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
             return true;
