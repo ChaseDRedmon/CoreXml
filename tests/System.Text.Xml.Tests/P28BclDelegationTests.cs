@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Dom;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Nodes;
 using Xunit;
@@ -155,6 +157,127 @@ public sealed class P28BclDelegationTests
         Assert.False(XmlId.TryNormalizeAndValidate("a b".AsSpan(), out _));
         Assert.Equal("a b", XmlId.NormalizePostCdata("  a   b  "));
         Assert.Same("already_clean", XmlId.NormalizePostCdata("already_clean"));
+    }
+
+    [Fact]
+    public void ReaderContentConversion_DecodeBase64List_CorrectnessAndBoundedAllocation()
+    {
+        var decoded = (byte[][])ReaderContentConversion.ChangeType("  AQ==\tAg==\r\nAw==  ", typeof(byte[][]));
+        Assert.Equal(3, decoded.Length);
+        Assert.Equal([1], decoded[0]);
+        Assert.Equal([2], decoded[1]);
+        Assert.Equal([3], decoded[2]);
+
+        Assert.Empty((byte[][])ReaderContentConversion.ChangeType(" \t\r\n ", typeof(byte[][])));
+        Assert.Throws<FormatException>(() => ReaderContentConversion.ChangeType("A", typeof(byte[][])));
+        Assert.Throws<FormatException>(() => ReaderContentConversion.ChangeType("AQ== !!!", typeof(byte[][])));
+
+        // Large (> 256 decoded bytes) item exercises ArrayPool path.
+        byte[] largeExpected = new byte[400];
+        for (int i = 0; i < largeExpected.Length; i++) largeExpected[i] = (byte)(i & 0xFF);
+        string largeB64 = Convert.ToBase64String(largeExpected);
+        var largeDecoded = (byte[][])ReaderContentConversion.ChangeType(largeB64 + " AQ==", typeof(byte[][]));
+        Assert.Equal(2, largeDecoded.Length);
+        Assert.Equal(largeExpected, largeDecoded[0]);
+        Assert.Equal([1], largeDecoded[1]);
+
+        // Warm up, then verify 20 items allocate only the outer array + 20 tiny byte[] items (no per-token strings).
+        string twentyItems = string.Join(' ', Enumerable.Repeat("AQ==", 20));
+        _ = ReaderContentConversion.ChangeType(twentyItems, typeof(byte[][]));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var list = (byte[][])ReaderContentConversion.ChangeType(twentyItems, typeof(byte[][]));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(20, list.Length);
+        // 1 byte[20][] (~184 B) + 20 x byte[1] (~640 B) = ~824 B; allocating 20 temp strings would add ~640+ B.
+        Assert.True(allocated <= 1024, $"Expected <= 1024 bytes for 20-item byte[][] decode, got {allocated}.");
+    }
+
+    [Fact]
+    public void Utf8XmlReader_MultiSegmentReadOnlySequence_DecodesSplitEmojiAndLongText()
+    {
+        string longText = new string('x', 700) + "\U0001F600" + new string('y', 300);
+        byte[] full = Encoding.UTF8.GetBytes($"<root>{longText}</root>");
+        // Split right in the middle of the 4-byte UTF-8 sequence for U+1F600 (offset 6 + 700 + 2 = 708).
+        var first = new ByteSegment(full.AsMemory(0, 708));
+        var second = first.Append(full.AsMemory(708));
+        var sequence = new ReadOnlySequence<byte>(first, 0, second, second.Memory.Length);
+
+        var reader = new Utf8XmlReader(sequence);
+        Assert.True(reader.Read());
+        Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
+        Assert.True(reader.Read());
+        Assert.Equal(XmlTokenType.Text, reader.TokenType);
+        Assert.Equal(longText, reader.GetString());
+    }
+
+    [Fact]
+    public async Task XmlTranscodingWriteStream_EmitsPreambleWithoutExtraAllocAndSkipsEmptyPreamble()
+    {
+        using var noBomTarget = new MemoryStream();
+        await using (var noBom = new XmlTranscodingWriteStream(noBomTarget, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), emitPreamble: true))
+        {
+            await noBom.WriteAsync("<a/>"u8.ToArray());
+            await noBom.FinishAsync();
+        }
+        Assert.Equal("<a/>"u8.ToArray(), noBomTarget.ToArray());
+
+        using var bomTarget = new MemoryStream();
+        await using (var withBom = new XmlTranscodingWriteStream(bomTarget, Encoding.UTF8, emitPreamble: true))
+        {
+            await withBom.WriteAsync("<a/>"u8.ToArray());
+            await withBom.FinishAsync();
+        }
+        Assert.Equal([0xEF, 0xBB, 0xBF, (byte)'<', (byte)'a', (byte)'/', (byte)'>'], bomTarget.ToArray());
+    }
+
+    [Fact]
+    public void Utf8XmlWriter_CharacterAndPredefinedEntityReferences_WriteDirectUtf8()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8XmlWriter(buffer, new XmlWriterOptions { LexicalMode = true }))
+        {
+            writer.StartElement("r");
+            writer.CharacterReference(0x1F600);
+            writer.PredefinedEntityReference("lt");
+            writer.PredefinedEntityReference("gt");
+            writer.PredefinedEntityReference("amp");
+            writer.PredefinedEntityReference("apos");
+            writer.PredefinedEntityReference("quot");
+            writer.EndElement();
+        }
+        Assert.Equal("<r>&#x1F600;&lt;&gt;&amp;&apos;&quot;</r>", Encoding.UTF8.GetString(buffer.WrittenSpan));
+    }
+
+    [Fact]
+    public void XmlDocument_NameCacheAndReflectionSafeNamespace_PreserveBehavior()
+    {
+        using var doc = XmlDocument.Parse("<root><item/><item/><item/></root>"u8);
+        int count = 0;
+        foreach (XmlElementView child in doc.RootElement.Elements())
+        {
+            Assert.Equal("item", child.LocalName);
+            count++;
+        }
+        Assert.Equal(3, count);
+
+        Assert.True(ReflectionFastCommon.IsSafeNamespace("urn:example:ns"));
+        Assert.True(ReflectionFastCommon.IsSafeNamespace("urn:pua:\uE000:\uFFFD"));
+        Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\x1F"));
+        Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\uD800"));
+        Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\uFFFE"));
+        Assert.False(ReflectionFastCommon.IsSafeNamespace("urn:bad\uFFFF"));
+    }
+
+    private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
+    {
+        public ByteSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+        public ByteSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            var next = new ByteSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+            Next = next;
+            return next;
+        }
     }
 
     public sealed class GuidModel

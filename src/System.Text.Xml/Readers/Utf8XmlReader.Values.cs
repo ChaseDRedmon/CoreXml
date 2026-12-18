@@ -474,24 +474,8 @@ public ref partial struct Utf8XmlReader
         return _valueIsEscaped ? UnescapeToUtf8(scratch[..length], _tokenType, scratch, _xml11) : length;
     }
 
-    private static string DecodeSequence(ReadOnlySequence<byte> seq)
-    {
-        if (seq.IsSingleSegment) return s_utf8.GetString(seq.FirstSpan);
-        int len = checked((int)seq.Length);
-        if (len <= 512)
-        {
-            Span<byte> buf = stackalloc byte[len];
-            seq.CopyTo(buf);
-            return s_utf8.GetString(buf);
-        }
-        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
-        try
-        {
-            seq.CopyTo(rented);
-            return s_utf8.GetString(rented, 0, len);
-        }
-        finally { ArrayPool<byte>.Shared.Return(rented); }
-    }
+    private static string DecodeSequence(ReadOnlySequence<byte> seq) =>
+        seq.IsSingleSegment ? s_utf8.GetString(seq.FirstSpan) : s_utf8.GetString(in seq);
 
     internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, XmlTokenType tokenType, Span<byte> destination, bool xml11 = false) =>
         Utf8XmlPrimitives.UnescapeToUtf8(

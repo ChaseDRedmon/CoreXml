@@ -152,42 +152,9 @@ internal static partial class ReflectionFastRead
         value = null;
         if (utf8Xml.IsEmpty || utf8Xml.Length > options.MaxCharactersInDocument)
             return false;
-        if (options.UsesNestedDiscriminator && utf8Xml.IndexOf(":nil"u8) >= 0)
-            return false;
         if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan))
             return false;
-
-        // Strip optional UTF-8 BOM and leading XML whitespace.
-        int start = 0;
-        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
-            start = 3;
-        while (start < utf8Xml.Length && utf8Xml[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            start++;
-        if (start >= utf8Xml.Length || utf8Xml[start] != (byte)'<')
-            return false;
-        if (start > 0) utf8Xml = utf8Xml.Slice(start);
-
-        var r = new FastXmlReader(utf8Xml);
-        ReadOnlySpan<byte> rootName = r.SkipRootOpenTag();
-        if (r.StructuralError || r.HasNamespacePrefix ||
-            !rootName.SequenceEqual(plan!.RootNameUtf8) ||
-            !NamespaceEquals(r.NamespaceUri, plan.RootNamespace))
-            return false;
-
-        if (r.HasAttributes && r.IsNilElement())
-        {
-            if (r.StructuralError || !r.TryConsumeNilElementBody() || !r.AtDocumentEnd())
-                return false;
-            value = null;
-            return true;
-        }
-        if (r.StructuralError) return false;
-
-        if (!ReadObjectDispatch(plan, ref r, out object? parsed) || r.StructuralError || !r.AtDocumentEnd())
-            return false;
-
-        value = parsed;
-        return true;
+        return TryDeserializeSpanWithPlan(utf8Xml, plan!, options, out value);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -232,9 +199,8 @@ internal static partial class ReflectionFastRead
         if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan))
             return XmlSerializer.TryDeserializeStreamWithByteReader(xml, returnType, options, rootInfo, out value);
 
-        if (xml.GetType() == typeof(MemoryStream) && ((MemoryStream)xml).TryGetBuffer(out ArraySegment<byte> seg))
+        if (Platform.StreamCompat.IsDirectMemoryReadStream(xml) && xml is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg))
         {
-            var ms = (MemoryStream)xml;
             long pos = ms.Position;
             if (pos < 0 || pos >= seg.Count) return false;
             int len = seg.Count - (int)pos;
@@ -295,14 +261,11 @@ internal static partial class ReflectionFastRead
         value = null;
         if (options.UsesNestedDiscriminator && utf8Xml.IndexOf(":nil"u8) >= 0)
             return false;
-        int start = 0;
-        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
-            start = 3;
-        while (start < utf8Xml.Length && utf8Xml[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            start++;
-        if (start >= utf8Xml.Length || utf8Xml[start] != (byte)'<')
+        if (utf8Xml is [0xEF, 0xBB, 0xBF, ..])
+            utf8Xml = utf8Xml[3..];
+        utf8Xml = utf8Xml.TrimStart(" \t\r\n"u8);
+        if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
             return false;
-        if (start > 0) utf8Xml = utf8Xml.Slice(start);
 
         var r = new FastXmlReader(utf8Xml);
         ReadOnlySpan<byte> rootName = r.SkipRootOpenTag();

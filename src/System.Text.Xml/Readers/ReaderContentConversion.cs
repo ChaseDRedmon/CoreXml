@@ -12,8 +12,6 @@ namespace System.Text.Xml;
 
 internal static partial class ReaderContentConversion
 {
-    private static readonly char[] XmlWhitespace = [' ', '\t', '\n', '\r'];
-
     internal static object ChangeType(string value, Type destinationType)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -228,9 +226,11 @@ internal static partial class ReaderContentConversion
         // Empty is valid; a nonempty input that becomes empty after XML-S trimming is not.
         if (value.Length != 0)
         {
-            value = value.Trim(XmlWhitespace);
-            if (value.Length == 0 || value.Contains("##", StringComparison.Ordinal))
-                ThrowBadUri(value);
+            ReadOnlySpan<char> trimmed = value.AsSpan().Trim(" \t\n\r");
+            if (trimmed.IsEmpty || trimmed.Contains("##", StringComparison.Ordinal))
+                ThrowBadUri(trimmed.Length == value.Length ? value : trimmed.ToString());
+            if (trimmed.Length != value.Length)
+                value = trimmed.ToString();
         }
         if (!Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri))
         {

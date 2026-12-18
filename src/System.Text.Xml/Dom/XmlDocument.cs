@@ -1080,9 +1080,9 @@ public sealed class XmlDocument : IDisposable
     {
         if (length == 0) return string.Empty;
         ReadOnlySpan<byte> slice = data.AsSpan(offset, length);
-        uint hash = 2166136261u;
-        for (int i = 0; i < slice.Length; i++)
-            hash = (hash ^ slice[i]) * 16777619u;
+        var hasher = new HashCode();
+        hasher.AddBytes(slice);
+        uint hash = (uint)hasher.ToHashCode();
 
         NameCacheEntry?[]? cache = Volatile.Read(ref _nameCache);
         if (cache is null)
