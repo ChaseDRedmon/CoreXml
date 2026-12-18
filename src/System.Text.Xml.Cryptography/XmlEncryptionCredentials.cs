@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Xml.Serialization;
-using System.Xml;
 
 namespace System.Text.Xml.Cryptography;
 

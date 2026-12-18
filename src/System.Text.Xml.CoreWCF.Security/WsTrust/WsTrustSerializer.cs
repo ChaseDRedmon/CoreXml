@@ -31,7 +31,7 @@ public static class WsTrustSerializer
         if (!Enum.IsDefined(request.Version))
             throw new ArgumentOutOfRangeException(nameof(request), "Invalid WsTrustVersion.");
 
-        var buffer = new ArrayBufferWriter<byte>(512);
+        using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true, lexicalMode: true))
         {
             writer.StartElement("wst:RequestSecurityToken");
@@ -223,13 +223,13 @@ public static class WsTrustSerializer
         if (!Enum.IsDefined(response.Version))
             throw new ArgumentOutOfRangeException(nameof(response), "Invalid WsTrustVersion.");
 
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true, lexicalMode: true))
         {
             WriteRstrElement(writer, response, declareNamespace: true);
             writer.Complete();
         }
-        return buffer.WrittenSpan.ToArray();
+        return buffer.ToArray();
     }
 
     /// <summary>Serializes a WS-Trust 1.3/1.4 <see cref="WsTrustRequestSecurityTokenResponseCollection"/> to UTF-8 XML bytes.</summary>
@@ -241,7 +241,7 @@ public static class WsTrustSerializer
         if (collection.Responses.Count == 0)
             throw new ArgumentException("At least one RequestSecurityTokenResponse is required.", nameof(collection));
 
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(buffer, maxDepth: 64, maxNameLength: 256, maxAttributes: 32, maxDocumentBytes: 16 * 1024 * 1024, namespaceMode: true, lexicalMode: true))
         {
             writer.StartElement("wst:RequestSecurityTokenResponseCollection");

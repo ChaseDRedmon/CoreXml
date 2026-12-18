@@ -1627,7 +1627,7 @@ public static class WsSecuritySoapProtector
         DateTimeOffset nowUtc,
         DateTimeOffset expiresUtc)
     {
-        var buffer = new ArrayBufferWriter<byte>(256);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         int innerStart;
         int innerEnd;
         using (var writer = new Utf8XmlWriter(buffer, maxDepth: 8, maxNameLength: 256, maxAttributes: 8, maxDocumentBytes: 64 * 1024, namespaceMode: true))
@@ -1663,7 +1663,7 @@ public static class WsSecuritySoapProtector
         string? expectedRole,
         ReadOnlySpan<byte> timestampUtf8)
     {
-        var buffer = new ArrayBufferWriter<byte>(timestampUtf8.Length + 256);
+        using var buffer = new XmlPooledBufferWriter(timestampUtf8.Length + 256, zeroBuffersOnDispose: true);
         int innerStart;
         int innerEnd;
         using (var writer = new Utf8XmlWriter(buffer, maxDepth: 8, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 64 * 1024, namespaceMode: true))
@@ -1699,7 +1699,7 @@ public static class WsSecuritySoapProtector
         string wsuPrefix,
         ReadOnlySpan<byte> securityElementUtf8)
     {
-        var buffer = new ArrayBufferWriter<byte>(securityElementUtf8.Length + 128);
+        using var buffer = new XmlPooledBufferWriter(securityElementUtf8.Length + 128, zeroBuffersOnDispose: true);
         int innerStart;
         int innerEnd;
         using (var writer = new Utf8XmlWriter(buffer, maxDepth: 12, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 64 * 1024, namespaceMode: true))
