@@ -158,6 +158,16 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowDocumentByteLimitExceeded() =>
+        throw new XmlProcessingException("The XML document exceeds the byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowPrefixLengthLimitExceeded() =>
+        throw new XmlProcessingException("The XML namespace prefix exceeds the maximum supported length.", XmlProcessingFailureKind.MaxNameLengthExceeded);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowWriterClosedOrFaulted() =>
         throw new InvalidOperationException("The writer is closed, faulted or active in a sink callback.");
 
