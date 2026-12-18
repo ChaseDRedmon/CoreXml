@@ -15,7 +15,11 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
 {
     private const string EquivalenceKey = "MigrateToStxSerializationAttribute";
 
-    public override ImmutableArray<string> FixableDiagnosticIds => [DiagnosticIds.LegacySerializationAttributeIgnored];
+    public override ImmutableArray<string> FixableDiagnosticIds =>
+    [
+        DiagnosticIds.LegacySerializationAttributeIgnored,
+        DiagnosticIds.MigrateLegacySerializationAttribute,
+    ];
 
     public override FixAllProvider GetFixAllProvider() => StxAttributeFixAllProvider.Instance;
 
@@ -27,10 +31,23 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
             return;
         }
 
+        // Only register attribute migration fix when System.Text.Xml is referenced in this compilation
+        Compilation? compilation = await context.Document.Project.GetCompilationAsync(context.CancellationToken).ConfigureAwait(false);
+        if (compilation?.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlRootAttribute") is null)
+        {
+            return;
+        }
+
         Diagnostic diagnostic = context.Diagnostics[0];
         AttributeSyntax? attribute = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true)
             .FirstAncestorOrSelf<AttributeSyntax>();
         if (attribute is null)
+        {
+            return;
+        }
+
+        SemanticModel? semanticModel = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
+        if (semanticModel is null || !CanSafelyRewriteAttribute(attribute, semanticModel, context.CancellationToken))
         {
             return;
         }
@@ -59,7 +76,7 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
         var byList = new Dictionary<AttributeListSyntax, List<AttributeSyntax>>();
         foreach (AttributeSyntax attr in attributes)
         {
-            if (attr.Parent is AttributeListSyntax list)
+            if (attr.Parent is AttributeListSyntax list && CanSafelyRewriteAttribute(attr, semanticModel, cancellationToken))
             {
                 if (!byList.TryGetValue(list, out List<AttributeSyntax>? bucket))
                 {
@@ -69,6 +86,11 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
 
                 bucket.Add(attr);
             }
+        }
+
+        if (byList.Count == 0)
+        {
+            return document;
         }
 
         var replacements = new Dictionary<AttributeListSyntax, AttributeListSyntax>();
@@ -126,11 +148,16 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
         bool preservesIsNullable = string.Equals(shortName, "XmlArray", StringComparison.Ordinal)
             || string.Equals(shortName, "XmlArrayItem", StringComparison.Ordinal);
         bool isXmlAnyElement = string.Equals(shortName, "XmlAnyElement", StringComparison.Ordinal);
+        bool isXmlTextOrInclude = string.Equals(shortName, "XmlText", StringComparison.Ordinal)
+            || string.Equals(shortName, "XmlInclude", StringComparison.Ordinal);
         bool requiresNameCtorArg = string.Equals(shortName, "XmlRoot", StringComparison.Ordinal)
             || string.Equals(shortName, "XmlAttribute", StringComparison.Ordinal);
-        bool targetIsProperty = attribute.Parent?.Parent is PropertyDeclarationSyntax;
+        bool targetIsProperty = attribute.Parent?.Parent is PropertyDeclarationSyntax
+            && ((attribute.Parent as AttributeListSyntax)?.Target is null
+                || string.Equals(((AttributeListSyntax)attribute.Parent).Target!.Identifier.ValueText, "property", StringComparison.Ordinal));
 
         ExpressionSyntax? positionalNameArg = null;
+        ExpressionSyntax? positionalTypeArg = null;
         ExpressionSyntax? anyElemNsArg = null;
         ExpressionSyntax? orderArg = null;
         var keptArgs = new List<AttributeArgumentSyntax>();
@@ -146,6 +173,12 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
                         || string.Equals(propName, "AttributeName", StringComparison.Ordinal))
                     {
                         positionalNameArg = arg.Expression;
+                        continue;
+                    }
+
+                    if (isXmlTextOrInclude && string.Equals(propName, "Type", StringComparison.Ordinal))
+                    {
+                        positionalTypeArg = arg.Expression;
                         continue;
                     }
 
@@ -191,7 +224,11 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
         }
 
         var finalArgs = new List<AttributeArgumentSyntax>();
-        if (positionalNameArg is not null && !hasPositionalString)
+        if (positionalTypeArg is not null)
+        {
+            finalArgs.Add(SyntaxFactory.AttributeArgument(positionalTypeArg));
+        }
+        else if (positionalNameArg is not null && !hasPositionalString)
         {
             finalArgs.Add(SyntaxFactory.AttributeArgument(positionalNameArg));
             if (isXmlAnyElement && anyElemNsArg is not null)
@@ -254,6 +291,132 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
         {
             orderAttr = null;
         }
+    }
+
+    private static bool CanSafelyRewriteAttribute(
+        AttributeSyntax attribute,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        string shortName = ExtractShortName(attribute, semanticModel, cancellationToken);
+        SyntaxNode? target = attribute.Parent?.Parent;
+        string? explicitTarget = (attribute.Parent as AttributeListSyntax)?.Target?.Identifier.ValueText;
+        bool isPropertyTarget = target is PropertyDeclarationSyntax
+            && (explicitTarget is null || string.Equals(explicitTarget, "property", StringComparison.Ordinal));
+
+        // Enforce exact AttributeUsage of System.Text.Xml.Serialization attributes to avoid CS0592
+        switch (shortName)
+        {
+            case "XmlRoot":
+                if (target is not (ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax)
+                    || (explicitTarget is not null && !string.Equals(explicitTarget, "type", StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+                break;
+
+            case "XmlAttribute":
+            case "XmlAnyElement":
+            case "XmlAnyAttribute":
+                if (!isPropertyTarget)
+                {
+                    return false;
+                }
+                break;
+
+            case "XmlEnum":
+                if (target is not EnumMemberDeclarationSyntax)
+                {
+                    return false;
+                }
+                break;
+
+            case "XmlInclude":
+                if (target is not (ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax or InterfaceDeclarationSyntax)
+                    || (explicitTarget is not null && !string.Equals(explicitTarget, "type", StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+                break;
+        }
+
+        if (attribute.ArgumentList is null)
+        {
+            return true;
+        }
+
+        bool isXmlAttribute = string.Equals(shortName, "XmlAttribute", StringComparison.Ordinal);
+        bool isXmlAnyElement = string.Equals(shortName, "XmlAnyElement", StringComparison.Ordinal);
+        bool isXmlTextOrInclude = string.Equals(shortName, "XmlText", StringComparison.Ordinal)
+            || string.Equals(shortName, "XmlInclude", StringComparison.Ordinal);
+
+        bool anyElemHasName = false;
+        bool anyElemHasNamespace = false;
+        int positionalCount = 0;
+
+        foreach (AttributeArgumentSyntax arg in attribute.ArgumentList.Arguments)
+        {
+            // BCL and STX constructor parameter names differ (e.g. elementName: vs name:, attributeName: vs name:)
+            if (arg.NameColon is not null)
+            {
+                return false;
+            }
+
+            if (arg.NameEquals is { Name.Identifier.ValueText: string propName })
+            {
+                // System.Text.Xml.Serialization does not expose XmlSchemaForm Form
+                if (string.Equals(propName, "Form", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                // System.Text.Xml.Serialization.XmlAttributeAttribute has no Type property
+                if (isXmlAttribute && string.Equals(propName, "Type", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                // Named Type = ... on XmlText/XmlInclude only converts cleanly if there are no positional args
+                if (isXmlTextOrInclude && string.Equals(propName, "Type", StringComparison.Ordinal) && positionalCount > 0)
+                {
+                    return false;
+                }
+
+                if (isXmlAnyElement && string.Equals(propName, "Name", StringComparison.Ordinal))
+                {
+                    anyElemHasName = true;
+                }
+
+                if (isXmlAnyElement && string.Equals(propName, "Namespace", StringComparison.Ordinal))
+                {
+                    anyElemHasNamespace = true;
+                }
+            }
+            else
+            {
+                positionalCount++;
+                ITypeSymbol? argType = semanticModel.GetTypeInfo(arg.Expression, cancellationToken).Type;
+
+                // System.Text.Xml.Serialization.XmlAttributeAttribute only has (string name) ctor
+                if (isXmlAttribute && (positionalCount > 1 || argType?.SpecialType != SpecialType.System_String))
+                {
+                    return false;
+                }
+
+                if (isXmlAnyElement && positionalCount == 1 && argType?.SpecialType == SpecialType.System_String)
+                {
+                    anyElemHasName = true;
+                }
+            }
+        }
+
+        // System.Text.Xml.Serialization.XmlAnyElementAttribute has no Namespace-only ctor without Name
+        if (isXmlAnyElement && anyElemHasNamespace && !anyElemHasName)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static string? InferTargetDeclarationName(AttributeSyntax attribute) =>
@@ -398,10 +561,16 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
                 return document;
             }
 
+            Compilation? compilation = await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+            if (compilation?.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlRootAttribute") is null)
+            {
+                return document;
+            }
+
             var attrs = new List<AttributeSyntax>();
             foreach (Diagnostic diag in diagnostics)
             {
-                if (string.Equals(diag.Id, DiagnosticIds.LegacySerializationAttributeIgnored, StringComparison.Ordinal)
+                if (IsFixableAttributeDiagnostic(diag)
                     && root.FindNode(diag.Location.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<AttributeSyntax>() is { } attr)
                 {
                     attrs.Add(attr);
@@ -420,9 +589,15 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
 
             foreach (Project project in projects)
             {
+                Compilation? compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+                if (compilation?.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlRootAttribute") is null)
+                {
+                    continue;
+                }
+
                 IEnumerable<Diagnostic> diagnostics = await context.GetAllDiagnosticsAsync(project).ConfigureAwait(false);
                 var byTree = diagnostics
-                    .Where(static d => string.Equals(d.Id, DiagnosticIds.LegacySerializationAttributeIgnored, StringComparison.Ordinal) && d.Location.SourceTree is not null)
+                    .Where(static d => IsFixableAttributeDiagnostic(d) && d.Location.SourceTree is not null)
                     .GroupBy(static d => d.Location.SourceTree!);
 
                 foreach (IGrouping<SyntaxTree, Diagnostic> group in byTree)
@@ -455,5 +630,9 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
 
             return solution;
         }
+
+        private static bool IsFixableAttributeDiagnostic(Diagnostic diag) =>
+            string.Equals(diag.Id, DiagnosticIds.LegacySerializationAttributeIgnored, StringComparison.Ordinal)
+            || string.Equals(diag.Id, DiagnosticIds.MigrateLegacySerializationAttribute, StringComparison.Ordinal);
     }
 }
