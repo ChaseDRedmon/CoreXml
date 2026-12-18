@@ -1,5 +1,9 @@
 using System.Buffers;
+using System.IO;
+using System.IO.Pipelines;
 using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace System.Text.Xml;
 
@@ -11,6 +15,7 @@ namespace System.Text.Xml;
 public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 {
     private readonly bool _zeroBuffersOnDispose;
+    private readonly int _maxBytes;
     private byte[]? _buffer;
     private int _written;
     private int _highWaterMark;
@@ -24,14 +29,35 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>.
     /// </param>
     public XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = false)
+        : this(initialCapacity, zeroBuffersOnDispose, int.MaxValue)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="XmlPooledBufferWriter"/> with at least <paramref name="initialCapacity"/> bytes
+    /// rented from <see cref="ArrayPool{T}.Shared"/>, optional secure zeroing, and a hard <paramref name="maxBytes"/> limit.
+    /// </summary>
+    /// <param name="initialCapacity">Requested minimum initial buffer capacity in bytes (clamped to <paramref name="maxBytes"/>).</param>
+    /// <param name="zeroBuffersOnDispose">
+    /// When <see langword="true"/>, zeroes all written and scratch-recorded bytes with a non-elidable clear
+    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>.
+    /// </param>
+    /// <param name="maxBytes">Hard maximum byte capacity permitted for this writer.</param>
+    public XmlPooledBufferWriter(int initialCapacity, bool zeroBuffersOnDispose, int maxBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(initialCapacity);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
         _zeroBuffersOnDispose = zeroBuffersOnDispose;
-        _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(initialCapacity, 256));
+        _maxBytes = maxBytes;
+        int rentSize = Math.Min(Math.Max(initialCapacity, Math.Min(256, maxBytes)), maxBytes);
+        _buffer = ArrayPool<byte>.Shared.Rent(rentSize);
     }
 
     /// <summary>Gets whether written and scratch extents are cryptographically zeroed on growth, reset, and disposal.</summary>
     public bool ZeroBuffersOnDispose => _zeroBuffersOnDispose;
+
+    /// <summary>Gets the configured maximum byte capacity (defaults to <see cref="int.MaxValue"/>).</summary>
+    public int MaxBytes => _maxBytes;
 
     /// <summary>Gets the number of bytes written to the buffer so far.</summary>
     public int WrittenCount
@@ -70,7 +96,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
-        if (count < 0 || count > buf.Length - _written)
+        if (count < 0 || count > Math.Min(buf.Length, _maxBytes) - _written)
             ThrowHelper.ThrowArgumentOutOfRangeException(nameof(count));
         _written += count;
         if (_written > _highWaterMark)
@@ -114,14 +140,164 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     public Memory<byte> GetMemory(int sizeHint = 0)
     {
         EnsureCapacity(sizeHint);
-        return _buffer.AsMemory(_written);
+        byte[] buf = _buffer!;
+        return buf.AsMemory(_written, Math.Min(buf.Length, _maxBytes) - _written);
     }
 
     /// <inheritdoc />
     public Span<byte> GetSpan(int sizeHint = 0)
     {
         EnsureCapacity(sizeHint);
-        return _buffer.AsSpan(_written);
+        byte[] buf = _buffer!;
+        return buf.AsSpan(_written, Math.Min(buf.Length, _maxBytes) - _written);
+    }
+
+    /// <summary>
+    /// Reads <paramref name="stream"/> into this writer up to <see cref="MaxBytes"/>.
+    /// Returns <see langword="false"/> if the stream exceeds <see cref="MaxBytes"/> (resetting the writer and zeroing buffers when <see cref="ZeroBuffersOnDispose"/> is enabled).
+    /// </summary>
+    public bool TryReadFrom(Stream stream)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanRead)
+            ThrowHelper.ThrowArgumentException("Stream must be readable.", nameof(stream));
+
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (remaining > (long)_maxBytes - _written)
+            {
+                Reset();
+                return false;
+            }
+        }
+
+        while (_written < _maxBytes)
+        {
+            int budget = _maxBytes - _written;
+            int request = Math.Min(budget, 4096);
+            Span<byte> dest = GetSpan(request);
+            int toRead = Math.Min(dest.Length, budget);
+            if (_zeroBuffersOnDispose)
+                RecordScratchExtent(toRead);
+            int read = stream.Read(dest[..toRead]);
+            if (read == 0)
+                return true;
+            Advance(read);
+        }
+
+        byte probeByte = 0;
+        Span<byte> probe = new Span<byte>(ref probeByte);
+        int extra = stream.Read(probe);
+        if (_zeroBuffersOnDispose)
+            ZeroMemory(probe);
+        if (extra == 0)
+            return true;
+
+        Reset();
+        return false;
+    }
+
+    /// <summary>Asynchronously reads <paramref name="stream"/> into this writer up to <see cref="MaxBytes"/>, returning <see langword="false"/> if exceeded.</summary>
+    public async ValueTask<bool> TryReadFromAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanRead)
+            ThrowHelper.ThrowArgumentException("Stream must be readable.", nameof(stream));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (stream.CanSeek)
+        {
+            long remaining = stream.Length - stream.Position;
+            if (remaining > (long)_maxBytes - _written)
+            {
+                Reset();
+                return false;
+            }
+        }
+
+        while (_written < _maxBytes)
+        {
+            int budget = _maxBytes - _written;
+            int request = Math.Min(budget, 4096);
+            Memory<byte> dest = GetMemory(request);
+            int toRead = Math.Min(dest.Length, budget);
+            if (_zeroBuffersOnDispose)
+                RecordScratchExtent(toRead);
+            int read = await stream.ReadAsync(dest[..toRead], cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+                return true;
+            Advance(read);
+        }
+
+        byte[] probe = ArrayPool<byte>.Shared.Rent(1);
+        try
+        {
+            int extra = await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
+            if (extra == 0)
+                return true;
+            Reset();
+            return false;
+        }
+        finally
+        {
+            if (_zeroBuffersOnDispose)
+                ZeroMemory(probe.AsSpan(0, 1));
+            ArrayPool<byte>.Shared.Return(probe);
+        }
+    }
+
+    /// <summary>Asynchronously reads <paramref name="reader"/> into this writer up to <see cref="MaxBytes"/>, returning <see langword="false"/> if exceeded.</summary>
+    public async ValueTask<bool> TryReadFromAsync(PipeReader reader, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        ArgumentNullException.ThrowIfNull(reader);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        while (true)
+        {
+            ReadResult result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            ReadOnlySequence<byte> buffer = result.Buffer;
+            bool advanced = false;
+            try
+            {
+                if (result.IsCanceled)
+                {
+                    reader.AdvanceTo(buffer.Start);
+                    advanced = true;
+                    ThrowHelper.ThrowOperationCanceledException(cancellationToken);
+                }
+
+                if (buffer.Length > (long)_maxBytes - _written)
+                {
+                    reader.AdvanceTo(buffer.End);
+                    advanced = true;
+                    Reset();
+                    return false;
+                }
+
+                int len = (int)buffer.Length;
+                if (len > 0)
+                {
+                    Span<byte> dest = GetSpan(len);
+                    buffer.CopyTo(dest);
+                    Advance(len);
+                }
+
+                reader.AdvanceTo(buffer.End);
+                advanced = true;
+            }
+            finally
+            {
+                if (!advanced)
+                    reader.AdvanceTo(buffer.Start);
+            }
+
+            if (result.IsCompleted)
+                return true;
+        }
     }
 
     /// <summary>Copies the written bytes into a newly allocated array (or <see cref="Array.Empty{T}"/> when empty).</summary>
@@ -138,14 +314,18 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
 
         int needed = Math.Max(sizeHint, 1);
+        long minRequired = (long)_written + needed;
+        if (minRequired > _maxBytes)
+            throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+
         if (current.Length - _written >= needed)
             return;
 
-        long minRequired = (long)_written + needed;
         if (minRequired > Array.MaxLength)
             ThrowHelper.ThrowInvalidOperationException("Pooled buffer writer capacity exceeded maximum array length.");
 
-        int nextSize = (int)Math.Min(Math.Max((long)current.Length * 2, minRequired), Array.MaxLength);
+        int maxAlloc = Math.Min(_maxBytes, Array.MaxLength);
+        int nextSize = (int)Math.Min(Math.Max((long)current.Length * 2, minRequired), maxAlloc);
         byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
         current.AsSpan(0, _written).CopyTo(grown);
         if (_zeroBuffersOnDispose)

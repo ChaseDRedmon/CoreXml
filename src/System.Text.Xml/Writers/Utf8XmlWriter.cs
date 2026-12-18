@@ -47,6 +47,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private IBufferWriter<byte> _sink;
     private bool _lexicalMode;
+    private bool _fragmentMode;
     private bool _fourthEdition;
     private bool _xml11;
     private readonly bool _spaceBeforeEmptyClose;
@@ -151,7 +152,8 @@ public sealed class Utf8XmlWriter : IDisposable
     public Utf8XmlWriter(IBufferWriter<byte> sink, XmlWriterOptions options = default)
         : this(sink, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
             options.NamespaceMode, options.LexicalMode, long.MaxValue, fourthEdition: options.IsFourthEdition,
-            xml11: options.IsXml11, maxNamespaceDeclarations: options.MaxNamespaceDeclarations)
+            xml11: options.IsXml11, maxNamespaceDeclarations: options.MaxNamespaceDeclarations,
+            fragmentMode: options.FragmentMode)
     {
     }
 
@@ -167,7 +169,7 @@ public sealed class Utf8XmlWriter : IDisposable
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
         long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false,
         bool fourthEdition = false, string? flatChildLayout = null, bool xml11 = false,
-        int maxNamespaceDeclarations = 0)
+        int maxNamespaceDeclarations = 0, bool fragmentMode = false)
     {
         if (fourthEdition && xml11)
             ThrowHelper.ThrowArgumentException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -180,6 +182,7 @@ public sealed class Utf8XmlWriter : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
         _lexicalMode = lexicalMode;
+        _fragmentMode = fragmentMode;
         _fourthEdition = fourthEdition;
         _xml11 = xml11;
         _spaceBeforeEmptyClose = spaceBeforeEmptyClose;
@@ -253,6 +256,7 @@ public sealed class Utf8XmlWriter : IDisposable
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
         _lexicalMode = lexicalMode;
+        _fragmentMode = options.FragmentMode;
 
         if (!namespaceMode)
         {
@@ -334,7 +338,7 @@ public sealed class Utf8XmlWriter : IDisposable
                     : (allowQName ? "An XML 1.0 Fifth Edition QName is required." : "An XML 1.0 Fifth Edition NCName is required."), nameof(name));
             if (_elements.Count == _maxDepth)
                 ThrowHelper.ThrowElementDepthQuotaExceeded();
-            if (_rootStarted && _elements.Count == 0)
+            if (_rootStarted && _elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
@@ -390,7 +394,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
             if (_elements.Count == _maxDepth)
                 ThrowHelper.ThrowElementDepthQuotaExceeded();
-            if (_rootStarted && _elements.Count == 0)
+            if (_rootStarted && _elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
@@ -439,7 +443,7 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             if (_elements.Count == _maxDepth)
                 ThrowHelper.ThrowElementDepthQuotaExceeded();
-            if (_rootStarted && _elements.Count == 0)
+            if (_rootStarted && _elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
@@ -675,6 +679,58 @@ public sealed class Utf8XmlWriter : IDisposable
     }
 
     public void Attribute(string name, string value) => Attribute(name, value, automaticDeclaration: false);
+
+    /// <summary>
+    /// Registers an inherited in-scope XML namespace binding on a namespace-enabled writer before any content is written,
+    /// so child elements and attributes can reference <paramref name="prefix"/> without emitting redundant <c>xmlns</c> declarations.
+    /// </summary>
+    public void AddInheritedNamespace(string prefix, string namespaceUri)
+    {
+        EnsureActive(declaration: true);
+        try
+        {
+            ArgumentNullException.ThrowIfNull(prefix);
+            ArgumentNullException.ThrowIfNull(namespaceUri);
+            if (_namespaceScope is null)
+                ThrowHelper.ThrowInvalidOperationException("Inherited namespaces require namespace mode.");
+            if (_operationStarted || _rootStarted || _elements.Count != 0)
+                ThrowHelper.ThrowInvalidOperationException("Inherited namespaces must be registered before any XML content is written.");
+
+            if (_xml11)
+                ValidateXml11Characters(namespaceUri.AsSpan());
+            else
+                FastWriteValidation.ValidateSpan(namespaceUri);
+
+            _namespaceScope.AddInheritedBinding(prefix, namespaceUri);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>UTF-8 span overload of <see cref="AddInheritedNamespace(string, string)"/>.</summary>
+    public void AddInheritedNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        EnsureActive(declaration: true);
+        try
+        {
+            if (_namespaceScope is null)
+                ThrowHelper.ThrowInvalidOperationException("Inherited namespaces require namespace mode.");
+            if (_operationStarted || _rootStarted || _elements.Count != 0)
+                ThrowHelper.ThrowInvalidOperationException("Inherited namespaces must be registered before any XML content is written.");
+
+            if (!prefixUtf8.IsEmpty && !XmlNameCharacters.IsUtf8NCName(prefixUtf8, _fourthEdition))
+                ThrowHelper.ThrowArgumentException("Invalid namespace prefix.", nameof(prefixUtf8));
+
+            if (_xml11)
+                ValidateXml11Utf8Characters(namespaceUriUtf8);
+            else
+                ValidateUtf8XmlCharacters(namespaceUriUtf8);
+
+            string prefix = prefixUtf8.IsEmpty ? string.Empty : Utf8.GetString(prefixUtf8);
+            string namespaceUri = namespaceUriUtf8.IsEmpty ? string.Empty : Utf8.GetString(namespaceUriUtf8);
+            _namespaceScope.AddInheritedBinding(prefix, namespaceUri);
+        }
+        catch { _faulted = true; throw; }
+    }
 
     /// <summary>
     /// Writes non-redundant namespace declarations from <paramref name="namespaces"/> onto the currently open start tag.
@@ -921,7 +977,7 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive();
         try
         {
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             ArgumentNullException.ThrowIfNull(value);
             if (index < 0 || index > value.Length)
@@ -944,7 +1000,7 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive();
         try
         {
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             if (text.IsEmpty)
             {
@@ -1002,7 +1058,7 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive();
         try
         {
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             CloseStart();
             if (ascii.IsEmpty) return;
@@ -1030,7 +1086,7 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive();
         try
         {
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             if (!value.IsPreEscapedText)
                 ThrowHelper.ThrowArgumentException("A pre-encoded XML text value is required (use XmlEncodedText.EncodeText).", nameof(value));
@@ -1314,7 +1370,7 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive();
         try
         {
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("TextUtf8 requires an element.");
             long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
             if (value.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
@@ -1563,7 +1619,7 @@ public sealed class Utf8XmlWriter : IDisposable
         try
         {
             EnsureLexicalMode();
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Character references require an element.");
             if (!(_xml11 ? Utf8XmlPrimitives.IsXml11Char(scalar) : IsXmlCharacter(scalar)))
                 ThrowHelper.ThrowArgumentOutOfRangeException(nameof(scalar), _xml11 ? "An XML 1.1 character is required." : "An XML 1.0 character is required.");
@@ -1585,7 +1641,7 @@ public sealed class Utf8XmlWriter : IDisposable
         try
         {
             EnsureLexicalMode();
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("Entity references require an element.");
             ArgumentNullException.ThrowIfNull(name);
             ReadOnlySpan<byte> reference = name switch
@@ -1664,7 +1720,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private void ValidateAndWriteRawUtf8(ReadOnlySpan<byte> utf8XmlFragment)
     {
-        if (_elements.Count == 0)
+        if (_elements.Count == 0 && !_fragmentMode)
             ThrowHelper.ThrowInvalidOperationException("WriteRawUtf8 requires an active element.");
         if (utf8XmlFragment.IsEmpty)
         {
@@ -1677,8 +1733,8 @@ public sealed class Utf8XmlWriter : IDisposable
         if (utf8XmlFragment.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
             ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
 
-        long depthLimitLong = 1L + _maxDepth - _elements.Count;
-        if (depthLimitLong < 1)
+        long depthLimitLong = (long)_maxDepth - _elements.Count;
+        if (depthLimitLong < 0)
             ThrowHelper.ThrowInvalidOperationException("Element depth quota exceeded.");
         int depthLimit = (int)Math.Min(depthLimitLong, int.MaxValue);
 
@@ -1831,7 +1887,7 @@ public sealed class Utf8XmlWriter : IDisposable
         try
         {
             ValidateLiteral(value, allowCarriageReturn);
-            if (_elements.Count == 0)
+            if (_elements.Count == 0 && !_fragmentMode)
                 ThrowHelper.ThrowInvalidOperationException("CDATA requires an element.");
             if (!split && value.Contains("]]>", StringComparison.Ordinal))
                 ThrowHelper.ThrowArgumentException("CDATA cannot contain ]]>.", nameof(value));
@@ -1882,6 +1938,8 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive(declaration: true);
         try
         {
+            if (_fragmentMode)
+                ThrowHelper.ThrowInvalidOperationException("XML declarations are not permitted in fragment mode.");
             EnsureLexicalMode();
             if (_operationStarted)
                 ThrowHelper.ThrowInvalidOperationException("The declaration must be the first operation.");
@@ -2019,11 +2077,11 @@ public sealed class Utf8XmlWriter : IDisposable
         WriteRawAscii(">"u8);
     }
 
-    /// <summary>Checks that exactly one root was closed; does not close elements implicitly.</summary>
+    /// <summary>Checks that the document or fragment is structurally complete; does not close elements implicitly.</summary>
     public void Complete()
     {
         EnsureActive();
-        if (!_rootStarted || _elements.Count != 0)
+        if ((!_rootStarted && !_fragmentMode) || _elements.Count != 0)
         {
             _faulted = true;
             ThrowHelper.ThrowInvalidOperationException("A complete root element is required.");

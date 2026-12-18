@@ -10,6 +10,20 @@ namespace System.Text.Xml;
 /// </summary>
 public static class XmlWhitespace
 {
+    /// <summary>Shared vectorized search table for XML 1.0 UTF-8 whitespace bytes (<c>0x20</c>, <c>0x09</c>, <c>0x0A</c>, <c>0x0D</c>).</summary>
+    public static SearchValues<byte> Utf8SearchValues => Utf8XmlPrimitives.XmlWhitespaceBytes;
+
+    /// <summary>Shared vectorized search table for XML 1.0 UTF-16 whitespace characters (<c>#x20</c>, <c>#x9</c>, <c>#xA</c>, <c>#xD</c>).</summary>
+    public static SearchValues<char> CharSearchValues => Utf8XmlPrimitives.XmlWhitespaceChars;
+
+    /// <summary>Returns <see langword="true"/> if <paramref name="utf8Value"/> is empty or contains only XML 1.0 whitespace bytes.</summary>
+    public static bool IsAllXmlWhitespace(ReadOnlySpan<byte> utf8Value) =>
+        !utf8Value.ContainsAnyExcept(Utf8XmlPrimitives.XmlWhitespaceBytes);
+
+    /// <summary>Returns <see langword="true"/> if <paramref name="value"/> is empty or contains only XML 1.0 whitespace characters.</summary>
+    public static bool IsAllXmlWhitespace(ReadOnlySpan<char> value) =>
+        !value.ContainsAnyExcept(Utf8XmlPrimitives.XmlWhitespaceChars);
+
     /// <summary>Returns <see langword="true"/> if <paramref name="value"/> is an XML 1.0 whitespace character (<c>#x20</c>, <c>#x9</c>, <c>#xA</c>, or <c>#xD</c>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsXmlWhitespace(char value) => value is ' ' or '\t' or '\n' or '\r';

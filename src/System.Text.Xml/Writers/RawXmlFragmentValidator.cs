@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
 
@@ -165,51 +164,45 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
     private static void InvalidFragment() =>
         ThrowHelper.ThrowXmlProcessingException("A complete XML element-content fragment is required per raw call.");
 
-    [StructLayout(LayoutKind.Auto)]
-    private readonly struct AttrQNameSlice(int prefixOffset, int prefixLength, int localOffset, int localLength)
-    {
-        public readonly int PrefixOffset = prefixOffset;
-        public readonly int PrefixLength = prefixLength;
-        public readonly int LocalOffset = localOffset;
-        public readonly int LocalLength = localLength;
-    }
-
     internal static void ValidateUtf8(
         ReadOnlySpan<byte> utf8XmlFragment,
         Utf8XmlNamespaceScope? scope,
         int bracketSuffix,
-        int depthLimit,
+        int remainingDepth,
         int maxNameLength,
         int maxAttributes,
         bool fourthEdition,
         bool lexicalMode,
         int maxNamespaceDeclarations = 0)
     {
-        // Wrap the fragment in <r> + (']' * bracketSuffix) + fragment + </r> inside a pooled UTF-8 buffer
-        // so Utf8XmlReader validates UTF-8, edition legality, ]]> boundary splits, DTDs, entities, comments,
-        // PIs, CDATA, depth, and lexical attribute counts in a single zero-string pass.
+        // Validate in Utf8XmlReader FragmentMode with optional leading clampedBrackets (0..2 ']')
+        // so ]]> split across adjacent Text / WriteRawUtf8 boundaries is still detected.
         int clampedBrackets = Math.Clamp(bracketSuffix, 0, 2);
-        int prefixLen = 3 + clampedBrackets; // "<r>" + 0..2 ']'
-        int wrapperCloseOffset = checked(prefixLen + utf8XmlFragment.Length);
-        int totalLen = checked(wrapperCloseOffset + 4); // + "</r>"
+        byte[]? staged = null;
+        int stagedLen = 0;
+        ReadOnlySpan<byte> inputSpan;
+        if (clampedBrackets > 0)
+        {
+            stagedLen = checked(clampedBrackets + utf8XmlFragment.Length);
+            staged = ArrayPool<byte>.Shared.Rent(stagedLen);
+            staged.AsSpan(0, clampedBrackets).Fill((byte)']');
+            utf8XmlFragment.CopyTo(staged.AsSpan(clampedBrackets));
+            inputSpan = staged.AsSpan(0, stagedLen);
+        }
+        else
+        {
+            inputSpan = utf8XmlFragment;
+        }
 
-        byte[] wrapped = ArrayPool<byte>.Shared.Rent(totalLen);
         Utf8XmlNamespaceResolver? resolver = null;
-        AttrQNameSlice[]? pendingAttrs = null;
+        Utf8XmlStartTag? startTag = null;
         try
         {
-            wrapped[0] = (byte)'<';
-            wrapped[1] = (byte)'r';
-            wrapped[2] = (byte)'>';
-            for (int i = 0; i < clampedBrackets; i++)
-                wrapped[3 + i] = (byte)']';
-            utf8XmlFragment.CopyTo(wrapped.AsSpan(prefixLen));
-            "</r>"u8.CopyTo(wrapped.AsSpan(wrapperCloseOffset));
-
             if (scope is not null)
             {
                 resolver = new Utf8XmlNamespaceResolver();
                 SeedResolverFromScope(resolver, scope);
+                startTag = new Utf8XmlStartTag();
             }
 
             // Utf8XmlReader measures MaxNameLength in UTF-8 bytes, while Utf8XmlWriter enforces UTF-16 code units.
@@ -218,92 +211,51 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
             var readerOptions = new Utf8XmlReaderOptions
             {
                 Edition = fourthEdition ? Xml10Edition.Fourth : Xml10Edition.Fifth,
-                MaxDepth = depthLimit,
+                FragmentMode = true,
+                MaxDepth = Math.Max(1, remainingDepth),
                 MaxNameLength = readerMaxNameBytes,
                 MaxAttributes = maxAttributes,
                 MaxNamespaceDeclarations = (scope is not null && maxNamespaceDeclarations > 0) ? maxNamespaceDeclarations : null,
             };
 
-            Span<byte> unescapeStack = stackalloc byte[512];
-            var reader = new Utf8XmlReader(wrapped.AsSpan(0, totalLen), isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
-
-            bool hasPendingElement = false;
-            int pendingElemPrefixOff = 0;
-            int pendingElemPrefixLen = 0;
-            int pendingAttrCount = 0;
+            var reader = new Utf8XmlReader(inputSpan, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
 
             try
             {
-                if (!reader.Read() ||
-                    reader.TokenType != XmlTokenType.StartElement ||
-                    reader.CurrentDepth != 1 ||
-                    reader.TokenStartIndex != 0 ||
-                    !reader.NameSpan.SequenceEqual("r"u8))
+                bool hasToken = reader.Read();
+                while (hasToken)
                 {
-                    InvalidFragment();
-                }
-
-                bool closed = false;
-                while (reader.Read())
-                {
-                    XmlTokenType token = reader.TokenType;
-                    if (hasPendingElement && token != XmlTokenType.Attribute)
-                    {
-                        ValidatePendingStartTag(
-                            wrapped,
-                            resolver!,
-                            pendingElemPrefixOff,
-                            pendingElemPrefixLen,
-                            pendingAttrs,
-                            pendingAttrCount);
-                        hasPendingElement = false;
-                        pendingAttrCount = 0;
-                    }
-
-                    if (token == XmlTokenType.EndElement && reader.CurrentDepth == 0)
-                    {
-                        if (closed ||
-                            reader.TokenStartIndex != wrapperCloseOffset ||
-                            !reader.NameSpan.SequenceEqual("r"u8))
-                        {
-                            InvalidFragment();
-                        }
-                        closed = true;
-                        continue;
-                    }
-
-                    if (closed)
-                        InvalidFragment();
-
-                    switch (token)
+                    switch (reader.TokenType)
                     {
                         case XmlTokenType.StartElement:
                         {
-                            ReadOnlySpan<byte> name = reader.NameSpan;
-                            if (ExceedsUtf16NameLength(name, maxNameLength))
-                                ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name length quota exceeded.");
+                            if (remainingDepth == 0)
+                                ThrowHelper.ThrowInvalidOperationException("Element depth quota exceeded.");
 
                             if (resolver is null)
                             {
+                                ReadOnlySpan<byte> name = reader.NameSpan;
+                                if (ExceedsUtf16NameLength(name, maxNameLength))
+                                    ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name length quota exceeded.");
                                 if (name.IndexOf((byte)':') >= 0)
                                     InvalidFragment();
+                                hasToken = reader.Read();
                             }
                             else
                             {
-                                int nameOffset = checked((int)reader.TokenStartIndex + 1);
-                                ValidateQNameUtf8(
-                                    name,
-                                    nameOffset,
-                                    fourthEdition,
-                                    out pendingElemPrefixOff,
-                                    out pendingElemPrefixLen,
-                                    out _,
-                                    out _);
-                                resolver.PushScope();
-                                hasPendingElement = true;
-                                pendingAttrCount = 0;
+                                if (!startTag!.TryReadStartTag(ref reader, resolver, stageNamespaceDeclarations: true, checkDuplicateExpandedAttributes: true))
+                                    InvalidFragment();
+
+                                if (ExceedsUtf16NameLength(startTag.ElementNameUtf8, maxNameLength))
+                                    ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name length quota exceeded.");
+                                for (int i = 0; i < startTag.AttributeCount; i++)
+                                {
+                                    if (ExceedsUtf16NameLength(startTag.GetAttributeNameUtf8(i), maxNameLength))
+                                        ThrowHelper.ThrowInvalidOperationException("Raw XML fragment attribute name length quota exceeded.");
+                                }
+                                hasToken = true;
                             }
-                            break;
+                            continue;
                         }
 
                         case XmlTokenType.Attribute:
@@ -311,46 +263,8 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                             ReadOnlySpan<byte> attrName = reader.NameSpan;
                             if (ExceedsUtf16NameLength(attrName, maxNameLength))
                                 ThrowHelper.ThrowInvalidOperationException("Raw XML fragment attribute name length quota exceeded.");
-
-                            if (resolver is null)
-                            {
-                                if (attrName.IndexOf((byte)':') >= 0)
-                                    InvalidFragment();
-                            }
-                            else
-                            {
-                                int attrNameOffset = checked((int)reader.TokenStartIndex);
-                                ValidateQNameUtf8(
-                                    attrName,
-                                    attrNameOffset,
-                                    fourthEdition,
-                                    out int pOff,
-                                    out int pLen,
-                                    out int lOff,
-                                    out int lLen);
-
-                                ReadOnlySpan<byte> prefix = pLen == 0 ? default : wrapped.AsSpan(pOff, pLen);
-                                ReadOnlySpan<byte> local = wrapped.AsSpan(lOff, lLen);
-                                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(prefix, local, out ReadOnlySpan<byte> declaredPrefix))
-                                {
-                                    DeclareFromAttribute(resolver, declaredPrefix, reader.ValueSpan, reader.ValueIsEscaped, unescapeStack);
-                                }
-                                else
-                                {
-                                    if (pendingAttrs is null || pendingAttrCount == pendingAttrs.Length)
-                                    {
-                                        int nextSize = pendingAttrs is null ? 16 : checked(pendingAttrs.Length * 2);
-                                        AttrQNameSlice[] grown = ArrayPool<AttrQNameSlice>.Shared.Rent(nextSize);
-                                        if (pendingAttrs is not null)
-                                        {
-                                            pendingAttrs.AsSpan(0, pendingAttrCount).CopyTo(grown);
-                                            ArrayPool<AttrQNameSlice>.Shared.Return(pendingAttrs);
-                                        }
-                                        pendingAttrs = grown;
-                                    }
-                                    pendingAttrs[pendingAttrCount++] = new AttrQNameSlice(pOff, pLen, lOff, lLen);
-                                }
-                            }
+                            if (attrName.IndexOf((byte)':') >= 0)
+                                InvalidFragment();
                             break;
                         }
 
@@ -377,10 +291,9 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                             InvalidFragment();
                             break;
                     }
-                }
 
-                if (!closed)
-                    InvalidFragment();
+                    hasToken = reader.Read();
+                }
             }
             catch (XmlProcessingException ex) when (ex.FailureKind is
                 XmlProcessingFailureKind.MaxDepthExceeded or
@@ -401,11 +314,13 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         }
         finally
         {
-            if (pendingAttrs is not null)
-                ArrayPool<AttrQNameSlice>.Shared.Return(pendingAttrs);
+            startTag?.Dispose();
             resolver?.Dispose();
-            Array.Clear(wrapped, 0, totalLen);
-            ArrayPool<byte>.Shared.Return(wrapped);
+            if (staged is not null)
+            {
+                Array.Clear(staged, 0, stagedLen);
+                ArrayPool<byte>.Shared.Return(staged);
+            }
         }
     }
 
@@ -414,120 +329,6 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         resolver.PushScope();
         foreach (KeyValuePair<string, string> binding in scope.RawBindings())
             resolver.Declare(binding.Key.AsSpan(), binding.Value.AsSpan());
-    }
-
-    private static void DeclareFromAttribute(
-        Utf8XmlNamespaceResolver resolver,
-        ReadOnlySpan<byte> declaredPrefix,
-        ReadOnlySpan<byte> raw,
-        bool valueIsEscaped,
-        Span<byte> unescapeStack)
-    {
-        if (!valueIsEscaped)
-        {
-            resolver.Declare(declaredPrefix, raw);
-            return;
-        }
-
-        if (raw.Length <= unescapeStack.Length &&
-            Utf8XmlReader.TryUnescapeUtf8(raw, XmlTokenType.Attribute, unescapeStack, out int written))
-        {
-            resolver.Declare(declaredPrefix, unescapeStack[..written]);
-            return;
-        }
-
-        int rentedLen = Math.Max(raw.Length, 512);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(rentedLen);
-        try
-        {
-            if (!Utf8XmlReader.TryUnescapeUtf8(raw, XmlTokenType.Attribute, rented, out written))
-                InvalidFragment();
-            resolver.Declare(declaredPrefix, rented.AsSpan(0, written));
-        }
-        finally
-        {
-            Array.Clear(rented, 0, Math.Min(rentedLen, rented.Length));
-            ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
-
-    private static void ValidatePendingStartTag(
-        byte[] wrapped,
-        Utf8XmlNamespaceResolver resolver,
-        int elemPrefixOff,
-        int elemPrefixLen,
-        AttrQNameSlice[]? pendingAttrs,
-        int pendingAttrCount)
-    {
-        if (elemPrefixLen > 0)
-        {
-            ReadOnlySpan<byte> elemPrefix = wrapped.AsSpan(elemPrefixOff, elemPrefixLen);
-            if (!resolver.TryLookupNamespace(elemPrefix, isAttribute: false, out _))
-                InvalidFragment();
-        }
-
-        if (pendingAttrCount == 0)
-            return;
-
-        resolver.BeginAttributeCheck();
-        for (int i = 0; i < pendingAttrCount; i++)
-        {
-            ref readonly AttrQNameSlice attr = ref pendingAttrs![i];
-            ReadOnlySpan<byte> attrNs;
-            if (attr.PrefixLength == 0)
-            {
-                attrNs = default;
-            }
-            else
-            {
-                ReadOnlySpan<byte> attrPrefix = wrapped.AsSpan(attr.PrefixOffset, attr.PrefixLength);
-                if (!resolver.TryLookupNamespace(attrPrefix, isAttribute: true, out attrNs))
-                    InvalidFragment();
-            }
-
-            ReadOnlySpan<byte> attrLocal = wrapped.AsSpan(attr.LocalOffset, attr.LocalLength);
-            if (!resolver.TryAddExpandedAttribute(attrNs, attrLocal))
-                InvalidFragment();
-        }
-    }
-
-    private static void ValidateQNameUtf8(
-        ReadOnlySpan<byte> name,
-        int nameOffset,
-        bool fourthEdition,
-        out int prefixOffset,
-        out int prefixLength,
-        out int localOffset,
-        out int localLength)
-    {
-        int colon = name.IndexOf((byte)':');
-        if (colon < 0)
-        {
-            prefixOffset = 0;
-            prefixLength = 0;
-            localOffset = nameOffset;
-            localLength = name.Length;
-            return;
-        }
-
-        // Reject leading ':', trailing ':', or multiple ':' in QName.
-        if (colon == 0 || colon == name.Length - 1)
-            InvalidFragment();
-        ReadOnlySpan<byte> local = name[(colon + 1)..];
-        if (local.IndexOf((byte)':') >= 0)
-            InvalidFragment();
-
-        // Utf8XmlReader validated that all bytes are XML NameChars; verify the local part begins with NameStartChar.
-        if (Rune.DecodeFromUtf8(local, out Rune firstLocal, out _) != OperationStatus.Done ||
-            !XmlNameCharacters.IsStart(firstLocal.Value, fourthEdition))
-        {
-            InvalidFragment();
-        }
-
-        prefixOffset = nameOffset;
-        prefixLength = colon;
-        localOffset = nameOffset + colon + 1;
-        localLength = local.Length;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

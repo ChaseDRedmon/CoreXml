@@ -7,6 +7,96 @@ namespace System.Text.Xml;
 
 public ref partial struct Utf8XmlReader
 {
+    /// <summary>Gets the UTF-8 byte length of the current token's full QName across single- and multi-segment inputs.</summary>
+    public readonly int NameByteLength => _hasNameSequence ? checked((int)_nameSequence.Length) : NameSpan.Length;
+
+    /// <summary>Gets the UTF-8 byte length of the current token's prefix (0 if unprefixed).</summary>
+    public readonly int PrefixByteLength => _nameColonIndex < 0 ? 0 : _nameColonIndex;
+
+    /// <summary>Gets the UTF-8 byte length of the current token's local name.</summary>
+    public readonly int LocalNameByteLength => _nameColonIndex < 0 ? NameByteLength : NameByteLength - _nameColonIndex - 1;
+
+    /// <summary>Copies the current token's raw UTF-8 QName into <paramref name="destination"/>.</summary>
+    public readonly bool TryCopyNameTo(Span<byte> destination, out int bytesWritten)
+    {
+        if (!_hasNameSequence)
+        {
+            ReadOnlySpan<byte> name = NameSpan;
+            if (!name.TryCopyTo(destination))
+            {
+                bytesWritten = 0;
+                return false;
+            }
+            bytesWritten = name.Length;
+            return true;
+        }
+
+        int total = checked((int)_nameSequence.Length);
+        if (destination.Length < total)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+        _nameSequence.CopyTo(destination);
+        bytesWritten = total;
+        return true;
+    }
+
+    /// <summary>Copies the current token's UTF-8 prefix into <paramref name="destination"/>.</summary>
+    public readonly bool TryCopyPrefixTo(Span<byte> destination, out int bytesWritten)
+    {
+        int len = PrefixByteLength;
+        if (len == 0)
+        {
+            bytesWritten = 0;
+            return true;
+        }
+        if (destination.Length < len)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+        if (!_hasNameSequence)
+        {
+            NameSpan[..len].CopyTo(destination);
+        }
+        else
+        {
+            _nameSequence.Slice(0, len).CopyTo(destination);
+        }
+        bytesWritten = len;
+        return true;
+    }
+
+    /// <summary>Copies the current token's UTF-8 local name into <paramref name="destination"/>.</summary>
+    public readonly bool TryCopyLocalNameTo(Span<byte> destination, out int bytesWritten)
+    {
+        if (!_hasNameSequence)
+        {
+            ReadOnlySpan<byte> local = LocalNameSpan;
+            if (!local.TryCopyTo(destination))
+            {
+                bytesWritten = 0;
+                return false;
+            }
+            bytesWritten = local.Length;
+            return true;
+        }
+
+        int len = LocalNameByteLength;
+        if (destination.Length < len)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+        ReadOnlySequence<byte> localSeq = _nameColonIndex < 0
+            ? _nameSequence
+            : _nameSequence.Slice(_nameColonIndex + 1);
+        localSeq.CopyTo(destination);
+        bytesWritten = len;
+        return true;
+    }
+
     /// <summary>Returns true if the current token's full name equals <paramref name="utf8Name"/> (works across single- and multi-segment tokens with zero allocations).</summary>
     public readonly bool NameEquals(ReadOnlySpan<byte> utf8Name)
     {
