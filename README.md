@@ -107,7 +107,7 @@ Source generation outperformed native `System.Xml` on **38/38 workloads** in bot
 | Isolated serializer write (`byte[]` / `Stream` / `string`, source gen) | **8.0×–10.0× faster** | **99%–100% fewer bytes** |
 | Isolated serializer read (`byte[]` / `Stream` / `string`, source gen) | **5.3×–6.4× faster** | **98%–99% fewer bytes** |
 | Long-text read / write | **14.5×** read · **4.2×** write | **78%** read · **72%** write fewer bytes |
-| Read-only `XmlDocument` DOM (1–128 elements) | **1.4×–2.4× faster** | **82%–90% fewer bytes** |
+| Read-only `XmlDocument` DOM (1–128 elements) | **1.4×–2.6× faster** | **82%–90% fewer bytes** |
 | Streaming Exc-C14N + SHA-256 (large clinical XML) | **5.5× faster** | **>99.9% fewer GC allocs** (~**51%** lower RSS) |
 | Enveloped XMLDSig verification (large clinical XML) | **3.8× faster** | **>99.9% fewer GC allocs** (~**57%** lower RSS) |
 

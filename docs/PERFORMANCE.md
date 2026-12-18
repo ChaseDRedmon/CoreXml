@@ -68,7 +68,7 @@ fixed when comparing results.
 
 ## Changes on the original requests
 
-[The README](../README.md#measured-performance) compares native XML, reflection
+[The README](../README.md#performance-at-a-glance) compares native XML, reflection
 and source generation on the updated inputs. For the historical comparison here,
 we held the **original** 38 requests fixed. The FHIR search entries and some
 SOAP envelopes changed during integration. Comparing the two sets directly
