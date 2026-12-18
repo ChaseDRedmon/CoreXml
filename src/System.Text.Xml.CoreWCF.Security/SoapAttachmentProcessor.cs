@@ -172,7 +172,7 @@ public static partial class SoapAttachmentProcessor
                     if (options.Profile.Model == SoapAttachmentSecurityModel.SwaComplete)
                     {
                         byte[] canonicalHdrs = BuildCanonicalProtectedHeadersUtf8(s.Headers, options.Profile.ProtectedMimeHeaders);
-                        contentStream = new PrefixedReadStream(canonicalHdrs, contentStream);
+                        contentStream = new XmlPrefixedReadStream(canonicalHdrs, contentStream, leaveOpen: false);
                     }
                     detachedStreamsToDispose.Add(contentStream);
                     detachedResources.Add(XmlDetachedResource.ForAttachmentContentId("cid:" + s.ContentId, contentStream));
@@ -294,8 +294,13 @@ public static partial class SoapAttachmentProcessor
                     await WriteAttachmentPartAsync(destination, boundary, stagedInputs[emitOrder[i]], cancellationToken).ConfigureAwait(false);
             }
 
-            byte[] closing = Encoding.ASCII.GetBytes($"--{boundary}--\r\n");
-            await destination.WriteAsync(closing, cancellationToken).ConfigureAwait(false);
+            using (var closingBuf = new XmlPooledBufferWriter(boundary.Length + 8, zeroBuffersOnDispose: true))
+            {
+                closingBuf.Write("--"u8);
+                WriteAsciiString(closingBuf, boundary);
+                closingBuf.Write("--\r\n"u8);
+                await destination.WriteAsync(closingBuf.WrittenMemory, cancellationToken).ConfigureAwait(false);
+            }
 
             return options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized
                 ? $"multipart/related; type=\"{XopMediaType}\"; start=\"<{rootCid}>\"; boundary=\"{boundary}\"; start-info=\"{Soap12MediaType}\""
@@ -507,7 +512,7 @@ public static partial class SoapAttachmentProcessor
                         payloadHashTrackers[cid] = payloadHasher;
                         Stream hashingContent = new HashingReadStream(s, payloadHasher);
                         byte[] canonicalHdrs = BuildCanonicalProtectedHeadersUtf8(part.Headers, options.Profile.ProtectedMimeHeaders);
-                        s = new PrefixedReadStream(canonicalHdrs, hashingContent);
+                        s = new XmlPrefixedReadStream(canonicalHdrs, hashingContent, leaveOpen: false);
                     }
                     verifyStreamsToDispose.Add(s);
                     expectedRefs.Add(XmlExpectedReference.ForDetachedResource(
@@ -747,19 +752,37 @@ public static partial class SoapAttachmentProcessor
         IReadOnlyDictionary<string, string> headers,
         IReadOnlyList<string> protectedHeaderNames)
     {
-        var sb = new StringBuilder(256);
+        using var writer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         for (int i = 0; i < protectedHeaderNames.Count; i++)
         {
             string name = protectedHeaderNames[i];
             if (!headers.TryGetValue(name, out string? val) || val is null)
                 continue;
 
+            int nameMax = Encoding.UTF8.GetMaxByteCount(name.Length);
+            Span<byte> nameDest = writer.GetSpan(nameMax);
+            int nameWritten = Encoding.UTF8.GetBytes(name, nameDest);
+            for (int j = 0; j < nameWritten; j++)
+            {
+                byte b = nameDest[j];
+                if ((uint)(b - 'A') <= ('Z' - 'A'))
+                    nameDest[j] = (byte)(b | 0x20);
+            }
+            writer.Advance(nameWritten);
+            writer.Write(": "u8);
+
             // Unfold RFC 2822 header folding (\r\n followed by SP/HTAB) and trim surrounding whitespace.
             string unfolded = UnfoldHeaderValue(val);
-            sb.Append(name.ToLowerInvariant()).Append(": ").Append(unfolded).Append("\r\n");
+            if (unfolded.Length > 0)
+            {
+                int valMax = Encoding.UTF8.GetMaxByteCount(unfolded.Length);
+                int valWritten = Encoding.UTF8.GetBytes(unfolded, writer.GetSpan(valMax));
+                writer.Advance(valWritten);
+            }
+            writer.Write("\r\n"u8);
         }
-        sb.Append("\r\n");
-        return Encoding.UTF8.GetBytes(sb.ToString());
+        writer.Write("\r\n"u8);
+        return writer.ToArray();
     }
 
 

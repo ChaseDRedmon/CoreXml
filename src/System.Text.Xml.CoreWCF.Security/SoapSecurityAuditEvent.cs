@@ -108,32 +108,35 @@ internal static class Soap12FaultWriter
 {
     private const string Soap12ContentType = "application/soap+xml; charset=utf-8";
 
+    private static readonly ReadOnlyMemory<byte> s_authFailedFaultUtf8 =
+        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:FailedAuthentication</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">The security token could not be authenticated or authorized.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_limitExceededFaultUtf8 =
+        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:InvalidSecurity</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">The SOAP security header exceeded configured resource limits.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_concurrencyFaultUtf8 =
+        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:InvalidSecurity</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">The SOAP security validator is temporarily unavailable.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_badRequestFaultUtf8 =
+        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:InvalidSecurity</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">An error was discovered processing the WS-Security header.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
+
     internal static async ValueTask WriteSecurityFaultAsync(
         HttpResponse response,
         XmlSecurityFailureKind failureKind,
         CancellationToken cancellationToken)
     {
-        (int statusCode, string subcode, string reasonText) = failureKind switch
+        (int statusCode, ReadOnlyMemory<byte> bytes) = failureKind switch
         {
             XmlSecurityFailureKind.AuthenticationFailed or XmlSecurityFailureKind.UntrustedSigner =>
-                (StatusCodes.Status401Unauthorized, "wsse:FailedAuthentication", "The security token could not be authenticated or authorized."),
+                (StatusCodes.Status401Unauthorized, s_authFailedFaultUtf8),
             XmlSecurityFailureKind.LimitExceeded =>
-                (StatusCodes.Status413PayloadTooLarge, "wsse:InvalidSecurity", "The SOAP security header exceeded configured resource limits."),
+                (StatusCodes.Status413PayloadTooLarge, s_limitExceededFaultUtf8),
             XmlSecurityFailureKind.ConcurrencyLimitExceeded =>
-                (StatusCodes.Status503ServiceUnavailable, "wsse:InvalidSecurity", "The SOAP security validator is temporarily unavailable."),
+                (StatusCodes.Status503ServiceUnavailable, s_concurrencyFaultUtf8),
             _ =>
-                (StatusCodes.Status400BadRequest, "wsse:InvalidSecurity", "An error was discovered processing the WS-Security header."),
+                (StatusCodes.Status400BadRequest, s_badRequestFaultUtf8),
         };
 
-        string faultXml =
-            "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" " +
-            "xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\">" +
-            "<s:Body><s:Fault>" +
-            "<s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>" + subcode + "</s:Value></s:Subcode></s:Code>" +
-            "<s:Reason><s:Text xml:lang=\"en\">" + reasonText + "</s:Text></s:Reason>" +
-            "</s:Fault></s:Body></s:Envelope>";
-
-        byte[] bytes = Encoding.UTF8.GetBytes(faultXml);
         response.StatusCode = statusCode;
         response.ContentType = Soap12ContentType;
         response.ContentLength = bytes.Length;
