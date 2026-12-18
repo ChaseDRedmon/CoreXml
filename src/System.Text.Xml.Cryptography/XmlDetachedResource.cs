@@ -280,31 +280,16 @@ public sealed class XmlDetachedResource
 
         if (_stream is not null)
         {
-            byte[] rented = await ReadBoundedStreamAsync(_stream, limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-            int len = rented.Length;
-            try
-            {
-                byte[] digest = Utf8Canonicalizer.ComputeDigest(rented.AsSpan(0, len), digestAlgorithm, c14nOpts, cancellationToken);
-                return (digest, len);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(rented);
-            }
+            using XmlPooledBufferWriter staged = await ReadBoundedStreamAsync(_stream, limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
+            byte[] digest = Utf8Canonicalizer.ComputeDigest(staged.WrittenSpan, digestAlgorithm, c14nOpts, cancellationToken);
+            return (digest, staged.WrittenCount);
         }
 
         if (_pipeReader is not null)
         {
-            byte[] staged = await ReadBoundedPipeAsync(_pipeReader, limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-            try
-            {
-                byte[] digest = Utf8Canonicalizer.ComputeDigest(staged, digestAlgorithm, c14nOpts, cancellationToken);
-                return (digest, staged.Length);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(staged);
-            }
+            using XmlPooledBufferWriter staged = await ReadBoundedPipeAsync(_pipeReader, limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
+            byte[] digest = Utf8Canonicalizer.ComputeDigest(staged.WrittenSpan, digestAlgorithm, c14nOpts, cancellationToken);
+            return (digest, staged.WrittenCount);
         }
 
         byte[] memDigest = Utf8Canonicalizer.ComputeDigest(_memory.Span, digestAlgorithm, c14nOpts, cancellationToken);
@@ -451,124 +436,41 @@ public sealed class XmlDetachedResource
         return total;
     }
 
-    internal static async ValueTask<byte[]> ReadBoundedStreamAsync(
+    internal static async ValueTask<XmlPooledBufferWriter> ReadBoundedStreamAsync(
         Stream stream,
         int maxBytes,
         CancellationToken cancellationToken)
     {
-        if (stream.CanSeek)
-        {
-            long remaining = stream.Length - stream.Position;
-            if (remaining > maxBytes)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-        }
-
-        int initialCap = Math.Min(maxBytes, 8192);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(initialCap);
-        int totalRead = 0;
+        var writer = new XmlPooledBufferWriter(Math.Min(maxBytes, 8192), zeroBuffersOnDispose: true, maxBytes);
         try
         {
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (totalRead >= maxBytes)
-                {
-                    byte[] probe = ArrayPool<byte>.Shared.Rent(1);
-                    try
-                    {
-                        if (await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) > 0)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-                    }
-                    finally
-                    {
-                        CryptographicOperations.ZeroMemory(probe.AsSpan(0, 1));
-                        ArrayPool<byte>.Shared.Return(probe);
-                    }
-                    break;
-                }
-
-                if (totalRead == buffer.Length)
-                {
-                    int nextSize = (int)Math.Min((long)buffer.Length * 2, maxBytes);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, totalRead).CopyTo(grown);
-                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-
-                int space = Math.Min(buffer.Length - totalRead, maxBytes - totalRead);
-                int read = await stream.ReadAsync(buffer.AsMemory(totalRead, space), cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                    break;
-                totalRead += read;
-            }
-
-            return buffer.AsSpan(0, totalRead).ToArray();
+            if (!await writer.TryReadFromAsync(stream, cancellationToken).ConfigureAwait(false))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+            return writer;
         }
-        finally
+        catch
         {
-            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-            ArrayPool<byte>.Shared.Return(buffer);
+            writer.Dispose();
+            throw;
         }
     }
 
-    internal static async ValueTask<byte[]> ReadBoundedPipeAsync(
+    internal static async ValueTask<XmlPooledBufferWriter> ReadBoundedPipeAsync(
         PipeReader reader,
         int maxBytes,
         CancellationToken cancellationToken)
     {
-        int initialCap = Math.Min(maxBytes, 8192);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(initialCap);
-        int totalRead = 0;
+        var writer = new XmlPooledBufferWriter(Math.Min(maxBytes, 8192), zeroBuffersOnDispose: true, maxBytes);
         try
         {
-            while (true)
-            {
-                ReadResult result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-                ReadOnlySequence<byte> seq = result.Buffer;
-                SequencePosition consumed = seq.Start;
-                try
-                {
-                    if (result.IsCanceled)
-                        throw new OperationCanceledException(cancellationToken);
-
-                    if (totalRead + seq.Length > maxBytes)
-                    {
-                        consumed = seq.End;
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-                    }
-
-                    int segLen = (int)seq.Length;
-                    if (totalRead + segLen > buffer.Length)
-                    {
-                        int nextSize = (int)Math.Min(Math.Max((long)buffer.Length * 2, totalRead + segLen), maxBytes);
-                        byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                        buffer.AsSpan(0, totalRead).CopyTo(grown);
-                        CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-                        ArrayPool<byte>.Shared.Return(buffer);
-                        buffer = grown;
-                    }
-
-                    seq.CopyTo(buffer.AsSpan(totalRead, segLen));
-                    totalRead += segLen;
-                    consumed = seq.End;
-
-                    if (result.IsCompleted)
-                        break;
-                }
-                finally
-                {
-                    reader.AdvanceTo(consumed);
-                }
-            }
-
-            return buffer.AsSpan(0, totalRead).ToArray();
+            if (!await writer.TryReadFromAsync(reader, cancellationToken).ConfigureAwait(false))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+            return writer;
         }
-        finally
+        catch
         {
-            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-            ArrayPool<byte>.Shared.Return(buffer);
+            writer.Dispose();
+            throw;
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -86,13 +87,19 @@ public sealed class XmlSecurityPreflightResult
 /// exact target location, strict XMLDSig/XMLEnc structural rules, and algorithm/transform allowlists before
 /// cryptographic operations execute.
 /// </summary>
-public static class XmlSecurityPreflight
+public static partial class XmlSecurityPreflight
 {
     private const string XmlEncElementType = "http://www.w3.org/2001/04/xmlenc#Element";
     private const string XmlEncContentType = "http://www.w3.org/2001/04/xmlenc#Content";
+    private static ReadOnlySpan<byte> XmlEncElementTypeUtf8 => "http://www.w3.org/2001/04/xmlenc#Element"u8;
+    private static ReadOnlySpan<byte> XmlEncContentTypeUtf8 => "http://www.w3.org/2001/04/xmlenc#Content"u8;
     private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     private static ReadOnlySpan<byte> XmlEncNamespaceUtf8 => "http://www.w3.org/2001/04/xmlenc#"u8;
     private static ReadOnlySpan<byte> XmlEnc11NamespaceUtf8 => "http://www.w3.org/2009/xmlenc11#"u8;
+    private static ReadOnlySpan<byte> ExcC14nNamespaceUtf8 => "http://www.w3.org/2001/10/xml-exc-c14n#"u8;
+    private static ReadOnlySpan<byte> RsaOaep11UriUtf8 => "http://www.w3.org/2009/xmlenc11#rsa-oaep"u8;
+    private static ReadOnlySpan<byte> Sha256UriUtf8 => "http://www.w3.org/2001/04/xmlenc#sha256"u8;
+    private static ReadOnlySpan<byte> Mgf1Sha256UriUtf8 => "http://www.w3.org/2009/xmlenc11#mgf1sha256"u8;
 
     /// <summary>Analyzes a bounded UTF-8 XML payload and fails closed if any limit, profile, or target rule is violated.</summary>
     public static XmlSecurityPreflightResult Analyze(
@@ -101,8 +108,19 @@ public static class XmlSecurityPreflight
         XmlSignatureProfile? signatureProfile = null,
         XmlEncryptionProfile? encryptionProfile = null,
         XmlSecurityLimits? limits = null,
-        CancellationToken cancellationToken = default) =>
-        AnalyzeCore(utf8Xml, targetSelector, signatureProfile, encryptionProfile, limits, requireTargetReferenceMatch: true, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        PreflightExtractionState extraction = default;
+        return AnalyzeCore(
+            utf8Xml,
+            targetSelector,
+            signatureProfile,
+            encryptionProfile,
+            limits,
+            requireTargetReferenceMatch: true,
+            ref extraction,
+            cancellationToken);
+    }
 
     internal static XmlSecurityPreflightResult AnalyzeCore(
         ReadOnlySpan<byte> utf8Xml,
@@ -113,8 +131,33 @@ public static class XmlSecurityPreflight
         bool requireTargetReferenceMatch,
         CancellationToken cancellationToken)
     {
+        PreflightExtractionState extraction = default;
+        return AnalyzeCore(
+            utf8Xml,
+            targetSelector,
+            signatureProfile,
+            encryptionProfile,
+            limits,
+            requireTargetReferenceMatch,
+            ref extraction,
+            cancellationToken);
+    }
+
+    internal static XmlSecurityPreflightResult AnalyzeCore(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlTargetSelector targetSelector,
+        XmlSignatureProfile? signatureProfile,
+        XmlEncryptionProfile? encryptionProfile,
+        XmlSecurityLimits? limits,
+        bool requireTargetReferenceMatch,
+        ref PreflightExtractionState extraction,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(targetSelector);
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
+        bool isFragmentMode = extraction.Mode == PreflightMode.FragmentValidate;
+        if (extraction.Mode != PreflightMode.None)
+            extraction.InitializeSentinels();
 
         if (targetSelector.IdAttributeRule is not null && signatureProfile is not null &&
             !signatureProfile.IsIdAttributeRuleAllowed(targetSelector.IdAttributeRule))
@@ -123,7 +166,11 @@ public static class XmlSecurityPreflight
         }
 
         if (utf8Xml.Length == 0)
+        {
+            if (isFragmentMode)
+                return new XmlSecurityPreflightResult(0, 0, new XmlExpandedName(string.Empty, string.Empty), null, 0, 0, 0, 0, 0, 0, 0, XmlSignerHint.Empty, []);
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        }
         if (utf8Xml.Length > effectiveLimits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
@@ -136,6 +183,7 @@ public static class XmlSecurityPreflight
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
+            FragmentMode = isFragmentMode,
         });
         var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, readerState);
 
@@ -163,11 +211,37 @@ public static class XmlSecurityPreflight
             }
         }
 
-        var elementStack = new List<ElementFrame>(16);
-        using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
+        // Pre-encode extra targets if MultiSignatureSign / MultiSignatureVerify
+        ExtraTargetSpec[]? extraSpecs = extraction.ExtraTargets is { Count: > 0 } et
+            ? PrepareExtraTargets(et, signatureProfile)
+            : null;
+        bool trackIds = idRule is not null || extraSpecs is not null;
+
+        int nsMaxBindings = isFragmentMode
+            ? SaturatingAdd(effectiveLimits.MaxNamespaceBindings, extraction.InheritedNamespaces.Length)
+            : effectiveLimits.MaxNamespaceBindings;
+
+        var elementStack = new PooledList<ElementFrame>(16);
+        using var nsResolver = new Utf8XmlNamespaceResolver(nsMaxBindings);
         var arena = new Utf8ByteArena(4096, Math.Max(effectiveLimits.MaxInputBytes, 4096));
-        var seenIds = idRule is not null ? new HashSet<string>(StringComparer.Ordinal) : null;
-        var referenceUris = ImmutableArray.CreateBuilder<string>();
+        var seenIds = new PooledUtf8IdSet();
+        int idCount = 0;
+        var extraBitStack = extraSpecs is { Length: > 64 } ? new PooledExtraBitStack(extraSpecs.Length) : default;
+        bool collectRefUriStrings = extraction.Mode == PreflightMode.None;
+        ImmutableArray<string>.Builder? referenceUris = null;
+        var referenceUriUtf8Arena = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        int expectedTargetRefSliceOffset = -1;
+        int expectedTargetRefSliceLen = 0;
+
+        if (isFragmentMode && extraction.InheritedNamespaces.Length > 0)
+        {
+            nsResolver.PushScope();
+            for (int i = 0; i < extraction.InheritedNamespaces.Length; i++)
+            {
+                (byte[] pfx, byte[] uri) = extraction.InheritedNamespaces[i];
+                nsResolver.Declare(pfx, uri);
+            }
+        }
 
         int decodedChars = 0;
         int decodedBase64Bytes = 0;
@@ -176,9 +250,10 @@ public static class XmlSecurityPreflight
         int certificateCount = 0;
         int encryptedNodeCount = 0;
         int canonicalEstimateBytes = 0;
-        int canonicalActiveDepth = 0;
+        int canonicalActiveDepth = isFragmentMode ? 1 : 0;
         long workUnits = 0;
         long nextCancelCheck = 256;
+        int elementOrdinal = 0;
 
         int targetStart = -1;
         int targetLength = -1;
@@ -189,11 +264,13 @@ public static class XmlSecurityPreflight
         byte[]? firstCertDer = null;
         string? firstKeyName = null;
 
-        var attrBuffer = new List<AttrSlice>(8);
+        InlineBuffer16<AttrSlice> attrInlineBuf = default;
+        var attrBuffer = new StackList<AttrSlice>(attrInlineBuf);
         Utf8XmlBase64Decoder? base64Decoder = null;
         XmlPooledBufferWriter? certCaptureWriter = null;
-        bool captureCurrentBase64 = false;
-        StringBuilder? keyNameText = null;
+        XmlPooledBufferWriter? extractLeafWriter = null;
+        bool captureCurrentCertBase64 = false;
+        XmlPooledBufferWriter? keyNameWriter = null;
         Span<byte> textScratch = stackalloc byte[512];
 
         try
@@ -205,6 +282,7 @@ public static class XmlSecurityPreflight
 
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
+                    elementOrdinal++;
                     int depth = elementStack.Count + 1;
                     int parentIdx = elementStack.Count - 1;
                     ElementRole parentRole = parentIdx >= 0 ? elementStack[parentIdx].Role : ElementRole.None;
@@ -217,11 +295,13 @@ public static class XmlSecurityPreflight
                     arena.Rewind(0);
 
                     int elemStart = checked((int)reader.TokenStartIndex);
-                    int elemNameByteLen = reader.NameSpan.Length;
+                    int elemNameByteLen = reader.NameByteLength;
+                    ArenaSlice elemQNameSlice = extraction.NeedsElementQName ? arena.AppendName(ref reader) : ArenaSlice.Empty;
                     ArenaSlice elemPrefixSlice = arena.AppendPrefix(ref reader);
                     ArenaSlice elemLocalSlice = arena.AppendLocalName(ref reader);
 
                     attrBuffer.Clear();
+                    int nsDeclCountBeforeElem = nsResolver.BindingCount;
                     long localNsBytes = 0;
                     long ordinaryAttrCanonicalBytes = 0;
                     bool estimateOrdinaryAttrs = canonicalActiveDepth > 0 ||
@@ -246,7 +326,7 @@ public static class XmlSecurityPreflight
                             int valChars = XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(aValSpan, out long nsValCanonicalBytes);
                             ChargeDecodedChars(valChars, ref decodedChars, effectiveLimits);
                             ChargeWork(1, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
-                            if (nsResolver.BindingCount >= effectiveLimits.MaxNamespaceBindings)
+                            if (nsResolver.BindingCount >= nsMaxBindings)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
                             try
                             {
@@ -269,7 +349,7 @@ public static class XmlSecurityPreflight
                             }
                             else
                             {
-                                ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(aValSpan), ref decodedChars, effectiveLimits);
+                                ChargeDecodedChars(XmlEncoding.CountUtf16Chars(aValSpan), ref decodedChars, effectiveLimits);
                             }
                             attrBuffer.Add(new AttrSlice(aPrefixSlice, aLocalSlice, aValSlice));
                         }
@@ -281,13 +361,28 @@ public static class XmlSecurityPreflight
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
 
                     // Determine strict per-frame cryptographic role using immediate parent only.
-                    ElementRole role = ClassifyCryptoRole(elemNsSpan, elemLocalSpan, parentRole, signatureProfile is not null, encryptionProfile is not null);
+                    ElementRole role = ClassifyCryptoRole(
+                        elemNsSpan,
+                        elemLocalSpan,
+                        parentRole,
+                        signatureProfile is not null,
+                        encryptionProfile is not null,
+                        extraction.Mode);
 
                     // Resolve attribute namespaces, enforce expanded-name uniqueness, and inspect profile attributes.
                     string? matchedIdOnThisElement = null;
-                    string? algorithmAttr = null;
-                    string? uriAttr = null;
-                    string? typeAttr = null;
+                    ArenaSlice matchedIdSliceOnThisElement = ArenaSlice.Empty;
+                    bool hasMatchedIdOnThisElement = false;
+                    ArenaSlice algorithmAttrSlice = ArenaSlice.Empty;
+                    bool hasAlgorithmAttr = false;
+                    ArenaSlice uriAttrSlice = ArenaSlice.Empty;
+                    bool hasUriAttr = false;
+                    ArenaSlice typeAttrSlice = ArenaSlice.Empty;
+                    bool hasTypeAttr = false;
+                    ArenaSlice idAttrValueSlice = ArenaSlice.Empty;
+                    bool hasIdAttr = false;
+                    ArenaSlice prefixListAttrSlice = ArenaSlice.Empty;
+                    bool hasPrefixListAttr = false;
 
                     if (attrBuffer.Count > 0)
                     {
@@ -323,64 +418,121 @@ public static class XmlSecurityPreflight
                                     }
                                 }
                             }
+                            if (extraSpecs is not null)
+                            {
+                                for (int t = 0; t < extraSpecs.Length; t++)
+                                {
+                                    if (extraSpecs[t].IdRule is { } tr && tr.MatchesUtf8(aLocalSpan, aNsSpan))
+                                    {
+                                        extraSpecs[t].TempMatchedId = attr.Value;
+                                        extraSpecs[t].HasTempMatchedId = true;
+                                        matchesAnyProfileRule = true;
+                                    }
+                                }
+                            }
 
                             if (matchesAnyProfileRule)
                             {
                                 ChargeWork(2, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
                                 if (!XmlName.IsValidNCName(aValSpan))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID");
-                                string idVal = Encoding.UTF8.GetString(aValSpan);
-                                if (!seenIds!.Add(idVal))
+                                if (!seenIds.TryAdd(aValSpan))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
                                 if (seenIds.Count > effectiveLimits.MaxIdsInDocument)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_IDS");
                                 if (matchesPrimarySelectorRule)
-                                    matchedIdOnThisElement = idVal;
+                                {
+                                    matchedIdSliceOnThisElement = attr.Value;
+                                    hasMatchedIdOnThisElement = true;
+                                    if (extraction.Mode is PreflightMode.None or PreflightMode.EnvelopedSign or PreflightMode.EnvelopedVerify)
+                                        matchedIdOnThisElement = Encoding.UTF8.GetString(aValSpan);
+                                }
                             }
 
                             if (role != ElementRole.None && aNsSpan.IsEmpty)
                             {
-                                if (aLocalSpan.SequenceEqual("Algorithm"u8)) algorithmAttr = Encoding.UTF8.GetString(aValSpan);
-                                else if (aLocalSpan.SequenceEqual("URI"u8)) uriAttr = Encoding.UTF8.GetString(aValSpan);
-                                else if (aLocalSpan.SequenceEqual("Type"u8)) typeAttr = Encoding.UTF8.GetString(aValSpan);
+                                if (aLocalSpan.SequenceEqual("Algorithm"u8))
+                                {
+                                    algorithmAttrSlice = attr.Value;
+                                    hasAlgorithmAttr = true;
+                                }
+                                else if (aLocalSpan.SequenceEqual("URI"u8))
+                                {
+                                    uriAttrSlice = attr.Value;
+                                    hasUriAttr = true;
+                                }
+                                else if (aLocalSpan.SequenceEqual("Type"u8))
+                                {
+                                    typeAttrSlice = attr.Value;
+                                    hasTypeAttr = true;
+                                }
+                                else if (aLocalSpan.SequenceEqual("Id"u8))
+                                {
+                                    idAttrValueSlice = attr.Value;
+                                    hasIdAttr = true;
+                                }
+                                else if (aLocalSpan.SequenceEqual("PrefixList"u8))
+                                {
+                                    prefixListAttrSlice = attr.Value;
+                                    hasPrefixListAttr = true;
+                                }
                             }
                         }
                     }
 
                     // Determine target match
                     bool isTarget = false;
-                    if (targetSelector.IsWholeDocument)
+                    if (!isFragmentMode)
                     {
-                        if (depth == 1)
+                        if (targetSelector.IsWholeDocument)
                         {
-                            if (expectedTargetLocalUtf8 is not null &&
-                                (!elemLocalSpan.SequenceEqual(expectedTargetLocalUtf8) ||
-                                 !elemNsSpan.SequenceEqual(expectedTargetNsUtf8!)))
+                            if (depth == 1)
                             {
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_ROOT_MISMATCH");
+                                if (expectedTargetLocalUtf8 is not null &&
+                                    (!elemLocalSpan.SequenceEqual(expectedTargetLocalUtf8) ||
+                                     !elemNsSpan.SequenceEqual(expectedTargetNsUtf8!)))
+                                {
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_ROOT_MISMATCH");
+                                }
+                                isTarget = true;
+                                targetMatchCount++;
+                                targetStart = elemStart;
+                                if (extraction.Mode is PreflightMode.None or PreflightMode.EnvelopedVerify)
+                                {
+                                    string tLocal = Encoding.UTF8.GetString(elemLocalSpan);
+                                    string tNs = elemNsSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsSpan);
+                                    targetName = new XmlExpandedName(tLocal, tNs);
+                                    extraction.TargetLocalName = tLocal;
+                                    extraction.TargetNamespaceUri = tNs;
+                                }
+                                else
+                                {
+                                    targetName = targetSelector.ElementName ?? new XmlExpandedName(string.Empty, string.Empty);
+                                }
+                                targetId = matchedIdOnThisElement;
                             }
-                            isTarget = true;
-                            targetMatchCount++;
-                            targetStart = elemStart;
-                            targetName = new XmlExpandedName(
-                                Encoding.UTF8.GetString(elemLocalSpan),
-                                elemNsSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsSpan));
-                            targetId = matchedIdOnThisElement;
                         }
-                    }
-                    else if ((targetSelector.IdAttributeRule is null || matchedIdOnThisElement is not null) &&
-                        elemLocalSpan.SequenceEqual(expectedTargetLocalUtf8!) &&
-                        elemNsSpan.SequenceEqual(expectedTargetNsUtf8!) &&
-                        elementStack.Count == expectedAncestorCount &&
-                        (expectedAncestorCount == 0 || elementStack[parentIdx].MatchesAncestorSlot))
-                    {
-                        targetMatchCount++;
-                        if (targetMatchCount > 1)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
-                        isTarget = true;
-                        targetStart = elemStart;
-                        targetName = targetSelector.ElementName!;
-                        targetId = matchedIdOnThisElement;
+                        else if ((targetSelector.IdAttributeRule is null || hasMatchedIdOnThisElement) &&
+                            elemLocalSpan.SequenceEqual(expectedTargetLocalUtf8!) &&
+                            elemNsSpan.SequenceEqual(expectedTargetNsUtf8!) &&
+                            elementStack.Count == expectedAncestorCount &&
+                            (expectedAncestorCount == 0 || elementStack[parentIdx].MatchesAncestorSlot))
+                        {
+                            targetMatchCount++;
+                            if (targetMatchCount > 1)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
+                            isTarget = true;
+                            targetStart = elemStart;
+                            targetName = targetSelector.ElementName!;
+                            if (hasMatchedIdOnThisElement)
+                                matchedIdOnThisElement ??= Encoding.UTF8.GetString(arena.GetSpan(matchedIdSliceOnThisElement));
+                            targetId = matchedIdOnThisElement;
+                            if (extraction.Mode == PreflightMode.EnvelopedVerify)
+                            {
+                                extraction.TargetLocalName = Encoding.UTF8.GetString(elemLocalSpan);
+                                extraction.TargetNamespaceUri = elemNsSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsSpan);
+                            }
+                        }
                     }
 
                     bool matchesAncestorSlot = expectedAncestorsUtf8 is not null &&
@@ -389,18 +541,85 @@ public static class XmlSecurityPreflight
                         elemLocalSpan.SequenceEqual(expectedAncestorsUtf8[depth - 1].Local) &&
                         elemNsSpan.SequenceEqual(expectedAncestorsUtf8[depth - 1].Ns);
 
+                    // Match extra targets (MultiSignatureSign / MultiSignatureVerify)
+                    ulong matchedExtraTargetMask = 0;
+                    ulong extraAncestorSlotMask = 0;
+                    bool matchesAnyExtraTarget = false;
+                    if (extraSpecs is not null)
+                    {
+                        bool useWideBits = extraBitStack.IsActive;
+                        int frameIdx = depth - 1;
+                        if (useWideBits)
+                            extraBitStack.PrepareFrame(frameIdx);
+
+                        ulong parentExtraAncMask = (!useWideBits && parentIdx >= 0) ? elementStack[parentIdx].ExtraAncestorMatchMask : 0;
+                        for (int t = 0; t < extraSpecs.Length; t++)
+                        {
+                            ref ExtraTargetSpec spec = ref extraSpecs[t];
+                            bool idOk = spec.IdRule is null || spec.HasTempMatchedId;
+                            bool parentAncOk = spec.Ancestors.Length == 0 ||
+                                (useWideBits
+                                    ? (parentIdx >= 0 && extraBitStack.GetAncestorBit(parentIdx, t))
+                                    : (parentExtraAncMask & (1UL << t)) != 0);
+
+                            if (idOk &&
+                                elemLocalSpan.SequenceEqual(spec.LocalUtf8) &&
+                                elemNsSpan.SequenceEqual(spec.NsUtf8) &&
+                                elementStack.Count == spec.Ancestors.Length &&
+                                parentAncOk)
+                            {
+                                spec.MatchCount++;
+                                if (spec.MatchCount > 1)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_AMBIGUOUS_TARGET");
+                                spec.StartOffset = elemStart;
+                                if (spec.HasTempMatchedId)
+                                    spec.TargetId = Encoding.UTF8.GetString(arena.GetSpan(spec.TempMatchedId));
+                                matchesAnyExtraTarget = true;
+                                if (useWideBits)
+                                    extraBitStack.SetTargetBit(frameIdx, t);
+                                else
+                                    matchedExtraTargetMask |= 1UL << t;
+                            }
+
+                            if (spec.Ancestors.Length > 0 &&
+                                depth <= spec.Ancestors.Length &&
+                                (depth == 1 ||
+                                 (useWideBits
+                                     ? (parentIdx >= 0 && extraBitStack.GetAncestorBit(parentIdx, t))
+                                     : (parentExtraAncMask & (1UL << t)) != 0)) &&
+                                elemLocalSpan.SequenceEqual(spec.Ancestors[depth - 1].Local) &&
+                                elemNsSpan.SequenceEqual(spec.Ancestors[depth - 1].Ns))
+                            {
+                                if (useWideBits)
+                                    extraBitStack.SetAncestorBit(frameIdx, t);
+                                else
+                                    extraAncestorSlotMask |= 1UL << t;
+                            }
+
+                            spec.HasTempMatchedId = false;
+                            spec.TempMatchedId = ArenaSlice.Empty;
+                        }
+                    }
+
                     bool inSignatureKeyInfo = role == ElementRole.DsKeyInfo
                         ? parentRole == ElementRole.DsSignature
                         : (parentIdx >= 0 && elementStack[parentIdx].InSignatureKeyInfo);
 
-                    var frame = new ElementFrame(elemStart, isTarget, matchesAncestorSlot, role, inSignatureKeyInfo);
+                    var frame = new ElementFrame(
+                        elemStart,
+                        isTarget,
+                        matchesAncestorSlot,
+                        role,
+                        inSignatureKeyInfo,
+                        matchesAnyExtraTarget,
+                        matchedExtraTargetMask,
+                        extraAncestorSlotMask);
 
-                    // Charge conservative canonical expansion estimate for target / SignedInfo subtrees.
-                    if (isTarget || role == ElementRole.DsSignedInfo)
+                    // Charge conservative canonical expansion estimate for target / extra targets / SignedInfo subtrees.
+                    if (isTarget || matchesAnyExtraTarget || role == ElementRole.DsSignedInfo)
                     {
                         if (canonicalActiveDepth == 0)
                         {
-                            // Charge inherited in-scope ancestor namespace declarations on entry.
                             long inheritedNsBytes = 0;
                             int bindingCount = nsResolver.BindingCount;
                             for (int b = 0; b < bindingCount; b++)
@@ -415,17 +634,22 @@ public static class XmlSecurityPreflight
                     }
                     if (canonicalActiveDepth > 0)
                     {
-                        // Charge full open + close tag bytes (<name ...></name>) so self-closing expansion is bounded.
                         long tagCanonicalBytes = ((long)elemNameByteLen * 2L) + 5L + localNsBytes + ordinaryAttrCanonicalBytes;
                         ChargeCanonicalBytes(tagCanonicalBytes, ref canonicalEstimateBytes, effectiveLimits);
                     }
 
                     // Apply strict structural, quota, and allowlist validation by role.
-                    Span<ElementFrame> stackSpan = CollectionsMarshal.AsSpan(elementStack);
+                    Span<ElementFrame> stackSpan = elementStack.AsSpan();
+                    ReadOnlySpan<byte> algSpan = hasAlgorithmAttr ? arena.GetSpan(algorithmAttrSlice) : default;
+                    ReadOnlySpan<byte> uriSpan = hasUriAttr ? arena.GetSpan(uriAttrSlice) : default;
+                    ReadOnlySpan<byte> typeSpan = hasTypeAttr ? arena.GetSpan(typeAttrSlice) : default;
+
                     switch (role)
                     {
                         case ElementRole.DsSignature:
                             signatureCount++;
+                            if (extraction.RejectExistingSignature)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ALREADY_SIGNED");
                             if (signatureProfile is not null && !signatureProfile.AllowMultipleReferences && signatureCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MULTIPLE_SIGNATURES");
                             break;
@@ -441,8 +665,11 @@ public static class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildC14nCount++;
                             if (stackSpan[parentIdx].ChildC14nCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_C14N");
-                            if (signatureProfile is not null && !signatureProfile.IsCanonicalizationAlgorithmAllowed(algorithmAttr, out _))
+                            if (signatureProfile is not null &&
+                                (!hasAlgorithmAttr || !signatureProfile.IsCanonicalizationAlgorithmAllowed(algSpan, out _)))
+                            {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
+                            }
                             break;
 
                         case ElementRole.DsSignatureMethod:
@@ -452,7 +679,7 @@ public static class XmlSecurityPreflight
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_SIGNATURE_METHOD");
                             if (signatureProfile is not null)
                             {
-                                if (!signatureProfile.IsSignatureAlgorithmAllowed(algorithmAttr, out XmlSignatureAlgorithm sigAlg))
+                                if (!hasAlgorithmAttr || !signatureProfile.IsSignatureAlgorithmAllowed(algSpan, out XmlSignatureAlgorithm sigAlg))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
                                 XmlCryptoProviderCapabilities.EnsureSupported(sigAlg);
                             }
@@ -467,24 +694,37 @@ public static class XmlSecurityPreflight
                             if (signatureProfile is not null && !signatureProfile.AllowMultipleReferences && referenceCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MULTIPLE_REFERENCES_DISALLOWED");
 
-                            ValidateReferenceUri(uriAttr, signatureProfile);
-                            referenceUris.Add(uriAttr!);
+                            ValidateReferenceUri(hasUriAttr, uriSpan, signatureProfile);
+                            if (collectRefUriStrings)
+                            {
+                                (referenceUris ??= ImmutableArray.CreateBuilder<string>()).Add(Encoding.UTF8.GetString(uriSpan));
+                            }
+                            else if (requireTargetReferenceMatch && signatureProfile is not null)
+                            {
+                                // Store raw URI bytes in pooled arena for end-of-document comparison if needed
+                                if (expectedTargetRefSliceOffset < 0)
+                                    expectedTargetRefSliceOffset = referenceUriUtf8Arena.WrittenCount;
+                                referenceUriUtf8Arena.Write(uriSpan);
+                                referenceUriUtf8Arena.Write("\0"u8); // null-delimited (URIs cannot contain NUL)
+                                expectedTargetRefSliceLen = referenceUriUtf8Arena.WrittenCount;
+                            }
                             break;
 
                         case ElementRole.DsTransforms:
                             stackSpan[parentIdx].ChildTransformsCount++;
                             if (stackSpan[parentIdx].ChildTransformsCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_TRANSFORMS");
-                            frame.TransformUris = [];
                             break;
 
                         case ElementRole.DsTransform:
                             ChargeWork(10, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
-                            stackSpan[parentIdx].TransformUris!.Add(algorithmAttr ?? string.Empty);
-                            if (stackSpan[parentIdx].TransformUris!.Count > effectiveLimits.MaxTransformsPerReference)
+                            int tCount = ++stackSpan[parentIdx].TransformCount;
+                            if (tCount > effectiveLimits.MaxTransformsPerReference)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_TRANSFORMS");
-                            if (!XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(algorithmAttr, out _))
+                            if (!hasAlgorithmAttr || !XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(algSpan, out XmlTransformAlgorithm transformAlg))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_TRANSFORM");
+                            if (tCount <= 16)
+                                stackSpan[parentIdx].TransformMask |= (ulong)transformAlg << ((tCount - 1) * 4);
                             break;
 
                         case ElementRole.DsDigestMethod:
@@ -496,16 +736,17 @@ public static class XmlSecurityPreflight
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_METHOD");
                                 if (signatureProfile is not null)
                                 {
-                                    if (!signatureProfile.IsDigestAlgorithmAllowed(algorithmAttr, out XmlDigestAlgorithm digestAlg))
+                                    if (!hasAlgorithmAttr || !signatureProfile.IsDigestAlgorithmAllowed(algSpan, out XmlDigestAlgorithm digestAlg))
                                         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
                                     XmlCryptoProviderCapabilities.EnsureSupported(digestAlg);
                                 }
                             }
                             else if (parentRole == ElementRole.XencKeyEncryptionMethod)
                             {
-                                if (stackSpan[parentIdx].PendingKeyMgmtDigest is not null)
+                                if (stackSpan[parentIdx].HasPendingKeyMgmtDigest)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_METHOD");
-                                stackSpan[parentIdx].PendingKeyMgmtDigest = algorithmAttr ?? string.Empty;
+                                stackSpan[parentIdx].HasPendingKeyMgmtDigest = true;
+                                stackSpan[parentIdx].PendingKeyMgmtDigestValid = hasAlgorithmAttr && algSpan.SequenceEqual(Sha256UriUtf8);
                             }
                             break;
 
@@ -514,7 +755,7 @@ public static class XmlSecurityPreflight
                             if (stackSpan[parentIdx].ChildDigestValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_VALUE");
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
-                            captureCurrentBase64 = false;
+                            captureCurrentCertBase64 = false;
                             break;
 
                         case ElementRole.DsSignatureValue:
@@ -522,7 +763,7 @@ public static class XmlSecurityPreflight
                             if (stackSpan[parentIdx].ChildSigValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_SIGNATURE_VALUE");
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
-                            captureCurrentBase64 = false;
+                            captureCurrentCertBase64 = false;
                             break;
 
                         case ElementRole.DsX509Certificate:
@@ -531,8 +772,8 @@ public static class XmlSecurityPreflight
                             if (certificateCount > effectiveLimits.MaxCertificatesInKeyInfo)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_CERTIFICATES");
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
-                            captureCurrentBase64 = frame.InSignatureKeyInfo && firstCertDer is null;
-                            if (captureCurrentBase64)
+                            captureCurrentCertBase64 = frame.InSignatureKeyInfo && firstCertDer is null;
+                            if (captureCurrentCertBase64)
                                 (certCaptureWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
                             break;
 
@@ -546,7 +787,7 @@ public static class XmlSecurityPreflight
                             break;
 
                         case ElementRole.DsKeyName:
-                            (keyNameText ??= new StringBuilder()).Clear();
+                            (keyNameWriter ??= new XmlPooledBufferWriter(128, zeroBuffersOnDispose: true)).Reset();
                             break;
 
                         case ElementRole.XencEncryptedData:
@@ -555,7 +796,7 @@ public static class XmlSecurityPreflight
                             if (encryptedNodeCount > effectiveLimits.MaxEncryptedNodes)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_ENCRYPTED_NODES");
                             if (encryptionProfile is not null)
-                                ValidateEncryptionDataType(typeAttr, encryptionProfile);
+                                ValidateEncryptionDataType(hasTypeAttr, typeSpan, encryptionProfile);
                             break;
 
                         case ElementRole.XencEncryptedKey:
@@ -577,7 +818,7 @@ public static class XmlSecurityPreflight
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_ENC_METHOD");
                             if (encryptionProfile is not null)
                             {
-                                if (!encryptionProfile.IsContentEncryptionAlgorithmAllowed(algorithmAttr, out XmlContentEncryptionAlgorithm contentAlg))
+                                if (!hasAlgorithmAttr || !encryptionProfile.IsContentEncryptionAlgorithmAllowed(algSpan, out XmlContentEncryptionAlgorithm contentAlg))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
                                 XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
                             }
@@ -588,13 +829,14 @@ public static class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildEncMethodCount++;
                             if (stackSpan[parentIdx].ChildEncMethodCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_ENC_METHOD");
-                            frame.PendingKeyMgmtAlg = algorithmAttr;
+                            frame.PendingKeyMgmtAlgValid = hasAlgorithmAttr && algSpan.SequenceEqual(RsaOaep11UriUtf8);
                             break;
 
                         case ElementRole.XencMgf:
-                            if (stackSpan[parentIdx].PendingKeyMgmtMgf is not null)
+                            if (stackSpan[parentIdx].HasPendingKeyMgmtMgf)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_MGF");
-                            stackSpan[parentIdx].PendingKeyMgmtMgf = algorithmAttr ?? string.Empty;
+                            stackSpan[parentIdx].HasPendingKeyMgmtMgf = true;
+                            stackSpan[parentIdx].PendingKeyMgmtMgfValid = hasAlgorithmAttr && algSpan.SequenceEqual(Mgf1Sha256UriUtf8);
                             break;
 
                         case ElementRole.XencCipherData:
@@ -608,12 +850,44 @@ public static class XmlSecurityPreflight
                             if (stackSpan[parentIdx].ChildCipherValueCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_CIPHER_VALUE");
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
-                            captureCurrentBase64 = false;
+                            captureCurrentCertBase64 = false;
                             break;
                     }
 
+                    // Extraction hooks run after preflight structural/quota/allowlist validation.
+                    if (extraction.Mode != PreflightMode.None)
+                    {
+                        OnStartElementExtraction(
+                            ref extraction,
+                            ref arena,
+                            nsResolver,
+                            nsDeclCountBeforeElem,
+                            depth,
+                            elementOrdinal,
+                            elemStart,
+                            elemQNameSlice,
+                            isTarget,
+                            parentIdx >= 0 && elementStack[parentIdx].IsTarget,
+                            role,
+                            parentRole,
+                            hasAlgorithmAttr ? arena.GetSpan(algorithmAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasAlgorithmAttr,
+                            hasTypeAttr ? arena.GetSpan(typeAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasTypeAttr,
+                            hasUriAttr ? arena.GetSpan(uriAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasUriAttr,
+                            hasIdAttr ? arena.GetSpan(idAttrValueSlice) : ReadOnlySpan<byte>.Empty,
+                            hasIdAttr,
+                            hasPrefixListAttr ? arena.GetSpan(prefixListAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasPrefixListAttr,
+                            signatureProfile,
+                            encryptionProfile,
+                            effectiveLimits,
+                            ref extractLeafWriter);
+                    }
+
                     elementStack.Add(frame);
-                    continue; // Process the first non-attribute token already read into `reader`.
+                    continue;
                 }
 
                 if (reader.TokenType == XmlTokenType.EndElement)
@@ -628,7 +902,36 @@ public static class XmlSecurityPreflight
                     int endOffset = checked((int)reader.BytesConsumed);
                     if (frame.IsTarget)
                         targetLength = endOffset - frame.StartOffset;
-                    if (frame.IsTarget || frame.Role == ElementRole.DsSignedInfo)
+                    if (extraSpecs is not null && frame.MatchesAnyExtraTarget)
+                    {
+                        if (!extraBitStack.IsActive)
+                        {
+                            ulong m = frame.MatchedExtraTargetMask;
+                            while (m != 0)
+                            {
+                                int t = BitOperations.TrailingZeroCount(m);
+                                m &= m - 1;
+                                extraSpecs[t].Length = endOffset - extraSpecs[t].StartOffset;
+                            }
+                        }
+                        else
+                        {
+                            int frameIdx = depth - 1;
+                            int words = extraBitStack.WordCountPerSection;
+                            for (int w = 0; w < words; w++)
+                            {
+                                ulong m = extraBitStack.GetTargetWord(frameIdx, w);
+                                while (m != 0)
+                                {
+                                    int bit = BitOperations.TrailingZeroCount(m);
+                                    m &= m - 1;
+                                    int t = (w << 6) + bit;
+                                    extraSpecs[t].Length = endOffset - extraSpecs[t].StartOffset;
+                                }
+                            }
+                        }
+                    }
+                    if (frame.IsTarget || frame.MatchesAnyExtraTarget || frame.Role == ElementRole.DsSignedInfo)
                         canonicalActiveDepth--;
 
                     // Validate closed frame completeness & Base64 leaf decoding.
@@ -648,11 +951,13 @@ public static class XmlSecurityPreflight
                             break;
 
                         case ElementRole.DsTransforms:
-                            if (signatureProfile is not null &&
-                                signatureProfile.RequiredTransforms.Count > 0 &&
-                                !signatureProfile.MatchesRequiredTransforms(frame.TransformUris ?? (IReadOnlyList<string>)[]))
+                            if (signatureProfile is not null && signatureProfile.RequiredTransforms.Count > 0)
                             {
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TRANSFORM_MISMATCH");
+                                if (frame.TransformCount != signatureProfile.RequiredTransforms.Count ||
+                                    !MatchesTransformMask(frame.TransformMask, frame.TransformCount, signatureProfile))
+                                {
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TRANSFORM_MISMATCH");
+                                }
                             }
                             break;
 
@@ -669,12 +974,16 @@ public static class XmlSecurityPreflight
                         case ElementRole.DsX509Certificate:
                         {
                             CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
-                            if (captureCurrentBase64 && certCaptureWriter is not null)
+                            if (captureCurrentCertBase64 && certCaptureWriter is not null)
                             {
                                 firstCertDer = certCaptureWriter.WrittenSpan.ToArray();
                                 certCaptureWriter.Reset();
                             }
-                            captureCurrentBase64 = false;
+                            captureCurrentCertBase64 = false;
+                            if (extraction.Mode != PreflightMode.None)
+                            {
+                                OnEndCertificateExtraction(ref extraction, depth, extractLeafWriter);
+                            }
                             break;
                         }
 
@@ -682,23 +991,33 @@ public static class XmlSecurityPreflight
                         case ElementRole.DsDigestValue:
                         case ElementRole.XencCipherValue:
                             CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
+                            if (extraction.Mode != PreflightMode.None)
+                            {
+                                OnEndBase64LeafExtraction(ref extraction, frame.Role, depth, extractLeafWriter);
+                            }
                             break;
 
                         case ElementRole.DsKeyName:
-                            if (frame.InSignatureKeyInfo && firstKeyName is null && keyNameText!.Length > 0)
-                                firstKeyName = keyNameText.ToString();
-                            keyNameText!.Clear();
+                            if (frame.InSignatureKeyInfo && firstKeyName is null && keyNameWriter is not null && keyNameWriter.WrittenCount > 0)
+                                firstKeyName = Encoding.UTF8.GetString(keyNameWriter.WrittenSpan);
+                            if (extraction.Mode != PreflightMode.None)
+                            {
+                                OnEndKeyNameExtraction(ref extraction, depth, keyNameWriter);
+                            }
+                            keyNameWriter?.Reset();
                             break;
 
                         case ElementRole.XencKeyEncryptionMethod:
                             if (encryptionProfile is not null)
                             {
-                                if (!encryptionProfile.IsKeyManagementAlgorithmAllowed(
-                                    frame.PendingKeyMgmtAlg, frame.PendingKeyMgmtDigest, frame.PendingKeyMgmtMgf, out XmlKeyManagementAlgorithm kmAlg))
+                                if (!frame.PendingKeyMgmtAlgValid ||
+                                    !frame.PendingKeyMgmtDigestValid ||
+                                    !frame.PendingKeyMgmtMgfValid ||
+                                    !encryptionProfile.IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256))
                                 {
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG");
                                 }
-                                XmlCryptoProviderCapabilities.EnsureSupported(kmAlg);
+                                XmlCryptoProviderCapabilities.EnsureSupported(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256);
                             }
                             break;
 
@@ -714,97 +1033,196 @@ public static class XmlSecurityPreflight
                             break;
                     }
 
+                    if (extraction.Mode != PreflightMode.None)
+                    {
+                        OnEndElementExtraction(
+                            ref extraction,
+                            utf8Xml,
+                            depth,
+                            endOffset,
+                            elementOrdinal,
+                            frame.IsTarget,
+                            frame.Role);
+                    }
+
                     nsResolver.PopScope();
                 }
                 else if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace
                          or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
                 {
                     ReadOnlySpan<byte> valSpan = reader.ValueSpan;
-                    ElementRole activeRole = elementStack.Count > 0 ? elementStack[^1].Role : ElementRole.None;
+                    ElementRole activeRole = elementStack.Count > 0 ? elementStack[elementStack.Count - 1].Role : ElementRole.None;
                     bool captureBase64 = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
                         IsBase64LeafRole(activeRole);
+                    bool inKeyInfo = elementStack.Count > 0 && elementStack[elementStack.Count - 1].InSignatureKeyInfo;
                     bool captureKeyName = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
-                        activeRole == ElementRole.DsKeyName && elementStack[^1].InSignatureKeyInfo && firstKeyName is null;
+                        activeRole == ElementRole.DsKeyName &&
+                        ((inKeyInfo && firstKeyName is null) || extraction.ActiveKeyNameCapture);
 
-                    if (!reader.ValueIsEscaped)
+                    if (!reader.ValueIsEscaped && !reader.HasValueSequence)
                     {
                         ChargeContentMetrics(reader.TokenType, valSpan, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
+                        if (extraction.Mode == PreflightMode.EncryptionDecrypt)
+                            CheckContainerPlaintext(ref extraction, reader.TokenType, valSpan, elementStack.Count);
+
                         if (captureBase64)
-                            DecodeBase64Chunk(base64Decoder!, valSpan, captureCurrentBase64 ? certCaptureWriter : null);
+                        {
+                            XmlPooledBufferWriter? extraWriter = GetActiveBase64ExtractWriter(ref extraction, activeRole, certCaptureWriter, extractLeafWriter, captureCurrentCertBase64);
+                            DecodeBase64Chunk(base64Decoder!, valSpan, captureCurrentCertBase64 ? certCaptureWriter : null, extraWriter);
+                        }
                         else if (captureKeyName)
-                            keyNameText!.Append(Encoding.UTF8.GetString(valSpan));
+                        {
+                            keyNameWriter!.Write(valSpan);
+                        }
                     }
                     else
                     {
-                        byte[]? rented = valSpan.Length > textScratch.Length ? ArrayPool<byte>.Shared.Rent(valSpan.Length) : null;
-                        Span<byte> scratch = rented is not null ? rented.AsSpan(0, valSpan.Length) : textScratch;
-                        try
+                        long rawLen = reader.HasValueSequence ? reader.ValueSequence.Length : valSpan.Length;
+                        if (rawLen > 0)
                         {
-                            if (!Utf8XmlReader.TryUnescapeUtf8(valSpan, reader.TokenType, scratch, out int written))
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
-                            ReadOnlySpan<byte> unescapedUtf8 = scratch[..written];
-                            ChargeContentMetrics(reader.TokenType, unescapedUtf8, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
-                            if (captureBase64)
-                                DecodeBase64Chunk(base64Decoder!, unescapedUtf8, captureCurrentBase64 ? certCaptureWriter : null);
-                            else if (captureKeyName)
-                                keyNameText!.Append(Encoding.UTF8.GetString(unescapedUtf8));
-                        }
-                        finally
-                        {
-                            if (rented is not null)
-                                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                            int len = checked((int)rawLen);
+                            byte[]? rented = len > textScratch.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
+                            Span<byte> scratch = rented is not null ? rented.AsSpan(0, len) : textScratch;
+                            try
+                            {
+                                if (!reader.TryCopyValueTo(scratch, out int written))
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+                                ReadOnlySpan<byte> unescapedUtf8 = scratch[..written];
+                                ChargeContentMetrics(reader.TokenType, unescapedUtf8, canonicalActiveDepth > 0, ref decodedChars, ref canonicalEstimateBytes, effectiveLimits);
+                                if (extraction.Mode == PreflightMode.EncryptionDecrypt)
+                                    CheckContainerPlaintext(ref extraction, reader.TokenType, unescapedUtf8, elementStack.Count);
+
+                                if (captureBase64)
+                                {
+                                    XmlPooledBufferWriter? extraWriter = GetActiveBase64ExtractWriter(ref extraction, activeRole, certCaptureWriter, extractLeafWriter, captureCurrentCertBase64);
+                                    DecodeBase64Chunk(base64Decoder!, unescapedUtf8, captureCurrentCertBase64 ? certCaptureWriter : null, extraWriter);
+                                }
+                                else if (captureKeyName)
+                                {
+                                    keyNameWriter!.Write(unescapedUtf8);
+                                }
+                            }
+                            finally
+                            {
+                                if (rented is not null)
+                                {
+                                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
+                                    ArrayPool<byte>.Shared.Return(rented);
+                                }
+                                else
+                                {
+                                    CryptographicOperations.ZeroMemory(textScratch[..len]);
+                                }
+                            }
                         }
                     }
                 }
 
                 more = reader.Read();
             }
+
+            idCount = seenIds.Count;
         }
         catch (XmlSecurityException)
         {
+            extraction.ZeroOwnedSensitiveBuffers();
             throw;
         }
         catch (OperationCanceledException)
         {
+            extraction.ZeroOwnedSensitiveBuffers();
             throw;
         }
         catch (NotSupportedException ex)
         {
+            extraction.ZeroOwnedSensitiveBuffers();
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         catch (XmlProcessingException ex)
         {
+            extraction.ZeroOwnedSensitiveBuffers();
             throw XmlSecurityException.FromProcessingException(ex);
         }
         catch (FormatException ex)
         {
+            extraction.ZeroOwnedSensitiveBuffers();
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
         finally
         {
             base64Decoder?.Dispose();
             certCaptureWriter?.Dispose();
+            extractLeafWriter?.Dispose();
+            keyNameWriter?.Dispose();
+            extraBitStack.Dispose();
+            seenIds.Dispose();
+            elementStack.Dispose();
+            attrBuffer.Dispose();
             arena.Dispose();
         }
 
-        if (targetMatchCount == 0 || targetStart < 0 || targetLength <= 0 || targetName is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
-
-        // When a signature profile is active and references were found, ensure the target matches the declared reference.
-        if (requireTargetReferenceMatch && signatureProfile is not null && referenceUris.Count > 0)
+        try
         {
-            string expectedUri = targetSelector.IsWholeDocument ? string.Empty : "#" + targetId;
-            bool matchedRef = false;
-            for (int i = 0; i < referenceUris.Count; i++)
+            if (!isFragmentMode)
             {
-                if (string.Equals(referenceUris[i], expectedUri, StringComparison.Ordinal))
+                if (targetMatchCount == 0 || targetStart < 0 || targetLength <= 0 || targetName is null)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
+            }
+            else
+            {
+                targetStart = 0;
+                targetLength = utf8Xml.Length;
+                targetName = new XmlExpandedName(string.Empty, string.Empty);
+            }
+
+            if (extraSpecs is not null)
+            {
+                var resolved = new ResolvedExtraTarget[extraSpecs.Length];
+                for (int i = 0; i < extraSpecs.Length; i++)
                 {
-                    matchedRef = true;
-                    break;
+                    if (extraSpecs[i].MatchCount == 0 || extraSpecs[i].StartOffset < 0 || extraSpecs[i].Length <= 0)
+                    {
+                        extraction.ZeroOwnedSensitiveBuffers();
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
+                    }
+                    resolved[i] = new ResolvedExtraTarget(extraSpecs[i].TargetId, extraSpecs[i].StartOffset, extraSpecs[i].Length);
+                }
+                extraction.ResolvedExtraTargets = resolved;
+            }
+
+            // When a signature profile is active and references were found, ensure the target matches the declared reference.
+            if (requireTargetReferenceMatch && signatureProfile is not null && referenceCount > 0)
+            {
+                if (collectRefUriStrings)
+                {
+                    string expectedUri = targetSelector.IsWholeDocument ? string.Empty : "#" + targetId;
+                    bool matchedRef = false;
+                    for (int i = 0; i < referenceUris!.Count; i++)
+                    {
+                        if (string.Equals(referenceUris[i], expectedUri, StringComparison.Ordinal))
+                        {
+                            matchedRef = true;
+                            break;
+                        }
+                    }
+                    if (!matchedRef)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TARGET_REFERENCE_MISMATCH");
+                }
+                else if (!MatchesTargetUriUtf8(referenceUriUtf8Arena.WrittenSpan, expectedTargetRefSliceLen, targetSelector.IsWholeDocument, targetId))
+                {
+                    extraction.ZeroOwnedSensitiveBuffers();
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TARGET_REFERENCE_MISMATCH");
                 }
             }
-            if (!matchedRef)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TARGET_REFERENCE_MISMATCH");
+        }
+        finally
+        {
+            referenceUriUtf8Arena.Dispose();
+        }
+
+        if (extraction.Mode != PreflightMode.None)
+        {
+            FinalizeExtraction(ref extraction, signatureProfile, targetSelector, targetId);
         }
 
         XmlSignerHint hint = (firstCertDer is null && firstKeyName is null)
@@ -814,9 +1232,9 @@ public static class XmlSecurityPreflight
         return new XmlSecurityPreflightResult(
             targetStart,
             targetLength,
-            targetName,
+            targetName!,
             targetId,
-            seenIds?.Count ?? 0,
+            idCount,
             referenceCount,
             certificateCount,
             encryptedNodeCount,
@@ -824,7 +1242,7 @@ public static class XmlSecurityPreflight
             decodedBase64Bytes,
             workUnits,
             hint,
-            referenceUris.ToImmutable());
+            referenceUris is null ? [] : referenceUris.ToImmutable());
     }
 
     /// <summary>Reads at most <see cref="XmlSecurityLimits.MaxInputBytes"/> from <paramref name="stream"/> into a bounded pooled buffer and runs preflight.</summary>
@@ -840,55 +1258,69 @@ public static class XmlSecurityPreflight
         ArgumentNullException.ThrowIfNull(targetSelector);
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
 
-        int maxBytes = effectiveLimits.MaxInputBytes;
-        int initialSize = Math.Min(maxBytes, 16 * 1024);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(initialSize);
-        int totalRead = 0;
+        using var writer = new XmlPooledBufferWriter(
+            Math.Min(effectiveLimits.MaxInputBytes, 16 * 1024),
+            zeroBuffersOnDispose: true,
+            effectiveLimits.MaxInputBytes);
+        if (!await writer.TryReadFromAsync(stream, cancellationToken).ConfigureAwait(false))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        return Analyze(writer.WrittenSpan, targetSelector, signatureProfile, encryptionProfile, effectiveLimits, cancellationToken);
+    }
+
+    private static bool MatchesTransformMask(ulong mask, int count, XmlSignatureProfile profile)
+    {
+        IReadOnlyList<XmlTransformAlgorithm> required = profile.RequiredTransforms;
+        if (count != required.Count || count > 16)
+            return false;
+        for (int i = 0; i < count; i++)
+        {
+            var alg = (XmlTransformAlgorithm)((mask >> (i * 4)) & 0xFu);
+            if (alg != required[i])
+                return false;
+        }
+        return true;
+    }
+
+    private static bool MatchesTargetUriUtf8(ReadOnlySpan<byte> nulDelimitedUris, int len, bool isWholeDocument, string? targetId)
+    {
+        if (len <= 0)
+            return false;
+        ReadOnlySpan<byte> span = nulDelimitedUris[..len];
+        int idByteLen = !isWholeDocument && targetId is not null ? Encoding.UTF8.GetByteCount(targetId) : 0;
+        byte[]? rented = null;
+        Span<byte> expected = isWholeDocument
+            ? default
+            : (1 + idByteLen <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(1 + idByteLen)));
         try
         {
-            while (true)
+            int expectedLen = 0;
+            if (!isWholeDocument)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (totalRead >= maxBytes)
-                {
-                    // Probe one more byte to detect overflow without allocating unbounded memory.
-                    byte[] probe = ArrayPool<byte>.Shared.Rent(1);
-                    try
-                    {
-                        int extra = await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
-                        if (extra > 0)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-                    }
-                    finally
-                    {
-                        CryptographicOperations.ZeroMemory(probe.AsSpan(0, 1));
-                        ArrayPool<byte>.Shared.Return(probe);
-                    }
-                    break;
-                }
-
-                if (totalRead == buffer.Length)
-                {
-                    int nextSize = (int)Math.Min((long)buffer.Length * 2, maxBytes);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, totalRead).CopyTo(grown);
-                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-
-                int space = Math.Min(buffer.Length - totalRead, maxBytes - totalRead);
-                int read = await stream.ReadAsync(buffer.AsMemory(totalRead, space), cancellationToken).ConfigureAwait(false);
-                if (read == 0) break;
-                totalRead += read;
+                expected[0] = (byte)'#';
+                if (targetId is not null)
+                    _ = Encoding.UTF8.GetBytes(targetId, expected[1..]);
+                expectedLen = 1 + idByteLen;
             }
+            ReadOnlySpan<byte> expectedSpan = expected[..expectedLen];
 
-            return Analyze(buffer.AsSpan(0, totalRead), targetSelector, signatureProfile, encryptionProfile, effectiveLimits, cancellationToken);
+            int pos = 0;
+            while (pos < span.Length)
+            {
+                int nul = span[pos..].IndexOf((byte)0);
+                ReadOnlySpan<byte> entry = nul < 0 ? span[pos..] : span.Slice(pos, nul);
+                if (entry.SequenceEqual(expectedSpan))
+                    return true;
+                if (nul < 0)
+                    break;
+                pos += nul + 1;
+            }
+            return false;
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-            ArrayPool<byte>.Shared.Return(buffer);
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -897,7 +1329,8 @@ public static class XmlSecurityPreflight
         ReadOnlySpan<byte> local,
         ElementRole parentRole,
         bool hasSigProfile,
-        bool hasEncProfile)
+        bool hasEncProfile,
+        PreflightMode mode)
     {
         if (ns.SequenceEqual(XmlDsigNamespaceUtf8))
         {
@@ -929,6 +1362,8 @@ public static class XmlSecurityPreflight
                 return parentRole == ElementRole.DsX509Data ? ElementRole.DsX509Certificate : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("KeyName"u8))
                 return parentRole == ElementRole.DsKeyInfo ? ElementRole.DsKeyName : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
+            if (local.SequenceEqual("Object"u8) && mode == PreflightMode.MultiSignatureVerify && parentRole == ElementRole.DsSignature)
+                return ElementRole.DsObject;
             if (local.SequenceEqual("RetrievalMethod"u8) && (hasEncProfile || parentRole == ElementRole.DsKeyInfo))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_KEY_REF");
             if (hasSigProfile && parentRole is ElementRole.DsSignedInfo or ElementRole.DsReference or ElementRole.DsTransforms)
@@ -978,6 +1413,13 @@ public static class XmlSecurityPreflight
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
         }
 
+        if (ns.SequenceEqual(ExcC14nNamespaceUtf8) && local.SequenceEqual("InclusiveNamespaces"u8) &&
+            mode is PreflightMode.EnvelopedVerify or PreflightMode.MultiSignatureVerify &&
+            parentRole is ElementRole.DsCanonicalizationMethod or ElementRole.DsTransform)
+        {
+            return ElementRole.ExcInclusiveNamespaces;
+        }
+
         if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
 
@@ -993,21 +1435,21 @@ public static class XmlSecurityPreflight
     private static bool IsLeafRole(ElementRole role) =>
         IsBase64LeafRole(role) || role == ElementRole.DsKeyName;
 
-    private static void ValidateReferenceUri(string? uri, XmlSignatureProfile? profile)
+    private static void ValidateReferenceUri(bool hasUriAttr, ReadOnlySpan<byte> uriUtf8, XmlSignatureProfile? profile)
     {
-        if (uri is null)
+        if (!hasUriAttr)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MISSING_REFERENCE_URI");
 
-        if (uri.Length == 0)
+        if (uriUtf8.IsEmpty)
         {
             if (profile is not null && !profile.AllowWholeDocumentReference)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_WHOLE_DOC_REF_DISALLOWED");
             return;
         }
 
-        if (uri[0] == '#')
+        if (uriUtf8[0] == (byte)'#')
         {
-            if (uri.Length < 2 || !XmlName.IsValidNCName(uri.AsSpan(1)))
+            if (uriUtf8.Length < 2 || !XmlName.IsValidNCName(uriUtf8[1..]))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
 
             if (profile is not null && !profile.AllowSameDocumentIdReference)
@@ -1015,33 +1457,44 @@ public static class XmlSecurityPreflight
             return;
         }
 
-        if (uri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
+        if (uriUtf8.Length >= 4 &&
+            (uriUtf8[0] is (byte)'c' or (byte)'C') &&
+            (uriUtf8[1] is (byte)'i' or (byte)'I') &&
+            (uriUtf8[2] is (byte)'d' or (byte)'D') &&
+            uriUtf8[3] == (byte)':')
         {
-            if (profile is null || !profile.AllowContentIdReferences || !profile.AllowDetachedReferences || uri.Length < 5 || uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
+            if (profile is null || !profile.AllowContentIdReferences || !profile.AllowDetachedReferences ||
+                uriUtf8.Length < 5 || uriUtf8.Length > 2048 || ContainsWhitespaceOrControlUtf8(uriUtf8))
+            {
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
+            }
             return;
         }
 
-        if (profile is null || !profile.AllowDetachedReferences || uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
+        if (profile is null || !profile.AllowDetachedReferences || uriUtf8.Length > 2048 || ContainsWhitespaceOrControlUtf8(uriUtf8))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
     }
 
     internal static readonly SearchValues<char> WhitespaceOrControlChars = SearchValues.Create(
         "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x7F");
 
-    private static bool ContainsWhitespaceOrControl(string value) =>
-        value.AsSpan().ContainsAny(WhitespaceOrControlChars);
+    private static readonly SearchValues<byte> s_whitespaceOrControlBytes = SearchValues.Create(
+        "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x7F"u8);
 
-    private static void ValidateEncryptionDataType(string? typeAttr, XmlEncryptionProfile profile)
+    private static bool ContainsWhitespaceOrControlUtf8(ReadOnlySpan<byte> value) =>
+        value.ContainsAny(s_whitespaceOrControlBytes);
+
+    private static void ValidateEncryptionDataType(bool hasTypeAttr, ReadOnlySpan<byte> typeUtf8, XmlEncryptionProfile profile)
     {
-        if (typeAttr is null) return;
-        if (string.Equals(typeAttr, XmlEncElementType, StringComparison.Ordinal))
+        if (!hasTypeAttr)
+            return;
+        if (typeUtf8.SequenceEqual(XmlEncElementTypeUtf8))
         {
             if (!profile.AllowElementReplacement)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
             return;
         }
-        if (string.Equals(typeAttr, XmlEncContentType, StringComparison.Ordinal))
+        if (typeUtf8.SequenceEqual(XmlEncContentTypeUtf8))
         {
             if (!profile.AllowContentReplacement)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
@@ -1059,14 +1512,32 @@ public static class XmlSecurityPreflight
             decoder.Reset(clamped);
     }
 
-    private static void DecodeBase64Chunk(Utf8XmlBase64Decoder decoder, ReadOnlySpan<byte> chunk, XmlPooledBufferWriter? captureWriter)
+    private static void DecodeBase64Chunk(
+        Utf8XmlBase64Decoder decoder,
+        ReadOnlySpan<byte> chunk,
+        XmlPooledBufferWriter? certCaptureWriter,
+        XmlPooledBufferWriter? extractWriter)
     {
         try
         {
-            if (captureWriter is not null)
-                decoder.Decode(chunk, captureWriter);
+            if (certCaptureWriter is not null && extractWriter is not null && !ReferenceEquals(certCaptureWriter, extractWriter))
+            {
+                int prevCount = certCaptureWriter.WrittenCount;
+                decoder.Decode(chunk, certCaptureWriter);
+                extractWriter.Write(certCaptureWriter.WrittenSpan[prevCount..]);
+            }
+            else if (certCaptureWriter is not null)
+            {
+                decoder.Decode(chunk, certCaptureWriter);
+            }
+            else if (extractWriter is not null)
+            {
+                decoder.Decode(chunk, extractWriter);
+            }
             else
+            {
                 decoder.Decode(chunk);
+            }
         }
         catch (FormatException ex)
         {
@@ -1101,20 +1572,20 @@ public static class XmlSecurityPreflight
     {
         if (!chargeCanonical)
         {
-            ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(validUtf8), ref decodedChars, limits);
+            ChargeDecodedChars(XmlEncoding.CountUtf16Chars(validUtf8), ref decodedChars, limits);
             return;
         }
 
         if (tokenType == XmlTokenType.Comment)
         {
-            ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(validUtf8), ref decodedChars, limits);
+            ChargeDecodedChars(XmlEncoding.CountUtf16Chars(validUtf8), ref decodedChars, limits);
             ChargeCanonicalBytes((long)validUtf8.Length + 7L, ref canonicalEstimateBytes, limits);
             return;
         }
 
         if (tokenType == XmlTokenType.ProcessingInstruction)
         {
-            ChargeDecodedChars(XmlPreflightSimd.CountUtf16Chars(validUtf8), ref decodedChars, limits);
+            ChargeDecodedChars(XmlEncoding.CountUtf16Chars(validUtf8), ref decodedChars, limits);
             ChargeCanonicalBytes((long)validUtf8.Length + 6L, ref canonicalEstimateBytes, limits);
             return;
         }
@@ -1154,7 +1625,13 @@ public static class XmlSecurityPreflight
         (prefix.IsEmpty ? 6L : 7L + prefix.Length) +
         XmlPreflightSimd.CountCanonicalAttributeValueBytes(uri) + 3L;
 
-    private enum ElementRole
+    private static int SaturatingAdd(int a, int b)
+    {
+        long sum = (long)a + b;
+        return sum > int.MaxValue ? int.MaxValue : (int)sum;
+    }
+
+    private enum ElementRole : byte
     {
         None = 0,
         DsSignature,
@@ -1171,6 +1648,8 @@ public static class XmlSecurityPreflight
         DsX509Data,
         DsX509Certificate,
         DsKeyName,
+        DsObject,
+        ExcInclusiveNamespaces,
         XencEncryptedData,
         XencEncryptedKey,
         XencContentEncryptionMethod,
@@ -1189,13 +1668,24 @@ public static class XmlSecurityPreflight
     }
 
     [StructLayout(LayoutKind.Auto)]
-    private struct ElementFrame(int startOffset, bool isTarget, bool matchesAncestorSlot, ElementRole role, bool inSignatureKeyInfo)
+    private struct ElementFrame(
+        int startOffset,
+        bool isTarget,
+        bool matchesAncestorSlot,
+        ElementRole role,
+        bool inSignatureKeyInfo,
+        bool matchesAnyExtraTarget,
+        ulong matchedExtraTargetMask,
+        ulong extraAncestorMatchMask)
     {
         internal readonly int StartOffset = startOffset;
         internal readonly bool IsTarget = isTarget;
         internal readonly bool MatchesAncestorSlot = matchesAncestorSlot;
         internal readonly ElementRole Role = role;
         internal readonly bool InSignatureKeyInfo = inSignatureKeyInfo;
+        internal readonly bool MatchesAnyExtraTarget = matchesAnyExtraTarget;
+        internal readonly ulong MatchedExtraTargetMask = matchedExtraTargetMask;
+        internal readonly ulong ExtraAncestorMatchMask = extraAncestorMatchMask;
 
         internal int ChildSignedInfoCount;
         internal int ChildSigValueCount;
@@ -1209,9 +1699,12 @@ public static class XmlSecurityPreflight
         internal int ChildCipherDataCount;
         internal int ChildCipherValueCount;
         internal int ChildKeyInfoCount;
-        internal List<string>? TransformUris;
-        internal string? PendingKeyMgmtAlg;
-        internal string? PendingKeyMgmtDigest;
-        internal string? PendingKeyMgmtMgf;
+        internal int TransformCount;
+        internal ulong TransformMask;
+        internal bool PendingKeyMgmtAlgValid;
+        internal bool HasPendingKeyMgmtDigest;
+        internal bool PendingKeyMgmtDigestValid;
+        internal bool HasPendingKeyMgmtMgf;
+        internal bool PendingKeyMgmtMgfValid;
     }
 }

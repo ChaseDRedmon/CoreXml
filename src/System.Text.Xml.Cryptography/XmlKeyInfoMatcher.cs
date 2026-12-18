@@ -64,9 +64,9 @@ public static class XmlKeyInfoMatcher
     private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     private static ReadOnlySpan<byte> XmlDsig11NamespaceUtf8 => "http://www.w3.org/2009/xmldsig11#"u8;
 
-    private const string NistP256Uri = "urn:oid:1.2.840.10045.3.1.7";
-    private const string NistP384Uri = "urn:oid:1.3.132.0.34";
-    private const string NistP521Uri = "urn:oid:1.3.132.0.35";
+    private static ReadOnlySpan<byte> NistP256UriUtf8 => "urn:oid:1.2.840.10045.3.1.7"u8;
+    private static ReadOnlySpan<byte> NistP384UriUtf8 => "urn:oid:1.3.132.0.34"u8;
+    private static ReadOnlySpan<byte> NistP521UriUtf8 => "urn:oid:1.3.132.0.35"u8;
 
     /// <summary>Parses a bounded UTF-8 <c>ds:KeyInfo</c> XML element fail-closed.</summary>
     public static XmlParsedKeyInfo ParseKeyInfo(ReadOnlySpan<byte> keyInfoElementUtf8, XmlSecurityLimits? limits = null)
@@ -87,8 +87,15 @@ public static class XmlKeyInfoMatcher
         }));
 
         using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
-        var roleStack = new List<KeyInfoRole>(8);
-        var textBuilder = new StringBuilder();
+        using var startTag = new Utf8XmlStartTag(
+            initialByteCapacity: 512,
+            initialAttributeCapacity: 8,
+            zeroBuffersOnDispose: true,
+            maxBytes: Math.Max(effectiveLimits.MaxInputBytes, 512));
+        using var leafWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        Span<KeyInfoRole> roleStack = stackalloc KeyInfoRole[32];
+        int roleDepth = 0;
+
         byte[]? certDer = null;
         byte[]? certSpki = null;
         byte[]? certSki = null;
@@ -98,11 +105,14 @@ public static class XmlKeyInfoMatcher
         string? keyName = null;
         byte[]? rsaModulus = null;
         byte[]? rsaExponent = null;
-        string? ecNamedCurveUri = null;
+        EcCurveKind ecNamedCurve = EcCurveKind.None;
         byte[]? ecPublicKeyBytes = null;
         bool sawRootKeyInfo = false;
         long workUnits = 0;
+        int totalDecodedChars = 0;
         int totalDecodedBase64Bytes = 0;
+        Utf8XmlBase64Decoder? base64Decoder = null;
+        Span<byte> textScratch = stackalloc byte[512];
 
         try
         {
@@ -114,39 +124,19 @@ public static class XmlKeyInfoMatcher
 
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
-                    nsResolver.PushScope();
-                    string prefix = reader.GetPrefix();
-                    string local = reader.GetLocalName();
-                    string? uriAttr = null;
+                    if (!startTag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: false))
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
 
-                    while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                    {
-                        if (++workUnits > effectiveLimits.MaxAggregateWorkUnits)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK");
+                    workUnits += startTag.AttributeCount;
+                    if (workUnits > effectiveLimits.MaxAggregateWorkUnits)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK");
 
-                        string aPrefix = reader.GetPrefix();
-                        string aLocal = reader.GetLocalName();
-                        string aVal = reader.GetString();
-
-                        if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                        {
-                            DeclareNs(nsResolver, ReadOnlySpan<char>.Empty, aVal.AsSpan(), effectiveLimits.MaxNamespaceBindings);
-                        }
-                        else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                        {
-                            DeclareNs(nsResolver, aLocal.AsSpan(), aVal.AsSpan(), effectiveLimits.MaxNamespaceBindings);
-                        }
-                        else if (aPrefix.Length == 0 && string.Equals(aLocal, "URI", StringComparison.Ordinal))
-                        {
-                            uriAttr = aVal;
-                        }
-                    }
-
-                    if (!nsResolver.TryLookupNamespace(prefix.AsSpan(), isAttribute: false, out ReadOnlySpan<byte> nsSpan))
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
-
-                    KeyInfoRole parentRole = roleStack.Count > 0 ? roleStack[^1] : KeyInfoRole.None;
-                    KeyInfoRole role = ClassifyRole(nsSpan, local, parentRole, roleStack.Count == 0);
+                    KeyInfoRole parentRole = roleDepth > 0 ? roleStack[roleDepth - 1] : KeyInfoRole.None;
+                    KeyInfoRole role = ClassifyRole(
+                        startTag.ElementNamespaceUriUtf8,
+                        startTag.ElementLocalNameUtf8,
+                        parentRole,
+                        roleDepth == 0);
 
                     if (role == KeyInfoRole.KeyInfo)
                     {
@@ -154,42 +144,63 @@ public static class XmlKeyInfoMatcher
                     }
                     else if (role == KeyInfoRole.EcNamedCurve)
                     {
-                        if (ecNamedCurveUri is not null)
+                        if (ecNamedCurve != EcCurveKind.None)
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_KEYINFO_DUPLICATE_EC_CURVE");
-                        ecNamedCurveUri = uriAttr ?? string.Empty;
+                        if (!startTag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "URI"u8, out ReadOnlySpan<byte> uriUtf8) || uriUtf8.IsEmpty)
+                            ecNamedCurve = EcCurveKind.Missing;
+                        else
+                            ecNamedCurve = ClassifyEcCurve(uriUtf8);
                     }
 
-                    if (IsLeafRole(role))
-                        textBuilder.Clear();
+                    if (IsBase64LeafRole(role))
+                    {
+                        leafWriter.Reset();
+                        int remaining = Math.Max(0, effectiveLimits.MaxDecodedBase64Bytes - totalDecodedBase64Bytes);
+                        if (base64Decoder is null)
+                            base64Decoder = new Utf8XmlBase64Decoder(remaining, zeroBuffersOnDispose: true);
+                        else
+                            base64Decoder.Reset(remaining);
+                    }
+                    else if (role == KeyInfoRole.KeyName)
+                    {
+                        leafWriter.Reset();
+                    }
 
-                    roleStack.Add(role);
+                    if (roleDepth >= roleStack.Length)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DEPTH");
+                    roleStack[roleDepth++] = role;
+                    more = true;
                     continue;
                 }
 
                 if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 {
-                    if (roleStack.Count > 0 && IsLeafRole(roleStack[^1]))
+                    if (roleDepth > 0)
                     {
-                        string text = reader.GetString();
-                        if (textBuilder.Length + text.Length > effectiveLimits.MaxDecodedCharacters)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DECODED_CHARS");
-                        textBuilder.Append(text);
+                        KeyInfoRole activeRole = roleStack[roleDepth - 1];
+                        if (IsBase64LeafRole(activeRole))
+                        {
+                            AppendLeafBase64(ref reader, base64Decoder!, leafWriter, ref totalDecodedChars, effectiveLimits.MaxDecodedCharacters, textScratch);
+                        }
+                        else if (activeRole == KeyInfoRole.KeyName)
+                        {
+                            AppendLeafText(ref reader, leafWriter, ref totalDecodedChars, effectiveLimits.MaxDecodedCharacters, textScratch);
+                        }
                     }
                 }
                 else if (reader.TokenType == XmlTokenType.EndElement)
                 {
-                    if (roleStack.Count == 0)
+                    if (roleDepth == 0)
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
 
-                    KeyInfoRole closed = roleStack[^1];
-                    roleStack.RemoveAt(roleStack.Count - 1);
+                    KeyInfoRole closed = roleStack[--roleDepth];
                     nsResolver.PopScope();
 
                     switch (closed)
                     {
                         case KeyInfoRole.X509Certificate:
                         {
-                            byte[] decoded = DecodeBoundedBase64(textBuilder.ToString(), ref totalDecodedBase64Bytes, effectiveLimits.MaxDecodedBase64Bytes);
+                            byte[] decoded = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
                             using X509Certificate2 cert = LoadCertificateFailClosed(decoded);
                             byte[] spki = cert.PublicKey.ExportSubjectPublicKeyInfo();
                             byte[] extractedSki = XmlVerifiedSigner.ExtractSubjectKeyIdentifier(cert);
@@ -206,7 +217,7 @@ public static class XmlKeyInfoMatcher
                         }
                         case KeyInfoRole.X509Ski:
                         {
-                            byte[] decoded = DecodeBoundedBase64(textBuilder.ToString(), ref totalDecodedBase64Bytes, effectiveLimits.MaxDecodedBase64Bytes);
+                            byte[] decoded = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
                             if (skiBytes is not null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_KEYINFO_MULTIPLE_SKI");
                             skiBytes = decoded;
@@ -214,19 +225,20 @@ public static class XmlKeyInfoMatcher
                         }
                         case KeyInfoRole.KeyName:
                         {
-                            if (keyName is null && textBuilder.Length > 0)
-                                keyName = textBuilder.ToString();
+                            if (keyName is null && leafWriter.WrittenCount > 0)
+                                keyName = Encoding.UTF8.GetString(leafWriter.WrittenSpan);
+                            leafWriter.Reset();
                             break;
                         }
                         case KeyInfoRole.RsaModulus:
                             if (rsaModulus is not null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_KEYINFO_DUPLICATE_RSA_MODULUS");
-                            rsaModulus = DecodeBoundedBase64(textBuilder.ToString(), ref totalDecodedBase64Bytes, effectiveLimits.MaxDecodedBase64Bytes);
+                            rsaModulus = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
                             break;
                         case KeyInfoRole.RsaExponent:
                             if (rsaExponent is not null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_KEYINFO_DUPLICATE_RSA_EXPONENT");
-                            rsaExponent = DecodeBoundedBase64(textBuilder.ToString(), ref totalDecodedBase64Bytes, effectiveLimits.MaxDecodedBase64Bytes);
+                            rsaExponent = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
                             break;
                         case KeyInfoRole.RsaKeyValue:
                         {
@@ -241,15 +253,15 @@ public static class XmlKeyInfoMatcher
                         case KeyInfoRole.EcPublicKey:
                             if (ecPublicKeyBytes is not null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_KEYINFO_DUPLICATE_EC_PUBLIC_KEY");
-                            ecPublicKeyBytes = DecodeBoundedBase64(textBuilder.ToString(), ref totalDecodedBase64Bytes, effectiveLimits.MaxDecodedBase64Bytes);
+                            ecPublicKeyBytes = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
                             break;
                         case KeyInfoRole.EcKeyValue:
                         {
-                            if (string.IsNullOrEmpty(ecNamedCurveUri) || ecPublicKeyBytes is null)
+                            if (ecNamedCurve is EcCurveKind.None or EcCurveKind.Missing || ecPublicKeyBytes is null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_EC_KEY_VALUE");
-                            byte[] spki = BuildEcSpki(ecNamedCurveUri, ecPublicKeyBytes);
+                            byte[] spki = BuildEcSpki(ecNamedCurve, ecPublicKeyBytes);
                             AssignOrVerifyConsistentSpki(ref keyValueSpki, spki);
-                            ecNamedCurveUri = null;
+                            ecNamedCurve = EcCurveKind.None;
                             ecPublicKeyBytes = null;
                             break;
                         }
@@ -274,6 +286,10 @@ public static class XmlKeyInfoMatcher
         catch (FormatException ex)
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
+        }
+        finally
+        {
+            base64Decoder?.Dispose();
         }
 
         if (!sawRootKeyInfo)
@@ -327,16 +343,33 @@ public static class XmlKeyInfoMatcher
         bool matchedAny = false;
         if (!keyInfo.SubjectPublicKeyInfo.IsEmpty)
         {
-            byte[] certSpki = certificate.PublicKey.ExportSubjectPublicKeyInfo();
-            if (!CryptographicOperations.FixedTimeEquals(keyInfo.SubjectPublicKeyInfo.Span, certSpki))
-                return false;
+            Span<byte> spkiStack = stackalloc byte[512];
+            if (certificate.PublicKey.TryExportSubjectPublicKeyInfo(spkiStack, out int spkiWritten))
+            {
+                if (!CryptographicOperations.FixedTimeEquals(keyInfo.SubjectPublicKeyInfo.Span, spkiStack[..spkiWritten]))
+                    return false;
+            }
+            else
+            {
+                byte[] certSpki = certificate.PublicKey.ExportSubjectPublicKeyInfo();
+                if (!CryptographicOperations.FixedTimeEquals(keyInfo.SubjectPublicKeyInfo.Span, certSpki))
+                    return false;
+            }
             matchedAny = true;
         }
 
         if (!keyInfo.SubjectKeyIdentifier.IsEmpty)
         {
-            byte[] certSki = XmlVerifiedSigner.ExtractSubjectKeyIdentifier(certificate);
-            if (certSki.Length == 0 || !CryptographicOperations.FixedTimeEquals(keyInfo.SubjectKeyIdentifier.Span, certSki))
+            ReadOnlySpan<byte> certSki = default;
+            foreach (X509Extension ext in certificate.Extensions)
+            {
+                if (ext is X509SubjectKeyIdentifierExtension skiExt)
+                {
+                    certSki = skiExt.SubjectKeyIdentifierBytes.Span;
+                    break;
+                }
+            }
+            if (certSki.IsEmpty || !CryptographicOperations.FixedTimeEquals(keyInfo.SubjectKeyIdentifier.Span, certSki))
                 return false;
             matchedAny = true;
         }
@@ -433,41 +466,41 @@ public static class XmlKeyInfoMatcher
         }
     }
 
-    private static KeyInfoRole ClassifyRole(ReadOnlySpan<byte> nsSpan, string local, KeyInfoRole parentRole, bool isRoot)
+    private static KeyInfoRole ClassifyRole(ReadOnlySpan<byte> nsSpan, ReadOnlySpan<byte> localSpan, KeyInfoRole parentRole, bool isRoot)
     {
         if (isRoot)
         {
-            if (nsSpan.SequenceEqual(XmlDsigNamespaceUtf8) && string.Equals(local, "KeyInfo", StringComparison.Ordinal))
+            if (nsSpan.SequenceEqual(XmlDsigNamespaceUtf8) && localSpan.SequenceEqual("KeyInfo"u8))
                 return KeyInfoRole.KeyInfo;
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_KEYINFO_INVALID_ROOT");
         }
 
         if (nsSpan.SequenceEqual(XmlDsigNamespaceUtf8))
         {
-            if (string.Equals(local, "RetrievalMethod", StringComparison.Ordinal))
+            if (localSpan.SequenceEqual("RetrievalMethod"u8))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_KEY_REF");
 
-            return (parentRole, local) switch
+            return parentRole switch
             {
-                (KeyInfoRole.KeyInfo, "X509Data") => KeyInfoRole.X509Data,
-                (KeyInfoRole.KeyInfo, "KeyValue") => KeyInfoRole.KeyValue,
-                (KeyInfoRole.KeyInfo, "KeyName") => KeyInfoRole.KeyName,
-                (KeyInfoRole.X509Data, "X509Certificate") => KeyInfoRole.X509Certificate,
-                (KeyInfoRole.X509Data, "X509SKI") => KeyInfoRole.X509Ski,
-                (KeyInfoRole.KeyValue, "RSAKeyValue") => KeyInfoRole.RsaKeyValue,
-                (KeyInfoRole.RsaKeyValue, "Modulus") => KeyInfoRole.RsaModulus,
-                (KeyInfoRole.RsaKeyValue, "Exponent") => KeyInfoRole.RsaExponent,
+                KeyInfoRole.KeyInfo when localSpan.SequenceEqual("X509Data"u8) => KeyInfoRole.X509Data,
+                KeyInfoRole.KeyInfo when localSpan.SequenceEqual("KeyValue"u8) => KeyInfoRole.KeyValue,
+                KeyInfoRole.KeyInfo when localSpan.SequenceEqual("KeyName"u8) => KeyInfoRole.KeyName,
+                KeyInfoRole.X509Data when localSpan.SequenceEqual("X509Certificate"u8) => KeyInfoRole.X509Certificate,
+                KeyInfoRole.X509Data when localSpan.SequenceEqual("X509SKI"u8) => KeyInfoRole.X509Ski,
+                KeyInfoRole.KeyValue when localSpan.SequenceEqual("RSAKeyValue"u8) => KeyInfoRole.RsaKeyValue,
+                KeyInfoRole.RsaKeyValue when localSpan.SequenceEqual("Modulus"u8) => KeyInfoRole.RsaModulus,
+                KeyInfoRole.RsaKeyValue when localSpan.SequenceEqual("Exponent"u8) => KeyInfoRole.RsaExponent,
                 _ => KeyInfoRole.Ignored,
             };
         }
 
         if (nsSpan.SequenceEqual(XmlDsig11NamespaceUtf8))
         {
-            return (parentRole, local) switch
+            return parentRole switch
             {
-                (KeyInfoRole.KeyValue, "ECKeyValue") => KeyInfoRole.EcKeyValue,
-                (KeyInfoRole.EcKeyValue, "NamedCurve") => KeyInfoRole.EcNamedCurve,
-                (KeyInfoRole.EcKeyValue, "PublicKey") => KeyInfoRole.EcPublicKey,
+                KeyInfoRole.KeyValue when localSpan.SequenceEqual("ECKeyValue"u8) => KeyInfoRole.EcKeyValue,
+                KeyInfoRole.EcKeyValue when localSpan.SequenceEqual("NamedCurve"u8) => KeyInfoRole.EcNamedCurve,
+                KeyInfoRole.EcKeyValue when localSpan.SequenceEqual("PublicKey"u8) => KeyInfoRole.EcPublicKey,
                 _ => KeyInfoRole.Ignored,
             };
         }
@@ -475,25 +508,150 @@ public static class XmlKeyInfoMatcher
         return KeyInfoRole.Ignored;
     }
 
-    private static bool IsLeafRole(KeyInfoRole role) => role is
+    private static bool IsBase64LeafRole(KeyInfoRole role) => role is
         KeyInfoRole.X509Certificate or
         KeyInfoRole.X509Ski or
-        KeyInfoRole.KeyName or
         KeyInfoRole.RsaModulus or
         KeyInfoRole.RsaExponent or
         KeyInfoRole.EcPublicKey;
 
-    private static void DeclareNs(Utf8XmlNamespaceResolver resolver, ReadOnlySpan<char> prefix, ReadOnlySpan<char> uri, int maxBindings)
+    private static EcCurveKind ClassifyEcCurve(ReadOnlySpan<byte> uriUtf8)
     {
-        if (resolver.BindingCount >= maxBindings)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
+        if (uriUtf8.SequenceEqual(NistP256UriUtf8)) return EcCurveKind.NistP256;
+        if (uriUtf8.SequenceEqual(NistP384UriUtf8)) return EcCurveKind.NistP384;
+        if (uriUtf8.SequenceEqual(NistP521UriUtf8)) return EcCurveKind.NistP521;
+        return EcCurveKind.Unsupported;
+    }
+
+    private static void AppendLeafBase64(
+        ref Utf8XmlReader reader,
+        Utf8XmlBase64Decoder decoder,
+        XmlPooledBufferWriter output,
+        ref int totalDecodedChars,
+        int maxDecodedChars,
+        scoped Span<byte> textScratch)
+    {
+        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
+        {
+            ProcessLeafBase64Chunk(reader.ValueSpan, decoder, output, ref totalDecodedChars, maxDecodedChars);
+            return;
+        }
+
+        long rawLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (rawLen == 0)
+            return;
+
+        int len = checked((int)rawLen);
+        byte[]? rented = len > textScratch.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
+        Span<byte> buf = rented is not null ? rented.AsSpan(0, len) : textScratch[..len];
         try
         {
-            resolver.Declare(prefix, uri);
+            if (!reader.TryCopyValueTo(buf, out int written))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            ProcessLeafBase64Chunk(buf[..written], decoder, output, ref totalDecodedChars, maxDecodedChars);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented);
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+            else
+            {
+                CryptographicOperations.ZeroMemory(textScratch[..len]);
+            }
+        }
+    }
+
+    private static void ProcessLeafBase64Chunk(
+        scoped ReadOnlySpan<byte> chunk,
+        Utf8XmlBase64Decoder decoder,
+        XmlPooledBufferWriter output,
+        ref int totalDecodedChars,
+        int maxDecodedChars)
+    {
+        int charCount = XmlEncoding.CountUtf16Chars(chunk);
+        if (charCount > maxDecodedChars - totalDecodedChars)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DECODED_CHARS");
+        totalDecodedChars += charCount;
+
+        try
+        {
+            decoder.Decode(chunk, output);
         }
         catch (FormatException ex)
         {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_NAMESPACE_DECL", ex);
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64", ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64", ex);
+        }
+    }
+
+    private static void AppendLeafText(
+        ref Utf8XmlReader reader,
+        XmlPooledBufferWriter output,
+        ref int totalDecodedChars,
+        int maxDecodedChars,
+        scoped Span<byte> textScratch)
+    {
+        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
+        {
+            ReadOnlySpan<byte> span = reader.ValueSpan;
+            int charCount = XmlEncoding.CountUtf16Chars(span);
+            if (charCount > maxDecodedChars - totalDecodedChars)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DECODED_CHARS");
+            totalDecodedChars += charCount;
+            output.Write(span);
+            return;
+        }
+
+        long rawLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (rawLen == 0)
+            return;
+        int len = checked((int)rawLen);
+        byte[]? rented = len > textScratch.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
+        Span<byte> buf = rented is not null ? rented.AsSpan(0, len) : textScratch[..len];
+        try
+        {
+            if (!reader.TryCopyValueTo(buf, out int written))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+            ReadOnlySpan<byte> unescaped = buf[..written];
+            int charCount = XmlEncoding.CountUtf16Chars(unescaped);
+            if (charCount > maxDecodedChars - totalDecodedChars)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_DECODED_CHARS");
+            totalDecodedChars += charCount;
+            output.Write(unescaped);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented);
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+    }
+
+    private static byte[] CompleteBase64Leaf(
+        Utf8XmlBase64Decoder decoder,
+        XmlPooledBufferWriter output,
+        ref int totalDecodedBytes)
+    {
+        try
+        {
+            decoder.Complete(requireNonEmpty: true);
+            byte[] decoded = output.ToArray();
+            totalDecodedBytes = checked(totalDecodedBytes + decoded.Length);
+            output.Reset();
+            return decoded;
+        }
+        catch (FormatException ex)
+        {
+            output.Reset();
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64", ex);
         }
     }
 
@@ -579,13 +737,13 @@ public static class XmlKeyInfoMatcher
         }
     }
 
-    private static byte[] BuildEcSpki(string namedCurveUri, byte[] publicKeyBytes)
+    private static byte[] BuildEcSpki(EcCurveKind curveKind, byte[] publicKeyBytes)
     {
-        (ECCurve curve, int coordLen) = namedCurveUri switch
+        (ECCurve curve, int coordLen) = curveKind switch
         {
-            NistP256Uri => (ECCurve.NamedCurves.nistP256, 32),
-            NistP384Uri => (ECCurve.NamedCurves.nistP384, 48),
-            NistP521Uri => (ECCurve.NamedCurves.nistP521, 66),
+            EcCurveKind.NistP256 => (ECCurve.NamedCurves.nistP256, 32),
+            EcCurveKind.NistP384 => (ECCurve.NamedCurves.nistP384, 48),
+            EcCurveKind.NistP521 => (ECCurve.NamedCurves.nistP521, 66),
             _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_KEYINFO_UNSUPPORTED_EC_CURVE"),
         };
 
@@ -629,6 +787,16 @@ public static class XmlKeyInfoMatcher
         }
         if (!CryptographicOperations.FixedTimeEquals(target, candidate))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_KEYINFO_CONFLICTING_KEYS");
+    }
+
+    private enum EcCurveKind : byte
+    {
+        None = 0,
+        Missing = 1,
+        NistP256 = 2,
+        NistP384 = 3,
+        NistP521 = 4,
+        Unsupported = 5,
     }
 
     private enum KeyInfoRole
