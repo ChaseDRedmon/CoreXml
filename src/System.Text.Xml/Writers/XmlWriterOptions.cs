@@ -136,5 +136,12 @@ public struct XmlWriterOptions
     /// <summary>Enables validated comments, processing instructions, CDATA sections, and typed XML declarations. Defaults to <see langword="false"/>.</summary>
     public bool LexicalMode { get; set; }
 
+    /// <summary>
+    /// Enables well-balanced external general parsed entity / fragment writing: permits zero or more top-level elements,
+    /// top-level text/CDATA/comments/PIs, and inherited namespace bindings without emitting a synthetic wrapper element.
+    /// Forbids XML declarations. Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool FragmentMode { get; set; }
+
     internal readonly bool IsFourthEdition => XmlEditionPolicy.IsFourth(XmlEdition);
 }

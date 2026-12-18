@@ -85,6 +85,22 @@ internal sealed class Utf8XmlNamespaceScope
         emptyDepth = 0;
     }
 
+    internal void AddInheritedBinding(string prefix, string uri)
+    {
+        if (prefix.Length != 0 && !XmlNameCharacters.IsNCName(prefix.AsSpan(), fourthEdition))
+            ThrowHelper.ThrowArgumentException("Invalid namespace prefix.", nameof(prefix));
+        if (InvalidBinding(prefix, uri, xml11))
+            ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
+
+        activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+        if (activePrefixes.TryGetValue(prefix, out Binding? previous))
+            Release(previous);
+        Binding binding = Acquire(uri);
+        activePrefixes[prefix] = binding;
+        cachedPrefix = prefix;
+        cachedBinding = binding;
+    }
+
     // Raw admission observes the actual effective scope, not the adapter's binding history.
     internal int RawBindingCount
     {

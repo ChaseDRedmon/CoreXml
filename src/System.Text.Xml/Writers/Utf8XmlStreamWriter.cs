@@ -55,7 +55,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         : this(destination, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
             stagingBudget, options.NamespaceMode, options.LexicalMode, spaceBeforeEmptyClose: false,
             fourthEdition: options.IsFourthEdition, xml11: options.IsXml11,
-            maxNamespaceDeclarations: options.MaxNamespaceDeclarations)
+            maxNamespaceDeclarations: options.MaxNamespaceDeclarations, fragmentMode: options.FragmentMode)
     {
     }
 
@@ -72,7 +72,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
     internal Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
         bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose, bool fourthEdition = false, bool xml11 = false,
-        int maxNamespaceDeclarations = 0)
+        int maxNamespaceDeclarations = 0, bool fragmentMode = false)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (stagingBudget is < 1 or > 1024 * 1024)
@@ -81,7 +81,8 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         _stage = new Stage(stagingBudget);
         _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget, spaceBeforeEmptyClose,
-            fourthEdition: fourthEdition, xml11: xml11, maxNamespaceDeclarations: maxNamespaceDeclarations);
+            fourthEdition: fourthEdition, xml11: xml11, maxNamespaceDeclarations: maxNamespaceDeclarations,
+            fragmentMode: fragmentMode);
     }
 
     // Counts bytes staged by the model, not acknowledged transport bytes. After a fault
@@ -92,6 +93,51 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
     /// Excludes pending writes and unknown prefixes of failed writes. Includes a successful
     /// write even if the enclosing operation then reports cancellation. Not a durability receipt.</summary>
     public long CompletedWriteBytes => Volatile.Read(ref _completedWriteBytes);
+
+    /// <summary>
+    /// Registers an inherited in-scope XML namespace binding on a namespace-enabled writer before any content is written,
+    /// so child elements and attributes can reference <paramref name="prefix"/> without emitting redundant <c>xmlns</c> declarations.
+    /// </summary>
+    public void AddInheritedNamespace(string prefix, string namespaceUri)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("An operation is already in progress.");
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_faulted || _completed)
+                ThrowHelper.ThrowInvalidOperationException(_faulted ? "The writer is faulted." : "The writer is completed.");
+            _writer.AddInheritedNamespace(prefix, namespaceUri);
+        }
+        catch
+        {
+            _faulted = true;
+            _stage.Dispose();
+            throw;
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    /// <summary>UTF-8 span overload of <see cref="AddInheritedNamespace(string, string)"/>.</summary>
+    public void AddInheritedNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8, ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("An operation is already in progress.");
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_faulted || _completed)
+                ThrowHelper.ThrowInvalidOperationException(_faulted ? "The writer is faulted." : "The writer is completed.");
+            _writer.AddInheritedNamespaceUtf8(prefixUtf8, namespaceUriUtf8);
+        }
+        catch
+        {
+            _faulted = true;
+            _stage.Dispose();
+            throw;
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
 
     /// <summary>Resets internal writer state for reuse with the current borrowed stream and options.</summary>
     /// <remarks>The stream is borrowed and never flushed, closed, or disposed by <see cref="Reset()"/>. Rejects calls while an async operation is in progress.</remarks>

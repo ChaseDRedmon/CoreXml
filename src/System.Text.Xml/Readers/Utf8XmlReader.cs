@@ -150,6 +150,13 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     public bool SkipComments { get; init; }
     public bool SkipProcessingInstructions { get; init; }
     public bool SkipWhitespace { get; init; }
+
+    /// <summary>
+    /// Enables XML fragment parsing: permits zero, one, or multiple top-level elements and top-level character data/CDATA,
+    /// while rejecting XML declarations and DTDs. Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool FragmentMode { get; init; }
+
     internal ByteDeclarationMode DeclarationMode { get; init; }
 
     public bool Equals(Utf8XmlReaderOptions other) =>
@@ -162,6 +169,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         SkipComments == other.SkipComments &&
         SkipProcessingInstructions == other.SkipProcessingInstructions &&
         SkipWhitespace == other.SkipWhitespace &&
+        FragmentMode == other.FragmentMode &&
         DeclarationMode == other.DeclarationMode;
 
     public override bool Equals(object? obj) => obj is Utf8XmlReaderOptions other && Equals(other);
@@ -178,6 +186,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         hc.Add(SkipComments);
         hc.Add(SkipProcessingInstructions);
         hc.Add(SkipWhitespace);
+        hc.Add(FragmentMode);
         hc.Add(DeclarationMode);
         return hc.ToHashCode();
     }
@@ -888,14 +897,14 @@ public ref partial struct Utf8XmlReader
             if (_isFinalBlock)
             {
                 if (_depth != 0) ThrowHelper.ThrowFormatException("Unexpected end of XML: unclosed element.");
-                if ((_docFlags & FlagRootStarted) == 0) ThrowHelper.ThrowFormatException("Missing root element.");
+                if (!_options.FragmentMode && (_docFlags & FlagRootStarted) == 0) ThrowHelper.ThrowFormatException("Missing root element.");
             }
             return false;
         }
 
         byte b = PeekByte();
         if (_depth == 0 && (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) == 0 &&
-            (_xml11 || RequiresLeadingXmlDeclaration(_options.DeclarationMode)))
+            !_options.FragmentMode && (_xml11 || RequiresLeadingXmlDeclaration(_options.DeclarationMode)))
         {
             if (!EnsureAtLeast(2, out bool complete))
             {
@@ -917,7 +926,7 @@ public ref partial struct Utf8XmlReader
 
         if (_depth == 0)
         {
-            return ReadPrologOrEpilogWhitespace();
+            return _options.FragmentMode ? ReadText() : ReadPrologOrEpilogWhitespace();
         }
 
         return ReadText();
@@ -1047,7 +1056,7 @@ public ref partial struct Utf8XmlReader
 
     private bool ReadStartElement()
     {
-        if ((_docFlags & FlagRootClosed) != 0)
+        if ((_docFlags & FlagRootClosed) != 0 && !_options.FragmentMode)
             ThrowHelper.ThrowFormatException("Multiple root elements are not allowed.");
         if (_depth >= _options.MaxDepth)
             ThrowHelper.ThrowReaderElementDepthQuotaExceeded();
@@ -2039,7 +2048,7 @@ public ref partial struct Utf8XmlReader
 
     private bool ReadCData()
     {
-        if (_depth == 0) ThrowHelper.ThrowFormatException("CDATA section is not allowed outside the root element.");
+        if (_depth == 0 && !_options.FragmentMode) ThrowHelper.ThrowFormatException("CDATA section is not allowed outside the root element.");
         if (!EnsureAtLeast(9, out bool eof))
         {
             if (eof) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
@@ -2174,10 +2183,12 @@ public ref partial struct Utf8XmlReader
             bool isXmlDecl = Ascii.EqualsIgnoreCase(target, "xml"u8);
             if (isXmlDecl)
             {
+                if (_options.FragmentMode)
+                    ThrowHelper.ThrowFormatException("XML declaration is not permitted in fragment mode.");
                 if (!target.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
                     ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
             }
-            else if ((_docFlags & FlagAnyMarkupSeen) == 0 && (_xml11 || RequiresLeadingXmlDeclaration(_options.DeclarationMode)))
+            else if (!_options.FragmentMode && (_docFlags & FlagAnyMarkupSeen) == 0 && (_xml11 || RequiresLeadingXmlDeclaration(_options.DeclarationMode)))
             {
                 ThrowHelper.ThrowFormatException(_xml11
                     ? "XML 1.1 requires an explicit leading XML declaration with version='1.1'."
@@ -2284,8 +2295,13 @@ public ref partial struct Utf8XmlReader
         {
             targetSeq.CopyTo(targetBuf);
             isXmlDecl = Ascii.EqualsIgnoreCase(targetBuf, "xml"u8);
-            if (isXmlDecl && (!targetBuf.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0))
-                ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
+            if (isXmlDecl)
+            {
+                if (_options.FragmentMode)
+                    ThrowHelper.ThrowFormatException("XML declaration is not permitted in fragment mode.");
+                if (!targetBuf.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
+                    ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
+            }
         }
         if (targetLen > _options.MaxNameLength)
             ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
@@ -2317,7 +2333,7 @@ public ref partial struct Utf8XmlReader
             }
         }
 
-        if (!isXmlDecl && (_docFlags & FlagAnyMarkupSeen) == 0 && (_xml11 || RequiresLeadingXmlDeclaration(_options.DeclarationMode)))
+        if (!isXmlDecl && !_options.FragmentMode && (_docFlags & FlagAnyMarkupSeen) == 0 && (_xml11 || RequiresLeadingXmlDeclaration(_options.DeclarationMode)))
             ThrowHelper.ThrowFormatException(_xml11
                 ? "XML 1.1 requires an explicit leading XML declaration with version='1.1'."
                 : "This byte signature requires an explicit encoding declaration.");
