@@ -11,6 +11,7 @@
     <StxLibraryConfiguration Condition="'$(StxLibraryConfiguration)' == ''">Release</StxLibraryConfiguration>
     <StxRuntimeAssembly Condition="'$(StxRuntimeAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.dll</StxRuntimeAssembly>
     <StxGeneratorAssembly Condition="'$(StxGeneratorAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll</StxGeneratorAssembly>
+    <StxAnalyzerAssembly Condition="'$(StxAnalyzerAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Analyzers/bin/$(StxLibraryConfiguration)/netstandard2.0/System.Text.Xml.Analyzers.dll</StxAnalyzerAssembly>
     <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Net.Http.Xml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Net.Http.Xml.dll</StxHttpAssembly>
     <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
     <StxXPathAssembly Condition="'$(StxXPathAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath.dll</StxXPathAssembly>
@@ -47,11 +48,13 @@
     <Reference Include="System.Text.Xml.Json.AspNetCore" HintPath="$(StxJsonAspNetCoreAssembly)" />
     <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
+    <Analyzer Include="$(StxAnalyzerAssembly)" />
     <Compile Include="Cases/aot-gate.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
     <Error Condition="!Exists('$(StxGeneratorAssembly)')" Text="Selected System.Text.Xml.SourceGeneration DLL is missing." />
+    <Error Condition="!Exists('$(StxAnalyzerAssembly)')" Text="Selected System.Text.Xml.Analyzers DLL is missing." />
     <Error Condition="!Exists('$(StxHttpAssembly)')" Text="Selected System.Net.Http.Xml DLL is missing." />
     <Error Condition="!Exists('$(StxAspNetCoreAssembly)')" Text="Selected System.Text.Xml.AspNetCore DLL is missing." />
     <Error Condition="!Exists('$(StxXPathAssembly)')" Text="Selected System.Text.Xml.XPath DLL is missing." />

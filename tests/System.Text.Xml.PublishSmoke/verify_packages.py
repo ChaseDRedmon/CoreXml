@@ -284,8 +284,10 @@ def consume_adapter(feed, configuration, hashes, tfm, sdk, runtime, web):
     if web:
         # Run the real server and stock ServiceModel client against packages only.
         project = ET.parse(sample / "System.Text.Xml.CoreWCF.Sample.csproj").getroot()
-        group = project.find("./ItemGroup[ProjectReference]")
-        group.remove(group.find("ProjectReference"))
+        for item_group in project.findall("./ItemGroup"):
+            for pref in list(item_group.findall("ProjectReference")):
+                item_group.remove(pref)
+        group = project.find("./ItemGroup")
         shutil.copyfile(sample / "Program.cs", work / "Program.cs")
     else:
         project = ET.fromstring("""<Project Sdk="Microsoft.NET.Sdk">
@@ -351,6 +353,117 @@ public class Envelope { public string Value { get; set; } }
     print(f"PASS CoreWCF {label} {tfm} SDK {sdk} runtime {runtime} {configuration}", flush=True)
 
 
+def verify_bundled_analyzers(feed, configuration, tfm, sdk, runtime):
+    """Verify packed System.Text.Xml.nupkg transitively activates System.Text.Xml.Analyzers in real dotnet build."""
+    work = feed.parent / f"{tfm}-bundled-analyzers"
+    work.mkdir()
+    for file in ("global.json", "NuGet.Config"):
+        shutil.copyfile(feed.parent / tfm / file, work / file)
+    if run(work, "host", "--version") != sdk:
+        raise ValueError(f"Wrong SDK for {tfm} bundled-analyzers")
+    (work / "Consumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>{tfm}</TargetFramework>
+    <RuntimeFrameworkVersion>{runtime}</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+    <OutputType>Library</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Text.Xml.XPath" Version="[{VERSION}]" />
+  </ItemGroup>
+</Project>
+""")
+    (work / "Probe.cs").write_text("""using System.Text.Xml;
+using System.Text.Xml.Dom;
+using System.Text.Xml.XPath;
+
+public static class Probe
+{
+    public sealed class Item { public int Id { get; set; } }
+
+    public static string Serialize(Item item)
+    {
+        var opts = new XmlSerializerOptions { WriteIndented = true };
+        return XmlSerializer.Serialize(item, opts);
+    }
+
+    public static string Query(XmlDocument doc)
+    {
+        var expr = XmlXPathExpression.Compile("string(/root/id)");
+        return expr.EvaluateString(doc);
+    }
+}
+""")
+    cache = feed.parent / f"{tfm}-bundled-analyzers-cache"
+    run(work, "restore", "restore", "--configfile", "NuGet.Config", "--packages", cache,
+        "-p:NuGetAudit=false", "-p:DisableImplicitNuGetFallbackFolder=true")
+    build_out = run(work, "build", "build", "-c", configuration, "--no-restore", "-p:TreatWarningsAsErrors=false")
+    for expected_id in ("STX2001", "STX7004"):
+        if f"warning {expected_id}:" not in build_out:
+            raise ValueError(
+                f"Expected bundled analyzer diagnostic {expected_id} in {tfm} build output:\n{build_out}")
+    binaries = work / "bin" / configuration / tfm
+    for dll in BUNDLED_ANALYZER_DLLS:
+        if (binaries / dll).exists():
+            raise ValueError(f"Bundled analyzer must not copy to consumer output: {dll}")
+    print(f"PASS bundled-analyzers {tfm} (STX2001, STX7004) SDK {sdk} {configuration}", flush=True)
+
+
+def verify_standalone_analyzers(feed, configuration, tfm, sdk, runtime):
+    """Verify standalone System.Text.Xml.Analyzers.nupkg fires STX3001 on legacy System.Xml with zero STX runtime dep."""
+    work = feed.parent / f"{tfm}-standalone-analyzers"
+    work.mkdir()
+    for file in ("global.json", "NuGet.Config"):
+        shutil.copyfile(feed.parent / tfm / file, work / file)
+    if run(work, "host", "--version") != sdk:
+        raise ValueError(f"Wrong SDK for {tfm} standalone-analyzers")
+    (work / ".editorconfig").write_text("""root = true
+
+[*.cs]
+dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = warning
+""")
+    (work / "LegacyConsumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>{tfm}</TargetFramework>
+    <RuntimeFrameworkVersion>{runtime}</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+    <OutputType>Library</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="{ANALYZERS}" Version="[{VERSION}]" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
+""")
+    (work / "Legacy.cs").write_text("""using System.Xml.Serialization;
+
+public static class Legacy
+{
+    public sealed class Order { public int Id { get; set; } }
+
+    public static XmlSerializer Create() => new XmlSerializer(typeof(Order));
+}
+""")
+    cache = feed.parent / f"{tfm}-standalone-analyzers-cache"
+    run(work, "restore", "restore", "--configfile", "NuGet.Config", "--packages", cache,
+        "-p:NuGetAudit=false", "-p:DisableImplicitNuGetFallbackFolder=true")
+    assets = json.loads((work / "obj/project.assets.json").read_text())
+    if f"System.Text.Xml/{VERSION}" in assets["libraries"]:
+        raise ValueError("Standalone System.Text.Xml.Analyzers must not pull in System.Text.Xml runtime package")
+    build_out = run(work, "build", "build", "-c", configuration, "--no-restore", "-p:TreatWarningsAsErrors=false")
+    if "warning STX3001:" not in build_out:
+        raise ValueError(
+            f"Expected standalone migration diagnostic STX3001 in {tfm} build output:\n{build_out}")
+    binaries = work / "bin" / configuration / tfm
+    for dll in BUNDLED_ANALYZER_DLLS:
+        if (binaries / dll).exists():
+            raise ValueError(f"Standalone analyzer must not copy to consumer output: {dll}")
+    print(f"PASS standalone-analyzers {tfm} (STX3001, zero runtime dep) SDK {sdk} {configuration}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="fresh directory outside this checkout")
@@ -370,6 +483,8 @@ def main():
         consume(feed, deps, args.configuration, hashes, *host)
         for web in (False, True):
             consume_adapter(feed, args.configuration, hashes, *host, web)
+        verify_bundled_analyzers(feed, args.configuration, *host)
+        verify_standalone_analyzers(feed, args.configuration, *host)
 
 
 if __name__ == "__main__":
