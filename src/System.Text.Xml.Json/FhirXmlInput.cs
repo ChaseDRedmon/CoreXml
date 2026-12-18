@@ -34,7 +34,7 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             }
             Level resource = Push(kind, parent?.Writer ?? Output);
             resource.Writer.WriteStartObject();
-            resource.Writer.WriteString("resourceType", tag.Name.Local);
+            resource.Writer.WriteString("resourceType"u8, tag.Name.LocalUtf8);
             resource.Attributes(tag);
             return;
         }
@@ -44,11 +44,18 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
         if (field.Kind == FhirKind.Xhtml)
         {
             _narrative.Reset();
-            _xhtml = new Utf8XmlWriter(_narrative, new XmlWriterOptions
+            if (_xhtml is null)
             {
-                NamespaceMode = true, MaxDocumentBytes = Options.MaxBufferedBytes,
-                MaxDepth = Options.MaxDepth, MaxAttributes = Options.MaxAttributes, MaxNameLength = 4096,
-            });
+                _xhtml = new Utf8XmlWriter(_narrative, new XmlWriterOptions
+                {
+                    NamespaceMode = true, MaxDocumentBytes = Options.MaxBufferedBytes,
+                    MaxDepth = Options.MaxDepth, MaxAttributes = Options.MaxAttributes, MaxNameLength = 4096,
+                });
+            }
+            else
+            {
+                _xhtml.Reset(_narrative);
+            }
             FhirNarrative.Start(_xhtml, tag, root: true);
             _htmlDepth = 1;
             _hasText = false;
@@ -106,8 +113,6 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             {
                 if (!_hasText) throw new InvalidDataException("Empty directory narrative.");
                 _xhtml.Complete();
-                _xhtml.Dispose();
-                _xhtml = null;
                 _levels[_depth - 1].Writer.WriteStringValue(_narrative.Written);
             }
             return;
@@ -208,10 +213,19 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
         internal void StartPrimitive(Tag tag, FhirField field, Level parent)
         {
             Primitive = field;
-            foreach (TagAttribute a in tag.Attributes)
+            int idIndex = -1;
+            List<TagAttribute> attributes = tag.Attributes;
+            for (int i = 0; i < attributes.Count; i++)
             {
-                if (a.Name.Declaration || string.Equals(a.Name.Name, "id", StringComparison.Ordinal)) continue;
-                if (!string.Equals(a.Name.Name, "value", StringComparison.Ordinal)) throw new InvalidDataException("Unexpected primitive attribute.");
+                TagAttribute a = attributes[i];
+                if (a.Name.Declaration) continue;
+                if (string.Equals(a.Name.Name, "id", StringComparison.Ordinal))
+                {
+                    idIndex = i;
+                    continue;
+                }
+                if (!string.Equals(a.Name.Name, "value", StringComparison.Ordinal))
+                    throw new InvalidDataException("Unexpected primitive attribute.");
                 ReadOnlySpan<byte> value = tag.Value(a);
                 FhirSchema.CheckValue(field.Kind, value);
                 if (!field.Repeats) parent.Writer.WritePropertyName(field.Key);
@@ -220,12 +234,12 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
                 _hasValue = true;
             }
             if (!_hasValue && field.Repeats) parent.Writer.WriteNullValue();
-            foreach (TagAttribute a in tag.Attributes)
+            if (idIndex >= 0)
             {
-                if (!string.Equals(a.Name.Name, "id", StringComparison.Ordinal)) continue;
-                if (!FhirSchema.HasContent(tag.Value(a))) throw new InvalidDataException("Empty primitive identifier.");
+                ReadOnlySpan<byte> idValue = tag.Value(attributes[idIndex]);
+                if (!FhirSchema.HasContent(idValue)) throw new InvalidDataException("Empty primitive identifier.");
                 StartInfo(parent);
-                Writer.WriteString("id", tag.Value(a));
+                Writer.WriteString("id"u8, idValue);
                 Seen |= 1;
             }
         }

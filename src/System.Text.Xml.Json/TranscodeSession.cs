@@ -128,7 +128,7 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
     {
         if (value.Length > limit - Length) throw new InvalidDataException("Buffered value exceeds its byte limit.");
         if (value.IsEmpty) return;
-        value.CopyTo(GetSpan(value.Length));
+        value.CopyTo(EnsureCapacity(value.Length).AsSpan(Length));
         Length += value.Length;
     }
 
@@ -137,6 +137,13 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
 
     internal void RemovePrefix(int consumed)
     {
+        if (consumed <= 0) return;
+        if (consumed >= Length)
+        {
+            Length = 0;
+            return;
+        }
+
         Written[consumed..].CopyTo(_bytes);
         Length -= consumed;
     }
@@ -149,26 +156,30 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
         Length += count;
     }
 
-    public Memory<byte> GetMemory(int sizeHint = 0)
+    private byte[] EnsureCapacity(int sizeHint)
     {
         // Utf8JsonWriter can request a minimum block larger than the value
         // it writes. Limit speculative reservations and enforce the exact
         // length in Advance, including for small caller quotas.
         ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
         int needed = checked(Length + Math.Max(1, sizeHint));
-        if (needed > 4096 + limit * 6)
+        long maxScratch = 4096L + (long)limit * 6;
+        if (needed > maxScratch)
             throw new InvalidDataException("Requested scratch space exceeds the byte limit.");
         if (_bytes is null || _bytes.Length < needed)
         {
-            byte[] next = ArrayPool<byte>.Shared.Rent(needed);
+            int target = Math.Max(needed, _bytes is null ? 256 : Math.Min(_bytes.Length * 2, (int)Math.Min(maxScratch, int.MaxValue)));
+            byte[] next = ArrayPool<byte>.Shared.Rent(target);
             Written.CopyTo(next);
             Return();
             _bytes = next;
         }
-        return _bytes.AsMemory(Length);
+        return _bytes;
     }
 
-    public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
+    public Memory<byte> GetMemory(int sizeHint = 0) => EnsureCapacity(sizeHint).AsMemory(Length);
+
+    public Span<byte> GetSpan(int sizeHint = 0) => EnsureCapacity(sizeHint).AsSpan(Length);
 
     private void Return()
     {

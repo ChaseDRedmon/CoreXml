@@ -81,16 +81,31 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
         // MVC canonicalizes aliases via Encoding.GetEncoding. Keep explicit
         // endianness and support Windows-1252 without a global code-page provider.
         string? mediaType = context.HttpContext.Request.ContentType;
-        var charset = string.IsNullOrEmpty(mediaType) ? default : new MediaType(mediaType).Charset;
-        int codePage = charset.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ? 1200 :
-            charset.Equals("utf-16be", StringComparison.OrdinalIgnoreCase) ? 1201 :
-            _options.AllowLatin1AndWindows1252 &&
-                (charset.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) || charset.Equals("cp1252", StringComparison.OrdinalIgnoreCase))
-                ? 1252 : 0;
-        if (codePage != 0)
+        if (XmlFormatterEncoding.TryGetCharset(mediaType, out ReadOnlySpan<char> charset)
+            && !charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase)
+            && !charset.Equals("utf8", StringComparison.OrdinalIgnoreCase))
         {
-            foreach (var supported in SupportedEncodings)
-                if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
+            string? canonical = charset.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ? "utf-16le"
+                : charset.Equals("utf-16be", StringComparison.OrdinalIgnoreCase) ? "utf-16be"
+                : charset.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ? "windows-1252"
+                : charset.Equals("cp1252", StringComparison.OrdinalIgnoreCase) ? "cp1252"
+                : null;
+            if (canonical is not null
+                && XmlEncoding.TryResolveTransportCharset(canonical, out Encoding? resolved, out XmlTransportCharsetKind kind))
+            {
+                int codePage = kind switch
+                {
+                    XmlTransportCharsetKind.Utf16LittleEndian => 1200,
+                    XmlTransportCharsetKind.Utf16BigEndian => 1201,
+                    _ when _options.AllowLatin1AndWindows1252 && resolved?.CodePage == 1252 => 1252,
+                    _ => 0,
+                };
+                if (codePage != 0)
+                {
+                    foreach (var supported in SupportedEncodings)
+                        if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
+                }
+            }
         }
         return base.ReadRequestBodyAsync(context);
     }
@@ -114,7 +129,7 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
             string? contentType = httpContext.Request.ContentType;
             if (encoding.CodePage == Encoding.UTF8.CodePage)
             {
-                bool labelled = !string.IsNullOrEmpty(contentType) && new MediaType(contentType).Charset.HasValue;
+                bool labelled = XmlFormatterEncoding.TryGetCharset(contentType, out _);
                 model = await DeserializeFromPipeUnconditionalAsync(
                     httpContext.Request.BodyReader, context.ModelType, labelled, httpContext.RequestAborted).ConfigureAwait(false);
             }

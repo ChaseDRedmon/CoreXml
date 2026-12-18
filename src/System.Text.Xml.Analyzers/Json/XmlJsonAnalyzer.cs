@@ -695,7 +695,8 @@ public sealed class XmlJsonAnalyzer : DiagnosticAnalyzer
                 // Report inside methods/lambdas unless returning a newly configured singleton from a factory or DI AddSingleton lambda
                 if (cur is AnonymousFunctionExpressionSyntax anon
                     && anon.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax inv } }
-                    && inv.Expression.ToString().IndexOf("AddSingleton", StringComparison.Ordinal) >= 0)
+                    && GetInvokedMethodName(inv.Expression) is { } methodName
+                    && methodName.IndexOf("AddSingleton", StringComparison.Ordinal) >= 0)
                 {
                     return false;
                 }
@@ -706,6 +707,14 @@ public sealed class XmlJsonAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    private static string? GetInvokedMethodName(ExpressionSyntax expr) => expr switch
+    {
+        MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+        SimpleNameSyntax simpleName => simpleName.Identifier.ValueText,
+        MemberBindingExpressionSyntax memberBinding => memberBinding.Name.Identifier.ValueText,
+        _ => null,
+    };
 
     private static bool CanHoistExpression(IOperation op)
     {

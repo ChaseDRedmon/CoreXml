@@ -135,18 +135,24 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         ArgumentNullException.ThrowIfNull(output);
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        if (keys is { } selection)
-        {
-            for (int i = 0; i < selection.Length; ++i)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!_index.ContainsKey(selection.Span[i])) throw new KeyNotFoundException("Unknown directory key.");
-            }
-        }
-
-        Decoder? decoder = decompress ? Rent() : null;
+        int[]? resolvedIndices = null;
+        Decoder? decoder = null;
         try
         {
+            if (keys is { Length: > 0 } selection)
+            {
+                resolvedIndices = ArrayPool<int>.Shared.Rent(selection.Length);
+                ReadOnlySpan<TKey> span = selection.Span;
+                for (int i = 0; i < span.Length; ++i)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!_index.TryGetValue(span[i], out int frameIndex))
+                        throw new KeyNotFoundException("Unknown directory key.");
+                    resolvedIndices[i] = frameIndex;
+                }
+            }
+
+            decoder = decompress ? Rent() : null;
             // Keep segment hints local to the frame. A full 64 KiB hint raised
             // per-request allocations in the Kestrel directory benchmark.
             int pending = 0;
@@ -162,7 +168,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
             for (int i = -1; i <= last; ++i)
             {
                 DirectoryFrame frame = i < 0 ? completeEmpty ?? _header : i == count ? _footer :
-                    _frames[keys is { } requested ? _index[requested.Span[i]] : i];
+                    _frames[resolvedIndices is not null ? resolvedIndices[i] : i];
                 ReadOnlyMemory<byte> source = frame.Data;
                 int remaining = frame.XmlLength;
                 decoder?.Codec.Reset();
@@ -207,6 +213,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         }
         finally
         {
+            if (resolvedIndices is not null) ArrayPool<int>.Shared.Return(resolvedIndices);
             if (decoder is not null) Return(decoder);
         }
     }

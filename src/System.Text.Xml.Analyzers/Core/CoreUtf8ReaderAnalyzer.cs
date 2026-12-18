@@ -36,12 +36,13 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
             }
 
             INamedTypeSymbol? readOnlySequenceType = startContext.Compilation.GetTypeByMetadataName("System.Buffers.ReadOnlySequence`1");
+            INamedTypeSymbol? memoryExtensionsType = startContext.Compilation.GetTypeByMetadataName("System.MemoryExtensions");
 
             startContext.RegisterOperationBlockAction(ctx =>
             {
                 foreach (IOperation block in ctx.OperationBlocks)
                 {
-                    AnalyzeBlock(ctx, block, symbols.StxUtf8XmlReader, readOnlySequenceType);
+                    AnalyzeBlock(ctx, block, symbols.StxUtf8XmlReader, readOnlySequenceType, memoryExtensionsType);
                 }
             });
         });
@@ -51,14 +52,18 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
         OperationBlockAnalysisContext context,
         IOperation block,
         INamedTypeSymbol utf8ReaderType,
-        INamedTypeSymbol? readOnlySequenceType)
+        INamedTypeSymbol? readOnlySequenceType,
+        INamedTypeSymbol? memoryExtensionsType)
     {
-        var sequenceBackedReaders = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var checkedValueSequence = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var checkedNameSequence = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var checkedValueIsEscaped = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        HashSet<ILocalSymbol>? sequenceBackedReaders = null;
+        HashSet<ILocalSymbol>? checkedValueSequence = null;
+        HashSet<ILocalSymbol>? checkedNameSequence = null;
+        HashSet<ILocalSymbol>? checkedValueIsEscaped = null;
+        List<(IInvocationOperation Invocation, IPropertyReferenceOperation SpanProp)>? sequenceEqualCalls = null;
+        List<(IPropertyReferenceOperation PropRef, ILocalSymbol ReaderLocal, bool IsValueSpan)>? spanAccesses = null;
 
-        // Pass 1: Identify ReadOnlySequence-constructed Utf8XmlReader locals and guard property reads
+        // Single pass: collect ReadOnlySequence-constructed Utf8XmlReader locals, guard property reads,
+        // ValueSpan.SequenceEqual(...) calls, and candidate ValueSpan/NameSpan accesses.
         foreach (IOperation op in block.Descendants())
         {
             if (op is IVariableDeclaratorOperation decl
@@ -70,73 +75,91 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
                 && argType.IsGenericType
                 && SymbolEqualityComparer.Default.Equals(argType.OriginalDefinition, readOnlySequenceType))
             {
-                sequenceBackedReaders.Add(decl.Symbol);
+                (sequenceBackedReaders ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(decl.Symbol);
             }
             else if (op is IPropertyReferenceOperation propRef
                 && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, utf8ReaderType)
                 && propRef.Instance is ILocalReferenceOperation localRef)
             {
-                if (string.Equals(propRef.Property.Name, "HasValueSequence", StringComparison.Ordinal))
+                switch (propRef.Property.Name)
                 {
-                    checkedValueSequence.Add(localRef.Local);
+                    case "HasValueSequence":
+                        (checkedValueSequence ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(localRef.Local);
+                        break;
+                    case "HasNameSequence":
+                        (checkedNameSequence ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(localRef.Local);
+                        break;
+                    case "ValueIsEscaped":
+                        (checkedValueIsEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(localRef.Local);
+                        break;
+                    case "ValueSpan" when sequenceBackedReaders is not null && sequenceBackedReaders.Contains(localRef.Local):
+                        (spanAccesses ??= []).Add((propRef, localRef.Local, true));
+                        break;
+                    case "NameSpan" when sequenceBackedReaders is not null && sequenceBackedReaders.Contains(localRef.Local):
+                        (spanAccesses ??= []).Add((propRef, localRef.Local, false));
+                        break;
                 }
-                else if (string.Equals(propRef.Property.Name, "HasNameSequence", StringComparison.Ordinal))
+            }
+            else if (op is IInvocationOperation invocation
+                && memoryExtensionsType is not null
+                && string.Equals(invocation.TargetMethod.Name, "SequenceEqual", StringComparison.Ordinal)
+                && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, memoryExtensionsType)
+                && invocation.Arguments.Length == 2
+                && UnwrapConversion(invocation.Arguments[0].Value) is IPropertyReferenceOperation spanProp
+                && SymbolEqualityComparer.Default.Equals(spanProp.Property.ContainingType, utf8ReaderType)
+                && string.Equals(spanProp.Property.Name, "ValueSpan", StringComparison.Ordinal))
+            {
+                (sequenceEqualCalls ??= []).Add((invocation, spanProp));
+            }
+        }
+
+        if (sequenceEqualCalls is null && spanAccesses is null)
+        {
+            return;
+        }
+
+        HashSet<int>? reportedSpans = null;
+        if (sequenceEqualCalls is not null)
+        {
+            foreach ((IInvocationOperation invocation, IPropertyReferenceOperation spanProp) in sequenceEqualCalls)
+            {
+                bool hasEscapeGuard = checkedValueIsEscaped is not null
+                    && spanProp.Instance is ILocalReferenceOperation localRef
+                    && checkedValueIsEscaped.Contains(localRef.Local);
+                if (!hasEscapeGuard)
                 {
-                    checkedNameSequence.Add(localRef.Local);
-                }
-                else if (string.Equals(propRef.Property.Name, "ValueIsEscaped", StringComparison.Ordinal))
-                {
-                    checkedValueIsEscaped.Add(localRef.Local);
+                    (reportedSpans ??= []).Add(spanProp.Syntax.SpanStart);
+                    ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                        .Add(PatternKindProperty, PatternValueSpanSequenceEqual);
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeReaderSpanRule,
+                        invocation.Syntax.GetLocation(),
+                        props,
+                        "Comparing Utf8XmlReader.ValueSpan with SequenceEqual ignores XML entity escaping and multi-segment sequences; use ValueTextEquals(...) instead"));
                 }
             }
         }
 
-        // Pass 2: Check ValueSpan.SequenceEqual(...) (unescaped trap) and unguarded ValueSpan/NameSpan on ReadOnlySequence readers
-        var reportedSpans = new HashSet<int>();
-        foreach (IOperation op in block.Descendants())
+        if (spanAccesses is not null)
         {
-            // reader.ValueSpan.SequenceEqual(expected) -> suggest reader.ValueTextEquals(expected)
-            if (op is IInvocationOperation invocation
-                && string.Equals(invocation.TargetMethod.Name, "SequenceEqual", StringComparison.Ordinal)
-                && string.Equals(invocation.TargetMethod.ContainingType?.ToDisplayString(), "System.MemoryExtensions", StringComparison.Ordinal)
-                && invocation.Arguments.Length == 2)
+            foreach ((IPropertyReferenceOperation propRef, ILocalSymbol readerLocal, bool isValueSpan) in spanAccesses)
             {
-                IOperation firstArg = UnwrapConversion(invocation.Arguments[0].Value);
-                if (firstArg is IPropertyReferenceOperation spanProp
-                    && SymbolEqualityComparer.Default.Equals(spanProp.Property.ContainingType, utf8ReaderType)
-                    && string.Equals(spanProp.Property.Name, "ValueSpan", StringComparison.Ordinal))
+                if (reportedSpans is not null && reportedSpans.Contains(propRef.Syntax.SpanStart))
                 {
-                    bool hasEscapeGuard = spanProp.Instance is ILocalReferenceOperation localRef
-                        && checkedValueIsEscaped.Contains(localRef.Local);
-                    if (!hasEscapeGuard)
+                    continue;
+                }
+
+                if (isValueSpan)
+                {
+                    if (checkedValueSequence is null || !checkedValueSequence.Contains(readerLocal))
                     {
-                        reportedSpans.Add(spanProp.Syntax.SpanStart);
-                        ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
-                            .Add(PatternKindProperty, PatternValueSpanSequenceEqual);
                         context.ReportDiagnostic(Diagnostic.Create(
                             s_unsafeReaderSpanRule,
-                            invocation.Syntax.GetLocation(),
-                            props,
-                            "Comparing Utf8XmlReader.ValueSpan with SequenceEqual ignores XML entity escaping and multi-segment sequences; use ValueTextEquals(...) instead"));
+                            propRef.Syntax.GetLocation(),
+                            "Utf8XmlReader.ValueSpan may truncate multi-segment ReadOnlySequence<byte> input; check HasValueSequence or use ValueTextEquals(...)"));
                     }
                 }
-            }
-            else if (op is IPropertyReferenceOperation propRef
-                && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, utf8ReaderType)
-                && propRef.Instance is ILocalReferenceOperation readerLocal
-                && sequenceBackedReaders.Contains(readerLocal.Local)
-                && !reportedSpans.Contains(propRef.Syntax.SpanStart))
-            {
-                if (string.Equals(propRef.Property.Name, "ValueSpan", StringComparison.Ordinal)
-                    && !checkedValueSequence.Contains(readerLocal.Local))
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        s_unsafeReaderSpanRule,
-                        propRef.Syntax.GetLocation(),
-                        "Utf8XmlReader.ValueSpan may truncate multi-segment ReadOnlySequence<byte> input; check HasValueSequence or use ValueTextEquals(...)"));
-                }
-                else if (string.Equals(propRef.Property.Name, "NameSpan", StringComparison.Ordinal)
-                    && !checkedNameSequence.Contains(readerLocal.Local))
+                else if (checkedNameSequence is null || !checkedNameSequence.Contains(readerLocal))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         s_unsafeReaderSpanRule,

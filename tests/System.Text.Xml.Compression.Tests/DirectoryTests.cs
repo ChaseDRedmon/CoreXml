@@ -114,6 +114,30 @@ public sealed class DirectoryTests
         Assert.Equal(0, sink.Total);
     }
 
+    [Fact]
+    public async Task Builder_single_lookup_rolls_back_on_invalid_input_and_filtered_store_write_is_low_alloc()
+    {
+        using var builder = Builder();
+        builder.Add(1, new Entry { Value = "alpha" }, EntryContext.Default);
+        Assert.Throws<ArgumentException>(() => builder.Add(1, new Entry { Value = "dup" }, EntryContext.Default));
+        Assert.Throws<ArgumentException>(() => builder.AddPage(2, []));
+        Assert.Throws<ArgumentOutOfRangeException>(() => builder.AddPage(2, [ReadOnlyMemory<byte>.Empty]));
+        builder.AddPage(2, ["<Entry>beta</Entry>"u8.ToArray()]);
+        Assert.Throws<ArgumentException>(() => builder.AddPage(2, ["<Entry>dup</Entry>"u8.ToArray()]));
+
+        using var store = builder.Build(2);
+        var sink = new Counter();
+        int[] selection = [2, 1];
+
+        // Warm once
+        await store.WriteConcatenatedFramesAsync(sink, selection, CancellationToken.None);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        await store.WriteConcatenatedFramesAsync(sink, selection, CancellationToken.None);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 512, $"Expected warm filtered write allocation < 512 B, got {allocated} B.");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -114,9 +114,9 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (nullableVal || !t.IsValueType)
             {
-                var actualFull = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, ")
-                    .Append(attrName).Append(", __a_").Append(p.Name).Append(", typeof(").Append(actualFull).AppendLine("));");
+                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
+                EmitCoreWriteFormattedAttribute(b, t, attrName, "__a_" + p.Name);
+                b.AppendLine();
                 if (isRequired)
                 {
                     b.Append("else global::System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
@@ -124,15 +124,17 @@ public sealed partial class XmlSerializerGenerator
             }
             else
             {
-                var actualFull = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 if (neverIgnore)
                 {
-                    b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, ").Append(attrName).Append(", ").Append(propExpr).Append(", typeof(").Append(actualFull).AppendLine("));");
+                    EmitCoreWriteFormattedAttribute(b, t, attrName, propExpr);
+                    b.AppendLine();
                 }
                 else
                 {
-                    b.Append("if (!ignoreDefault || !global::System.Collections.Generic.EqualityComparer<").Append(actualFull).Append(">.Default.Equals(").Append(propExpr).Append(", default)) ")
-                        .Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, ").Append(attrName).Append(", ").Append(propExpr).Append(", typeof(").Append(actualFull).AppendLine("));");
+                    var actualFull = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    b.Append("if (!ignoreDefault || !global::System.Collections.Generic.EqualityComparer<").Append(actualFull).Append(">.Default.Equals(").Append(propExpr).Append(", default)) ");
+                    EmitCoreWriteFormattedAttribute(b, t, attrName, propExpr);
+                    b.AppendLine();
                 }
             }
         }
@@ -156,19 +158,21 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (nullableVal)
             {
-                var actualFull = tt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append("if (").Append(propExpr).Append(" is { } __tx) global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextFormatted(w, __tx, typeof(").Append(actualFull).AppendLine("));");
+                b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
+                EmitCoreWriteTextFormatted(b, tt, "__tx");
+                b.AppendLine();
             }
             else if (!tt.IsValueType)
             {
-                var actualFull = tt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append("if (").Append(propExpr).Append(" is { } __tx) global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextFormatted(w, __tx, typeof(").Append(actualFull).AppendLine("));");
+                b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
+                EmitCoreWriteTextFormatted(b, tt, "__tx");
+                b.AppendLine();
                 b.Append("else global::System.Text.Xml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
             }
             else
             {
-                var actualFull = tt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextFormatted(w, ").Append(propExpr).Append(", typeof(").Append(actualFull).AppendLine("));");
+                EmitCoreWriteTextFormatted(b, tt, propExpr);
+                b.AppendLine();
             }
             b.AppendLine("}");
             return;
@@ -438,6 +442,68 @@ public sealed partial class XmlSerializerGenerator
             default:
                 b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).Append(", typeof(").Append(full).AppendLine("));");
                 break;
+        }
+    }
+
+    private static string? TryDirectFormattedExpr(ITypeSymbol scalarType, string valExpr)
+    {
+        switch (scalarType.SpecialType)
+        {
+            case SpecialType.System_Boolean:
+                return valExpr + " ? \"true\" : \"false\"";
+            case SpecialType.System_Char:
+                return "((int)" + valExpr + ").ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+            case SpecialType.System_Byte:
+            case SpecialType.System_SByte:
+            case SpecialType.System_Int16:
+            case SpecialType.System_UInt16:
+            case SpecialType.System_Int32:
+            case SpecialType.System_UInt32:
+            case SpecialType.System_Int64:
+            case SpecialType.System_UInt64:
+                return valExpr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+            case SpecialType.System_Decimal:
+                return valExpr + ".ToString(global::System.Globalization.NumberFormatInfo.InvariantInfo)";
+            default:
+                if (scalarType is INamedTypeSymbol
+                    {
+                        Name: "Guid",
+                        Arity: 0,
+                        ContainingType: null,
+                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+                    })
+                {
+                    return valExpr + ".ToString()";
+                }
+                return null;
+        }
+    }
+
+    private static void EmitCoreWriteFormattedAttribute(StringBuilder b, ITypeSymbol scalarType, string attrName, string valExpr)
+    {
+        if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        {
+            b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, ").Append(formattedExpr).Append(");");
+        }
+        else
+        {
+            var actualFull = scalarType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, ")
+                .Append(attrName).Append(", ").Append(valExpr).Append(", typeof(").Append(actualFull).Append("));");
+        }
+    }
+
+    private static void EmitCoreWriteTextFormatted(StringBuilder b, ITypeSymbol scalarType, string valExpr)
+    {
+        if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        {
+            b.Append("w.WriteString(").Append(formattedExpr).Append(");");
+        }
+        else
+        {
+            var actualFull = scalarType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextFormatted(w, ")
+                .Append(valExpr).Append(", typeof(").Append(actualFull).Append("));");
         }
     }
 }

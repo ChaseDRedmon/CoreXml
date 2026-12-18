@@ -140,6 +140,7 @@ internal sealed class FhirJsonInput : JsonSource
 
     public override void Dispose()
     {
+        _mapper.Dispose();
         if (_starts.Length != 0)
         {
             ArrayPool<int>.Shared.Return(_starts, clearArray: true);

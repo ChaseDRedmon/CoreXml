@@ -197,17 +197,18 @@ public sealed partial class XmlSerializerGenerator
             }
             else
             {
-                var actualFull = tt.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 if (nullableVal)
                 {
                     b.AppendLine("string __tx = global::System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementString(r);");
-                    b.Append(propExpr).Append(" = __tx.Length == 0 ? null : (").Append(actualFull)
-                        .Append(")global::System.Text.Xml.Internal.CoreXmlFastHelper.ParseScalar(__tx, typeof(").Append(actualFull).AppendLine("));");
+                    b.Append(propExpr).Append(" = __tx.Length == 0 ? null : ");
+                    EmitCoreParseScalarExpr(b, coreAssembly, tt, "__tx");
+                    b.AppendLine(";");
                 }
                 else
                 {
-                    b.Append(propExpr).Append(" = (").Append(actualFull)
-                        .Append(")global::System.Text.Xml.Internal.CoreXmlFastHelper.ParseScalar(global::System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementString(r), typeof(").Append(actualFull).AppendLine("));");
+                    b.Append(propExpr).Append(" = ");
+                    EmitCoreParseScalarExpr(b, coreAssembly, tt, "global::System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementString(r)");
+                    b.AppendLine(";");
                 }
             }
             EmitCoreReadRequiredChecks(b, requiredChecks);
@@ -346,9 +347,76 @@ public sealed partial class XmlSerializerGenerator
             b.Append(propExpr).AppendLine(" = r.Value;");
             return;
         }
-        var actualFull = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        b.Append(propExpr).Append(" = (").Append(actualFull)
-            .Append(")global::System.Text.Xml.Internal.CoreXmlFastHelper.ParseScalar(r.Value, typeof(").Append(actualFull).AppendLine("));");
+        b.Append(propExpr).Append(" = ");
+        EmitCoreParseScalarExpr(b, coreAssembly, t, "r.Value");
+        b.AppendLine(";");
+    }
+
+    private static void EmitCoreParseScalarExpr(StringBuilder b, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string textExpr)
+    {
+        switch (scalarType.SpecialType)
+        {
+            case SpecialType.System_Boolean:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseBoolean(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Char:
+                b.Append("(char)global::System.Text.Xml.Internal.FastScalar.ParseUInt16(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Byte:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseByte(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_SByte:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseSByte(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Int16:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseInt16(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_UInt16:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseUInt16(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Int32:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseInt32(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_UInt32:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseUInt32(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Int64:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseInt64(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_UInt64:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseUInt64(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Single:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseSingle(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Double:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseDouble(").Append(textExpr).Append(')');
+                return;
+            case SpecialType.System_Decimal:
+                b.Append("global::System.Text.Xml.Internal.FastScalar.ParseDecimal(").Append(textExpr).Append(')');
+                return;
+        }
+
+        if (scalarType is INamedTypeSymbol named && CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named))
+        {
+            string? methodName = named.MetadataName switch
+            {
+                "DateTime" => "ParseDateTime",
+                "DateTimeOffset" => "ParseDateTimeOffset",
+                "TimeSpan" => "ParseTimeSpan",
+                "Guid" => "ParseGuid",
+                _ => null,
+            };
+            if (methodName is not null)
+            {
+                b.Append("global::System.Text.Xml.Internal.FastScalar.").Append(methodName).Append('(').Append(textExpr).Append(')');
+                return;
+            }
+        }
+
+        var actualFull = scalarType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        b.Append('(').Append(actualFull)
+            .Append(")global::System.Text.Xml.Internal.CoreXmlFastHelper.ParseScalar(").Append(textExpr).Append(", typeof(").Append(actualFull).Append("))");
     }
 
     private static void EmitCoreReadElementProperty(
