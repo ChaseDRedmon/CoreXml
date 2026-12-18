@@ -7,6 +7,8 @@ namespace System.Text.Xml.XPath.Internal;
 /// <summary>Bounded W3C XPath 1.0 evaluator supporting all 13 axes, 27 core functions, <c>current()</c>, and custom resolvers.</summary>
 internal struct XPathEvaluator
 {
+    private static readonly SearchValues<char> s_xmlWhitespaceChars = SearchValues.Create(" \t\r\n");
+
     private readonly XmlXPathDocument _document;
     private readonly XmlXPathContext _context;
     private readonly XmlXPathOptions _options;
@@ -1052,17 +1054,11 @@ internal struct XPathEvaluator
     private void CollectIdsFromString(string text, List<XmlXPathNode> destination)
     {
         ReadOnlySpan<char> span = text.AsSpan();
-        int i = 0;
-        while (i < span.Length)
+        foreach (Range range in span.SplitAny(s_xmlWhitespaceChars))
         {
-            while (i < span.Length && XmlXPathValue.IsXmlWhitespace(span[i]))
-                i++;
-            if (i >= span.Length)
-                break;
-            int start = i;
-            while (i < span.Length && !XmlXPathValue.IsXmlWhitespace(span[i]))
-                i++;
-            ReadOnlySpan<char> token = span.Slice(start, i - start);
+            ReadOnlySpan<char> token = span[range];
+            if (token.IsEmpty)
+                continue;
             ChargeSteps(1);
             if (_document.TryFindElementById(token, out int elemOrder))
             {

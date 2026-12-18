@@ -119,7 +119,7 @@ internal ref struct XPathLexer
                     _pos += 2;
                     return Emit(new XPathToken(XPathTokenKind.DotDot, start, start, 2));
                 }
-                if (_pos + 1 < _source.Length && IsAsciiDigit(_source[_pos + 1]))
+                if (_pos + 1 < _source.Length && char.IsAsciiDigit(_source[_pos + 1]))
                     return Emit(ScanNumber(start));
                 _pos++;
                 return Emit(new XPathToken(XPathTokenKind.Dot, start, start, 1));
@@ -189,7 +189,7 @@ internal ref struct XPathLexer
                 return Emit(ScanVariable(start));
 
             default:
-                if (IsAsciiDigit(c))
+                if (char.IsAsciiDigit(c))
                     return Emit(ScanNumber(start));
                 if (IsNcNameStart(c))
                     return Emit(ScanNameOrKeyword(start));
@@ -247,9 +247,8 @@ internal ref struct XPathLexer
     {
         _pos++; // skip opening quote
         int contentStart = _pos;
-        while (_pos < _source.Length && _source[_pos] != quote)
-            _pos++;
-        if (_pos >= _source.Length)
+        int relEnd = _source[contentStart..].IndexOf(quote);
+        if (relEnd < 0)
         {
             throw XmlXPathException.Create(
                 XmlXPathFailureKind.InvalidExpression,
@@ -257,19 +256,18 @@ internal ref struct XPathLexer
                 string.Create(CultureInfo.InvariantCulture, $"Unterminated string literal starting at position {start}."),
                 start);
         }
-        int contentLen = _pos - contentStart;
-        _pos++; // skip closing quote
-        return new XPathToken(XPathTokenKind.Literal, start, contentStart, contentLen);
+        _pos = contentStart + relEnd + 1; // skip closing quote
+        return new XPathToken(XPathTokenKind.Literal, start, contentStart, relEnd);
     }
 
     private XPathToken ScanNumber(int start)
     {
-        while (_pos < _source.Length && IsAsciiDigit(_source[_pos]))
+        while (_pos < _source.Length && char.IsAsciiDigit(_source[_pos]))
             _pos++;
         if (_pos < _source.Length && _source[_pos] == '.')
         {
             _pos++;
-            while (_pos < _source.Length && IsAsciiDigit(_source[_pos]))
+            while (_pos < _source.Length && char.IsAsciiDigit(_source[_pos]))
                 _pos++;
         }
 
@@ -392,12 +390,10 @@ internal ref struct XPathLexer
     private static bool IsNodeTypeName(ReadOnlySpan<char> name) =>
         name is "node" or "text" or "comment" or "processing-instruction";
 
-    private static bool IsAsciiDigit(char c) => (uint)(c - '0') <= 9;
-
     private static bool IsNcNameStart(char c)
     {
         if (c < 0x80)
-            return ((uint)((c | 0x20) - 'a') <= ('z' - 'a')) || c == '_';
+            return char.IsAsciiLetter(c) || c == '_';
         return c != ':' && (char.IsLetter(c) || c == '_' || (c >= 0xC0 && c <= 0xD6) || (c >= 0xD8 && c <= 0xF6) || (c >= 0xF8 && c <= 0x2FF) ||
             (c >= 0x370 && c <= 0x37D) || (c >= 0x37F && c <= 0x1FFF) || (c >= 0x200C && c <= 0x200D) ||
             (c >= 0x2070 && c <= 0x218F) || (c >= 0x2C00 && c <= 0x2FEF) || (c >= 0x3001 && c <= 0xD7FF) ||
@@ -407,7 +403,7 @@ internal ref struct XPathLexer
     private static bool IsNcNameChar(char c)
     {
         if (c < 0x80)
-            return ((uint)((c | 0x20) - 'a') <= ('z' - 'a')) || ((uint)(c - '0') <= 9) || c is '_' or '-' or '.';
+            return char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.';
         return IsNcNameStart(c) || c == 0xB7 || (c >= 0x0300 && c <= 0x036F) || (c >= 0x203F && c <= 0x2040);
     }
 }
