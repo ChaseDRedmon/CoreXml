@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Xml;
 
 namespace System.Text.Xml.Cryptography;
 
@@ -177,9 +176,9 @@ public static class Utf8Canonicalizer
         XmlCanonicalizationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var writer = new ArrayBufferWriter<byte>(Math.Min(Math.Max(utf8Xml.Length, 256), 65536));
+        using var writer = new XmlPooledBufferWriter(Math.Min(Math.Max(utf8Xml.Length, 256), 65536), zeroBuffersOnDispose: true);
         _ = Canonicalize(utf8Xml, writer, options, cancellationToken);
-        return writer.WrittenSpan.ToArray();
+        return writer.ToArray();
     }
 
     /// <summary>Canonicalizes a possibly segmented UTF-8 XML sequence into a newly allocated canonical UTF-8 byte array.</summary>
@@ -189,9 +188,9 @@ public static class Utf8Canonicalizer
         CancellationToken cancellationToken = default)
     {
         int hint = (int)Math.Min(Math.Max(utf8Xml.Length, 256), 65536);
-        var writer = new ArrayBufferWriter<byte>(hint);
+        using var writer = new XmlPooledBufferWriter(hint, zeroBuffersOnDispose: true);
         _ = Canonicalize(utf8Xml, writer, options, cancellationToken);
-        return writer.WrittenSpan.ToArray();
+        return writer.ToArray();
     }
 
     /// <summary>

@@ -175,9 +175,11 @@ public sealed class TrustLifetimeAndMetadataTests
         Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
         Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) in System.Text.Xml.Cryptography.");
 
-        // System.Text.Xml.Cryptography must have zero System.Security.Cryptography.Xml, CoreWCF, or IdentityModel references (#684).
+        // System.Text.Xml.Cryptography must have zero System.Security.Cryptography.Xml, System.Xml.ReaderWriter, CoreWCF, or IdentityModel references (#684, #862).
         string[] refs = assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
         Assert.DoesNotContain(refs, n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(refs, n => n.Equals("System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(refs, n => n.Equals("System.Private.Xml", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
 

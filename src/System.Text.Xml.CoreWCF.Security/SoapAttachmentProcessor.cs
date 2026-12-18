@@ -207,7 +207,7 @@ public static partial class SoapAttachmentProcessor
             // splice <xenc:EncryptedData><xenc:CipherData><xenc:CipherReference URI="cid:..."/></xenc:CipherData></xenc:EncryptedData> into <wsse:Security>.
             if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt)
             {
-                var encDescriptorsBuf = new ArrayBufferWriter<byte>(stagedInputs.Count * 1024);
+                using var encDescriptorsBuf = new XmlPooledBufferWriter(stagedInputs.Count * 1024, zeroBuffersOnDispose: true);
                 string swaType = options.Profile.Model == SoapAttachmentSecurityModel.SwaComplete
                     ? SwaAttachmentCompleteType
                     : SwaAttachmentContentOnlyType;
