@@ -2465,3 +2465,22 @@ static System.Text.Xml.XmlScalar.TryParseInt64(System.ReadOnlySpan<byte> utf8Lex
 static System.Text.Xml.XmlScalar.TryParseInt64(System.ReadOnlySpan<char> lexical, out long value) -> bool
 static System.Text.Xml.XmlScalar.TryParseUInt64(System.ReadOnlySpan<byte> utf8Lexical, out ulong value) -> bool
 static System.Text.Xml.XmlScalar.TryParseUInt64(System.ReadOnlySpan<char> lexical, out ulong value) -> bool
+System.Text.Xml.Utf8XmlNamespaceResolver.DeclareAttributeValue(scoped System.ReadOnlySpan<byte> declaredPrefixUtf8, ref System.Text.Xml.Utf8XmlReader reader) -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlNamespaceResolver.LookupNamespaceOrEmpty(scoped System.ReadOnlySpan<byte> prefixUtf8, bool isAttribute = false) -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlNamespaceResolver.LookupNamespaceOrEmpty(System.ReadOnlySpan<char> prefix, bool isAttribute = false) -> string!
+static System.Text.Xml.XmlEncoding.TranscodeUtf16ToUtf8(System.ReadOnlySpan<byte> utf16Bytes, System.Text.Xml.XmlDetectedEncoding detected, System.Buffers.IBufferWriter<byte>! destination, int maxDecodedChars, int maxUtf8Bytes, out string? originalDeclaredEncoding, string! replacementDeclaredEncoding = "utf-8", bool rewriteOnlyUtf16Declaration = true) -> int
+System.Text.Xml.XmlPooledBufferWriter
+System.Text.Xml.XmlPooledBufferWriter.Advance(int count) -> void
+System.Text.Xml.XmlPooledBufferWriter.Dispose() -> void
+System.Text.Xml.XmlPooledBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
+System.Text.Xml.XmlPooledBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+System.Text.Xml.XmlPooledBufferWriter.RecordScratchExtent(int scratchBytesAfterWritten) -> void
+System.Text.Xml.XmlPooledBufferWriter.Reset() -> void
+System.Text.Xml.XmlPooledBufferWriter.ToArray() -> byte[]!
+System.Text.Xml.XmlPooledBufferWriter.WrittenCount.get -> int
+System.Text.Xml.XmlPooledBufferWriter.WrittenMemory.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.XmlPooledBufferWriter.WrittenSpan.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.XmlPooledBufferWriter.XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = false) -> void
+System.Text.Xml.XmlPooledBufferWriter.ZeroBuffersOnDispose.get -> bool
+System.Text.Xml.XmlWriterOptions.MaxNamespaceDeclarations.get -> int
+System.Text.Xml.XmlWriterOptions.MaxNamespaceDeclarations.set -> void

@@ -1004,7 +1004,7 @@ public sealed class XuaSamlAssertionValidator
                         }
                     }
 
-                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
 
                     if (depth == 1)
                     {
@@ -1037,7 +1037,7 @@ public sealed class XuaSamlAssertionValidator
                         for (int i = 0; i < rawAttrs.Count; i++)
                         {
                             (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                            string aNs = SecurityFailures.ResolveNamespace(nsResolver, aPrefix, isAttribute: true);
+                            string aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
                             if (string.Equals(aNs, Soap12Namespace, StringComparison.Ordinal))
                             {
                                 if (string.Equals(aLocal, "mustUnderstand", StringComparison.Ordinal))

@@ -966,7 +966,7 @@ public static class WsSecuritySoapProtector
                         {
                             if (nsResolver.BindingCount >= maxBindings)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            ReadOnlySpan<byte> declaredUri = WsSecurityXmlHelpers.DeclareUtf8Value(nsResolver, declaredPrefix, ref reader, unescapeScratch);
+                            ReadOnlySpan<byte> declaredUri = nsResolver.DeclareAttributeValue(declaredPrefix, ref reader);
                             if (depth == 1 && !declaredPrefix.IsEmpty)
                             {
                                 string pStr = Encoding.UTF8.GetString(declaredPrefix);
@@ -991,7 +991,7 @@ public static class WsSecuritySoapProtector
 
                     ReadOnlySpan<byte> elemPrefixSpan = elemPrefixLen == 0 ? default : utf8.Slice(elemPrefixOff, elemPrefixLen);
                     ReadOnlySpan<byte> elemLocalSpan = utf8.Slice(elemLocalOff, elemLocalLen);
-                    nsResolver.TryLookupNamespace(elemPrefixSpan, isAttribute: false, out ReadOnlySpan<byte> ns);
+                    ReadOnlySpan<byte> ns = nsResolver.LookupNamespaceOrEmpty(elemPrefixSpan, isAttribute: false);
 
                     string? wsuId = null;
                     string? samlId = null;
@@ -1005,7 +1005,7 @@ public static class WsSecuritySoapProtector
                         AttrRef ar = rawAttrs[i];
                         ReadOnlySpan<byte> aPrefix = ar.PrefixLen == 0 ? default : utf8.Slice(ar.PrefixOff, ar.PrefixLen);
                         ReadOnlySpan<byte> aLocal = utf8.Slice(ar.LocalOff, ar.LocalLen);
-                        nsResolver.TryLookupNamespace(aPrefix, isAttribute: true, out ReadOnlySpan<byte> aNs);
+                        ReadOnlySpan<byte> aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
 
                         if (aNs.SequenceEqual(WsuNamespaceUtf8) && aLocal.SequenceEqual("Id"u8))
                         {
@@ -1381,7 +1381,6 @@ public static class WsSecuritySoapProtector
             int addressCount = 0;
             var sb = new StringBuilder(64);
             string? address = null;
-            Span<byte> unescapeScratch = stackalloc byte[256];
             ReadOnlySpan<byte> span = bytes;
 
             bool more = reader.Read();
@@ -1403,12 +1402,12 @@ public static class WsSecuritySoapProtector
                     while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                     {
                         if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> declPrefix))
-                            WsSecurityXmlHelpers.DeclareUtf8Value(nsResolver, declPrefix, ref reader, unescapeScratch);
+                            _ = nsResolver.DeclareAttributeValue(declPrefix, ref reader);
                     }
 
                     ReadOnlySpan<byte> elemPrefix = pLen == 0 ? default : span.Slice(pOff, pLen);
                     ReadOnlySpan<byte> elemLocal = span.Slice(lOff, lLen);
-                    nsResolver.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> ns);
+                    ReadOnlySpan<byte> ns = nsResolver.LookupNamespaceOrEmpty(elemPrefix, isAttribute: false);
 
                     if (depth == 2 && ns.SequenceEqual(WsaNamespaceUtf8) && elemLocal.SequenceEqual("Address"u8))
                     {

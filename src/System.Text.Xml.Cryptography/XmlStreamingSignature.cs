@@ -853,7 +853,7 @@ public static class XmlStreamingSignature
 
         // Stage 5: Canonicalize <ds:SignedInfo> and verify RSA signature directly.
         XmlVerifiedSigner? verifiedSigner = null;
-        using (var signedInfoWriter = new PooledZeroBufferWriter(1024))
+        using (var signedInfoWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true))
         {
             _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
                 xmlInput.Span,
@@ -997,7 +997,7 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
 
         Span<byte> computed = stackalloc byte[64];
-        var canonWriter = new PooledZeroBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes));
+        var canonWriter = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes), zeroBuffersOnDispose: true);
         try
         {
             int len = Utf8Canonicalizer.CanonicalizeAndHash(
@@ -1059,7 +1059,7 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
 
         Span<byte> computed = stackalloc byte[64];
-        var canonWriter = new PooledZeroBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes));
+        var canonWriter = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes), zeroBuffersOnDispose: true);
         try
         {
             _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
@@ -1243,7 +1243,7 @@ public static class XmlStreamingSignature
         string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
         string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
 
-        using var signedInfoSink = new PooledZeroBufferWriter(512 * Math.Max(references.Count, 1));
+        using var signedInfoSink = new XmlPooledBufferWriter(512 * Math.Max(references.Count, 1), zeroBuffersOnDispose: true);
         byte[] canonicalSignedInfo;
         if (!XmlSecurityAlgorithmUris.IsExclusive(options.CanonicalizationAlgorithm) &&
             hostPlacement is { } placement &&
@@ -1262,7 +1262,7 @@ public static class XmlStreamingSignature
             byte[] provisionalDoc = SpliceUtf8(hostDocumentUtf8, placement, signedInfoSink.WrittenSpan);
             try
             {
-                using var canonicalWriter = new PooledZeroBufferWriter(1024);
+                using var canonicalWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
                 _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
                     provisionalDoc,
                     placement.SignedInfoOrdinal,
@@ -1334,7 +1334,7 @@ public static class XmlStreamingSignature
         int writerMaxDepth = Math.Max(64, (int)Math.Min(int.MaxValue, (long)options.Limits.MaxDepth + 4L));
         int writerMaxAttrs = Math.Max(64, options.Limits.MaxAttributesPerElement);
 
-        using var sigSink = new PooledZeroBufferWriter(signedInfoSink.WrittenCount + extraLen + 2048);
+        using var sigSink = new XmlPooledBufferWriter(signedInfoSink.WrittenCount + extraLen + 2048, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(
             sigSink,
             maxDepth: writerMaxDepth,
@@ -1444,7 +1444,7 @@ public static class XmlStreamingSignature
     {
         HashAlgorithmName hashName = Utf8Canonicalizer.GetHashAlgorithmName(digestAlgorithm, out _);
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
-        var capture = new PooledZeroBufferWriter(Math.Min(limits.MaxDecodedBase64Bytes, 4096));
+        var capture = new XmlPooledBufferWriter(Math.Min(limits.MaxDecodedBase64Bytes, 4096), zeroBuffersOnDispose: true);
         var decoder = new IncrementalBase64Hasher(hasher, capture, limits.MaxDecodedBase64Bytes);
 
         var reader = CreateReader(utf8, limits);

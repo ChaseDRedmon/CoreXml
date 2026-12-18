@@ -373,7 +373,7 @@ public static class WsTrustSerializer
                             SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, effectiveLimits.MaxNamespaceBindings);
                     }
 
-                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                     bool validParentChain = IsExactRequestedSecurityTokenChain(stack, isCollection: false) ||
                         IsExactRequestedSecurityTokenChain(stack, isCollection: true);
 
@@ -754,7 +754,7 @@ public static class WsTrustSerializer
                             SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, limits.MaxNamespaceBindings);
                     }
 
-                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                     if (stack.Count == 2 &&
                         activeActAsStart < 0 &&
                         actAsSlice is null &&
@@ -860,7 +860,7 @@ public static class WsTrustSerializer
                             SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, limits.MaxNamespaceBindings);
                     }
 
-                    string ns = SecurityFailures.ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                     int depth = stack.Count + 1;
 
                     if (depth == expectedRstrDepth &&

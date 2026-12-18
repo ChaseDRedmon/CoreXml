@@ -54,7 +54,8 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
     public Utf8XmlStreamWriter(Stream destination, XmlWriterOptions options = default, int stagingBudget = 65536)
         : this(destination, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
             stagingBudget, options.NamespaceMode, options.LexicalMode, spaceBeforeEmptyClose: false,
-            fourthEdition: options.IsFourthEdition, xml11: options.IsXml11)
+            fourthEdition: options.IsFourthEdition, xml11: options.IsXml11,
+            maxNamespaceDeclarations: options.MaxNamespaceDeclarations)
     {
     }
 
@@ -70,7 +71,8 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
 
     internal Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
-        bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose, bool fourthEdition = false, bool xml11 = false)
+        bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose, bool fourthEdition = false, bool xml11 = false,
+        int maxNamespaceDeclarations = 0)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (stagingBudget is < 1 or > 1024 * 1024)
@@ -79,7 +81,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         _stage = new Stage(stagingBudget);
         _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget, spaceBeforeEmptyClose,
-            fourthEdition: fourthEdition, xml11: xml11);
+            fourthEdition: fourthEdition, xml11: xml11, maxNamespaceDeclarations: maxNamespaceDeclarations);
     }
 
     // Counts bytes staged by the model, not acknowledged transport bytes. After a fault

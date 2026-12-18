@@ -49,27 +49,13 @@ public static class XmlEnvelopedSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
         XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
-        byte[]? rentedUtf8 = null;
-        int rentedLen = 0;
         string? originalDeclaredEncoding = null;
+        using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
+            ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out originalDeclaredEncoding)
+            : null;
+        ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
-        try
         {
-            ReadOnlySpan<byte> utf8;
-            if (XmlEncodingTranscoder.IsUtf16(detectedEncoding))
-            {
-                rentedUtf8 = XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(
-                    xmlBytes,
-                    detectedEncoding,
-                    limits,
-                    out rentedLen,
-                    out originalDeclaredEncoding);
-                utf8 = rentedUtf8.AsSpan(0, rentedLen);
-            }
-            else
-            {
-                utf8 = xmlBytes;
-            }
 
             // Stage 1: Bounded preflight with full Sign/Verify parity (DTD prohibition, limits, ID uniqueness, exact target).
             XmlSecurityPreflightResult preflight = XmlSecurityPreflight.Analyze(
@@ -165,14 +151,6 @@ public static class XmlEnvelopedSignature
             finally
             {
                 CryptographicOperations.ZeroMemory(signedUtf8);
-            }
-        }
-        finally
-        {
-            if (rentedUtf8 is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedUtf8.AsSpan(0, rentedLen));
-                ArrayPool<byte>.Shared.Return(rentedUtf8);
             }
         }
     }
@@ -291,26 +269,12 @@ public static class XmlEnvelopedSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
         XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
-        byte[]? rentedUtf8 = null;
-        int rentedLen = 0;
+        using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
+            ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
+            : null;
+        ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
-        try
         {
-            ReadOnlySpan<byte> utf8;
-            if (XmlEncodingTranscoder.IsUtf16(detectedEncoding))
-            {
-                rentedUtf8 = XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(
-                    xmlBytes,
-                    detectedEncoding,
-                    limits,
-                    out rentedLen,
-                    out _);
-                utf8 = rentedUtf8.AsSpan(0, rentedLen);
-            }
-            else
-            {
-                utf8 = xmlBytes;
-            }
 
             // Stage 1: Fail-closed bounded UTF-8 preflight (DTD prohibition, limits, ID uniqueness, structural allowlists).
             XmlSecurityPreflightResult preflight = XmlSecurityPreflight.Analyze(
@@ -359,7 +323,7 @@ public static class XmlEnvelopedSignature
                 Limits = limits,
             };
 
-            var signedInfoWriter = new PooledZeroBufferWriter(1024);
+            var signedInfoWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
             XmlVerifiedSigner? verifiedSigner = null;
             try
             {
@@ -416,7 +380,7 @@ public static class XmlEnvelopedSignature
             };
 
             int initialCap = Math.Min(Math.Max(utf8.Length, 512), limits.MaxExpandedCanonicalBytes);
-            var canonicalTargetWriter = new PooledZeroBufferWriter(initialCap);
+            var canonicalTargetWriter = new XmlPooledBufferWriter(initialCap, zeroBuffersOnDispose: true);
             try
             {
                 Span<byte> computedDigest = stackalloc byte[64];
@@ -446,14 +410,6 @@ public static class XmlEnvelopedSignature
             finally
             {
                 canonicalTargetWriter.Dispose();
-            }
-        }
-        finally
-        {
-            if (rentedUtf8 is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedUtf8.AsSpan(0, rentedLen));
-                ArrayPool<byte>.Shared.Return(rentedUtf8);
             }
         }
     }
@@ -583,7 +539,7 @@ public static class XmlEnvelopedSignature
 
         if (XmlSecurityAlgorithmUris.IsExclusive(options.CanonicalizationAlgorithm))
         {
-            using var rawSink = new PooledZeroBufferWriter(512);
+            using var rawSink = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
             using (var writer = new Utf8XmlWriter(rawSink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 256 * 1024, namespaceMode: true))
             {
                 WriteSignedInfoElement(writer, includeXmlns: true, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBase64);
@@ -601,7 +557,7 @@ public static class XmlEnvelopedSignature
 
         // Inclusive C14N 1.0 / 1.1 inherits ancestor xmlns:* and xml:* (lang/space/base fixup) from the enclosing document.
         // Splice a provisional <Signature><SignedInfo>...</SignedInfo></Signature> into the host document and canonicalize in place.
-        using var provisionalSig = new PooledZeroBufferWriter(512);
+        using var provisionalSig = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(provisionalSig, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 256 * 1024, namespaceMode: true))
         {
             writer.StartElement("Signature");
@@ -614,7 +570,7 @@ public static class XmlEnvelopedSignature
         byte[] provisionalDoc = SpliceSignatureIntoUtf8(hostUtf8, targetLoc, provisionalSig.WrittenSpan);
         try
         {
-            using var canonicalWriter = new PooledZeroBufferWriter(1024);
+            using var canonicalWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
             _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
                 provisionalDoc,
                 targetLoc.SignedInfoOrdinal,
@@ -701,7 +657,7 @@ public static class XmlEnvelopedSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME");
         }
 
-        using var sink = new PooledZeroBufferWriter(2048);
+        using var sink = new XmlPooledBufferWriter(2048, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 1024 * 1024, namespaceMode: true))
         {
             writer.StartElement("Signature");

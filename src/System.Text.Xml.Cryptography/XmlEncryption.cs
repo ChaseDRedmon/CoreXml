@@ -60,22 +60,12 @@ public static partial class XmlEncryption
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
         XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
-        byte[]? rentedUtf8 = null;
-        int rentedLen = 0;
+        using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
+            ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
+            : null;
+        ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
-        try
         {
-            ReadOnlySpan<byte> utf8;
-            if (XmlEncodingTranscoder.IsUtf16(detectedEncoding))
-            {
-                rentedUtf8 = XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(
-                    xmlBytes, detectedEncoding, limits, out rentedLen, out _);
-                utf8 = rentedUtf8.AsSpan(0, rentedLen);
-            }
-            else
-            {
-                utf8 = xmlBytes;
-            }
 
             // Stage 1: Bounded preflight of input XML (prohibits DTDs, enforces depth/attribute/work limits & ID uniqueness).
             _ = XmlSecurityPreflight.AnalyzeCore(
@@ -154,14 +144,6 @@ public static partial class XmlEncryption
             {
                 if (augmentedPlaintext is not null)
                     CryptographicOperations.ZeroMemory(augmentedPlaintext);
-            }
-        }
-        finally
-        {
-            if (rentedUtf8 is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedUtf8.AsSpan(0, rentedLen));
-                ArrayPool<byte>.Shared.Return(rentedUtf8);
             }
         }
     }
@@ -335,22 +317,12 @@ public static partial class XmlEncryption
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
         XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
-        byte[]? rentedUtf8 = null;
-        int rentedLen = 0;
+        using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
+            ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
+            : null;
+        ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
-        try
         {
-            ReadOnlySpan<byte> utf8;
-            if (XmlEncodingTranscoder.IsUtf16(detectedEncoding))
-            {
-                rentedUtf8 = XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(
-                    xmlBytes, detectedEncoding, limits, out rentedLen, out _);
-                utf8 = rentedUtf8.AsSpan(0, rentedLen);
-            }
-            else
-            {
-                utf8 = xmlBytes;
-            }
 
             // Stage 1: Bounded preflight with full encryption profile (rejects DTD, CipherReference, RetrievalMethod,
             //          OAEPparams, recursive EncryptedKey, AES-CBC, RSA v1.5, missing/mismatched MGF, depth/work/node limits).
@@ -511,14 +483,6 @@ public static partial class XmlEncryption
                 }
             }
         }
-        finally
-        {
-            if (rentedUtf8 is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedUtf8.AsSpan(0, rentedLen));
-                ArrayPool<byte>.Shared.Return(rentedUtf8);
-            }
-        }
     }
 
     /// <summary>Reads a bounded encrypted XML <see cref="Stream"/> and authenticates/decrypts it with full holdback.</summary>
@@ -663,7 +627,7 @@ public static partial class XmlEncryption
             int wrappedB64Len = System.Buffers.Text.Base64.GetMaxEncodedToUtf8Length(wrappedKey.Length);
             long maxDocBytes = Math.Max(1024L * 1024L, (long)cipherB64Len + wrappedB64Len + 65536L);
 
-            using var sink = new PooledZeroBufferWriter(cipherB64Len + wrappedB64Len + 1024);
+            using var sink = new XmlPooledBufferWriter(cipherB64Len + wrappedB64Len + 1024, zeroBuffersOnDispose: true);
             using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: maxDocBytes, namespaceMode: true))
             {
                 writer.StartElement("xenc:EncryptedData");
@@ -804,13 +768,13 @@ public static partial class XmlEncryption
                     for (int i = 0; i < rawAttrs.Count; i++)
                     {
                         (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                        string aNs = ResolveNamespace(nsResolver, aPrefix, isAttribute: true);
+                        string aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
                         if (selector.IdAttributeRule.Matches(aLocal, aNs))
                             matchedId = aVal;
                     }
                 }
 
-                string elemNs = ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                string elemNs = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
                 bool isTarget = false;
                 if (!found)
                 {
@@ -925,7 +889,7 @@ public static partial class XmlEncryption
         bool inEncKeyCipherValue = false;
         bool inKeyName = false;
         bool inX509Cert = false;
-        using var base64Writer = new PooledZeroBufferWriter(1024);
+        using var base64Writer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         StringBuilder? keyNameText = null;
         Span<byte> textScratch = stackalloc byte[512];
 
@@ -958,12 +922,12 @@ public static partial class XmlEncryption
                         rawAttrs.Add((aLocal, aPrefix, aVal));
                 }
 
-                string elemNs = ResolveNamespace(nsResolver, prefix, isAttribute: false);
+                string elemNs = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
 
                 for (int i = 0; i < rawAttrs.Count; i++)
                 {
                     (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                    string aNs = ResolveNamespace(nsResolver, aPrefix, isAttribute: true);
+                    string aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
                     if (selector.IdAttributeRule is not null && selector.IdAttributeRule.Matches(aLocal, aNs))
                         matchedId = aVal;
                     if (aNs.Length == 0)
@@ -1380,7 +1344,7 @@ public static partial class XmlEncryption
     }
 
     private static void AppendBase64CompactedUtf8(
-        PooledZeroBufferWriter writer,
+        XmlPooledBufferWriter writer,
         ref Utf8XmlReader reader,
         scoped Span<byte> textScratch)
     {
@@ -1587,13 +1551,6 @@ public static partial class XmlEncryption
                 return i;
         }
         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
-    }
-
-    private static string ResolveNamespace(Utf8XmlNamespaceResolver nsResolver, string prefix, bool isAttribute)
-    {
-        if (prefix.Length == 0 && isAttribute)
-            return string.Empty;
-        return nsResolver.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? uri) ? uri : string.Empty;
     }
 
     private static int SaturatingAdd(int a, int b)
