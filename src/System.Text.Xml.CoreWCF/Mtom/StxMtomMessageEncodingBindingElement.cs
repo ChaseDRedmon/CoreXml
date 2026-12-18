@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -213,10 +214,33 @@ namespace System.Text.Xml.CoreWCF
                 return CreateMtomMessage(package, maxSizeOfHeaders);
             }
 
-            var owned = new MemoryStream();
+            long maxBytes = _limits.MaxRootXmlBytes;
+            if (stream.CanSeek)
+            {
+                long remaining = stream.Length - stream.Position;
+                if (remaining > maxBytes)
+                    throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"Message size ({remaining}) exceeds MaxRootXmlBytes ({maxBytes})."));
+            }
+
+            int initialCapacity = stream.CanSeek
+                ? (int)Math.Min(Math.Max(stream.Length - stream.Position, 0), maxBytes)
+                : 4096;
+            var owned = new MemoryStream(initialCapacity);
+            byte[] copyBuffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
             try
             {
-                await stream.CopyToAsync(owned).ConfigureAwait(false);
+                long total = 0;
+                while (true)
+                {
+                    int read = await stream.ReadAsync(copyBuffer.AsMemory(0, 16 * 1024)).ConfigureAwait(false);
+                    if (read == 0)
+                        break;
+                    total += read;
+                    if (total > maxBytes)
+                        throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"Message size ({total}) exceeds MaxRootXmlBytes ({maxBytes})."));
+                    owned.Write(copyBuffer, 0, read);
+                }
+
                 owned.Position = 0;
                 XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(owned, _readerQuotas);
                 return Message.CreateMessage(reader, maxSizeOfHeaders, _messageVersion);
@@ -225,6 +249,10 @@ namespace System.Text.Xml.CoreWCF
             {
                 owned.Dispose();
                 throw;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(copyBuffer);
             }
         }
 
@@ -255,10 +283,10 @@ namespace System.Text.Xml.CoreWCF
             await using (package.ConfigureAwait(false))
             {
                 // Serialize the bounded SOAP XML Infoset (containing lightweight <xop:Include/> references)
-                // into a MemoryStream so XmlDictionaryWriter never triggers synchronous I/O on Kestrel's
+                // into a pooled buffer stream so XmlDictionaryWriter never triggers synchronous I/O on Kestrel's
                 // HttpResponseStream (where AllowSynchronousIO defaults to false), then stream root XML
                 // and all queued binary attachments asynchronously.
-                using var rootBuffer = new MemoryStream();
+                using var rootBuffer = new PooledBufferStream(_limits.MaxRootXmlBytes);
                 using (XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootBuffer, _writeEncoding, ownsStream: false))
                 using (var mtomWriter = new StxMtomXmlDictionaryWriter(innerWriter, package, _thresholdBytes))
                 {
@@ -269,14 +297,7 @@ namespace System.Text.Xml.CoreWCF
                 Stream rootStream = await package.OpenRootXmlStreamAsync().ConfigureAwait(false);
                 await using (rootStream.ConfigureAwait(false))
                 {
-                    if (rootBuffer.TryGetBuffer(out ArraySegment<byte> seg))
-                    {
-                        await rootStream.WriteAsync(seg.AsMemory()).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await rootStream.WriteAsync(rootBuffer.ToArray()).ConfigureAwait(false);
-                    }
+                    await rootStream.WriteAsync(rootBuffer.WrittenMemory).ConfigureAwait(false);
                 }
                 await package.CompleteAsync().ConfigureAwait(false);
             }
@@ -361,6 +382,76 @@ namespace System.Text.Xml.CoreWCF
                 long next = _written + count;
                 if (next > maxBytes)
                     throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM message size ({next}) exceeds maxMessageSize ({maxBytes})."));
+            }
+        }
+
+        private sealed class PooledBufferStream(int maxBytes) : Stream
+        {
+            private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(Math.Min(Math.Max(maxBytes, 256), 16 * 1024));
+            private int _length;
+
+            public ReadOnlyMemory<byte> WrittenMemory => _buffer is null ? ReadOnlyMemory<byte>.Empty : _buffer.AsMemory(0, _length);
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => _length;
+            public override long Position
+            {
+                get => _length;
+                set => throw new NotSupportedException();
+            }
+
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                ValidateBufferArguments(buffer, offset, count);
+                Write(buffer.AsSpan(offset, count));
+            }
+
+            public override void Write(ReadOnlySpan<byte> buffer)
+            {
+                if (buffer.IsEmpty)
+                    return;
+                EnsureSpace(buffer.Length);
+                buffer.CopyTo(_buffer.AsSpan(_length));
+                _length += buffer.Length;
+            }
+
+            public override void WriteByte(byte value)
+            {
+                EnsureSpace(1);
+                _buffer![_length++] = value;
+            }
+
+            private void EnsureSpace(int count)
+            {
+                ObjectDisposedException.ThrowIf(_buffer is null, this);
+                long next = (long)_length + count;
+                if (next > maxBytes)
+                    throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM root XML size ({next}) exceeds MaxRootXmlBytes ({maxBytes})."));
+                if (next <= _buffer.Length)
+                    return;
+
+                int target = (int)Math.Min(maxBytes, Math.Max((long)_buffer.Length * 2, next));
+                byte[] grown = ArrayPool<byte>.Shared.Rent(target);
+                _buffer.AsSpan(0, _length).CopyTo(grown);
+                ArrayPool<byte>.Shared.Return(_buffer);
+                _buffer = grown;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && _buffer is not null)
+                {
+                    byte[] toReturn = _buffer;
+                    _buffer = null;
+                    ArrayPool<byte>.Shared.Return(toReturn);
+                }
+                base.Dispose(disposing);
             }
         }
     }
