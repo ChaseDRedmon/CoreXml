@@ -11,6 +11,7 @@
 - **Secure-by-default standards profiles:** XML 1.0 Fourth & Fifth Editions, XML 1.1 & Namespaces 1.1, `AllowDtd = false` by default, bounded depth/character/entity quotas, opt-in bounded `ExternalDtdResolver`, `EncodingProvider` support, and `xml:id` / `xml:base` / opt-in XInclude 1.0 & 1.1 ([Conformance](docs/CONFORMANCE.md), [Security Policy](SECURITY.md)).
 - **Document models, query & validation:** Zero-copy read-only `System.Text.Xml.Dom.XmlDocument`, mutable `System.Text.Xml.Nodes.XmlElementNode` with `System.Xml.Linq`-style helpers, plus companion packages for [XPath 1.0](src/System.Text.Xml.XPath/README.md), [XSD 1.0/1.1 validation](src/System.Text.Xml.Schema/README.md), and [ISO Schematron](src/System.Text.Xml.Schematron/README.md).
 - **Web, SOAP, security & transport adapters:** Optional packages for [HttpClient](src/System.Net.Http.Xml/README.md), [ASP.NET Core MVC](src/System.Text.Xml.AspNetCore/README.md), [CoreWCF SOAP 1.1/1.2 + MTOM + WS-Addressing](src/System.Text.Xml.CoreWCF/README.md), [XML Cryptography (Exc-C14N, C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1)](docs/CRYPTOGRAPHY.md), [CoreWCF Security (IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, SwA/MTOM)](src/System.Text.Xml.CoreWCF.Security/README.md), [Zstandard pipes](src/System.Text.Xml.Compression/README.md), and [XML↔JSON / FHIR R4](src/System.Text.Xml.Json/README.md).
+- **Roslyn analyzers, code fixes & `System.Xml` migration:** 106 diagnostics (`STX1001`–`STX7016`) and 69 automated IDE / `dotnet format` code fixes (including `STXG*` generator fixes) covering correctness, security, AOT/UTF-8 fast paths, and guided migration from `System.Xml.*`, `DataContractSerializer`, `SignedXml`, and stock CoreWCF—bundled automatically in `System.Text.Xml` and available standalone via `System.Text.Xml.Analyzers` ([Analyzer & Migration Guide](docs/analyzers/README.md)).
 
 ## Quick Start
 
@@ -117,6 +118,7 @@ For detailed tables, methodology, transport tuning, and reproduction scripts, se
 | --- | --- | --- |
 | [System.Text.Xml](docs/GETTING-STARTED.md) | `net10.0`, `net11.0` | Core reflection & async XML serializer, `Utf8XmlReader`/`Utf8XmlWriter`, `XmlDocument` DOM, `XmlElementNode`, `DataContract`, MTOM/XOP, XML 1.0/1.1 & XInclude |
 | [System.Text.Xml.SourceGeneration](docs/GETTING-STARTED.md#5-source-generation-optional) | `net10.0` analyzer | Roslyn compile-time serializer & AOT-ready metadata generator (`STXG001`–`STXG011`) |
+| [System.Text.Xml.Analyzers](docs/analyzers/README.md) | `netstandard2.0` analyzer | 106 Roslyn diagnostics (`STX1001`–`STX7016`) & 69 code fixes for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled in `System.Text.Xml`, plus standalone package) |
 | [System.Net.Http.Xml](src/System.Net.Http.Xml/README.md) | `net10.0`, `net11.0` | `XmlContent`, `HttpClient`, and `HttpContent` streaming XML extensions |
 | [System.Text.Xml.AspNetCore](src/System.Text.Xml.AspNetCore/README.md) | `net10.0`, `net11.0` | `PipeReader`/`PipeWriter` ASP.NET Core MVC input and output formatters |
 | [System.Text.Xml.CoreWCF](src/System.Text.Xml.CoreWCF/README.md) | `net10.0`, `net11.0` | Opt-in CoreWCF SOAP 1.1/1.2 formatter (`XmlSerializer` & `DataContract`), streaming MTOM/XOP, WS-Addressing 1.0, and typed SOAP faults |
@@ -133,7 +135,7 @@ For detailed tables, methodology, transport tuning, and reproduction scripts, se
 
 Browse the full [Documentation Hub (`docs/README.md`)](docs/README.md), or jump directly to:
 
-- **Guides:** [Getting Started](docs/GETTING-STARTED.md) · [Feature Guide](docs/FEATURE-GUIDE.md) · [Feature Map](docs/FEATURES.md) · [UTF-8 Token APIs](docs/UTF8-TOKENS.md) · [Cryptography & SOAP Security](docs/CRYPTOGRAPHY.md)
+- **Guides:** [Getting Started](docs/GETTING-STARTED.md) · [Feature Guide](docs/FEATURE-GUIDE.md) · [Feature Map](docs/FEATURES.md) · [UTF-8 Token APIs](docs/UTF8-TOKENS.md) · [Cryptography & SOAP Security](docs/CRYPTOGRAPHY.md) · [Roslyn Analyzers & Migration](docs/analyzers/README.md)
 - **Standards & Quality:** [Conformance](docs/CONFORMANCE.md) · [Fuzzing & Security Audit](docs/FUZZING-AND-SECURITY-AUDIT.md) · [BCL Parity Triage](docs/BCL-PARITY-TRIAGE.md) · [Performance & Benchmarks](docs/PERFORMANCE.md) · [Engineering Workflow](docs/ENGINEERING.md)
 - **Project:** [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)
 

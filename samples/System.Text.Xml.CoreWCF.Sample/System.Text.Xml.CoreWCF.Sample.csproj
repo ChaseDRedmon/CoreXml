@@ -25,5 +25,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\System.Text.Xml.CoreWCF\System.Text.Xml.CoreWCF.csproj" />
+    <ProjectReference Include="..\..\src\System.Text.Xml.Analyzers\System.Text.Xml.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

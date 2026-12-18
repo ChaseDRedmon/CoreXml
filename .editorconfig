@@ -88,3 +88,9 @@ dotnet_diagnostic.MA0015.severity = none
 # WriteCostGenerator and top-level Program.cs require global-namespace benchmark models
 dotnet_diagnostic.CA1050.severity = none
 dotnet_diagnostic.MA0047.severity = none
+# Benchmarks intentionally instantiate legacy System.Xml/SignedXml baselines for side-by-side measurement
+dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
+
+[tests/System.Text.Xml.BclParity.Tests/**/*.cs]
+# Differential BCL parity tests intentionally execute System.Xml oracles alongside System.Text.Xml
+dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none

@@ -39,6 +39,47 @@ namespace SystemTextXml.PublishSmoke;
 
 internal static class AotGateProgram
 {
+    private const string CatalogXsd = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:cat" xmlns:d="urn:stx:cat" elementFormDefault="qualified">
+          <xs:element name="catalog">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="item" maxOccurs="unbounded">
+                  <xs:complexType>
+                    <xs:simpleContent>
+                      <xs:extension base="xs:string">
+                        <xs:attribute name="price" type="xs:int" use="required"/>
+                      </xs:extension>
+                    </xs:simpleContent>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+        </xs:schema>
+        """;
+
+    private const string CatalogSchematron = """
+        <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+          <ns prefix="d" uri="urn:stx:cat"/>
+          <pattern id="p-price">
+            <rule context="d:item">
+              <assert id="a-positive" test="number(@price) > 0">Price must be positive.</assert>
+            </rule>
+          </pattern>
+        </schema>
+        """;
+
+    private static readonly PrefixTagConverter s_prefixTagConverter = new();
+    private static readonly XmlSerializerOptions s_converterOptions = new() { Converters = { s_prefixTagConverter } };
+    private static readonly XmlNamespaceContext s_catalogNs = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
+    private static readonly XmlXPathExpression s_xpathFilterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", s_catalogNs);
+    private static readonly XmlXPathExpression s_xpathSumExpr = XmlXPathExpression.Compile("sum(//d:item/@price)", s_catalogNs);
+    private static readonly XmlCompiledSchema s_compiledSchema = XmlCompiledSchema.Compile(CatalogXsd);
+    private static readonly SchematronSchema s_compiledSchematron = SchematronSchema.Compile(CatalogSchematron);
+    private static readonly XmlJsonTranscoder s_lineTranscoder = XmlJsonTranscoder.FromContext<GateLine>(GateContext.Default);
+    private static readonly FhirDirectoryBridge s_fhirBridge = new();
+
     private static async Task<int> Main(string[] args)
     {
         try
@@ -191,16 +232,13 @@ internal static class AotGateProgram
         Require(polyAsync is PriorityGateShipment { Tracking: "TRK-99", PriorityLevel: 1 }, "Polymorphic async pipe round-trip mismatch");
 
         // Custom XmlConverter<T> round-trip using context constructor with custom options.
-        var converter = new PrefixTagConverter();
-        var converterOptions = new XmlSerializerOptions();
-        converterOptions.Converters.Add(converter);
-        var converterContext = new ConverterGateContext(converterOptions);
+        var converterContext = new ConverterGateContext(s_converterOptions);
         var tagged = new TaggedRecord { Label = new GateTag { Text = "alpha" }, Count = 7 };
         string tagXml = Serializer.Serialize(tagged, converterContext);
         Require(tagXml.Contains("<Label>tag:alpha</Label>", StringComparison.Ordinal), "Custom converter wire mismatch: " + tagXml);
         TaggedRecord? tagCopy = Serializer.Deserialize<TaggedRecord>(tagXml, converterContext);
         Require(tagCopy is not null && string.Equals(tagCopy.Label.Text, "alpha", StringComparison.Ordinal) && tagCopy.Count == 7, "Custom converter readback mismatch");
-        Require(converter.Writes == 1 && converter.Reads == 1, "Custom converter invocation count mismatch");
+        Require(s_prefixTagConverter.Writes == 1 && s_prefixTagConverter.Reads == 1, "Custom converter invocation count mismatch");
 
         Console.WriteLine("  OK polymorphism + custom XmlConverter<T>");
     }
@@ -367,51 +405,18 @@ internal static class AotGateProgram
         const string catalogXml = "<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"3\">pen</d:item><d:item price=\"12\">book</d:item><d:item price=\"25\">lamp</d:item></d:catalog>";
         using XmlDocument doc = XmlDocument.Parse(catalogXml);
         XmlXPathDocument xdoc = XmlXPathDocument.Create(doc);
-        var ns = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
-        XmlXPathExpression filterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", ns);
-        IReadOnlyList<XmlXPathNode> matched = filterExpr.EvaluateNodeSet(xdoc.RootNode);
+        IReadOnlyList<XmlXPathNode> matched = s_xpathFilterExpr.EvaluateNodeSet(xdoc.RootNode);
         Require(matched.Count == 2, $"XPath expected 2 matched items, got {matched.Count}");
-        double sum = XmlXPathExpression.Compile("sum(//d:item/@price)", ns).EvaluateNumber(xdoc.RootNode);
+        double sum = s_xpathSumExpr.EvaluateNumber(xdoc.RootNode);
         Require(Math.Abs(sum - 40.0) < 0.0001, $"XPath sum mismatch: {sum}");
 
         // 2. System.Text.Xml.Schema
-        const string xsd = """
-            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:cat" xmlns:d="urn:stx:cat" elementFormDefault="qualified">
-              <xs:element name="catalog">
-                <xs:complexType>
-                  <xs:sequence>
-                    <xs:element name="item" maxOccurs="unbounded">
-                      <xs:complexType>
-                        <xs:simpleContent>
-                          <xs:extension base="xs:string">
-                            <xs:attribute name="price" type="xs:int" use="required"/>
-                          </xs:extension>
-                        </xs:simpleContent>
-                      </xs:complexType>
-                    </xs:element>
-                  </xs:sequence>
-                </xs:complexType>
-              </xs:element>
-            </xs:schema>
-            """;
-        XmlCompiledSchema compiledSchema = XmlCompiledSchema.Compile(xsd);
-        Require(compiledSchema.Validate(catalogXml).IsValid, "XSD valid document rejected");
-        Require(!compiledSchema.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"not-an-int\">x</d:item></d:catalog>").IsValid, "XSD invalid document accepted");
+        Require(s_compiledSchema.Validate(catalogXml).IsValid, "XSD valid document rejected");
+        Require(!s_compiledSchema.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"not-an-int\">x</d:item></d:catalog>").IsValid, "XSD invalid document accepted");
 
         // 3. System.Text.Xml.Schematron
-        const string sch = """
-            <schema xmlns="http://purl.oclc.org/dsdl/schematron">
-              <ns prefix="d" uri="urn:stx:cat"/>
-              <pattern id="p-price">
-                <rule context="d:item">
-                  <assert id="a-positive" test="number(@price) > 0">Price must be positive.</assert>
-                </rule>
-              </pattern>
-            </schema>
-            """;
-        SchematronSchema compiledSch = SchematronSchema.Compile(sch);
-        Require(compiledSch.Validate(catalogXml).IsValid, "Schematron valid document rejected");
-        SchematronReport badSch = compiledSch.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
+        Require(s_compiledSchematron.Validate(catalogXml).IsValid, "Schematron valid document rejected");
+        SchematronReport badSch = s_compiledSchematron.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
@@ -471,19 +476,17 @@ internal static class AotGateProgram
         // 1. System.Text.Xml.Json schema/context-guided XML <-> JSON round-trip
         var sampleLine = new GateLine { Sku = "SKU-42", Quantity = 3, Price = 19.95m };
         byte[] sampleXml = Serializer.SerializeToUtf8Bytes(sampleLine, GateContext.Default);
-        XmlJsonTranscoder lineTranscoder = XmlJsonTranscoder.FromContext<GateLine>(GateContext.Default);
         var jsonBuf = new ArrayBufferWriter<byte>();
-        lineTranscoder.XmlToJson(sampleXml, jsonBuf);
+        s_lineTranscoder.XmlToJson(sampleXml, jsonBuf);
         Require(jsonBuf.WrittenCount > 0 && Encoding.UTF8.GetString(jsonBuf.WrittenSpan).Contains("SKU-42", StringComparison.Ordinal),
             "XmlJsonTranscoder FromContext XmlToJson mismatch");
         var xmlBackBuf = new ArrayBufferWriter<byte>();
-        lineTranscoder.JsonToXml(jsonBuf.WrittenSpan, xmlBackBuf);
+        s_lineTranscoder.JsonToXml(jsonBuf.WrittenSpan, xmlBackBuf);
         GateLine? roundTripped = Serializer.Deserialize<GateLine>(xmlBackBuf.WrittenSpan, GateContext.Default);
         Require(roundTripped is { Sku: "SKU-42", Quantity: 3, Price: 19.95m }, "json-from-context round-trip mismatch");
 
         // 2. System.Text.Xml.Json FHIR R4 directory profile + System.Text.Xml.Json.AspNetCore FhirDirectoryBridge
         byte[] fhirXml = "<Organization xmlns=\"http://hl7.org/fhir\"><id value=\"org-1\"/><active value=\"true\"/><name value=\"Synthetic Clinic\"/></Organization>"u8.ToArray();
-        var bridge = new FhirDirectoryBridge();
 
         var toJsonPipeIn = new Pipe();
         await toJsonPipeIn.Writer.WriteAsync(fhirXml);
@@ -497,7 +500,7 @@ internal static class AotGateProgram
         httpToJson.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(toJsonPipeIn.Reader));
         httpToJson.Response.Body = toJsonPipeOut.Writer.AsStream();
         httpToJson.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(toJsonPipeOut.Writer));
-        await bridge.TranscodeAsync(httpToJson);
+        await s_fhirBridge.TranscodeAsync(httpToJson);
         await toJsonPipeOut.Writer.CompleteAsync();
         await toJsonPipeIn.Reader.CompleteAsync();
 
@@ -526,7 +529,7 @@ internal static class AotGateProgram
         httpToXml.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(toXmlPipeIn.Reader));
         httpToXml.Response.Body = toXmlPipeOut.Writer.AsStream();
         httpToXml.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(toXmlPipeOut.Writer));
-        await bridge.TranscodeAsync(httpToXml);
+        await s_fhirBridge.TranscodeAsync(httpToXml);
         await toXmlPipeOut.Writer.CompleteAsync();
         await toXmlPipeIn.Reader.CompleteAsync();
 
@@ -558,7 +561,7 @@ internal static class AotGateProgram
         }
         await wire.Writer.CompleteAsync();
 
-        using (var zstdReader = new ZstandardPipeReader(wire.Reader, leaveOpen: true))
+        using (var zstdReader = new ZstandardPipeReader(wire.Reader, leaveOpen: true, maxDecompressedBytes: 1_048_576))
         {
             GateOrder? restored = await Serializer.DeserializeAsync<GateOrder>(zstdReader, GateContext.Default);
             AssertOrderEqual(sample, restored, "compression-zstd-pipe");

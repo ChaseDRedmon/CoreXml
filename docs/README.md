@@ -11,6 +11,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, tar
 - [Feature Map](FEATURES.md) — capability matrix comparing `System.Text.Json` / `System.Xml` areas to `System.Text.Xml` support and tracking issues.
 - [UTF-8 Token APIs](UTF8-TOKENS.md) — low-level `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, and `XmlWriterOptions`.
 - [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, and SwA/MTOM attachments.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 106 diagnostics (`STX1001`–`STX7016`), 69 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
 
 ---
 
@@ -19,6 +20,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, tar
 ### Core & Serialization
 - `System.Text.Xml` — [Getting Started](GETTING-STARTED.md) · [Feature Guide](FEATURE-GUIDE.md) · [UTF-8 Tokens](UTF8-TOKENS.md)
 - `System.Text.Xml.SourceGeneration` — [Source Generation Setup](GETTING-STARTED.md#5-source-generation-optional)
+- [System.Text.Xml.Analyzers](../src/System.Text.Xml.CodeFixes/README.md) — [Analyzer Index & Migration Presets](analyzers/README.md)
 
 ### Web, HTTP & SOAP
 - [System.Net.Http.Xml](../src/System.Net.Http.Xml/README.md) — `XmlContent`, `HttpClient`, and `HttpContent` extensions
