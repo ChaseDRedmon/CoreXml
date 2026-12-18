@@ -38,7 +38,7 @@ internal static class HistoricalEditionAdjudication
                 foreach (var attribute in attributes) { Field(attribute.Name.ToString()); Field(attribute.Value); }
             }
         }
-        string digest = Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
+        string digest = Convert.ToHexStringLower(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)));
         if (cohort.Length != 309 || !string.Equals(digest, Digest, StringComparison.Ordinal))
             throw new InvalidDataException("Historical edition cohort identity/metadata/ancestor path drift.");
         return cohort.ToHashSet();

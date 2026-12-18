@@ -24,7 +24,7 @@ internal sealed class MatrixArchiveVerification : IDisposable
             input.ReadExactly(bytes);
             if (input.ReadByte() != -1) throw new InvalidDataException("Archive changed while snapshotting.");
         }
-        Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
         if (!string.Equals(Sha256, pinnedHash, StringComparison.Ordinal))
             throw new InvalidDataException("Supplied archive does not match the pinned SHA-256.");
         // The ZIP parser sees exactly the bytes hashed above, never a reopened file.
@@ -42,8 +42,7 @@ internal sealed class MatrixArchiveVerification : IDisposable
                     string name = entry.FullName;
                     bool directory = name.EndsWith('/');
                     string pathName = directory ? name[..^1] : name;
-                    if (pathName.Length == 0 || pathName.Contains('\\') || pathName.Contains(':')
-                        || pathName.Split('/').Any(p => p.Length == 0 || p is "." or ".." || p.Any(char.IsControl)))
+                    if (HasUnsafeSlashPath(pathName))
                         throw new InvalidDataException("Unsafe archive member path: " + name);
                     int kind = (entry.ExternalAttributes >> 16) & 0xf000;
                     if (kind != 0 && kind != (directory ? 0x4000 : 0x8000))
@@ -80,7 +79,7 @@ internal sealed class MatrixArchiveVerification : IDisposable
         foreach (var file in snapshot.ConsumedFiles.OrderBy(f => f.Key, StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(root, file.Key).Replace(Path.DirectorySeparatorChar, '/');
-            if (Path.IsPathRooted(relative) || relative.Split('/').Any(p => p is "." or ".."))
+            if (Path.IsPathRooted(relative) || HasDotSegment(relative))
                 throw new InvalidDataException("Consumed file is outside the archive corpus root.");
             string member = "xmlconf/" + relative;
             if (!members.TryGetValue(member, out var entry) || member.EndsWith('/'))
@@ -95,13 +94,33 @@ internal sealed class MatrixArchiveVerification : IDisposable
                 throw new InvalidDataException("Consumed snapshot bytes differ from archive: " + member);
             total += content.Length;
             verified.Add(new { Member = member, Bytes = content.Length,
-                Sha256 = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant() });
+                Sha256 = Convert.ToHexStringLower(SHA256.HashData(content)) });
         }
         return new { Verified = true,
             Scope = "Actual consumed manifest, catalog entities and executed case snapshot bytes only; not the entire extracted tree or historical identity.",
             ArchiveMemberPrefix = "xmlconf/", OverlayControlExcluded = true,
             Files = verified.Count, Bytes = total, Members = verified,
             ArchiveMembers = members.Count, ArchiveLimit, MemberLimit, ExpandedLimit };
+    }
+
+    private static bool HasUnsafeSlashPath(ReadOnlySpan<char> pathName)
+    {
+        if (pathName.IsEmpty || pathName.IndexOfAny('\\', ':') >= 0) return true;
+        foreach (Range range in pathName.Split('/'))
+        {
+            ReadOnlySpan<char> segment = pathName[range];
+            if (segment.IsEmpty || segment is "." or "..") return true;
+            foreach (char c in segment)
+                if (char.IsControl(c)) return true;
+        }
+        return false;
+    }
+
+    private static bool HasDotSegment(ReadOnlySpan<char> relative)
+    {
+        foreach (Range range in relative.Split('/'))
+            if (relative[range] is "." or "..") return true;
+        return false;
     }
 
     public void Dispose() { archive.Dispose(); source.Dispose(); }

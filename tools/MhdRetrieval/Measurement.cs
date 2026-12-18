@@ -8,6 +8,13 @@ namespace MhdRetrieval;
 // incremental hash comparison. All documents are synthetic and preloaded.
 internal static class Measurement
 {
+    private static readonly HttpClient s_client = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    });
+
     internal static async Task RunAsync(string fixtures, string destination)
     {
         Document[] docs = JsonSerializer.Deserialize<Document[]>(File.ReadAllBytes("manifest.json"))!;
@@ -17,12 +24,9 @@ internal static class Measurement
         var server = new Responder(docs, fixtures, "measure");
         await using var app = await server.StartAsync(token);
         string origin = app.Urls.Single();
+        var baseAddress = new Uri(origin);
         server.MetadataBytes = Metadata.Literal(origin);
         Metadata.Inspect(server.MetadataBytes, origin, docs);
-        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-        {
-            BaseAddress = new Uri(origin),
-        };
         using var output = new StreamWriter(new FileStream(destination, FileMode.CreateNew, FileAccess.Write));
         output.WriteLine("runtime,trial,mode,document,metadata_bytes,document_bytes,warmups,operations,elapsed_ms,allocated_bytes,gen0,gen1,gen2");
         const int Warm = 512;
@@ -57,9 +61,9 @@ internal static class Measurement
         async Task FetchAsync(Document target, bool generated)
         {
             server.Searches = server.Retrievals = 0;
-            Attachment found = await FindAsync(client, generated, target, docs.Length, token)
+            Attachment found = await FindAsync(s_client, baseAddress, generated, target, docs.Length, token)
                 ?? throw new InvalidDataException("No matching document.");
-            await GetAsync(client, server, found, target, "measure", token);
+            await GetAsync(s_client, baseAddress, server, found, target, "measure", token);
             Require(server.Searches == 1 && server.Retrievals == 1, "Unexpected HTTP request count.");
         }
     }

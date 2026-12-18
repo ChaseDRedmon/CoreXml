@@ -106,7 +106,7 @@ internal static class InProcessFuzzer
                 return;
 
             byte[] minimized = Minimize(target, candidate, ex.GetType());
-            string hash = Convert.ToHexString(SHA256.HashData(minimized))[..12].ToLowerInvariant();
+            string hash = Convert.ToHexStringLower(SHA256.HashData(minimized))[..12];
             string path = Path.Combine(crashesDir, $"crash-{target}-{hash}.bin");
             File.WriteAllBytes(path, minimized);
             File.WriteAllText(path + ".txt",

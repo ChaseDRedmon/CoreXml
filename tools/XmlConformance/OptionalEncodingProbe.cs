@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text.Xml;
 using System.Text.Xml.Internal.Reader;
@@ -9,7 +10,7 @@ namespace XmlConformance;
 // Supplementary transport observations, never syntax verdicts or historical acceptance.
 internal static class OptionalEncodingProbe
 {
-    private static readonly Dictionary<string, (string Encoding, string Hash)> Originals = new(StringComparer.Ordinal)
+    private static readonly FrozenDictionary<string, (string Encoding, string Hash)> Originals = new Dictionary<string, (string Encoding, string Hash)>(StringComparer.Ordinal)
     {
         ["pr-xml-euc-jp"] = ("euc-jp", "7b5b7cc9ce672e901c08daa9eadd5e4ff59191980c91f1db6acabab72b6dc655"),
         ["pr-xml-iso-2022-jp"] = ("iso-2022-jp", "34b947550cf03967736493469e1c7a4ef9ae286fccbc73e1df564069198069ab"),
@@ -17,7 +18,7 @@ internal static class OptionalEncodingProbe
         ["weekly-euc-jp"] = ("euc-jp", "44080d84744259ba1410b23b9cd70e83e02f6251a1ca37682e2a40c41d546537"),
         ["weekly-iso-2022-jp"] = ("iso-2022-jp", "834e76f4f57ff2d3c77ad69284091551e3fbf64f869e994652dfed7cebddac45"),
         ["weekly-shift_jis"] = ("Shift_JIS", "f16cf8b16b8fe53705964a06bd82ca4cc8d8612890f0f3e6fd7040be8d3bbb19")
-    };
+    }.ToFrozenDictionary(StringComparer.Ordinal);
 
     internal static bool Supports(string id) => Originals.ContainsKey(id);
     internal sealed record Observation(string Id, string ArchiveMember, string InputSha256,
@@ -50,7 +51,7 @@ internal static class OptionalEncodingProbe
             if (!string.Equals(member, "xmlconf/japanese/" + id + ".xml", StringComparison.Ordinal))
                 throw new InvalidDataException("Optional encoding member path differs: " + id);
             byte[] bytes = snapshot.Read(uri);
-            string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
             if (!string.Equals(hash, Originals[id].Hash, StringComparison.Ordinal))
                 throw new InvalidDataException("Optional encoding original hash differs: " + id);
             inputs.Add((id, bytes, member));

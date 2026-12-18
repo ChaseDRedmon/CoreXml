@@ -24,7 +24,7 @@ try
     if (args.Length == 4) await Auditor.FetchAsync(args[0]);
     var report = Auditor.Run(args[0], args[1]);
     Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
-    File.WriteAllText(reportPath, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+    File.WriteAllText(reportPath, JsonSerializer.Serialize(report, s_indentedJson));
     Console.WriteLine(JsonSerializer.Serialize(new { report.EmitSuccess, report.ErrorCount, report.WarningCount, report.DiagnosticCounts }));
     Console.WriteLine($"Report: {reportPath}");
     return report.EmitSuccess && report.WarningCount == 0 ? 0 : 1;
@@ -33,4 +33,9 @@ catch (Exception error) when (error is IOException or InvalidDataException or Un
 {
     Console.Error.WriteLine(error.Message);
     return 2;
+}
+
+internal static partial class Program
+{
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
 }

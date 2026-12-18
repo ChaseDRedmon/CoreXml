@@ -42,9 +42,16 @@ public sealed record CatalogOverlay(string ManifestSha256, string FromBaseUri, s
     private static void ValidateRelativeDirectory(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) || !value.EndsWith('/')
-            || value.Contains('\\') || value.Contains('%') || value.Contains(':') || value.Contains('?') || value.Contains('#')
-            || value.StartsWith('/') || value.Split('/').Any(s => s is "." or ".."))
+            || value.IndexOfAny(['\\', '%', ':', '?', '#']) >= 0
+            || value.StartsWith('/') || HasDotSegment(value))
             throw new InvalidDataException("Overlay base URIs must be plain relative directory paths without traversal.");
+    }
+
+    private static bool HasDotSegment(ReadOnlySpan<char> value)
+    {
+        foreach (Range range in value.Split('/'))
+            if (value[range] is "." or "..") return true;
+        return false;
     }
 }
 

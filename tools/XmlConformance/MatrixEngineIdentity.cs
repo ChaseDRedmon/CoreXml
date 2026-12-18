@@ -98,7 +98,7 @@ internal static class MatrixEngineIdentity
                         hashStatus = "unavailable-file-exceeds-128MiB-limit";
                     else
                     {
-                        hash = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant();
+                        hash = Convert.ToHexStringLower(digest.GetHashAndReset());
                         hashStatus = "observed-on-disk-file-not-verified-loaded-image";
                     }
                 }

@@ -11,6 +11,16 @@ namespace DocumentStreaming;
 // benchmark. The producer owns a complete request or DTO at baseline.
 internal static class Buffered
 {
+    private static readonly HttpClient s_client = new(new SocketsHttpHandler
+    {
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(25),
+    };
+
     internal static Task<WebApplication> StartAsync(Trial trial)
     {
         Case spec = trial.Spec;
@@ -52,10 +62,6 @@ internal static class Buffered
         Case spec = trial.Spec;
         trial.TransferMode = "HttpClient.ResponseHeadersRead";
         trial.Encoder = "Mtom";
-        using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-        {
-            Timeout = TimeSpan.FromSeconds(25),
-        };
         DocumentRequest request = Create(spec.Size);
         try
         {
@@ -79,7 +85,7 @@ internal static class Buffered
             if (spec.Upload) trial.Produced(trial.Length);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             CancellationToken token = timeout.Token;
-            using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token);
+            using var response = await s_client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token);
             response.EnsureSuccessStatusCode();
             await using Stream body = await response.Content.ReadAsStreamAsync(token);
             if (spec.Upload)
