@@ -84,10 +84,7 @@ public static partial class SoapAttachmentProcessor
                 continue;
             if (found is not null)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_DUPLICATE_CT_PARAM");
-            string raw = p.Value.HasValue ? p.Value.Value! : string.Empty;
-            if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
-                raw = raw[1..^1];
-            found = raw;
+            found = HeaderUtilities.RemoveQuotes(p.Value).ToString();
         }
         return found;
     }
@@ -513,26 +510,11 @@ public static partial class SoapAttachmentProcessor
     }
 
 
-    private static bool IsPrintableAscii(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-            if (value[i] < 0x20 || value[i] >= 0x7F) return false;
-        return true;
-    }
+    private static bool IsPrintableAscii(string value) => WsSecurityXmlHelpers.IsPrintableAscii(value);
 
-    private static bool ContainsMimeControl(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-            if (value[i] < 0x20 || value[i] == 0x7F) return true;
-        return false;
-    }
+    private static bool ContainsMimeControl(string value) => WsSecurityXmlHelpers.ContainsMimeControl(value);
 
-    private static bool ContainsMimeControlOrQuote(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-            if (value[i] < 0x20 || value[i] == 0x7F || value[i] == '"') return true;
-        return false;
-    }
+    private static bool ContainsMimeControlOrQuote(string value) => WsSecurityXmlHelpers.ContainsMimeControlOrQuote(value);
 
 
     private static readonly byte[] CrlfBytes = "\r\n"u8.ToArray();
@@ -583,13 +565,7 @@ public static partial class SoapAttachmentProcessor
             {
                 while (true)
                 {
-                    int total = 0;
-                    while (total < 12 * 1024)
-                    {
-                        int n = await src.ReadAsync(inBuf.AsMemory(total, (12 * 1024) - total), ct).ConfigureAwait(false);
-                        if (n == 0) break;
-                        total += n;
-                    }
+                    int total = await src.ReadAtLeastAsync(inBuf.AsMemory(0, 12 * 1024), 12 * 1024, throwOnEndOfStream: false, ct).ConfigureAwait(false);
                     if (total == 0) break;
                     Base64.EncodeToUtf8(inBuf.AsSpan(0, total), outBuf, out _, out int written, isFinalBlock: total < 12 * 1024);
                     await dest.WriteAsync(outBuf.AsMemory(0, written), ct).ConfigureAwait(false);

@@ -606,12 +606,8 @@ public static partial class SoapAttachmentProcessor
         return res;
     }
 
-    private static bool IsAllXmlWs(ReadOnlySpan<byte> span)
-    {
-        for (int i = 0; i < span.Length; i++)
-            if (span[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) return false;
-        return true;
-    }
+    private static bool IsAllXmlWs(ReadOnlySpan<byte> span) =>
+        WsSecurityXmlHelpers.IsAllXmlWhitespace(span);
 
 
     private static byte[] SpliceIntoWsseSecurity(
