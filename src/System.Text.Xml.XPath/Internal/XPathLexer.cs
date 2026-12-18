@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace System.Text.Xml.XPath.Internal;
 
@@ -58,14 +60,23 @@ internal readonly struct XPathToken(
 
     public ReadOnlySpan<char> GetSpan(string source) => source.AsSpan(Start, Length);
 
-    public string GetString(string source) => source.Substring(Start, Length);
+    public ReadOnlySpan<char> GetPrefixSpan(string source) =>
+        ColonOffset < 0 ? ReadOnlySpan<char>.Empty : source.AsSpan(Start, ColonOffset);
+
+    public ReadOnlySpan<char> GetLocalNameSpan(string source) =>
+        ColonOffset < 0
+            ? source.AsSpan(Start, Length)
+            : source.AsSpan(Start + ColonOffset + 1, Length - ColonOffset - 1);
+
+    public string GetString(string source) =>
+        Start == 0 && Length == source.Length ? source : source.Substring(Start, Length);
 
     public void GetQNameParts(string source, out string prefix, out string localName)
     {
         if (ColonOffset < 0)
         {
             prefix = string.Empty;
-            localName = source.Substring(Start, Length);
+            localName = Start == 0 && Length == source.Length ? source : source.Substring(Start, Length);
         }
         else
         {
@@ -191,7 +202,7 @@ internal ref struct XPathLexer
             default:
                 if (char.IsAsciiDigit(c))
                     return Emit(ScanNumber(start));
-                if (IsNcNameStart(c))
+                if (TryConsumeNcNameStart())
                     return Emit(ScanNameOrKeyword(start));
                 throw XmlXPathException.Create(
                     XmlXPathFailureKind.InvalidExpression,
@@ -288,7 +299,7 @@ internal ref struct XPathLexer
     {
         _pos++; // skip '$'
         int nameStart = _pos;
-        if (_pos >= _source.Length || !IsNcNameStart(_source[_pos]))
+        if (!TryConsumeNcNameStart())
         {
             throw XmlXPathException.Create(
                 XmlXPathFailureKind.InvalidExpression,
@@ -297,13 +308,13 @@ internal ref struct XPathLexer
                 start);
         }
 
-        ScanNcName();
+        ScanNcNameContinuation();
         int colonOffset = -1;
         if (_pos < _source.Length && _source[_pos] == ':')
         {
             colonOffset = _pos - nameStart;
             _pos++;
-            if (_pos >= _source.Length || !IsNcNameStart(_source[_pos]))
+            if (!TryConsumeNcNameStart())
             {
                 throw XmlXPathException.Create(
                     XmlXPathFailureKind.InvalidExpression,
@@ -311,7 +322,7 @@ internal ref struct XPathLexer
                     string.Create(CultureInfo.InvariantCulture, $"Invalid qualified variable name at position {start}."),
                     start);
             }
-            ScanNcName();
+            ScanNcNameContinuation();
         }
 
         return new XPathToken(XPathTokenKind.Variable, start, nameStart, _pos - nameStart, colonOffset);
@@ -319,7 +330,7 @@ internal ref struct XPathLexer
 
     private XPathToken ScanNameOrKeyword(int start)
     {
-        ScanNcName();
+        ScanNcNameContinuation();
         int firstEnd = _pos;
         ReadOnlySpan<char> firstPart = _source.Slice(start, firstEnd - start);
 
@@ -344,9 +355,9 @@ internal ref struct XPathLexer
                 _pos++;
                 isPrefixWildcard = true;
             }
-            else if (_pos < _source.Length && IsNcNameStart(_source[_pos]))
+            else if (TryConsumeNcNameStart())
             {
-                ScanNcName();
+                ScanNcNameContinuation();
             }
             else
             {
@@ -380,30 +391,64 @@ internal ref struct XPathLexer
         return new XPathToken(XPathTokenKind.NameTest, start, start, totalLen, colonOffset);
     }
 
-    private void ScanNcName()
+    private bool TryConsumeNcNameStart()
     {
-        _pos++;
-        while (_pos < _source.Length && IsNcNameChar(_source[_pos]))
+        if (_pos >= _source.Length)
+            return false;
+
+        char c = _source[_pos];
+        if (c < 0x80)
+        {
+            if (!IsAsciiNcNameStart(c))
+                return false;
             _pos++;
+            return true;
+        }
+
+        if (Rune.DecodeFromUtf16(_source[_pos..], out Rune rune, out int consumed) != OperationStatus.Done ||
+            !XmlName.IsNameStartChar(rune))
+        {
+            return false;
+        }
+
+        _pos += consumed;
+        return true;
+    }
+
+    private void ScanNcNameContinuation()
+    {
+        while (_pos < _source.Length)
+        {
+            char c = _source[_pos];
+            if (c < 0x80)
+            {
+                if (!IsAsciiNcNameChar(c))
+                    return;
+                _pos++;
+            }
+            else
+            {
+                if (Rune.DecodeFromUtf16(_source[_pos..], out Rune rune, out int consumed) != OperationStatus.Done ||
+                    !XmlName.IsNameChar(rune))
+                {
+                    return;
+                }
+                _pos += consumed;
+            }
+        }
     }
 
     private static bool IsNodeTypeName(ReadOnlySpan<char> name) =>
         name is "node" or "text" or "comment" or "processing-instruction";
 
-    private static bool IsNcNameStart(char c)
-    {
-        if (c < 0x80)
-            return char.IsAsciiLetter(c) || c == '_';
-        return c != ':' && (char.IsLetter(c) || c == '_' || (c >= 0xC0 && c <= 0xD6) || (c >= 0xD8 && c <= 0xF6) || (c >= 0xF8 && c <= 0x2FF) ||
-            (c >= 0x370 && c <= 0x37D) || (c >= 0x37F && c <= 0x1FFF) || (c >= 0x200C && c <= 0x200D) ||
-            (c >= 0x2070 && c <= 0x218F) || (c >= 0x2C00 && c <= 0x2FEF) || (c >= 0x3001 && c <= 0xD7FF) ||
-            (c >= 0xF900 && c <= 0xFDCF) || (c >= 0xFDF0 && c <= 0xFFFD));
-    }
+    private static bool IsAsciiNcNameStart(char c) =>
+        (uint)(c - 'a') <= ('z' - 'a') ||
+        (uint)(c - 'A') <= ('Z' - 'A') ||
+        c == '_';
 
-    private static bool IsNcNameChar(char c)
-    {
-        if (c < 0x80)
-            return char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.';
-        return IsNcNameStart(c) || c == 0xB7 || (c >= 0x0300 && c <= 0x036F) || (c >= 0x203F && c <= 0x2040);
-    }
+    private static bool IsAsciiNcNameChar(char c) =>
+        (uint)(c - 'a') <= ('z' - 'a') ||
+        (uint)(c - 'A') <= ('Z' - 'A') ||
+        (uint)(c - '0') <= ('9' - '0') ||
+        c is '_' or '-' or '.';
 }

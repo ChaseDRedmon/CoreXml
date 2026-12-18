@@ -12,7 +12,8 @@ namespace System.Text.Xml.Schema.Model;
 internal static class XsdSchemaParser
 {
     private const string XsNs = XsdBuiltInTypes.XmlSchemaNamespace;
-    private static readonly SearchValues<char> s_whitespaceSeparators = SearchValues.Create(" \t\r\n");
+    private static ReadOnlySpan<byte> XsNsUtf8 => "http://www.w3.org/2001/XMLSchema"u8;
+    private static readonly Dictionary<string, string> s_emptyPrefixes = new(StringComparer.Ordinal);
     private static readonly Utf8XmlReaderOptions SchemaReaderOptions = new()
     {
         MaxDepth = 128,
@@ -25,12 +26,43 @@ internal static class XsdSchemaParser
         internal Utf8XmlReader Reader;
         internal bool HasCurrent;
         internal string? Location;
+        internal readonly Dictionary<string, string> Attrs;
+        private Dictionary<string, string>? _cachedPrefixMap;
+        private int _nsVersion;
+        private int _cachedPrefixVersion;
 
         internal TokenStream(ReadOnlySpan<byte> data, string? location)
         {
             Reader = new Utf8XmlReader(data, isFinalBlock: true, state: new Utf8XmlReaderState(SchemaReaderOptions));
             HasCurrent = false;
             Location = location;
+            Attrs = new Dictionary<string, string>(StringComparer.Ordinal);
+            _cachedPrefixMap = null;
+            _nsVersion = 0;
+            _cachedPrefixVersion = -1;
+        }
+
+        internal void IncrementNsVersion() => _nsVersion++;
+
+        internal Dictionary<string, string>? GetOrCreatePrefixSnapshot(Utf8XmlNamespaceResolver ns)
+        {
+            if (ns.BindingCount == 0)
+                return null;
+            if (_cachedPrefixMap is not null && _cachedPrefixVersion == _nsVersion)
+                return _cachedPrefixMap;
+
+            int count = ns.BindingCount;
+            var map = new Dictionary<string, string>(count, StringComparer.Ordinal);
+            for (int i = 0; i < count; i++)
+            {
+                ns.GetBinding(i, out _, out ReadOnlySpan<byte> prefixUtf8, out ReadOnlySpan<byte> uriUtf8);
+                string p = prefixUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(prefixUtf8);
+                string u = uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
+                map[p] = u;
+            }
+            _cachedPrefixMap = map;
+            _cachedPrefixVersion = _nsVersion;
+            return map;
         }
 
         internal bool MoveNext()
@@ -56,11 +88,7 @@ internal static class XsdSchemaParser
         {
             if (stream.Reader.TokenType == XmlTokenType.StartElement)
             {
-                nsResolver.PushScope();
-                string rootPrefix = stream.Reader.GetPrefix();
-                string rootLocal = stream.Reader.GetLocalName();
-                Dictionary<string, string> attrs = ReadAttributesAndAdvance(ref stream, nsResolver);
-                string rootNs = ResolvePrefix(rootPrefix, nsResolver, isAttribute: false, schemaLocation);
+                ReadElementHeaderAndAdvance(ref stream, nsResolver, out string rootLocal, out string rootNs);
 
                 if (!string.Equals(rootNs, XsNs, StringComparison.Ordinal) ||
                     !string.Equals(rootLocal, "schema", StringComparison.Ordinal))
@@ -71,6 +99,7 @@ internal static class XsdSchemaParser
                         schemaLocation);
                 }
 
+                Dictionary<string, string> attrs = stream.Attrs;
                 var doc = new XsdSchemaDocumentAst
                 {
                     SchemaLocation = schemaLocation,
@@ -82,7 +111,7 @@ internal static class XsdSchemaParser
                 };
 
                 ParseSchemaChildren(ref stream, nsResolver, doc);
-                nsResolver.PopScope();
+                PopScope(ref stream, nsResolver);
                 return doc;
             }
         }
@@ -106,19 +135,15 @@ internal static class XsdSchemaParser
                 continue;
             }
 
-            ns.PushScope();
-            string prefix = stream.Reader.GetPrefix();
-            string local = stream.Reader.GetLocalName();
-            Dictionary<string, string> attrs = ReadAttributesAndAdvance(ref stream, ns);
-            string elemNs = ResolvePrefix(prefix, ns, isAttribute: false, stream.Location);
-
-            if (!string.Equals(elemNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string local, out bool isXs);
+            if (!isXs)
             {
                 SkipCurrentElementBody(ref stream);
-                ns.PopScope();
+                PopScope(ref stream, ns);
                 continue;
             }
 
+            Dictionary<string, string> attrs = stream.Attrs;
             switch (local)
             {
                 case "annotation":
@@ -156,7 +181,7 @@ internal static class XsdSchemaParser
                     break;
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
     }
 
@@ -167,6 +192,7 @@ internal static class XsdSchemaParser
         string targetNamespace,
         bool isGlobal)
     {
+        string? fixedVal = GetAttr(attrs, "fixed");
         var el = new XsdElementAst
         {
             Name = GetAttr(attrs, "name"),
@@ -177,11 +203,11 @@ internal static class XsdSchemaParser
             Nillable = ParseBool(GetAttr(attrs, "nillable")),
             IsAbstract = ParseBool(GetAttr(attrs, "abstract")),
             DefaultValue = GetAttr(attrs, "default"),
-            FixedValue = GetAttr(attrs, "fixed"),
+            FixedValue = fixedVal,
             SubstitutionGroup = ResolveQNameAttr(GetAttr(attrs, "substitutionGroup"), ns, stream.Location),
             TargetNamespace = targetNamespace,
             IsGlobal = isGlobal,
-            PrefixMap = SnapshotPrefixes(ns),
+            PrefixMap = fixedVal is not null ? stream.GetOrCreatePrefixSnapshot(ns) : null,
         };
 
         if (GetAttr(attrs, "block") is { } blockStr)
@@ -208,14 +234,10 @@ internal static class XsdSchemaParser
                 continue;
             }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 switch (childLocal)
                 {
                     case "simpleType":
@@ -243,7 +265,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return el;
@@ -283,27 +305,23 @@ internal static class XsdSchemaParser
                 continue;
             }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 if (string.Equals(childLocal, "selector", StringComparison.Ordinal))
                 {
                     ic.SelectorXPath = GetAttr(childAttrs, "xpath") ?? string.Empty;
-                    ic.SelectorPrefixes = SnapshotPrefixes(ns);
+                    ic.SelectorPrefixes = stream.GetOrCreatePrefixSnapshot(ns) ?? s_emptyPrefixes;
                 }
                 else if (string.Equals(childLocal, "field", StringComparison.Ordinal))
                 {
-                    ic.Fields.Add((GetAttr(childAttrs, "xpath") ?? string.Empty, SnapshotPrefixes(ns)));
+                    ic.Fields.Add((GetAttr(childAttrs, "xpath") ?? string.Empty, stream.GetOrCreatePrefixSnapshot(ns) ?? s_emptyPrefixes));
                 }
             }
 
             SkipCurrentElementBody(ref stream);
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return ic;
@@ -316,16 +334,17 @@ internal static class XsdSchemaParser
         string targetNamespace,
         bool isGlobal)
     {
+        string? fixedVal = GetAttr(attrs, "fixed");
         var attr = new XsdAttributeAst
         {
             Name = GetAttr(attrs, "name"),
             Ref = ResolveQNameAttr(GetAttr(attrs, "ref"), ns, stream.Location),
             Type = ResolveQNameAttr(GetAttr(attrs, "type"), ns, stream.Location),
             DefaultValue = GetAttr(attrs, "default"),
-            FixedValue = GetAttr(attrs, "fixed"),
+            FixedValue = fixedVal,
             TargetNamespace = targetNamespace,
             IsGlobal = isGlobal,
-            PrefixMap = SnapshotPrefixes(ns),
+            PrefixMap = fixedVal is not null ? stream.GetOrCreatePrefixSnapshot(ns) : null,
             Use = GetAttr(attrs, "use") switch
             {
                 "required" => XsdAttributeUse.Required,
@@ -350,23 +369,13 @@ internal static class XsdSchemaParser
                 continue;
             }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal) &&
-                string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
-            {
-                attr.InlineSimpleType = ParseSimpleType(ref stream, ns, childAttrs, targetNamespace);
-            }
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs && string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
+                attr.InlineSimpleType = ParseSimpleType(ref stream, ns, stream.Attrs, targetNamespace);
             else
-            {
                 SkipCurrentElementBody(ref stream);
-            }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return attr;
@@ -398,14 +407,10 @@ internal static class XsdSchemaParser
                 continue;
             }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 switch (childLocal)
                 {
                     case "restriction":
@@ -422,7 +427,7 @@ internal static class XsdSchemaParser
                         if (GetAttr(childAttrs, "memberTypes") is { } mt)
                         {
                             ReadOnlySpan<char> mtSpan = mt.AsSpan();
-                            foreach (Range range in mtSpan.SplitAny(s_whitespaceSeparators))
+                            foreach (Range range in mtSpan.SplitAny(XmlWhitespace.CharSearchValues))
                             {
                                 ReadOnlySpan<char> tok = mtSpan[range];
                                 if (!tok.IsEmpty && ResolveQNameAttr(tok, ns, stream.Location) is { } qn)
@@ -441,7 +446,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return st;
@@ -466,14 +471,10 @@ internal static class XsdSchemaParser
                 continue;
             }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 if (string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
                 {
                     st.InlineBaseType = ParseSimpleType(ref stream, ns, childAttrs, targetNamespace);
@@ -485,7 +486,7 @@ internal static class XsdSchemaParser
                         Name = childLocal,
                         Value = GetAttr(childAttrs, "value") ?? string.Empty,
                         Fixed = ParseBool(GetAttr(childAttrs, "fixed")),
-                        PrefixMap = SnapshotPrefixes(ns),
+                        PrefixMap = FacetNeedsPrefixMap(childLocal) ? stream.GetOrCreatePrefixSnapshot(ns) : null,
                     });
                     SkipCurrentElementBody(ref stream);
                 }
@@ -499,7 +500,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
     }
 
@@ -509,17 +510,13 @@ internal static class XsdSchemaParser
         {
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
 
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal) && string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
-                st.InlineListItemType = ParseSimpleType(ref stream, ns, childAttrs, targetNamespace);
+            if (isXs && string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
+                st.InlineListItemType = ParseSimpleType(ref stream, ns, stream.Attrs, targetNamespace);
             else
                 SkipCurrentElementBody(ref stream);
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
     }
 
@@ -529,17 +526,13 @@ internal static class XsdSchemaParser
         {
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
 
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal) && string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
-                st.InlineUnionMemberTypes.Add(ParseSimpleType(ref stream, ns, childAttrs, targetNamespace));
+            if (isXs && string.Equals(childLocal, "simpleType", StringComparison.Ordinal))
+                st.InlineUnionMemberTypes.Add(ParseSimpleType(ref stream, ns, stream.Attrs, targetNamespace));
             else
                 SkipCurrentElementBody(ref stream);
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
     }
 
@@ -573,14 +566,10 @@ internal static class XsdSchemaParser
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 switch (childLocal)
                 {
                     case "simpleContent":
@@ -625,7 +614,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return ct;
@@ -643,19 +632,14 @@ internal static class XsdSchemaParser
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal) &&
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs &&
                 (string.Equals(childLocal, "extension", StringComparison.Ordinal) ||
                  string.Equals(childLocal, "restriction", StringComparison.Ordinal)))
             {
                 ct.IsExtension = string.Equals(childLocal, "extension", StringComparison.Ordinal);
                 ct.IsRestriction = !ct.IsExtension;
-                ct.BaseType = ResolveQNameAttr(GetAttr(childAttrs, "base"), ns, stream.Location);
+                ct.BaseType = ResolveQNameAttr(GetAttr(stream.Attrs, "base"), ns, stream.Location);
                 ParseDerivationBody(ref stream, ns, ct, isSimpleContent, targetNamespace);
             }
             else
@@ -663,7 +647,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
     }
 
@@ -679,14 +663,10 @@ internal static class XsdSchemaParser
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 switch (childLocal)
                 {
                     case "sequence" or "choice" or "all":
@@ -719,7 +699,7 @@ internal static class XsdSchemaParser
                                 Name = childLocal,
                                 Value = GetAttr(childAttrs, "value") ?? string.Empty,
                                 Fixed = ParseBool(GetAttr(childAttrs, "fixed")),
-                                PrefixMap = SnapshotPrefixes(ns),
+                                PrefixMap = FacetNeedsPrefixMap(childLocal) ? stream.GetOrCreatePrefixSnapshot(ns) : null,
                             });
                         }
                         SkipCurrentElementBody(ref stream);
@@ -731,7 +711,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
     }
 
@@ -763,14 +743,10 @@ internal static class XsdSchemaParser
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 switch (childLocal)
                 {
                     case "element":
@@ -811,7 +787,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return p;
@@ -841,17 +817,13 @@ internal static class XsdSchemaParser
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
 
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal) && childLocal is "sequence" or "choice" or "all")
-                grp.Particle = ParseModelGroup(ref stream, ns, childLocal, childAttrs, targetNamespace);
+            if (isXs && childLocal is "sequence" or "choice" or "all")
+                grp.Particle = ParseModelGroup(ref stream, ns, childLocal, stream.Attrs, targetNamespace);
             else
                 SkipCurrentElementBody(ref stream);
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return grp;
@@ -870,14 +842,10 @@ internal static class XsdSchemaParser
             if (stream.Reader.TokenType == XmlTokenType.EndElement) { stream.MoveNext(); break; }
             if (stream.Reader.TokenType != XmlTokenType.StartElement) { stream.MoveNext(); continue; }
 
-            ns.PushScope();
-            string childPrefix = stream.Reader.GetPrefix();
-            string childLocal = stream.Reader.GetLocalName();
-            Dictionary<string, string> childAttrs = ReadAttributesAndAdvance(ref stream, ns);
-            string childNs = ResolvePrefix(childPrefix, ns, isAttribute: false, stream.Location);
-
-            if (string.Equals(childNs, XsNs, StringComparison.Ordinal))
+            ReadElementHeaderAndAdvance(ref stream, ns, out string childLocal, out bool isXs);
+            if (isXs)
             {
+                Dictionary<string, string> childAttrs = stream.Attrs;
                 switch (childLocal)
                 {
                     case "attribute":
@@ -902,7 +870,7 @@ internal static class XsdSchemaParser
                 SkipCurrentElementBody(ref stream);
             }
 
-            ns.PopScope();
+            PopScope(ref stream, ns);
         }
 
         return ag;
@@ -930,20 +898,88 @@ internal static class XsdSchemaParser
         };
     }
 
-    private static Dictionary<string, string> ReadAttributesAndAdvance(ref TokenStream stream, Utf8XmlNamespaceResolver ns)
+    private static void ReadElementHeaderAndAdvance(
+        ref TokenStream stream,
+        Utf8XmlNamespaceResolver ns,
+        out string local,
+        out bool isXsNamespace)
     {
-        var attrs = new Dictionary<string, string>(StringComparer.Ordinal);
+        isXsNamespace = ReadElementHeaderCore(ref stream, ns, decodeNonXsUri: false, out local, out _);
+    }
+
+    private static void ReadElementHeaderAndAdvance(
+        ref TokenStream stream,
+        Utf8XmlNamespaceResolver ns,
+        out string local,
+        out string elemNs)
+    {
+        bool isXs = ReadElementHeaderCore(ref stream, ns, decodeNonXsUri: true, out local, out string? decodedNs);
+        elemNs = isXs ? XsNs : (decodedNs ?? string.Empty);
+    }
+
+    private static bool ReadElementHeaderCore(
+        ref TokenStream stream,
+        Utf8XmlNamespaceResolver ns,
+        bool decodeNonXsUri,
+        out string local,
+        out string? elemNs)
+    {
+        ns.PushScope();
+        int prefixLen = stream.Reader.PrefixByteLength;
+        Span<byte> stackPrefix = stackalloc byte[64];
+        byte[]? rentedPrefix = prefixLen > stackPrefix.Length ? ArrayPool<byte>.Shared.Rent(prefixLen) : null;
+        Span<byte> prefixBuf = rentedPrefix is not null ? rentedPrefix.AsSpan(0, prefixLen) : stackPrefix[..prefixLen];
+        try
+        {
+            if (prefixLen > 0 && (!stream.Reader.TryCopyPrefixTo(prefixBuf, out int pw) || pw != prefixLen))
+                throw new XmlSchemaException("Failed to read element prefix.", XmlSchemaErrorCode.XmlSyntaxError, stream.Location);
+
+            local = DecodeKnownXsdLocalName(stream.Reader.LocalNameSpan);
+            ReadAttributesAndAdvance(ref stream, ns);
+
+            if (ns.TryLookupNamespace(prefixBuf, isAttribute: false, out ReadOnlySpan<byte> uriUtf8))
+            {
+                if (uriUtf8.SequenceEqual(XsNsUtf8))
+                {
+                    elemNs = XsNs;
+                    return true;
+                }
+                elemNs = decodeNonXsUri && !uriUtf8.IsEmpty ? Encoding.UTF8.GetString(uriUtf8) : null;
+                return false;
+            }
+
+            throw new XmlSchemaException($"Unbound XML namespace prefix '{Encoding.UTF8.GetString(prefixBuf)}'.", XmlSchemaErrorCode.SchemaCompileError, stream.Location);
+        }
+        finally
+        {
+            if (rentedPrefix is not null)
+                ArrayPool<byte>.Shared.Return(rentedPrefix);
+        }
+    }
+
+    private static void PopScope(ref TokenStream stream, Utf8XmlNamespaceResolver ns)
+    {
+        int before = ns.BindingCount;
+        ns.PopScope();
+        if (ns.BindingCount != before)
+            stream.IncrementNsVersion();
+    }
+
+    private static void ReadAttributesAndAdvance(ref TokenStream stream, Utf8XmlNamespaceResolver ns)
+    {
+        Dictionary<string, string> attrs = stream.Attrs;
+        attrs.Clear();
         while (stream.MoveNext() && stream.Reader.TokenType == XmlTokenType.Attribute)
         {
             ReadOnlySpan<byte> prefixUtf8 = stream.Reader.PrefixSpan;
             ReadOnlySpan<byte> localUtf8 = stream.Reader.LocalNameSpan;
-            string value = stream.Reader.GetString();
 
             if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(prefixUtf8, localUtf8, out ReadOnlySpan<byte> declaredPrefix))
             {
                 try
                 {
-                    ns.Declare(declaredPrefix, value.AsSpan());
+                    _ = ns.DeclareAttributeValue(declaredPrefix, ref stream.Reader);
+                    stream.IncrementNsVersion();
                 }
                 catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
                 {
@@ -952,11 +988,50 @@ internal static class XsdSchemaParser
             }
             else if (prefixUtf8.IsEmpty)
             {
-                attrs[Encoding.UTF8.GetString(localUtf8)] = value;
+                string attrName = DecodeKnownAttributeName(localUtf8);
+                attrs[attrName] = stream.Reader.GetString();
             }
         }
-        return attrs;
     }
+
+    private static string DecodeKnownXsdLocalName(ReadOnlySpan<byte> localUtf8) => localUtf8.Length switch
+    {
+        3 => localUtf8.SequenceEqual("all"u8) ? "all" : localUtf8.SequenceEqual("any"u8) ? "any" : localUtf8.SequenceEqual("key"u8) ? "key" : Encoding.UTF8.GetString(localUtf8),
+        4 => localUtf8.SequenceEqual("list"u8) ? "list" : Encoding.UTF8.GetString(localUtf8),
+        5 => localUtf8.SequenceEqual("group"u8) ? "group" : localUtf8.SequenceEqual("union"u8) ? "union" : localUtf8.SequenceEqual("field"u8) ? "field" : Encoding.UTF8.GetString(localUtf8),
+        6 => localUtf8.SequenceEqual("schema"u8) ? "schema" : localUtf8.SequenceEqual("choice"u8) ? "choice" : localUtf8.SequenceEqual("import"u8) ? "import" : localUtf8.SequenceEqual("unique"u8) ? "unique" : localUtf8.SequenceEqual("keyref"u8) ? "keyref" : localUtf8.SequenceEqual("length"u8) ? "length" : Encoding.UTF8.GetString(localUtf8),
+        7 => localUtf8.SequenceEqual("element"u8) ? "element" : localUtf8.SequenceEqual("include"u8) ? "include" : localUtf8.SequenceEqual("pattern"u8) ? "pattern" : Encoding.UTF8.GetString(localUtf8),
+        8 => localUtf8.SequenceEqual("sequence"u8) ? "sequence" : localUtf8.SequenceEqual("selector"u8) ? "selector" : localUtf8.SequenceEqual("redefine"u8) ? "redefine" : Encoding.UTF8.GetString(localUtf8),
+        9 => localUtf8.SequenceEqual("attribute"u8) ? "attribute" : localUtf8.SequenceEqual("extension"u8) ? "extension" : localUtf8.SequenceEqual("minLength"u8) ? "minLength" : localUtf8.SequenceEqual("maxLength"u8) ? "maxLength" : Encoding.UTF8.GetString(localUtf8),
+        10 => localUtf8.SequenceEqual("simpleType"u8) ? "simpleType" : localUtf8.SequenceEqual("annotation"u8) ? "annotation" : localUtf8.SequenceEqual("whiteSpace"u8) ? "whiteSpace" : Encoding.UTF8.GetString(localUtf8),
+        11 => localUtf8.SequenceEqual("complexType"u8) ? "complexType" : localUtf8.SequenceEqual("restriction"u8) ? "restriction" : localUtf8.SequenceEqual("enumeration"u8) ? "enumeration" : localUtf8.SequenceEqual("totalDigits"u8) ? "totalDigits" : Encoding.UTF8.GetString(localUtf8),
+        12 => localUtf8.SequenceEqual("anyAttribute"u8) ? "anyAttribute" : localUtf8.SequenceEqual("minInclusive"u8) ? "minInclusive" : localUtf8.SequenceEqual("maxInclusive"u8) ? "maxInclusive" : localUtf8.SequenceEqual("minExclusive"u8) ? "minExclusive" : localUtf8.SequenceEqual("maxExclusive"u8) ? "maxExclusive" : Encoding.UTF8.GetString(localUtf8),
+        13 => localUtf8.SequenceEqual("simpleContent"u8) ? "simpleContent" : Encoding.UTF8.GetString(localUtf8),
+        14 => localUtf8.SequenceEqual("complexContent"u8) ? "complexContent" : localUtf8.SequenceEqual("attributeGroup"u8) ? "attributeGroup" : localUtf8.SequenceEqual("fractionDigits"u8) ? "fractionDigits" : Encoding.UTF8.GetString(localUtf8),
+        _ => Encoding.UTF8.GetString(localUtf8),
+    };
+
+    private static string DecodeKnownAttributeName(ReadOnlySpan<byte> localUtf8) => localUtf8.Length switch
+    {
+        2 => localUtf8.SequenceEqual("id"u8) ? "id" : Encoding.UTF8.GetString(localUtf8),
+        3 => localUtf8.SequenceEqual("ref"u8) ? "ref" : localUtf8.SequenceEqual("use"u8) ? "use" : Encoding.UTF8.GetString(localUtf8),
+        4 => localUtf8.SequenceEqual("name"u8) ? "name" : localUtf8.SequenceEqual("type"u8) ? "type" : localUtf8.SequenceEqual("base"u8) ? "base" : localUtf8.SequenceEqual("form"u8) ? "form" : Encoding.UTF8.GetString(localUtf8),
+        5 => localUtf8.SequenceEqual("value"u8) ? "value" : localUtf8.SequenceEqual("fixed"u8) ? "fixed" : localUtf8.SequenceEqual("mixed"u8) ? "mixed" : localUtf8.SequenceEqual("block"u8) ? "block" : localUtf8.SequenceEqual("final"u8) ? "final" : localUtf8.SequenceEqual("xpath"u8) ? "xpath" : localUtf8.SequenceEqual("refer"u8) ? "refer" : Encoding.UTF8.GetString(localUtf8),
+        7 => localUtf8.SequenceEqual("default"u8) ? "default" : Encoding.UTF8.GetString(localUtf8),
+        8 => localUtf8.SequenceEqual("nillable"u8) ? "nillable" : localUtf8.SequenceEqual("abstract"u8) ? "abstract" : localUtf8.SequenceEqual("itemType"u8) ? "itemType" : Encoding.UTF8.GetString(localUtf8),
+        9 => localUtf8.SequenceEqual("minOccurs"u8) ? "minOccurs" : localUtf8.SequenceEqual("maxOccurs"u8) ? "maxOccurs" : localUtf8.SequenceEqual("namespace"u8) ? "namespace" : Encoding.UTF8.GetString(localUtf8),
+        11 => localUtf8.SequenceEqual("memberTypes"u8) ? "memberTypes" : Encoding.UTF8.GetString(localUtf8),
+        12 => localUtf8.SequenceEqual("blockDefault"u8) ? "blockDefault" : localUtf8.SequenceEqual("finalDefault"u8) ? "finalDefault" : Encoding.UTF8.GetString(localUtf8),
+        14 => localUtf8.SequenceEqual("schemaLocation"u8) ? "schemaLocation" : Encoding.UTF8.GetString(localUtf8),
+        15 => localUtf8.SequenceEqual("targetNamespace"u8) ? "targetNamespace" : localUtf8.SequenceEqual("processContents"u8) ? "processContents" : Encoding.UTF8.GetString(localUtf8),
+        17 => localUtf8.SequenceEqual("substitutionGroup"u8) ? "substitutionGroup" : Encoding.UTF8.GetString(localUtf8),
+        18 => localUtf8.SequenceEqual("elementFormDefault"u8) ? "elementFormDefault" : Encoding.UTF8.GetString(localUtf8),
+        20 => localUtf8.SequenceEqual("attributeFormDefault"u8) ? "attributeFormDefault" : Encoding.UTF8.GetString(localUtf8),
+        _ => Encoding.UTF8.GetString(localUtf8),
+    };
+
+    private static bool FacetNeedsPrefixMap(string local) =>
+        local is "enumeration" or "minInclusive" or "maxInclusive" or "minExclusive" or "maxExclusive";
 
     private static void SkipCurrentElementBody(ref TokenStream stream)
     {
@@ -1000,20 +1075,6 @@ internal static class XsdSchemaParser
         return new XsdQName(resolved, local.ToString());
     }
 
-    private static Dictionary<string, string> SnapshotPrefixes(Utf8XmlNamespaceResolver ns)
-    {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        int count = ns.BindingCount;
-        for (int i = 0; i < count; i++)
-        {
-            ns.GetBinding(i, out _, out ReadOnlySpan<byte> prefixUtf8, out ReadOnlySpan<byte> uriUtf8);
-            string p = prefixUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(prefixUtf8);
-            string u = uriUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriUtf8);
-            map[p] = u;
-        }
-        return map;
-    }
-
     private static bool IsFacetElement(string local) => local is
         "length" or "minLength" or "maxLength" or "pattern" or "enumeration" or
         "whiteSpace" or "maxInclusive" or "maxExclusive" or "minExclusive" or
@@ -1041,7 +1102,7 @@ internal static class XsdSchemaParser
         if (string.IsNullOrWhiteSpace(raw)) return XsdDerivationFlags.None;
         XsdDerivationFlags flags = XsdDerivationFlags.None;
         ReadOnlySpan<char> span = raw.AsSpan();
-        foreach (Range range in span.SplitAny(s_whitespaceSeparators))
+        foreach (Range range in span.SplitAny(XmlWhitespace.CharSearchValues))
         {
             ReadOnlySpan<char> tok = span[range];
             if (tok.IsEmpty) continue;

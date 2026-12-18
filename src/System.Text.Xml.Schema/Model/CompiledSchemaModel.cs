@@ -90,113 +90,206 @@ internal sealed class CompiledSimpleType : CompiledType
         Func<string, string?>? prefixLookup,
         out XsdTypedValue typedValue,
         out XmlSchemaErrorCode errorCode,
+        out string? errorMessage) =>
+        TryValidateCore(rawText.AsSpan(), rawText, prefixLookup, out typedValue, out errorCode, out errorMessage);
+
+    internal bool TryValidate(
+        ReadOnlySpan<char> rawText,
+        Func<string, string?>? prefixLookup,
+        out XsdTypedValue typedValue,
+        out XmlSchemaErrorCode errorCode,
+        out string? errorMessage) =>
+        TryValidateCore(rawText, rawString: null, prefixLookup, out typedValue, out errorCode, out errorMessage);
+
+    private bool TryValidateCore(
+        scoped ReadOnlySpan<char> rawText,
+        string? rawString,
+        Func<string, string?>? prefixLookup,
+        out XsdTypedValue typedValue,
+        out XmlSchemaErrorCode errorCode,
         out string? errorMessage)
     {
         typedValue = default;
         errorCode = XmlSchemaErrorCode.None;
         errorMessage = null;
 
-        string normalized = XsdValueParser.NormalizeWhiteSpace(rawText, WhiteSpace);
-
-        // Pattern facets apply on the lexical space (normalized per whiteSpace facet)
-        for (int s = 0; s < PatternSteps.Count; s++)
+        Span<char> buf = stackalloc char[256];
+        ReadOnlySpan<char> normalized = buf;
+        char[]? rentedNorm = null;
+        try
         {
-            Regex[] group = PatternSteps[s];
-            bool matchedAny = false;
-            for (int p = 0; p < group.Length; p++)
+            string? normalizedString = null;
+
+            switch (WhiteSpace)
             {
-                try
-                {
-                    if (group[p].IsMatch(normalized))
+                case XsdWhiteSpaceHandling.Preserve:
+                    normalized = rawText;
+                    normalizedString = rawString;
+                    break;
+
+                case XsdWhiteSpaceHandling.Replace:
+                    if (rawText.IndexOfAny('\t', '\n', '\r') < 0)
                     {
-                        matchedAny = true;
-                        break;
+                        normalized = rawText;
+                        normalizedString = rawString;
+                    }
+                    else
+                    {
+                        if (rawText.Length > buf.Length)
+                            buf = rentedNorm = ArrayPool<char>.Shared.Rent(rawText.Length);
+                        for (int i = 0; i < rawText.Length; i++)
+                        {
+                            char c = rawText[i];
+                            buf[i] = c is '\t' or '\n' or '\r' ? ' ' : c;
+                        }
+                        normalized = buf[..rawText.Length];
+                    }
+                    break;
+
+                default: // Collapse
+                    ReadOnlySpan<char> trimmed = XmlWhitespace.Trim(rawText);
+                    if (trimmed.IsEmpty)
+                    {
+                        normalized = ReadOnlySpan<char>.Empty;
+                        normalizedString = string.Empty;
+                    }
+                    else if (trimmed.IndexOfAny('\t', '\n', '\r') < 0 && trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
+                    {
+                        normalized = trimmed;
+                        if (rawString is not null && trimmed.Length == rawString.Length)
+                            normalizedString = rawString;
+                    }
+                    else
+                    {
+                        if (trimmed.Length > buf.Length)
+                            buf = rentedNorm = ArrayPool<char>.Shared.Rent(trimmed.Length);
+                        int written = 0;
+                        bool lastWasSpace = false;
+                        for (int i = 0; i < trimmed.Length; i++)
+                        {
+                            char c = trimmed[i];
+                            if (XmlWhitespace.IsXmlWhitespace(c))
+                            {
+                                if (!lastWasSpace)
+                                {
+                                    buf[written++] = ' ';
+                                    lastWasSpace = true;
+                                }
+                            }
+                            else
+                            {
+                                buf[written++] = c;
+                                lastWasSpace = false;
+                            }
+                        }
+                        normalized = buf[..written];
+                    }
+                    break;
+            }
+
+            // Pattern facets apply on the lexical space (normalized per whiteSpace facet)
+            for (int s = 0; s < PatternSteps.Count; s++)
+            {
+                Regex[] group = PatternSteps[s];
+                bool matchedAny = false;
+                for (int p = 0; p < group.Length; p++)
+                {
+                    try
+                    {
+                        if (group[p].IsMatch(normalized))
+                        {
+                            matchedAny = true;
+                            break;
+                        }
+                    }
+                    catch (RegexMatchTimeoutException)
+                    {
+                        errorCode = XmlSchemaErrorCode.LimitExceeded;
+                        errorMessage = "xs:pattern evaluation timed out.";
+                        return false;
                     }
                 }
-                catch (RegexMatchTimeoutException)
+
+                if (!matchedAny)
                 {
-                    errorCode = XmlSchemaErrorCode.LimitExceeded;
-                    errorMessage = "xs:pattern evaluation timed out.";
+                    errorCode = XmlSchemaErrorCode.PatternMismatch;
+                    errorMessage = $"Value '{normalized}' does not match required xs:pattern facet.";
                     return false;
                 }
             }
 
-            if (!matchedAny)
+            switch (Variety)
             {
-                errorCode = XmlSchemaErrorCode.PatternMismatch;
-                errorMessage = $"Value '{normalized}' does not match required xs:pattern facet.";
-                return false;
+                case CompiledSimpleVariety.Atomic:
+                    if (!XsdValueParser.TryParseBuiltIn(BuiltInType, normalized, normalizedString, prefixLookup, out typedValue, out errorMessage))
+                    {
+                        errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
+                        return false;
+                    }
+                    return CheckFacets(typedValue, out errorCode, out errorMessage);
+
+                case CompiledSimpleVariety.List:
+                {
+                    XsdTypedValue[] items;
+                    if (normalized.IsEmpty)
+                    {
+                        items = [];
+                    }
+                    else
+                    {
+                        int count = 0;
+                        foreach (Range r in normalized.Split(' '))
+                        {
+                            if (!normalized[r].IsEmpty) count++;
+                        }
+                        items = new XsdTypedValue[count];
+                        CompiledSimpleType itemType = ItemType ?? AnySimpleType;
+                        int idx = 0;
+                        foreach (Range r in normalized.Split(' '))
+                        {
+                            ReadOnlySpan<char> token = normalized[r];
+                            if (token.IsEmpty) continue;
+                            if (!itemType.TryValidate(token, prefixLookup, out items[idx++], out errorCode, out errorMessage))
+                                return false;
+                        }
+                    }
+                    typedValue = XsdTypedValue.FromList(items);
+                    return CheckFacets(typedValue, out errorCode, out errorMessage);
+                }
+
+                case CompiledSimpleVariety.Union:
+                {
+                    if (MemberTypes is null || MemberTypes.Length == 0)
+                    {
+                        errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
+                        errorMessage = "Union simpleType has no member types.";
+                        return false;
+                    }
+
+                    for (int i = 0; i < MemberTypes.Length; i++)
+                    {
+                        if (MemberTypes[i].TryValidateCore(rawText, rawString, prefixLookup, out XsdTypedValue candidate, out _, out _))
+                        {
+                            typedValue = candidate;
+                            return CheckFacets(typedValue, out errorCode, out errorMessage);
+                        }
+                    }
+
+                    errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
+                    errorMessage = $"Value '{normalized}' does not match any member type of union '{Name}'.";
+                    return false;
+                }
+
+                default:
+                    errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
+                    errorMessage = "Unsupported simpleType variety.";
+                    return false;
             }
         }
-
-        switch (Variety)
+        finally
         {
-            case CompiledSimpleVariety.Atomic:
-                if (!XsdValueParser.TryParseBuiltIn(BuiltInType, normalized, prefixLookup, out typedValue, out errorMessage))
-                {
-                    errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
-                    return false;
-                }
-                return CheckFacets(typedValue, out errorCode, out errorMessage);
-
-            case CompiledSimpleVariety.List:
-            {
-                XsdTypedValue[] items;
-                if (normalized.Length == 0)
-                {
-                    items = [];
-                }
-                else
-                {
-                    ReadOnlySpan<char> span = normalized.AsSpan();
-                    int count = 0;
-                    foreach (Range r in span.Split(' '))
-                    {
-                        if (!span[r].IsEmpty) count++;
-                    }
-                    items = new XsdTypedValue[count];
-                    CompiledSimpleType itemType = ItemType ?? AnySimpleType;
-                    int idx = 0;
-                    foreach (Range r in span.Split(' '))
-                    {
-                        ReadOnlySpan<char> token = span[r];
-                        if (token.IsEmpty) continue;
-                        string part = token.Length == normalized.Length ? normalized : token.ToString();
-                        if (!itemType.TryValidate(part, prefixLookup, out items[idx++], out errorCode, out errorMessage))
-                            return false;
-                    }
-                }
-                typedValue = XsdTypedValue.FromList(items);
-                return CheckFacets(typedValue, out errorCode, out errorMessage);
-            }
-
-            case CompiledSimpleVariety.Union:
-            {
-                if (MemberTypes is null || MemberTypes.Length == 0)
-                {
-                    errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
-                    errorMessage = "Union simpleType has no member types.";
-                    return false;
-                }
-
-                for (int i = 0; i < MemberTypes.Length; i++)
-                {
-                    if (MemberTypes[i].TryValidate(rawText, prefixLookup, out XsdTypedValue candidate, out _, out _))
-                    {
-                        typedValue = candidate;
-                        return CheckFacets(typedValue, out errorCode, out errorMessage);
-                    }
-                }
-
-                errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
-                errorMessage = $"Value '{normalized}' does not match any member type of union '{Name}'.";
-                return false;
-            }
-
-            default:
-                errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
-                errorMessage = "Unsupported simpleType variety.";
-                return false;
+            if (rentedNorm is not null)
+                ArrayPool<char>.Shared.Return(rentedNorm, clearArray: true);
         }
     }
 
@@ -306,7 +399,6 @@ internal sealed class CompiledSimpleType : CompiledType
 
 internal sealed class CompiledWildcard
 {
-    private static readonly SearchValues<char> s_whitespaceSearchValues = SearchValues.Create(" \t\r\n");
     private readonly string _spec;
     private readonly string _targetNamespace;
     private readonly HashSet<string>? _allowedNamespaces;
@@ -325,7 +417,7 @@ internal sealed class CompiledWildcard
         {
             _allowedNamespaces = new HashSet<string>(StringComparer.Ordinal);
             ReadOnlySpan<char> specSpan = _spec.AsSpan();
-            foreach (Range r in specSpan.SplitAny(s_whitespaceSearchValues))
+            foreach (Range r in specSpan.SplitAny(XmlWhitespace.CharSearchValues))
             {
                 ReadOnlySpan<char> tok = specSpan[r];
                 if (tok.IsEmpty)

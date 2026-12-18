@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Xml.Dom;
@@ -54,7 +55,7 @@ public sealed class XmlXPathDocument
     private readonly XmlDocument _sourceDocument;
     private readonly NodeRecord[] _nodes;
     private readonly int _rootElementOrder;
-    private readonly Dictionary<int, XmlNamespaceView[]> _namespaceCache = new();
+    private readonly ConcurrentDictionary<int, XmlNamespaceView[]> _namespaceCache = new();
     private Dictionary<string, int>? _idIndex;
 
     private XmlXPathDocument(XmlDocument sourceDocument, NodeRecord[] nodes, int rootElementOrder)
@@ -210,22 +211,18 @@ public sealed class XmlXPathDocument
 
     internal XmlNamespaceView[] GetElementNamespaces(int elementOrder)
     {
-        lock (_namespaceCache)
-        {
-            if (_namespaceCache.TryGetValue(elementOrder, out XmlNamespaceView[]? cached))
-                return cached;
+        if (_namespaceCache.TryGetValue(elementOrder, out XmlNamespaceView[]? cached))
+            return cached;
 
-            _sourceDocument.TryGetElementAt(_nodes[elementOrder].SourceRowIndex, out XmlElementView elem);
-            var list = new List<XmlNamespaceView>(8);
-            foreach (XmlNamespaceView ns in elem.EnumerateNamespaces())
-                list.Add(ns);
+        _sourceDocument.TryGetElementAt(_nodes[elementOrder].SourceRowIndex, out XmlElementView elem);
+        var list = new List<XmlNamespaceView>(8);
+        foreach (XmlNamespaceView ns in elem.EnumerateNamespaces())
+            list.Add(ns);
 
-            // Deterministic order: default namespace first (empty prefix), then ordinal prefix sort (xml included).
-            list.Sort(static (a, b) => string.CompareOrdinal(a.Prefix, b.Prefix));
-            XmlNamespaceView[] arr = list.ToArray();
-            _namespaceCache[elementOrder] = arr;
-            return arr;
-        }
+        // Deterministic order: default namespace first (empty prefix), then ordinal prefix sort (xml included).
+        list.Sort(static (a, b) => string.CompareOrdinal(a.Prefix, b.Prefix));
+        XmlNamespaceView[] arr = list.ToArray();
+        return _namespaceCache.GetOrAdd(elementOrder, arr);
     }
 
     internal bool TryFindElementById(string id, out int elementOrder) =>
