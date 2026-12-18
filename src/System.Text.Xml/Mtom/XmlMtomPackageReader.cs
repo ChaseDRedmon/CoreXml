@@ -421,7 +421,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                             ?? throw new XmlProcessingException("MTOM attachment MIME part is missing required Content-ID header.");
                         if (acc.IsSpilled)
                         {
-                            await acc.FlushSpilledAsync(cancellationToken).ConfigureAwait(false);
+                            await acc.FlushSpilledAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
                             FileStream spilled = acc.DetachSpilledFile(out long len, flushSync: false);
                             resolver.AddSpilledPart(attCid, spilled, len);
                         }
@@ -533,7 +533,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 if (_mem is not null && _mem.Length > 0)
                 {
                     _mem.Position = 0;
-                    await _mem.CopyToAsync(_file, cancellationToken).ConfigureAwait(false);
+                    await _mem.CopyToAsync(_file, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
                 }
                 _mem?.Dispose();
                 _mem = null;
