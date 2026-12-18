@@ -3,7 +3,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
-using Microsoft.AspNetCore.WebUtilities;
+using System.Text.Xml.Mtom;
 using Microsoft.Net.Http.Headers;
 
 namespace System.Text.Xml.CoreWCF.Security;
@@ -49,7 +49,7 @@ public static partial class SoapAttachmentProcessor
         string? typeParam = GetQuotedParam(media, "type");
         string? startInfo = GetQuotedParam(media, "start-info");
 
-        if (string.IsNullOrWhiteSpace(boundary) || boundary.Length > 128)
+        if (string.IsNullOrWhiteSpace(boundary) || boundary.Length > 128 || !IsPrintableAscii(boundary))
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_MISSING_BOUNDARY");
 
         string startCid = NormalizeContentIdToken(startRaw);
@@ -105,14 +105,20 @@ public static partial class SoapAttachmentProcessor
         CancellationToken cancellationToken)
     {
         long bodyLimit = Math.Max((limits.MaxDecodedBytesPerPart + cipherOverheadPerPart) * 2L, limits.XmlLimits.MaxInputBytes);
-        var reader = new MultipartReader(boundary, multipartStream)
-        {
-            HeadersCountLimit = limits.MaxHeadersPerPart,
-            HeadersLengthLimit = limits.MaxHeaderBytesPerPart,
-            BodyLengthLimit = bodyLimit,
-        };
+        using var reader = new XmlMultipartReader(
+            multipartStream,
+            boundary,
+            new XmlMultipartReaderOptions
+            {
+                MaxParts = limits.MaxParts,
+                MaxHeadersPerPart = limits.MaxHeadersPerPart,
+                MaxHeaderBytes = limits.MaxHeaderBytesPerPart,
+                MaxPartBodyBytes = bodyLimit,
+                RejectDuplicateHeaders = true,
+                ZeroBuffersOnDispose = true,
+            },
+            leaveOpen: true);
 
-        int partCount = 0;
         long totalDecoded = 0;
         long retainedMem = 0;
         long diskStaging = 0;
@@ -124,29 +130,11 @@ public static partial class SoapAttachmentProcessor
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                MultipartSection? section = await reader.ReadNextSectionAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+                XmlMultipartSection? section = await reader.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false);
                 if (section is null)
                     break;
 
-                partCount++;
-                if (partCount > limits.MaxParts)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_PARTS");
-
-                if (section.Headers is null || section.Headers.Count > limits.MaxHeadersPerPart)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_HEADERS");
-
-                var partHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                int headerBytes = 0;
-                foreach (var kv in section.Headers)
-                {
-                    if (kv.Value.Count != 1)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_DUPLICATE_MIME_HEADER");
-                    string v = kv.Value[0] ?? string.Empty;
-                    headerBytes += kv.Key.Length + v.Length + 4;
-                    if (headerBytes > limits.MaxHeaderBytesPerPart)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_HEADER_BYTES");
-                    partHeaders[kv.Key] = v;
-                }
+                var partHeaders = new Dictionary<string, string>(section.Headers, StringComparer.OrdinalIgnoreCase);
 
                 if (!partHeaders.TryGetValue("Content-ID", out string? rawCid))
                     throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_MISSING_CONTENT_ID");
@@ -217,10 +205,12 @@ public static partial class SoapAttachmentProcessor
         {
             throw;
         }
-        catch (InvalidDataException ex)
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            if (ex.Message.Contains("limit", StringComparison.OrdinalIgnoreCase))
-                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_EXCEEDED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_EXCEEDED", ex);
+        }
+        catch (XmlProcessingException ex)
+        {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_ATT_TRUNCATED_MULTIPART", ex);
         }
         catch (IOException ex)
@@ -249,17 +239,22 @@ public static partial class SoapAttachmentProcessor
         int maxBytes,
         CancellationToken cancellationToken)
     {
-        using var ms = new MemoryStream(Math.Min(maxBytes, 16 * 1024));
-        try
-        {
-            await CopyDecodedPartAsync(body, transferEncoding, ms, maxBytes, cancellationToken).ConfigureAwait(false);
-            return ms.ToArray();
-        }
-        finally
-        {
-            if (ms.TryGetBuffer(out ArraySegment<byte> seg) && seg.Array is not null)
-                CryptographicOperations.ZeroMemory(seg.AsSpan());
-        }
+        using var buffer = new XmlPooledBufferWriter(Math.Min(maxBytes, 16 * 1024), zeroBuffersOnDispose: true);
+        await DecodeStreamToSpillableSinkAsync(
+            body,
+            transferEncoding,
+            maxBytes,
+            chunk =>
+            {
+                if (chunk.Length > maxBytes - buffer.WrittenCount)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_PART_BYTES");
+                Span<byte> dest = buffer.GetSpan(chunk.Length);
+                chunk.Span.CopyTo(dest);
+                buffer.Advance(chunk.Length);
+                return ValueTask.CompletedTask;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return buffer.ToArray();
     }
 
     private static async ValueTask<StagedAttachment> StageFromMemoryAsync(
@@ -449,28 +444,6 @@ public static partial class SoapAttachmentProcessor
         }
     }
 
-    private static async ValueTask CopyDecodedPartAsync(
-        Stream source,
-        SoapAttachmentTransferEncoding encoding,
-        Stream destination,
-        long maxBytes,
-        CancellationToken cancellationToken)
-    {
-        long written = 0;
-        await DecodeStreamToSpillableSinkAsync(
-            source,
-            encoding,
-            maxBytes,
-            async chunk =>
-            {
-                if (written + chunk.Length > maxBytes)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_PART_BYTES");
-                await destination.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
-                written += chunk.Length;
-            },
-            cancellationToken).ConfigureAwait(false);
-    }
-
     private static async ValueTask DecodeStreamToSpillableSinkAsync(
         Stream source,
         SoapAttachmentTransferEncoding encoding,
@@ -539,6 +512,13 @@ public static partial class SoapAttachmentProcessor
         }
     }
 
+
+    private static bool IsPrintableAscii(string value)
+    {
+        for (int i = 0; i < value.Length; i++)
+            if (value[i] < 0x20 || value[i] >= 0x7F) return false;
+        return true;
+    }
 
     private static bool ContainsMimeControl(string value)
     {
