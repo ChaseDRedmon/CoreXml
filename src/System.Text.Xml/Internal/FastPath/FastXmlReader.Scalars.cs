@@ -330,12 +330,10 @@ public ref partial struct FastXmlReader
                 return true;
             if (s.Length == 32 && Utf8Parser.TryParse(s, out value, out c, 'N') && c == s.Length)
                 return true;
-            if (s.Length <= 68 && Ascii.IsValid(s) && Utf8XmlPrimitives.HasNoForbiddenXmlBytes(s))
+            if (s.Length <= 68 && Ascii.IsValid(s) && Utf8XmlPrimitives.HasNoForbiddenXmlBytes(s) &&
+                Guid.TryParse(s, null, out value))
             {
-                Span<char> chars = stackalloc char[s.Length];
-                for (int k = 0; k < s.Length; k++) chars[k] = (char)s[k];
-                if (Guid.TryParse(chars, out value))
-                    return true;
+                return true;
             }
         }
         else if (status == SimpleReadStatus.UseTextFallback)

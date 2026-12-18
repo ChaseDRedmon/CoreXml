@@ -242,14 +242,7 @@ internal static class Utf8XmlPrimitives
         {
             if (!TryDecodeCharacterReference(entity[1..], out int value))
                 return false;
-            if (value < 0x10000)
-            {
-                dest[written++] = (char)value;
-                return true;
-            }
-            int adj = value - 0x10000;
-            dest[written++] = (char)(0xD800 + (adj >> 10));
-            dest[written++] = (char)(0xDC00 + (adj & 0x3FF));
+            written += new Rune(value).EncodeToUtf16(dest[written..]);
             return true;
         }
         if (TryDecodePredefinedEntity(entity, out char ch))
@@ -523,28 +516,16 @@ internal static class Utf8XmlPrimitives
     internal static bool IsValidXmlVersion(ReadOnlySpan<byte> value) =>
         value.Length >= 3 && value[0] == (byte)'1' && value[1] == (byte)'.' && !value[2..].ContainsAnyExceptInRange((byte)'0', (byte)'9');
 
-    internal static bool IsValidXmlEncodingName(ReadOnlySpan<char> value)
-    {
-        if (value.IsEmpty || !char.IsAsciiLetter(value[0])) return false;
-        for (int i = 1; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')) return false;
-        }
-        return true;
-    }
+    private static readonly SearchValues<char> s_encNameChars =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-");
+    private static readonly SearchValues<byte> s_encNameBytes =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"u8);
 
-    internal static bool IsValidXmlEncodingName(ReadOnlySpan<byte> value)
-    {
-        if (value.IsEmpty || !Ascii.IsValid(value[0]) || !char.IsAsciiLetter((char)value[0])) return false;
-        for (int i = 1; i < value.Length; i++)
-        {
-            byte b = value[i];
-            if (!(b is (>= (byte)'A' and <= (byte)'Z') or (>= (byte)'a' and <= (byte)'z') or (>= (byte)'0' and <= (byte)'9') or (byte)'.' or (byte)'_' or (byte)'-'))
-                return false;
-        }
-        return true;
-    }
+    internal static bool IsValidXmlEncodingName(ReadOnlySpan<char> value) =>
+        !value.IsEmpty && char.IsAsciiLetter(value[0]) && !value[1..].ContainsAnyExcept(s_encNameChars);
+
+    internal static bool IsValidXmlEncodingName(ReadOnlySpan<byte> value) =>
+        !value.IsEmpty && char.IsAsciiLetter((char)value[0]) && !value[1..].ContainsAnyExcept(s_encNameBytes);
 
     internal static bool TryParseXmlBoolean(ReadOnlySpan<byte> trimmed, out bool value) =>
         XmlScalar.TryParseBoolean(trimmed, out value);

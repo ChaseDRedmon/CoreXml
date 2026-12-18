@@ -114,29 +114,12 @@ public static class XmlId
         if (edition is not (Xml10Edition.Fourth or Xml10Edition.Fifth))
             ThrowHelper.ThrowArgumentOutOfRangeException(nameof(edition));
 
-        int start = 0;
-        while (start < rawValue.Length && IsXmlSpace(rawValue[start]))
-            start++;
-
-        int end = rawValue.Length;
-        while (end > start && IsXmlSpace(rawValue[end - 1]))
-            end--;
-
-        if (start == end)
+        ReadOnlySpan<char> trimmed = rawValue.Trim(" \t\r\n");
+        // Valid NCName cannot contain any XML whitespace at all, so empty or internal XML whitespace fails immediately.
+        if (trimmed.IsEmpty || trimmed.ContainsAny(Utf8XmlPrimitives.XmlWhitespaceChars))
         {
             normalizedId = null;
             return false;
-        }
-
-        ReadOnlySpan<char> trimmed = rawValue[start..end];
-        // Valid NCName cannot contain any XML whitespace at all, so any internal XML whitespace fails immediately.
-        for (int i = 0; i < trimmed.Length; i++)
-        {
-            if (IsXmlSpace(trimmed[i]))
-            {
-                normalizedId = null;
-                return false;
-            }
         }
 
         if (!XmlNameCharacters.IsNCName(trimmed, fourthEdition: edition == Xml10Edition.Fourth))
@@ -161,32 +144,12 @@ public static class XmlId
             return string.Empty;
 
         ReadOnlySpan<char> span = value.AsSpan();
-        int start = 0;
-        while (start < span.Length && span[start] == ' ')
-            start++;
-
-        int end = span.Length;
-        while (end > start && span[end - 1] == ' ')
-            end--;
-
-        if (start == end)
+        ReadOnlySpan<char> trimmed = span.Trim(' ');
+        if (trimmed.IsEmpty)
             return string.Empty;
 
-        ReadOnlySpan<char> trimmed = span[start..end];
-        bool needsRewrite = start > 0 || end < span.Length;
-        if (!needsRewrite)
-        {
-            for (int i = 0; i < trimmed.Length - 1; i++)
-            {
-                if (trimmed[i] == ' ' && trimmed[i + 1] == ' ')
-                {
-                    needsRewrite = true;
-                    break;
-                }
-            }
-            if (!needsRewrite)
-                return value;
-        }
+        if (trimmed.Length == span.Length && trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
+            return value;
 
         char[]? rented = null;
         try
@@ -223,6 +186,4 @@ public static class XmlId
                 ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
-
-    private static bool IsXmlSpace(char c) => XmlWhitespace.IsXmlWhitespace(c);
 }

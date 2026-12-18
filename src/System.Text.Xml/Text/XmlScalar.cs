@@ -51,21 +51,18 @@ public static class XmlScalar
     /// <summary>Parses a strict XSD <c>xs:decimal</c> lexical value (forbidding scientific notation <c>'e'</c>/<c>'E'</c>) from UTF-8 bytes.</summary>
     public static bool TryParseDecimal(ReadOnlySpan<byte> utf8Lexical, out decimal value)
     {
-        if (utf8Lexical.IsEmpty || utf8Lexical.IndexOfAny((byte)'e', (byte)'E') >= 0)
+        if (utf8Lexical.IsEmpty || utf8Lexical[^1] == 0)
         {
             value = 0;
             return false;
         }
-        if (Utf8Parser.TryParse(utf8Lexical, out value, out int consumed) && consumed == utf8Lexical.Length)
-            return true;
-        value = 0;
-        return false;
+        return decimal.TryParse(utf8Lexical, DecimalNumberStyles, CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>Parses a strict XSD <c>xs:decimal</c> lexical value (forbidding scientific notation <c>'e'</c>/<c>'E'</c>) from characters.</summary>
     public static bool TryParseDecimal(ReadOnlySpan<char> lexical, out decimal value)
     {
-        if (lexical.IsEmpty || lexical.IndexOfAny('e', 'E') >= 0)
+        if (lexical.IsEmpty || lexical[^1] == '\0')
         {
             value = 0;
             return false;
@@ -111,6 +108,11 @@ public static class XmlScalar
     /// <summary>Parses a strict XSD <c>xs:double</c> lexical value (accepting <c>INF</c>, <c>-INF</c>, and <c>NaN</c> case-sensitively) from characters.</summary>
     public static bool TryParseDouble(ReadOnlySpan<char> lexical, out double value)
     {
+        if (lexical.IsEmpty || lexical[^1] == '\0')
+        {
+            value = 0;
+            return false;
+        }
         if (lexical is "INF")
         {
             value = double.PositiveInfinity;
@@ -126,7 +128,7 @@ public static class XmlScalar
             value = double.NaN;
             return true;
         }
-        if (!IsValidFloatLexical(lexical))
+        if (IsNonFiniteTokenPrefix(lexical))
         {
             value = 0;
             return false;
@@ -172,6 +174,11 @@ public static class XmlScalar
     /// <summary>Parses a strict XSD <c>xs:float</c> lexical value (accepting <c>INF</c>, <c>-INF</c>, and <c>NaN</c> case-sensitively) from characters.</summary>
     public static bool TryParseSingle(ReadOnlySpan<char> lexical, out float value)
     {
+        if (lexical.IsEmpty || lexical[^1] == '\0')
+        {
+            value = 0;
+            return false;
+        }
         if (lexical is "INF")
         {
             value = float.PositiveInfinity;
@@ -187,7 +194,7 @@ public static class XmlScalar
             value = float.NaN;
             return true;
         }
-        if (!IsValidFloatLexical(lexical))
+        if (IsNonFiniteTokenPrefix(lexical))
         {
             value = 0;
             return false;
@@ -212,7 +219,7 @@ public static class XmlScalar
     /// <summary>Parses a strict XSD signed integer (<c>xs:long</c>) lexical value from characters.</summary>
     public static bool TryParseInt64(ReadOnlySpan<char> lexical, out long value)
     {
-        if (!IsValidIntegerLexical(lexical, allowNegative: true))
+        if (lexical.IsEmpty || lexical[^1] == '\0')
         {
             value = 0;
             return false;
@@ -246,11 +253,12 @@ public static class XmlScalar
     /// <summary>Parses a strict XSD unsigned integer (<c>xs:unsignedLong</c>, accepting optional leading <c>'+'</c>) lexical value from characters.</summary>
     public static bool TryParseUInt64(ReadOnlySpan<char> lexical, out ulong value)
     {
-        if (!IsValidIntegerLexical(lexical, allowNegative: false))
+        if (lexical.IsEmpty || lexical[^1] == '\0')
         {
             value = 0;
             return false;
         }
+        // Strip optional '+' manually so NumberStyles.None keeps rejecting "-0".
         if (lexical[0] == '+')
             lexical = lexical[1..];
         return ulong.TryParse(lexical, NumberStyles.None, CultureInfo.InvariantCulture, out value);
@@ -273,15 +281,10 @@ public static class XmlScalar
         Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
         try
         {
-            for (int i = 0; i < lexical.Length; i++)
+            if (Ascii.FromUtf16(lexical, utf8, out _) != OperationStatus.Done)
             {
-                char ch = lexical[i];
-                if (ch > 0x7F)
-                {
-                    value = default;
-                    return false;
-                }
-                utf8[i] = (byte)ch;
+                value = default;
+                return false;
             }
             return ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8, out value);
         }
@@ -292,66 +295,13 @@ public static class XmlScalar
         }
     }
 
-    private static bool IsValidIntegerLexical(ReadOnlySpan<char> s, bool allowNegative)
-    {
-        if (s.IsEmpty)
-            return false;
-        int i = 0;
-        if (s[0] == '+' || (allowNegative && s[0] == '-'))
-            i = 1;
-        if (i == s.Length)
-            return false;
-        for (; i < s.Length; i++)
-        {
-            if (s[i] is < '0' or > '9')
-                return false;
-        }
-        return true;
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsNonFiniteTokenPrefix(ReadOnlySpan<byte> trimmed) =>
         trimmed[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
         (trimmed.Length > 1 && trimmed[0] is (byte)'+' or (byte)'-' && trimmed[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n');
 
-    private static bool IsValidFloatLexical(ReadOnlySpan<char> s)
-    {
-        if (s.IsEmpty)
-            return false;
-        int i = 0;
-        if (s[i] is '+' or '-')
-            i++;
-        int digits = 0;
-        while (i < s.Length && s[i] is >= '0' and <= '9')
-        {
-            digits++;
-            i++;
-        }
-        if (i < s.Length && s[i] == '.')
-        {
-            i++;
-            while (i < s.Length && s[i] is >= '0' and <= '9')
-            {
-                digits++;
-                i++;
-            }
-        }
-        if (digits == 0)
-            return false;
-        if (i < s.Length && s[i] is 'e' or 'E')
-        {
-            i++;
-            if (i < s.Length && s[i] is '+' or '-')
-                i++;
-            int expDigits = 0;
-            while (i < s.Length && s[i] is >= '0' and <= '9')
-            {
-                expDigits++;
-                i++;
-            }
-            if (expDigits == 0)
-                return false;
-        }
-        return i == s.Length;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsNonFiniteTokenPrefix(ReadOnlySpan<char> trimmed) =>
+        trimmed[0] is 'I' or 'i' or 'N' or 'n' or '\u221E' ||
+        (trimmed.Length > 1 && trimmed[0] is '+' or '-' && trimmed[1] is 'I' or 'i' or 'N' or 'n' or '\u221E');
 }

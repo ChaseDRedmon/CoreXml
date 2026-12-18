@@ -276,20 +276,8 @@ public static class XmlEncoding
     }
 
     // XML 1.0 [81] EncName ::= [A-Za-z] ([A-Za-z0-9._] | '-')*
-    private static bool IsValidXmlEncName(ReadOnlySpan<char> name)
-    {
-        if (name.IsEmpty) return false;
-        char first = name[0];
-        if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z')))
-            return false;
-        for (int i = 1; i < name.Length; i++)
-        {
-            char c = name[i];
-            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c is '.' or '_' or '-'))
-                return false;
-        }
-        return true;
-    }
+    private static bool IsValidXmlEncName(ReadOnlySpan<char> name) =>
+        Utf8XmlPrimitives.IsValidXmlEncodingName(name);
 
     internal static bool IsAsciiCompatibleForXmlDecl(Encoding encoding)
     {
@@ -452,10 +440,14 @@ public static class XmlEncoding
                 {
                     Span<char> declBuf = stackalloc char[258];
                     int declLen = end + 2;
-                    for (int i = 0; i < declLen; i++)
+                    ReadOnlySpan<byte> declBytes = xmlBytes[..declLen];
+                    if (Ascii.ToUtf16(declBytes, declBuf[..declLen], out _) != OperationStatus.Done)
                     {
-                        byte b = xmlBytes[i];
-                        declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
+                        for (int i = 0; i < declLen; i++)
+                        {
+                            byte b = declBytes[i];
+                            declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
+                        }
                     }
 
                     if (TryExtractXmlDeclarationEncoding(declBuf[..declLen], out ReadOnlySpan<char> declared) &&
@@ -661,19 +653,19 @@ public static class XmlEncoding
 
     private static void ValidateUtf16Scalars(ReadOnlySpan<char> chars)
     {
-        for (int i = 0; i < chars.Length; i++)
+        int idx = chars.IndexOfAnyInRange('\uD800', '\uDFFF');
+        if (idx < 0)
+            return;
+
+        ReadOnlySpan<char> remaining = chars[idx..];
+        while (!remaining.IsEmpty)
         {
-            char c = chars[i];
-            if (char.IsHighSurrogate(c))
+            if (Rune.DecodeFromUtf16(remaining, out _, out int consumed) != OperationStatus.Done)
             {
-                if (i + 1 >= chars.Length || !char.IsLowSurrogate(chars[i + 1]))
-                    throw new DecoderFallbackException("Invalid UTF-16 high surrogate.");
-                i++;
+                throw new DecoderFallbackException(
+                    char.IsHighSurrogate(remaining[0]) ? "Invalid UTF-16 high surrogate." : "Invalid UTF-16 low surrogate.");
             }
-            else if (char.IsLowSurrogate(c))
-            {
-                throw new DecoderFallbackException("Invalid UTF-16 low surrogate.");
-            }
+            remaining = remaining[consumed..];
         }
     }
 

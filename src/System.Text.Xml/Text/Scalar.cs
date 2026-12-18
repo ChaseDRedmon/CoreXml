@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -85,16 +86,13 @@ internal static class Scalar
         if (actualType == typeof(double))
         {
             double v = (double)value;
-            if (double.IsNegativeInfinity(v)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
-            if (double.IsPositiveInfinity(v)) { "INF"u8.CopyTo(destination); written = 3; return true; }
-            if (v == 0 && double.IsNegative(v)) { "-0"u8.CopyTo(destination); written = 2; return true; }
+            if (double.IsNegativeInfinity(v)) return TryCopyLiteral("-INF"u8, destination, out written);
+            if (double.IsPositiveInfinity(v)) return TryCopyLiteral("INF"u8, destination, out written);
+            if (v == 0 && double.IsNegative(v)) return TryCopyLiteral("-0"u8, destination, out written);
             return v.TryFormat(destination, out written, "R", NumberFormatInfo.InvariantInfo);
         }
         if (actualType == typeof(bool))
-        {
-            if ((bool)value) { "true"u8.CopyTo(destination); written = 4; return true; }
-            "false"u8.CopyTo(destination); written = 5; return true;
-        }
+            return TryCopyLiteral((bool)value ? "true"u8 : "false"u8, destination, out written);
         if (actualType == typeof(long))
             return Utf8Formatter.TryFormat((long)value, destination, out written);
         if (actualType == typeof(decimal))
@@ -119,9 +117,9 @@ internal static class Scalar
         if (actualType == typeof(float))
         {
             float v = (float)value;
-            if (float.IsNegativeInfinity(v)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
-            if (float.IsPositiveInfinity(v)) { "INF"u8.CopyTo(destination); written = 3; return true; }
-            if (v == 0 && float.IsNegative(v)) { "-0"u8.CopyTo(destination); written = 2; return true; }
+            if (float.IsNegativeInfinity(v)) return TryCopyLiteral("-INF"u8, destination, out written);
+            if (float.IsPositiveInfinity(v)) return TryCopyLiteral("INF"u8, destination, out written);
+            if (v == 0 && float.IsNegative(v)) return TryCopyLiteral("-0"u8, destination, out written);
             return v.TryFormat(destination, out written, "R", NumberFormatInfo.InvariantInfo);
         }
         if (actualType == typeof(byte))
@@ -144,11 +142,12 @@ internal static class Scalar
             return ((UInt128)value).TryFormat(destination, out written, default, CultureInfo.InvariantCulture);
         if (actualType == typeof(Half))
         {
-            float v = (float)(Half)value;
-            if (float.IsNegativeInfinity(v)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
-            if (float.IsPositiveInfinity(v)) { "INF"u8.CopyTo(destination); written = 3; return true; }
-            if (v == 0 && float.IsNegative(v)) { "-0"u8.CopyTo(destination); written = 2; return true; }
-            return v.TryFormat(destination, out written, "R", NumberFormatInfo.InvariantInfo);
+            Half v = (Half)value;
+            if (Half.IsNegativeInfinity(v)) return TryCopyLiteral("-INF"u8, destination, out written);
+            if (Half.IsPositiveInfinity(v)) return TryCopyLiteral("INF"u8, destination, out written);
+            if (Half.IsNaN(v)) return TryCopyLiteral("NaN"u8, destination, out written);
+            if (v == Half.Zero && Half.IsNegative(v)) return TryCopyLiteral("-0"u8, destination, out written);
+            return v.TryFormat(destination, out written, default, NumberFormatInfo.InvariantInfo);
         }
         if (actualType == typeof(DateOnly))
             return ((DateOnly)value).TryFormat(destination, out written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -225,7 +224,7 @@ internal static class Scalar
             long v => v.ToString(CultureInfo.InvariantCulture), ulong v => v.ToString(CultureInfo.InvariantCulture),
             Int128 v => v.ToString(CultureInfo.InvariantCulture), UInt128 v => v.ToString(CultureInfo.InvariantCulture),
             float v => FormatSingle(v), double v => FormatDouble(v), decimal v => v.ToString(NumberFormatInfo.InvariantInfo),
-            Half v => FormatSingle((float)v),
+            Half v => FormatHalf(v),
             DateTime v => ScalarCalendar.Format(v),
             DateTimeOffset v => ScalarCalendar.Format(v), TimeSpan v => ScalarDuration.Format(v),
             Guid v => v.ToString(), byte[] v => Convert.ToBase64String(v), XmlHexBinary v => v.ToString(),
@@ -442,39 +441,50 @@ internal static class Scalar
             ZeroBox = Enum.ToObject(enumType, 0);
         }
 
+        private static readonly SearchValues<byte> s_xmlSafeAscii = SearchValues.Create(
+            " !#$%()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"u8);
+
         private static void ValidateEnumWireName(Type enumType, string fieldName, string wireName, bool isFlags)
         {
-            for (int i = 0; i < wireName.Length; i++)
+            ReadOnlySpan<char> remaining = wireName.AsSpan();
+            while (!remaining.IsEmpty)
             {
-                char c = wireName[i];
+                char c = remaining[0];
                 if (isFlags && char.IsWhiteSpace(c))
                     ThrowHelper.ThrowInvalidOperationException($"Flags enum member '{enumType.Name}.{fieldName}' cannot use whitespace in [XmlEnum] wire name '{wireName}'.");
-                if (char.IsHighSurrogate(c))
+                if (Rune.DecodeFromUtf16(remaining, out Rune rune, out int consumed) != OperationStatus.Done)
                 {
-                    if (i + 1 >= wireName.Length || !char.IsLowSurrogate(wireName[i + 1]))
+                    if (char.IsHighSurrogate(c))
                         ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an unpaired surrogate in [XmlEnum] wire name.");
-                    int scalar = char.ConvertToUtf32(c, wireName[++i]);
-                    if (!Utf8XmlPrimitives.IsXmlChar(scalar))
-                        ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an invalid XML character in [XmlEnum] wire name.");
-                }
-                else if (char.IsLowSurrogate(c) || !Utf8XmlPrimitives.IsXmlChar(c))
-                {
                     ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an invalid XML character in [XmlEnum] wire name.");
                 }
+                if (!Utf8XmlPrimitives.IsXmlChar(rune.Value))
+                    ThrowHelper.ThrowInvalidOperationException($"Enum member '{enumType.Name}.{fieldName}' has an invalid XML character in [XmlEnum] wire name.");
+                remaining = remaining[consumed..];
             }
         }
 
-        private static bool IsXmlSafeAscii(byte[] utf8)
-        {
-            for (int i = 0; i < utf8.Length; i++)
-            {
-                byte b = utf8[i];
-                if (b < 0x20 || b > 0x7E || b is (byte)'&' or (byte)'<' or (byte)'>' or (byte)'"' or (byte)'\'')
-                    return false;
-            }
-            return true;
-        }
+        private static bool IsXmlSafeAscii(byte[] utf8) =>
+            !utf8.AsSpan().ContainsAnyExcept(s_xmlSafeAscii);
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryCopyLiteral(ReadOnlySpan<byte> literal, Span<byte> destination, out int written)
+    {
+        if (!literal.TryCopyTo(destination))
+        {
+            written = 0;
+            return false;
+        }
+        written = literal.Length;
+        return true;
+    }
+
+    private static string FormatHalf(Half value) => Half.IsNegativeInfinity(value) ? "-INF"
+        : Half.IsPositiveInfinity(value) ? "INF"
+        : Half.IsNaN(value) ? "NaN"
+        : value == Half.Zero && Half.IsNegative(value) ? "-0"
+        : value.ToString("G", NumberFormatInfo.InvariantInfo);
 
     private static string FormatSingle(float value) => float.IsNegativeInfinity(value) ? "-INF"
         : float.IsPositiveInfinity(value) ? "INF"
@@ -487,6 +497,17 @@ internal static class Scalar
         : value.ToString("R", NumberFormatInfo.InvariantInfo);
 
     private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+
+    internal static Half ParseHalf(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
+        if (value is "-INF") return Half.NegativeInfinity;
+        if (value is "INF") return Half.PositiveInfinity;
+        if (value is "NaN") return Half.NaN;
+        Half result = Half.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
+        return result == Half.Zero && value.Length > 0 && value[0] == '-' ? Half.NegativeZero : result;
+    }
 
     internal static float ParseSingle(string text)
     {
@@ -570,12 +591,7 @@ internal static class Scalar
         if (type == typeof(ulong)) return ulong.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
         if (type == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
         if (type == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
-        if (type == typeof(Half))
-        {
-            float value = ParseSingle(text);
-            // Parse the original decimal to avoid binary32-to-binary16 double rounding.
-            return float.IsFinite(value) ? Half.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) : (Half)value;
-        }
+        if (type == typeof(Half)) return ParseHalf(text);
         if (type == typeof(float)) return ParseSingle(text);
         if (type == typeof(double)) return ParseDouble(text);
         if (type == typeof(decimal)) return decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);

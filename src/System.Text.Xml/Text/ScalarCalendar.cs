@@ -7,29 +7,14 @@ namespace System.Text.Xml;
 internal static class ScalarCalendar
 {
     private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF";
+    private const string TimestampFormatWithKind = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK";
 
-    internal static string Format(DateTime value)
-    {
-        string timestamp = value.ToString(TimestampFormat, CultureInfo.InvariantCulture);
-        return value.Kind switch
-        {
-            DateTimeKind.Utc => timestamp + "Z",
-            DateTimeKind.Local => timestamp + FormatOffset(TimeZoneInfo.Local.GetUtcOffset(value)),
-            _ => timestamp
-        };
-    }
+    internal static string Format(DateTime value) =>
+        value.ToString(TimestampFormatWithKind, CultureInfo.InvariantCulture);
 
     internal static string Format(DateTimeOffset value) =>
         value.ToString(value.Offset == TimeSpan.Zero ? TimestampFormat + "'Z'" : TimestampFormat + "zzz",
             CultureInfo.InvariantCulture);
-
-    private static string FormatOffset(TimeSpan offset)
-    {
-        string sign = offset < TimeSpan.Zero ? "-" : "+";
-        offset = offset.Duration();
-        return sign + offset.Hours.ToString("D2", CultureInfo.InvariantCulture) + ":"
-            + offset.Minutes.ToString("D2", CultureInfo.InvariantCulture);
-    }
 
     internal static TimeOnly ParseTimeOnly(string text)
     {
