@@ -115,8 +115,8 @@ namespace System.Text.Xml.CoreWCF
             _rootName = rootName;
             _rootNamespace = rootNamespace;
             _hasReturnValue = hasReturnValue;
-            _bodyParts = bodyParts ?? Array.Empty<PartInfo>();
-            _headerParts = headerParts ?? Array.Empty<PartInfo>();
+            _bodyParts = bodyParts ?? [];
+            _headerParts = headerParts ?? [];
             _isTypedMessage = isTypedMessage;
             _serializerContext = serializerContext;
             _isDataContract = isDataContract;
@@ -175,7 +175,7 @@ namespace System.Text.Xml.CoreWCF
                 reader.Read();
             }
 
-            object?[] results = new object?[_bodyParts.Length];
+            object?[] results = _bodyParts.Length == 0 ? [] : new object?[_bodyParts.Length];
             for (int i = 0; i < _bodyParts.Length; i++)
             {
                 PartInfo part = _bodyParts[i];
@@ -252,7 +252,7 @@ namespace System.Text.Xml.CoreWCF
         {
             ArgumentNullException.ThrowIfNull(headerValues);
 
-            var headers = new MessageHeader[_headerParts.Length];
+            var headers = _headerParts.Length == 0 ? [] : new MessageHeader[_headerParts.Length];
             for (int i = 0; i < _headerParts.Length; i++)
             {
                 headers[i] = new StxPartMessageHeader(_headerParts[i], headerValues[i], _serializerContext, _isDataContract, _dataContractOptions);
@@ -264,7 +264,7 @@ namespace System.Text.Xml.CoreWCF
         {
             ArgumentNullException.ThrowIfNull(reader);
 
-            object?[] results = new object?[_headerParts.Length];
+            object?[] results = _headerParts.Length == 0 ? [] : new object?[_headerParts.Length];
             if (reader.IsEmptyElement)
             {
                 for (int i = 0; i < _headerParts.Length; i++)
@@ -438,6 +438,18 @@ namespace System.Text.Xml.CoreWCF
 
         internal static XmlSerializerOptions GetContextPartOptions(XmlSerializerContext context)
         {
+            XmlSerializerOptions existing = context.Options;
+            if (existing.IsReadOnly &&
+                ReferenceEquals(existing.TypeInfoResolver, context) &&
+                existing.TypeDiscriminatorAttribute is null &&
+                existing.UseXsiTypeDiscriminator &&
+                !existing.WriteIndented &&
+                !existing.AllowDtd &&
+                existing.ExternalDtdResolver is null)
+            {
+                return existing;
+            }
+
             return _contextPartOptionsCache.GetValue(context, static ctx =>
             {
                 var options = new XmlSerializerOptions(ctx.Options)
