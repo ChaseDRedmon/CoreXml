@@ -816,7 +816,7 @@ public static partial class XmlEncryption
         bool emitCert = includeRecipientCertificate && recipient.Certificate is not null;
         bool emitKeyName = !string.IsNullOrWhiteSpace(recipient.KeyName);
 
-        using var sink = new PooledZeroBufferWriter(1024);
+        using var sink = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 256 * 1024, namespaceMode: true))
         {
             writer.StartElement("xenc:EncryptedData");

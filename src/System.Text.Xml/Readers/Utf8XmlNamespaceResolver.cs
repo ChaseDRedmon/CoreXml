@@ -307,6 +307,49 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     }
 
     /// <summary>
+    /// Declares a namespace binding in the current scope using the current <see cref="XmlTokenType.Attribute"/>
+    /// token's value from <paramref name="reader"/> (unescaping XML character and entity references in a pooled or
+    /// stack-allocated buffer when required), and returns the stored unescaped UTF-8 namespace URI span.
+    /// </summary>
+    /// <remarks>
+    /// The returned span remains valid until the next <see cref="Declare(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>,
+    /// <see cref="PopScope"/>, <see cref="Reset"/>, or <see cref="Dispose"/> call.
+    /// </remarks>
+    public ReadOnlySpan<byte> DeclareAttributeValue(
+        scoped ReadOnlySpan<byte> declaredPrefixUtf8,
+        ref Utf8XmlReader reader)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (reader.TokenType != XmlTokenType.Attribute)
+            ThrowHelper.ThrowInvalidOperationException("Reader must be positioned on an Attribute token.");
+
+        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
+        {
+            Declare(declaredPrefixUtf8, reader.ValueSpan);
+            GetBinding(_bindingCount - 1, out _, out _, out ReadOnlySpan<byte> stored);
+            return stored;
+        }
+
+        int rawLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+        Span<byte> stackScratch = stackalloc byte[StackUtf8Threshold];
+        byte[]? rented = rawLen > stackScratch.Length ? ArrayPool<byte>.Shared.Rent(rawLen) : null;
+        Span<byte> dest = rented is not null ? rented.AsSpan(0, rawLen) : stackScratch;
+        try
+        {
+            if (!reader.TryCopyValueTo(dest, out int written))
+                ThrowHelper.ThrowFormatException("Invalid escaped XML namespace attribute value.");
+            Declare(declaredPrefixUtf8, dest[..written]);
+            GetBinding(_bindingCount - 1, out _, out _, out ReadOnlySpan<byte> storedUri);
+            return storedUri;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    /// <summary>
     /// Resolves <paramref name="prefixUtf8"/> in the current namespace scope without allocating.
     /// The returned span remains valid until the next <see cref="Declare(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>, <see cref="PopScope"/>,
     /// <see cref="Reset"/>, or <see cref="Dispose"/> call.
@@ -455,6 +498,28 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (!TryLookupNamespace(prefix, isAttribute, out string? uri))
             ThrowHelper.ThrowFormatException("Undeclared or reserved XML namespace prefix.");
         return uri;
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="prefixUtf8"/> in the current namespace scope, returning an empty span when the prefix
+    /// is undeclared, reserved (<c>xmlns</c>), or unbound.
+    /// </summary>
+    public ReadOnlySpan<byte> LookupNamespaceOrEmpty(scoped ReadOnlySpan<byte> prefixUtf8, bool isAttribute = false) =>
+        TryLookupNamespaceCore(prefixUtf8, isAttribute, out ReadOnlySpan<byte> uri) ? uri : default;
+
+    /// <summary>
+    /// Resolves a UTF-16 <paramref name="prefix"/> in the current namespace scope, returning <see cref="string.Empty"/>
+    /// when the prefix is undeclared, reserved (<c>xmlns</c>), or unbound.
+    /// </summary>
+    public string LookupNamespaceOrEmpty(ReadOnlySpan<char> prefix, bool isAttribute = false)
+    {
+        if (prefix.IsEmpty && isAttribute)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return string.Empty;
+        }
+
+        return TryLookupNamespace(prefix, isAttribute, out string? uri) ? uri : string.Empty;
     }
 
     /// <summary>

@@ -40,6 +40,7 @@ public struct XmlWriterOptions
     private int _maxDepth;
     private int _maxNameLength;
     private int _maxAttributesEncoded;
+    private int _maxNamespaceDeclarations;
     private long _maxDocumentBytes;
 
     /// <summary>Selects the XML 1.0 name and declaration repertoire. Defaults to <see cref="Xml10Edition.Fifth"/>.</summary>
@@ -100,6 +101,21 @@ public struct XmlWriterOptions
             if (value == int.MaxValue)
                 ThrowHelper.ThrowArgumentOutOfRangeException(nameof(value));
             _maxAttributesEncoded = value + 1;
+        }
+    }
+
+    /// <summary>
+    /// Maximum XML namespace declarations (<c>xmlns</c> / <c>xmlns:*</c>) permitted on each element when
+    /// <see cref="NamespaceMode"/> is enabled. Zero (the default) shares the <see cref="MaxAttributes"/> budget;
+    /// setting a positive value enforces an independent namespace-declaration budget separate from regular attributes.
+    /// </summary>
+    public int MaxNamespaceDeclarations
+    {
+        readonly get => _maxNamespaceDeclarations;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxNamespaceDeclarations = value;
         }
     }
 

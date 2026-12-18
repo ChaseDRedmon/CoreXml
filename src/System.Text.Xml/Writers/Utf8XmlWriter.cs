@@ -58,6 +58,9 @@ public sealed class Utf8XmlWriter : IDisposable
     private int _maxDepth;
     private int _maxNameLength;
     private int _maxAttributes;
+    private int _maxNamespaceDeclarations;
+    private int _pendingRegularAttributeCount;
+    private int _pendingNamespaceDeclarationCount;
     private long _maxDocumentBytes;
     private long _maxPendingTagBytes;
     internal readonly record struct PendingAttribute(
@@ -148,7 +151,7 @@ public sealed class Utf8XmlWriter : IDisposable
     public Utf8XmlWriter(IBufferWriter<byte> sink, XmlWriterOptions options = default)
         : this(sink, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
             options.NamespaceMode, options.LexicalMode, long.MaxValue, fourthEdition: options.IsFourthEdition,
-            xml11: options.IsXml11)
+            xml11: options.IsXml11, maxNamespaceDeclarations: options.MaxNamespaceDeclarations)
     {
     }
 
@@ -163,7 +166,8 @@ public sealed class Utf8XmlWriter : IDisposable
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
         long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false,
-        bool fourthEdition = false, string? flatChildLayout = null, bool xml11 = false)
+        bool fourthEdition = false, string? flatChildLayout = null, bool xml11 = false,
+        int maxNamespaceDeclarations = 0)
     {
         if (fourthEdition && xml11)
             ThrowHelper.ThrowArgumentException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -172,6 +176,7 @@ public sealed class Utf8XmlWriter : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNameLength);
         ArgumentOutOfRangeException.ThrowIfNegative(maxAttributes);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxNamespaceDeclarations);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
         _lexicalMode = lexicalMode;
@@ -182,6 +187,7 @@ public sealed class Utf8XmlWriter : IDisposable
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
+        _maxNamespaceDeclarations = maxNamespaceDeclarations;
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
         _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope(fourthEdition, xml11) : null;
@@ -230,6 +236,7 @@ public sealed class Utf8XmlWriter : IDisposable
         int maxDepth = options.MaxDepth;
         int maxNameLength = options.MaxNameLength;
         int maxAttributes = options.MaxAttributes;
+        int maxNamespaceDeclarations = options.MaxNamespaceDeclarations;
         long maxDocumentBytes = options.MaxDocumentBytes;
         bool namespaceMode = options.NamespaceMode;
         bool lexicalMode = options.LexicalMode;
@@ -242,6 +249,7 @@ public sealed class Utf8XmlWriter : IDisposable
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
+        _maxNamespaceDeclarations = maxNamespaceDeclarations;
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
         _lexicalMode = lexicalMode;
@@ -264,6 +272,8 @@ public sealed class Utf8XmlWriter : IDisposable
         _attributes?.Clear();
         _smallAttributes?.Clear();
         _pendingAttributes?.Clear();
+        _pendingRegularAttributeCount = 0;
+        _pendingNamespaceDeclarationCount = 0;
         _automaticDeclarations?.Clear();
         _explicitAttributeOrder?.Clear();
         _namespaceScope?.Reset();
@@ -470,14 +480,15 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_namespaceScope is not null)
             {
                 long escapedBytes = _xml11 ? ValidateAndMeasureXml11Utf8Attribute(value) : ValidateAndMeasureUtf8Attribute(value);
-                CheckAndTrackNamespaceAttribute(name);
+                bool isDeclaration = Utf8XmlNamespaceScope.IsDeclaration(name);
+                CheckAndTrackNamespaceAttribute(name, isDeclaration);
                 int nameBytes = isAsciiName ? name.Length : Utf8.GetByteCount(name);
                 ReservePendingBytes(4L + nameBytes + escapedBytes); // space, equals, quotes, value
                 string decoded = value.IsEmpty ? string.Empty : Utf8.GetString(value);
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
                 pending.Add(new PendingAttribute(name, decoded, null, null, colonIndex, validQName,
-                    Utf8XmlNamespaceScope.IsDeclaration(name), isAsciiName, nameBytes, (int)Math.Min(escapedBytes, int.MaxValue)));
+                    isDeclaration, isAsciiName, nameBytes, (int)Math.Min(escapedBytes, int.MaxValue)));
                 if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
             else
@@ -543,14 +554,15 @@ public sealed class Utf8XmlWriter : IDisposable
                     ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
                 long escapedBytes = _xml11 ? ValidateAndMeasureXml11Utf8Attribute(utf8Value) : ValidateAndMeasureUtf8Attribute(utf8Value);
                 string decodedName = Utf8.GetString(utf8Name);
-                CheckAndTrackNamespaceAttribute(decodedName);
+                bool isDeclaration = Utf8XmlNamespaceScope.IsDeclaration(decodedName);
+                CheckAndTrackNamespaceAttribute(decodedName, isDeclaration);
                 ReservePendingBytes(4L + utf8Name.Length + escapedBytes);
                 string decodedVal = utf8Value.IsEmpty ? string.Empty : Utf8.GetString(utf8Value);
                 int charColon = utf8Colon < 0 ? -1 : isAsciiName ? utf8Colon : decodedName.IndexOf(':', StringComparison.Ordinal);
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
                 pending.Add(new PendingAttribute(decodedName, decodedVal, utf8Name.ToArray(), null, charColon, true,
-                    Utf8XmlNamespaceScope.IsDeclaration(decodedName), isAsciiName, utf8Name.Length, (int)Math.Min(escapedBytes, int.MaxValue)));
+                    isDeclaration, isAsciiName, utf8Name.Length, (int)Math.Min(escapedBytes, int.MaxValue)));
                 if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
         }
@@ -580,12 +592,13 @@ public sealed class Utf8XmlWriter : IDisposable
             if (allowQName)
             {
                 long escapedBytes = _xml11 ? ValidateAndMeasureXml11AttributeChars(value.AsSpan()) : ValidateAndMeasureAttributeChars(value.AsSpan());
-                CheckAndTrackNamespaceAttribute(nameStr);
+                bool isDeclaration = Utf8XmlNamespaceScope.IsDeclaration(nameStr);
+                CheckAndTrackNamespaceAttribute(nameStr, isDeclaration);
                 ReservePendingBytes(4L + nameUtf8.Length + escapedBytes);
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
                 pending.Add(new PendingAttribute(nameStr, value, nameUtf8, null, name.ColonIndex, true,
-                    Utf8XmlNamespaceScope.IsDeclaration(nameStr), name.IsAscii, nameUtf8.Length, (int)Math.Min(escapedBytes, int.MaxValue)));
+                    isDeclaration, name.IsAscii, nameUtf8.Length, (int)Math.Min(escapedBytes, int.MaxValue)));
                 if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
             else
@@ -623,12 +636,13 @@ public sealed class Utf8XmlWriter : IDisposable
             byte[] valUtf8 = value.RawUtf8Bytes;
             if (allowQName)
             {
-                CheckAndTrackNamespaceAttribute(nameStr);
+                bool isDeclaration = Utf8XmlNamespaceScope.IsDeclaration(nameStr);
+                CheckAndTrackNamespaceAttribute(nameStr, isDeclaration);
                 ReservePendingBytes(4L + nameUtf8.Length + valUtf8.Length);
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
                 pending.Add(new PendingAttribute(nameStr, value.Value, nameUtf8, valUtf8, name.ColonIndex, true,
-                    Utf8XmlNamespaceScope.IsDeclaration(nameStr), name.IsAscii, nameUtf8.Length, valUtf8.Length));
+                    isDeclaration, name.IsAscii, nameUtf8.Length, valUtf8.Length));
                 if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
             else
@@ -740,7 +754,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_namespaceScope is not null)
             {
                 long escapedBytes = _xml11 ? ValidateAndMeasureXml11AttributeChars(value.AsSpan()) : ValidateAndMeasureAttributeChars(value.AsSpan());
-                CheckAndTrackNamespaceAttribute(name);
+                CheckAndTrackNamespaceAttribute(name, isDeclaration);
                 ReservePendingBytes(4L + nameBytes + escapedBytes); // space, equals, quotes, value
                 var pending = _pendingAttributes ??= new List<PendingAttribute>();
                 int index = pending.Count;
@@ -763,19 +777,32 @@ public sealed class Utf8XmlWriter : IDisposable
         catch { _faulted = true; throw; }
     }
 
-    private void CheckAndTrackNamespaceAttribute(string name)
+    private void CheckAndTrackNamespaceAttribute(string name, bool isDeclaration)
     {
         var pending = _pendingAttributes;
         int count = pending?.Count ?? 0;
-        if (count == _maxAttributes)
-            ThrowHelper.ThrowAttributeQuotaExceeded();
+        if (_maxNamespaceDeclarations == 0)
+        {
+            if (count == _maxAttributes)
+                ThrowHelper.ThrowAttributeQuotaExceeded();
+        }
+        else if (isDeclaration)
+        {
+            if (_pendingNamespaceDeclarationCount == _maxNamespaceDeclarations)
+                ThrowHelper.ThrowNamespaceDeclarationQuotaExceeded();
+        }
+        else
+        {
+            if (_pendingRegularAttributeCount == _maxAttributes)
+                ThrowHelper.ThrowAttributeQuotaExceeded();
+        }
+
         if (_attributes is not null)
         {
             if (!_attributes.Add(name))
                 ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
-            return;
         }
-        if (count < 8)
+        else if (count < 8)
         {
             if (pending is not null)
             {
@@ -786,15 +813,22 @@ public sealed class Utf8XmlWriter : IDisposable
                         ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
                 }
             }
-            return;
         }
-        var attrs = _attributes = new HashSet<string>(count + 4, StringComparer.Ordinal);
-        if (pending is not null)
+        else
         {
-            foreach (var existing in pending) attrs.Add(existing.Name);
+            var attrs = _attributes = new HashSet<string>(count + 4, StringComparer.Ordinal);
+            if (pending is not null)
+            {
+                foreach (var existing in pending) attrs.Add(existing.Name);
+            }
+            if (!attrs.Add(name))
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
         }
-        if (!attrs.Add(name))
-            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
+
+        if (isDeclaration)
+            _pendingNamespaceDeclarationCount++;
+        else
+            _pendingRegularAttributeCount++;
     }
 
     private void CheckAndTrackNonNamespaceAttribute(string name)
@@ -1617,7 +1651,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 _maxNameLength,
                 _maxAttributes,
                 _fourthEdition,
-                _lexicalMode);
+                _lexicalMode,
+                _maxNamespaceDeclarations);
         }
         finally
         {
@@ -2034,6 +2069,8 @@ public sealed class Utf8XmlWriter : IDisposable
                         }
                     }
                     pending!.Clear();
+                    _pendingRegularAttributeCount = 0;
+                    _pendingNamespaceDeclarationCount = 0;
                 }
                 closeSuffix.CopyTo(destination[pos..]);
                 pos += closeSuffix.Length;
@@ -2074,6 +2111,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
             }
             pending!.Clear();
+            _pendingRegularAttributeCount = 0;
+            _pendingNamespaceDeclarationCount = 0;
         }
         WriteRawAscii(closeSuffix);
         _pendingTagBytes = 0;

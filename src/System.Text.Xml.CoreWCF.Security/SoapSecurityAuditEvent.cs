@@ -88,14 +88,6 @@ internal static class SecurityFailures
         resolver.Declare(prefix.AsSpan(), uri.AsSpan());
     }
 
-    internal static string ResolveNamespace(Utf8XmlNamespaceResolver resolver, string prefix, bool isAttribute)
-    {
-        if (prefix.Length == 0 && isAttribute)
-            return string.Empty;
-
-        return resolver.TryLookupNamespace(prefix.AsSpan(), isAttribute, out string? uri) ? uri : string.Empty;
-    }
-
     private static string GetSafeMessage(XmlSecurityFailureKind kind) => kind switch
     {
         XmlSecurityFailureKind.InvalidInput => "The XML security input is invalid or uses a prohibited construct.",

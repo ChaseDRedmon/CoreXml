@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Dom;
-using System.Xml;
 using StxXmlDocument = System.Text.Xml.Dom.XmlDocument;
 
 namespace System.Text.Xml.CoreWCF.Security;
@@ -47,7 +45,6 @@ internal static class WsSecurityXmlHelpers
             int expiresCount = 0;
             StringBuilder? activeText = null;
             int activeKind = 0; // 1 = Created, 2 = Expires
-            Span<byte> unescapeScratch = stackalloc byte[256];
             ReadOnlySpan<byte> tsSpan = tsBytes;
 
             bool more = reader.Read();
@@ -69,13 +66,13 @@ internal static class WsSecurityXmlHelpers
                         {
                             if (nsResolver.BindingCount >= limits.MaxNamespaceBindings)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES");
-                            DeclareUtf8Value(nsResolver, declPrefix, ref reader, unescapeScratch);
+                            _ = nsResolver.DeclareAttributeValue(declPrefix, ref reader);
                         }
                     }
 
                     ReadOnlySpan<byte> elemPrefix = pLen == 0 ? default : tsSpan.Slice(pOff, pLen);
                     ReadOnlySpan<byte> elemLocal = tsSpan.Slice(lOff, lLen);
-                    nsResolver.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> ns);
+                    ReadOnlySpan<byte> ns = nsResolver.LookupNamespaceOrEmpty(elemPrefix, isAttribute: false);
 
                     if (depth == 1)
                     {
@@ -259,51 +256,24 @@ internal static class WsSecurityXmlHelpers
 
     internal static byte[] SerializeElementWithInScopeNamespaces(XmlElementView element, XmlSecurityLimits limits)
     {
-        var buffer = new ArrayBufferWriter<byte>(256);
-        int maxAttributes = (int)Math.Min((long)limits.MaxAttributesPerElement + limits.MaxNamespaceBindings, 4096);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         long maxDocumentBytes = Math.Max(limits.MaxInputBytes, limits.MaxExpandedCanonicalBytes);
         using (var writer = new Utf8XmlWriter(
             buffer,
-            maxDepth: limits.MaxDepth,
-            maxNameLength: 1024,
-            maxAttributes: maxAttributes,
-            maxDocumentBytes: maxDocumentBytes,
-            namespaceMode: true,
-            lexicalMode: true))
+            new XmlWriterOptions
+            {
+                MaxDepth = limits.MaxDepth,
+                MaxNameLength = 1024,
+                MaxAttributes = limits.MaxAttributesPerElement,
+                MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
+                MaxDocumentBytes = maxDocumentBytes,
+                NamespaceMode = true,
+                LexicalMode = true,
+            }))
         {
             element.WriteTo(writer);
             writer.Complete();
         }
-        return buffer.WrittenSpan.ToArray();
-    }
-
-    internal static ReadOnlySpan<byte> DeclareUtf8Value(
-        Utf8XmlNamespaceResolver nsResolver,
-        scoped ReadOnlySpan<byte> declaredPrefix,
-        ref Utf8XmlReader reader,
-        scoped Span<byte> scratch)
-    {
-        ReadOnlySpan<byte> raw = reader.ValueSpan;
-        if (!reader.ValueIsEscaped)
-        {
-            nsResolver.Declare(declaredPrefix, raw);
-            nsResolver.GetBinding(nsResolver.BindingCount - 1, out _, out _, out ReadOnlySpan<byte> stored);
-            return stored;
-        }
-
-        byte[]? rented = raw.Length > scratch.Length ? ArrayPool<byte>.Shared.Rent(raw.Length) : null;
-        Span<byte> dest = rented is not null ? rented.AsSpan(0, raw.Length) : scratch;
-        try
-        {
-            if (!Utf8XmlReader.TryUnescapeUtf8(raw, XmlTokenType.Attribute, dest, out int written))
-                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
-            nsResolver.Declare(declaredPrefix, dest[..written]);
-            nsResolver.GetBinding(nsResolver.BindingCount - 1, out _, out _, out ReadOnlySpan<byte> storedUri);
-            return storedUri;
-        }
-        finally
-        {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-        }
+        return buffer.ToArray();
     }
 }
