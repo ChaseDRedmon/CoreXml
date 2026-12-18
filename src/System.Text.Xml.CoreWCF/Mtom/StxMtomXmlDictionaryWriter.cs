@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers;
+using System.Collections.Generic;
 using System.Text.Xml.Mtom;
 using System.Xml;
 
@@ -17,12 +19,20 @@ namespace System.Text.Xml.CoreWCF
         private readonly XmlDictionaryWriter _inner;
         private readonly XmlXopResolver _resolver;
         private readonly int _thresholdBytes;
+        private readonly bool _returnRentedOnDispose;
+        private byte[]? _firstRented;
+        private List<byte[]>? _moreRented;
 
-        public StxMtomXmlDictionaryWriter(XmlDictionaryWriter inner, XmlXopResolver resolver, int thresholdBytes)
+        public StxMtomXmlDictionaryWriter(
+            XmlDictionaryWriter inner,
+            XmlXopResolver resolver,
+            int thresholdBytes,
+            bool returnRentedOnDispose = true)
         {
             _inner = inner ?? throw new ArgumentNullException(nameof(inner));
             _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
             _thresholdBytes = thresholdBytes;
+            _returnRentedOnDispose = returnRentedOnDispose;
         }
 
         public XmlXopResolver XopResolver => _resolver;
@@ -39,16 +49,53 @@ namespace System.Text.Xml.CoreWCF
             ArgumentNullException.ThrowIfNull(buffer);
             if (count >= _thresholdBytes && _inner.WriteState is WriteState.Element or WriteState.Content)
             {
-                byte[] copy = new byte[count];
-                Buffer.BlockCopy(buffer, index, copy, 0, count);
-                string cid = _resolver.RegisterAttachment(copy);
-                string href = XmlXopCid.FormatCidHref(cid);
-                _inner.WriteStartElement(XmlXopConstants.XopPrefix, XmlXopConstants.IncludeLocalName, XmlXopConstants.XopNamespace);
-                _inner.WriteAttributeString(XmlXopConstants.HrefLocalName, href);
-                _inner.WriteEndElement();
+                ReadOnlySpan<byte> slice = buffer.AsSpan(index, count);
+                byte[] rented = ArrayPool<byte>.Shared.Rent(count);
+                bool tracked = false;
+                try
+                {
+                    slice.CopyTo(rented);
+                    string cid = _resolver.RegisterAttachment(rented.AsMemory(0, count));
+                    TrackRentedBuffer(rented);
+                    tracked = true;
+                    string href = XmlXopCid.FormatCidHref(cid);
+                    _inner.WriteStartElement(XmlXopConstants.XopPrefix, XmlXopConstants.IncludeLocalName, XmlXopConstants.XopNamespace);
+                    _inner.WriteAttributeString(XmlXopConstants.HrefLocalName, href);
+                    _inner.WriteEndElement();
+                }
+                finally
+                {
+                    if (!tracked)
+                        ArrayPool<byte>.Shared.Return(rented);
+                }
                 return;
             }
             _inner.WriteBase64(buffer, index, count);
+        }
+
+        private void TrackRentedBuffer(byte[] rented)
+        {
+            if (_firstRented is null)
+            {
+                _firstRented = rented;
+                return;
+            }
+            (_moreRented ??= []).Add(rented);
+        }
+
+        internal void ReturnRentedBuffers()
+        {
+            if (_firstRented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(_firstRented);
+                _firstRented = null;
+            }
+            if (_moreRented is not null)
+            {
+                for (int i = 0; i < _moreRented.Count; i++)
+                    ArrayPool<byte>.Shared.Return(_moreRented[i]);
+                _moreRented.Clear();
+            }
         }
 
         public override void WriteCData(string? text) => _inner.WriteCData(text);
@@ -81,7 +128,15 @@ namespace System.Text.Xml.CoreWCF
         {
             if (disposing)
             {
-                _inner.Dispose();
+                try
+                {
+                    _inner.Dispose();
+                }
+                finally
+                {
+                    if (_returnRentedOnDispose)
+                        ReturnRentedBuffers();
+                }
             }
             base.Dispose(disposing);
         }

@@ -49,7 +49,7 @@ namespace System.Text.Xml.CoreWCF
                 defaultElementNamespace: isDataContract ? null : (deserializeNamespace ?? string.Empty));
             XmlSerializerOptions options = dataContractOptions
                 ?? (serializerContext is not null ? GetContextPartOptions(serializerContext) : s_partOptions);
-            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, dataContractOptions ?? serializerContext?.Options);
+            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, dataContractOptions ?? (serializerContext is not null ? options : null));
             try
             {
                 return XmlSerializer.Deserialize(coreReader, type, rootOverride, options);

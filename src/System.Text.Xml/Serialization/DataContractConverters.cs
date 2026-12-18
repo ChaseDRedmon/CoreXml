@@ -366,7 +366,10 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
                     if (string.Equals(reader.LocalName, "DateTime", StringComparison.Ordinal))
                     {
                         string text = reader.ReadElementContentAsString();
-                        utcDateTime = XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.Utc);
+                        DateTime parsed = ScalarCalendar.ParseDateTime(text);
+                        utcDateTime = parsed.Kind == DateTimeKind.Local
+                            ? parsed.ToUniversalTime()
+                            : DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
                         continue;
                     }
                     if (string.Equals(reader.LocalName, "OffsetMinutes", StringComparison.Ordinal))
@@ -396,7 +399,7 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
     {
         const string ns = DataContractNaming.SystemDataContractNamespace;
         writer.WriteStartElement("DateTime", ns);
-        writer.WriteString(XmlConvert.ToString(value.UtcDateTime, XmlDateTimeSerializationMode.Utc));
+        writer.WriteString(ScalarCalendar.Format(value.UtcDateTime));
         writer.WriteEndElement();
 
         writer.WriteStartElement("OffsetMinutes", ns);

@@ -2,7 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -46,7 +48,6 @@ namespace System.Text.Xml.CoreWCF
         private AttributeValues _attributes;
         private int _attributeIndex;
         private bool _servedAttribute;
-        private char[]? _numberBuffer;
         private int _maxStringLength;
 
         internal void Reset(XmlDictionaryReader inner, XmlSerializerOptions? options = null)
@@ -295,11 +296,32 @@ namespace System.Text.Xml.CoreWCF
 
         // MaxCharactersInDocument counts the lexical form, including padding
         // and leading zeros. Typed dictionary conversions alone lose that length.
-        private T ReadQuotaNumber<T>(NumberStyles styles) where T : struct, INumberBase<T>
+        private delegate T SpanParser<out T>(ReadOnlySpan<char> text, NumberStyles styles);
+
+        private static class NumberParser<T> where T : struct, INumberBase<T>
+        {
+            internal static readonly SpanParser<T> Parse =
+                static (span, styles) => T.Parse(span, styles, NumberFormatInfo.InvariantInfo);
+        }
+
+        private static readonly SpanParser<bool> s_parseBoolean = static (span, _) =>
+        {
+            if (XmlScalar.TryParseBoolean(span.Trim(" \t\r\n"), out bool value))
+                return value;
+            ThrowInvalidBooleanFormat(span);
+            return false;
+        };
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowInvalidBooleanFormat(ReadOnlySpan<char> text) =>
+            throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"The string '{text}' is not a valid Boolean value."));
+
+        private T ReadQuotaScalar<T>(SpanParser<T> parser, NumberStyles styles)
         {
             XmlDictionaryReader input = _inner;
             if (input.NodeType != XmlNodeType.Element || input.IsEmptyElement || !input.CanReadValueChunk)
-                return T.Parse(ReadElementContentAsString(), styles, NumberFormatInfo.InvariantInfo);
+                return parser(ReadElementContentAsString(), styles);
 
             bool atRoot = input.Depth == _baseDepth;
             int limit = _maxStringLength;
@@ -308,34 +330,38 @@ namespace System.Text.Xml.CoreWCF
 
             // Drain each plain text node to zero before advancing. A short
             // chunk need not be the last one, even on a dictionary reader.
-            char[] chars = _numberBuffer ??= new char[64];
+            char[]? rented = null;
             int used = 0;
-            StringBuilder? spill = null;
             try
             {
                 XmlNodeType node = input.NodeType;
                 while (node == XmlNodeType.Text && input.ValueType == typeof(string))
                 {
+                    rented ??= ArrayPool<char>.Shared.Rent(64);
                     int read;
-                    while ((read = input.ReadValueChunk(chars, used, chars.Length - used)) != 0)
+                    while ((read = input.ReadValueChunk(rented, used, rented.Length - used)) != 0)
                     {
+                        ChargeNumberChunk(read, ref limit);
                         used += read;
-                        if (used < chars.Length - 1) continue;
-                        // Always leave room for a surrogate pair on the next call.
-                        ChargeNumberChunk(used, ref limit);
-                        (spill ??= new StringBuilder()).Append(chars, 0, used);
-                        used = 0;
+                        if (used >= rented.Length - 1)
+                        {
+                            // Always leave room for a surrogate pair on the next call.
+                            char[] grown = ArrayPool<char>.Shared.Rent(rented.Length * 2);
+                            rented.AsSpan(0, used).CopyTo(grown);
+                            rented.AsSpan(0, used).Clear();
+                            ArrayPool<char>.Shared.Return(rented);
+                            rented = grown;
+                        }
                     }
                     input.Read();
                     node = input.NodeType;
                 }
 
-                if (node == XmlNodeType.EndElement && spill is null)
+                if (node == XmlNodeType.EndElement)
                 {
                     input.Read();
-                    ChargeNumberChunk(used, ref limit);
                     AfterElement(atRoot);
-                    return T.Parse(chars.AsSpan(0, used), styles, NumberFormatInfo.InvariantInfo);
+                    return parser(rented is null ? ReadOnlySpan<char>.Empty : rented.AsSpan(0, used), styles);
                 }
 
                 // Keep the dictionary reader's conversion of non-text values,
@@ -344,19 +370,36 @@ namespace System.Text.Xml.CoreWCF
                 string tail = node is XmlNodeType.EndElement or XmlNodeType.Element
                     ? string.Empty : input.ReadContentAsString();
                 input.ReadEndElement();
-                ChargeNumberChunk(used, ref limit);
                 if (tail.Length != 0) ChargeNumberChunk(tail.Length, ref limit);
                 AfterElement(atRoot);
 
-                if (spill is not null)
-                    return T.Parse(spill.Append(chars, 0, used).Append(tail).ToString(), styles, NumberFormatInfo.InvariantInfo);
-                string text = used == 0 ? tail : string.Concat(chars.AsSpan(0, used), tail);
-                return T.Parse(text, styles, NumberFormatInfo.InvariantInfo);
+                if (used == 0)
+                    return parser(tail, styles);
+
+                if (tail.Length != 0)
+                {
+                    int total = checked(used + tail.Length);
+                    if (total > rented!.Length)
+                    {
+                        char[] grown = ArrayPool<char>.Shared.Rent(total);
+                        rented.AsSpan(0, used).CopyTo(grown);
+                        rented.AsSpan(0, used).Clear();
+                        ArrayPool<char>.Shared.Return(rented);
+                        rented = grown;
+                    }
+                    tail.CopyTo(rented.AsSpan(used));
+                    used = total;
+                }
+                return parser(rented!.AsSpan(0, used), styles);
             }
             finally
             {
                 // This adapter can be reused across requests, including after errors.
-                chars.AsSpan().Clear();
+                if (rented is not null)
+                {
+                    rented.AsSpan().Clear();
+                    ArrayPool<char>.Shared.Return(rented);
+                }
             }
         }
 
@@ -370,7 +413,7 @@ namespace System.Text.Xml.CoreWCF
         public override int ReadElementContentAsInt()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return ReadQuotaNumber<int>(NumberStyles.Integer);
+                return ReadQuotaScalar(NumberParser<int>.Parse, NumberStyles.Integer);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             int result = _inner.ReadElementContentAsInt();
@@ -381,7 +424,7 @@ namespace System.Text.Xml.CoreWCF
         public override long ReadElementContentAsLong()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return ReadQuotaNumber<long>(NumberStyles.Integer);
+                return ReadQuotaScalar(NumberParser<long>.Parse, NumberStyles.Integer);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             long result = _inner.ReadElementContentAsLong();
@@ -392,7 +435,7 @@ namespace System.Text.Xml.CoreWCF
         public override bool ReadElementContentAsBoolean()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return XmlConvert.ToBoolean(ReadElementContentAsString());
+                return ReadQuotaScalar(s_parseBoolean, NumberStyles.None);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             bool result = _inner.ReadElementContentAsBoolean();
@@ -403,7 +446,7 @@ namespace System.Text.Xml.CoreWCF
         public override decimal ReadElementContentAsDecimal()
         {
             if (_remainingText != long.MaxValue && !_eof)
-                return ReadQuotaNumber<decimal>(NumberStyles.Integer | NumberStyles.AllowDecimalPoint);
+                return ReadQuotaScalar(NumberParser<decimal>.Parse, NumberStyles.Integer | NumberStyles.AllowDecimalPoint);
             if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             decimal result = _inner.ReadElementContentAsDecimal();
