@@ -1415,6 +1415,10 @@ public static partial class XmlEncryption
         return result;
     }
 
+    private static readonly SearchValues<byte> s_xmlWhitespaceBytes = SearchValues.Create(" \t\r\n"u8);
+    private static readonly SearchValues<byte> s_startTagNameDelims = SearchValues.Create(" \t\r\n>/"u8);
+    private static readonly SearchValues<char> s_xmlAttrEscapeChars = SearchValues.Create("&<\"\t\n\r");
+
     private static byte[]? InjectMissingAncestorNamespaces(
         ReadOnlySpan<byte> rawElementUtf8,
         List<(string Prefix, string Uri)> missingNamespaces)
@@ -1423,12 +1427,8 @@ public static partial class XmlEncryption
             return null;
 
         // Find end of element name right after '<'.
-        int nameEnd = 1;
-        while (nameEnd < rawElementUtf8.Length &&
-               rawElementUtf8[nameEnd] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'>' or (byte)'/'))
-        {
-            nameEnd++;
-        }
+        int rel = rawElementUtf8[1..].IndexOfAny(s_startTagNameDelims);
+        int nameEnd = rel < 0 ? rawElementUtf8.Length : 1 + rel;
 
         var sb = new StringBuilder(missingNamespaces.Count * 48);
         for (int i = 0; i < missingNamespaces.Count; i++)
@@ -1544,11 +1544,9 @@ public static partial class XmlEncryption
 
     private static int FindCloseTagStartBracket(ReadOnlySpan<byte> utf8, int contentStart, int elemEnd)
     {
-        for (int i = elemEnd - 1; i >= contentStart; i--)
-        {
-            if (utf8[i] == (byte)'<')
-                return i;
-        }
+        int rel = utf8[contentStart..elemEnd].LastIndexOf((byte)'<');
+        if (rel >= 0)
+            return contentStart + rel;
         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
     }
 
@@ -1578,15 +1576,8 @@ public static partial class XmlEncryption
         return true;
     }
 
-    private static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span)
-    {
-        for (int i = 0; i < span.Length; i++)
-        {
-            if (span[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-                return false;
-        }
-        return true;
-    }
+    private static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span) =>
+        !span.ContainsAnyExcept(s_xmlWhitespaceBytes);
 
     private static Utf8XmlReader CreateReader(ReadOnlySpan<byte> utf8, XmlSecurityLimits limits)
     {
@@ -1638,19 +1629,27 @@ public static partial class XmlEncryption
 
     private static void AppendEscapedXmlAttr(StringBuilder sb, string text)
     {
-        for (int i = 0; i < text.Length; i++)
+        ReadOnlySpan<char> remaining = text.AsSpan();
+        while (!remaining.IsEmpty)
         {
-            char c = text[i];
-            switch (c)
+            int idx = remaining.IndexOfAny(s_xmlAttrEscapeChars);
+            if (idx < 0)
             {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '"': sb.Append("&quot;"); break;
-                case '\t': sb.Append("&#x9;"); break;
-                case '\n': sb.Append("&#xA;"); break;
-                case '\r': sb.Append("&#xD;"); break;
-                default: sb.Append(c); break;
+                sb.Append(remaining);
+                return;
             }
+            if (idx > 0)
+                sb.Append(remaining[..idx]);
+            sb.Append(remaining[idx] switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '"' => "&quot;",
+                '\t' => "&#x9;",
+                '\n' => "&#xA;",
+                _ => "&#xD;",
+            });
+            remaining = remaining[(idx + 1)..];
         }
     }
 

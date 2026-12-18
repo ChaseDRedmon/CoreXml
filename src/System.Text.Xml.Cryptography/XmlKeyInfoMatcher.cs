@@ -391,17 +391,45 @@ public static class XmlKeyInfoMatcher
         return matchedAny;
     }
 
-    private static bool FixedTimeEqualsHexThumbprint(string leftHex, string rightHex)
+    internal static bool FixedTimeEqualsHexThumbprint(string leftHex, string rightHex)
     {
+        if (leftHex.Length == 0 || (leftHex.Length & 1) != 0 || leftHex.Length != rightHex.Length)
+            return false;
+
+        int byteLen = leftHex.Length >> 1;
+        if (byteLen <= 64)
+        {
+            Span<byte> leftBuf = stackalloc byte[byteLen];
+            Span<byte> rightBuf = stackalloc byte[byteLen];
+            if (Convert.FromHexString(leftHex.AsSpan(), leftBuf, out _, out int leftWritten) != OperationStatus.Done ||
+                Convert.FromHexString(rightHex.AsSpan(), rightBuf, out _, out int rightWritten) != OperationStatus.Done ||
+                leftWritten != byteLen || rightWritten != byteLen)
+            {
+                return false;
+            }
+            return CryptographicOperations.FixedTimeEquals(leftBuf, rightBuf);
+        }
+
+        byte[] rentedLeft = ArrayPool<byte>.Shared.Rent(byteLen);
+        byte[] rentedRight = ArrayPool<byte>.Shared.Rent(byteLen);
         try
         {
-            byte[] left = Convert.FromHexString(leftHex);
-            byte[] right = Convert.FromHexString(rightHex);
-            return left.Length > 0 && CryptographicOperations.FixedTimeEquals(left, right);
+            Span<byte> leftSpan = rentedLeft.AsSpan(0, byteLen);
+            Span<byte> rightSpan = rentedRight.AsSpan(0, byteLen);
+            if (Convert.FromHexString(leftHex.AsSpan(), leftSpan, out _, out int leftWritten) != OperationStatus.Done ||
+                Convert.FromHexString(rightHex.AsSpan(), rightSpan, out _, out int rightWritten) != OperationStatus.Done ||
+                leftWritten != byteLen || rightWritten != byteLen)
+            {
+                return false;
+            }
+            return CryptographicOperations.FixedTimeEquals(leftSpan, rightSpan);
         }
-        catch (FormatException)
+        finally
         {
-            return false;
+            CryptographicOperations.ZeroMemory(rentedLeft.AsSpan(0, byteLen));
+            CryptographicOperations.ZeroMemory(rentedRight.AsSpan(0, byteLen));
+            ArrayPool<byte>.Shared.Return(rentedLeft);
+            ArrayPool<byte>.Shared.Return(rentedRight);
         }
     }
 
@@ -469,35 +497,45 @@ public static class XmlKeyInfoMatcher
         }
     }
 
-    private static byte[] DecodeBoundedBase64(string text, ref int totalDecodedBytes, int maxDecodedBytes)
+    internal static byte[] DecodeBoundedBase64(string text, ref int totalDecodedBytes, int maxDecodedBytes)
     {
         if (text.Length == 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
 
-        // Strip strictly XML 1.0 whitespace (SP, HT, CR, LF) before decoding.
-        byte[] utf8 = Encoding.UTF8.GetBytes(text);
-        byte[] compact = new byte[utf8.Length];
-        int compactLen = XmlEncoding.RemoveXmlWhitespace(utf8, compact);
-        if (compactLen == 0 || (compactLen & 3) != 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+        // Strip strictly XML 1.0 whitespace (SP, HT, CR, LF) in-place before decoding.
+        int maxUtf8Len = Encoding.UTF8.GetMaxByteCount(text.Length);
+        byte[] utf8Buf = ArrayPool<byte>.Shared.Rent(maxUtf8Len);
+        int utf8Len = 0;
+        try
+        {
+            utf8Len = Encoding.UTF8.GetBytes(text, utf8Buf);
+            int compactLen = XmlEncoding.RemoveXmlWhitespace(utf8Buf.AsSpan(0, utf8Len), utf8Buf);
+            if (compactLen == 0 || (compactLen & 3) != 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
 
-        int padding = 0;
-        if (compact[compactLen - 1] == (byte)'=') padding++;
-        if (compactLen >= 2 && compact[compactLen - 2] == (byte)'=') padding++;
-        int expectedLen = (compactLen / 4) * 3 - padding;
-        if (expectedLen <= 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-        if (expectedLen > maxDecodedBytes - totalDecodedBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
+            int padding = 0;
+            if (utf8Buf[compactLen - 1] == (byte)'=') padding++;
+            if (compactLen >= 2 && utf8Buf[compactLen - 2] == (byte)'=') padding++;
+            int expectedLen = (compactLen / 4) * 3 - padding;
+            if (expectedLen <= 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+            if (expectedLen > maxDecodedBytes - totalDecodedBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64");
 
-        byte[] output = new byte[expectedLen];
-        OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
-            compact.AsSpan(0, compactLen), output, out int consumed, out int written, isFinalBlock: true);
-        if (status != OperationStatus.Done || consumed != compactLen || written != expectedLen)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
+            byte[] output = new byte[expectedLen];
+            OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
+                utf8Buf.AsSpan(0, compactLen), output, out int consumed, out int written, isFinalBlock: true);
+            if (status != OperationStatus.Done || consumed != compactLen || written != expectedLen)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
 
-        totalDecodedBytes += written;
-        return output;
+            totalDecodedBytes += written;
+            return output;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(utf8Buf.AsSpan(0, utf8Len));
+            ArrayPool<byte>.Shared.Return(utf8Buf);
+        }
     }
 
     private static X509Certificate2 LoadCertificateFailClosed(byte[] der)
@@ -578,10 +616,8 @@ public static class XmlKeyInfoMatcher
 
     private static byte[] StripLeadingZeroBytes(byte[] bytes)
     {
-        int offset = 0;
-        while (offset < bytes.Length && bytes[offset] == 0)
-            offset++;
-        return offset == 0 ? bytes : bytes.AsSpan(offset).ToArray();
+        ReadOnlySpan<byte> trimmed = bytes.AsSpan().TrimStart((byte)0);
+        return trimmed.Length == bytes.Length ? bytes : trimmed.ToArray();
     }
 
     private static void AssignOrVerifyConsistentSpki(ref byte[]? target, byte[] candidate)
