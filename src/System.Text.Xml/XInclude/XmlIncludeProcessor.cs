@@ -969,29 +969,20 @@ public static class XmlIncludeProcessor
         private void ValidateTextCharacters(string text)
         {
             bool xml11 = _options.XmlVersion == XmlVersion.Xml11;
-            for (int i = 0; i < text.Length; i++)
+            ReadOnlySpan<char> remaining = text.AsSpan();
+            while (!remaining.IsEmpty)
             {
-                char c = text[i];
-                int scalar;
-                if (char.IsHighSurrogate(c))
-                {
-                    if (i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1]))
-                        ThrowHelper.ThrowXmlProcessingException("Included text contains an unpaired UTF-16 surrogate.");
-                    scalar = char.ConvertToUtf32(c, text[++i]);
-                }
-                else if (char.IsLowSurrogate(c))
+                if (Rune.DecodeFromUtf16(remaining, out Rune rune, out int consumed) != OperationStatus.Done)
                 {
                     ThrowHelper.ThrowXmlProcessingException("Included text contains an unpaired UTF-16 surrogate.");
                     return;
                 }
-                else
-                {
-                    scalar = c;
-                }
 
+                int scalar = rune.Value;
                 bool legal = xml11 ? Utf8XmlPrimitives.IsXml11Char(scalar) : Utf8XmlPrimitives.IsXmlChar(scalar);
                 if (!legal)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Included text contains an illegal XML character U+{scalar:X4}."));
+                remaining = remaining[consumed..];
             }
         }
 
@@ -1546,26 +1537,22 @@ public static class XmlIncludeProcessor
         }
 
         // Line selection: 0-based line indices terminated by CRLF, LF, or CR.
+        ReadOnlySpan<char> lineSpan = text.AsSpan();
         int currentLine = 0;
         int sliceStart = start == 0 ? 0 : -1;
         int sliceEnd = text.Length;
-        for (int i = 0; i < text.Length; i++)
+        int linePos = 0;
+        while (linePos < lineSpan.Length)
         {
-            char c = text[i];
-            if (c == '\r')
-            {
-                if (i + 1 < text.Length && text[i + 1] == '\n')
-                    i++;
-                currentLine++;
-                if (currentLine == start && sliceStart < 0) sliceStart = i + 1;
-                if (currentLine == end) { sliceEnd = i + 1; break; }
-            }
-            else if (c == '\n')
-            {
-                currentLine++;
-                if (currentLine == start && sliceStart < 0) sliceStart = i + 1;
-                if (currentLine == end) { sliceEnd = i + 1; break; }
-            }
+            int rel = lineSpan[linePos..].IndexOfAny('\r', '\n');
+            if (rel < 0) break;
+            int i = linePos + rel;
+            if (lineSpan[i] == '\r' && i + 1 < lineSpan.Length && lineSpan[i + 1] == '\n')
+                i++;
+            currentLine++;
+            if (currentLine == start && sliceStart < 0) sliceStart = i + 1;
+            if (currentLine == end) { sliceEnd = i + 1; break; }
+            linePos = i + 1;
         }
 
         if (sliceStart < 0 || sliceStart >= sliceEnd)

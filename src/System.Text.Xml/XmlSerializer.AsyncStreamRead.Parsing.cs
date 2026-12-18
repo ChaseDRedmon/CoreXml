@@ -130,8 +130,7 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    result = new byte[_outLen];
-                    Buffer.BlockCopy(_outBuf!, 0, result, 0, _outLen);
+                    result = _outBuf.AsSpan(0, _outLen).ToArray();
                 }
                 Type actual = Nullable.GetUnderlyingType(targetType) ?? targetType;
                 if (actual == typeof(byte[])) return result;
@@ -148,7 +147,7 @@ public static partial class XmlSerializer
                 byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
                 if (_outBuf is not null)
                 {
-                    if (_outLen > 0) Buffer.BlockCopy(_outBuf, 0, next, 0, _outLen);
+                    if (_outLen > 0) _outBuf.AsSpan(0, _outLen).CopyTo(next);
                     ArrayPool<byte>.Shared.Return(_outBuf);
                 }
                 _outBuf = next;

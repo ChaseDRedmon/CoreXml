@@ -5,6 +5,7 @@ using System.Text.Xml;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Mtom;
 using System.Text.Xml.Nodes;
 using Xunit;
 using Serializer = System.Text.Xml.XmlSerializer;
@@ -365,6 +366,76 @@ public sealed class P28BclDelegationTests
                 w2.AttributeUtf8(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"a{i}")), "v"u8);
             Assert.Throws<ArgumentException>(() => w2.AttributeUtf8("a5"u8, "dup"u8));
         }
+    }
+
+    [Fact]
+    public void XmlInMemoryXopResolver_TryOpenAttachment_DoesNotCopyPayloadAndHidesBackingBuffer()
+    {
+        byte[] payload = new byte[64 * 1024];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i & 0xFF);
+        var resolver = new XmlInMemoryXopResolver();
+        string cid = resolver.RegisterAttachment(payload, "application/octet-stream");
+
+        // Warm up, then assert TryOpenAttachment does not allocate a 64 KiB copy.
+        Assert.True(resolver.TryOpenAttachment(cid, out Stream? warm));
+        warm.Dispose();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(resolver.TryOpenAttachment(cid, out Stream? stream));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        using (stream)
+        {
+            Assert.True(allocated < 1024, $"Expected < 1024 bytes for TryOpenAttachment, got {allocated}.");
+            MemoryStream ms = Assert.IsType<MemoryStream>(stream);
+            Assert.False(ms.TryGetBuffer(out _));
+            Assert.Equal(payload.Length, ms.Length);
+            byte[] readBack = new byte[payload.Length];
+            ms.ReadExactly(readBack);
+            Assert.Equal(payload, readBack);
+        }
+    }
+
+    [Fact]
+    public void XmlXopCid_StrictPercentDecodingAndFormatting_RejectsMalformedAndNonAscii()
+    {
+        Assert.Equal("part#1/a@example.com", XmlXopCid.ParseCidHref("cid:part%231%2Fa@example.com"));
+        Assert.Equal("cid:part%231%2Fa@example.com", XmlXopCid.FormatCidHref("part#1/a@example.com"));
+        Assert.Equal("cid:plain_id-1@example.com", XmlXopCid.FormatCidHref("plain_id-1@example.com"));
+
+        // Pooled (> 256 chars) percent-encoded CID
+        string longPrefix = new string('a', 300);
+        Assert.Equal(longPrefix + "#1", XmlXopCid.ParseCidHref("cid:" + longPrefix + "%231"));
+
+        string[] rejected = ["cid:bad%", "cid:bad%2", "cid:bad%ZZ", "cid:bad%80", "cid:bad%FF", "cid:bad%00", "cid:bad%20", "cid:a..b"];
+        foreach (string href in rejected)
+        {
+            Assert.False(XmlXopCid.TryParseCidHref(href, out _), $"Expected reject: {href}");
+            Assert.Throws<XmlProcessingException>(() => XmlXopCid.ParseCidHref(href));
+        }
+    }
+
+    [Fact]
+    public void XmlByteReader_NumericCharReferences_PreserveLeadingZerosAndRangeChecks()
+    {
+        byte[] ok = Encoding.UTF8.GetBytes("<r>&#0000000000000000000065;&#x00000000000000001f600;</r>");
+        using var reader = new XmlByteReader(ok);
+        Assert.True(reader.Read());
+        Assert.True(reader.Read());
+        Assert.Equal("A\U0001F600", reader.Value);
+
+        byte[] overflow = Encoding.UTF8.GetBytes("<r>&#999999999999999999999999;</r>");
+        Assert.ThrowsAny<Exception>(() =>
+        {
+            using var r = new XmlByteReader(overflow);
+            while (r.Read()) { }
+        });
+
+        byte[] zero = Encoding.UTF8.GetBytes("<r>&#0000;</r>");
+        Assert.ThrowsAny<Exception>(() =>
+        {
+            using var r = new XmlByteReader(zero);
+            while (r.Read()) { }
+        });
     }
 
     private sealed class SinglePrefixResolver(string prefix, string uri) : ICoreXmlNamespaceResolver

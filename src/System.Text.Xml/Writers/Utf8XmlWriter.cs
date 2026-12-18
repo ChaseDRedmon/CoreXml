@@ -2729,11 +2729,10 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private static int ReadScalar(ReadOnlySpan<char> value, ref int index)
     {
-        char first = value[index++];
-        if (!char.IsSurrogate(first)) return first;
-        if (!char.IsHighSurrogate(first) || index == value.Length || !char.IsLowSurrogate(value[index]))
+        if (Rune.DecodeFromUtf16(value[index..], out Rune rune, out int consumed) != OperationStatus.Done)
             ThrowHelper.ThrowArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
-        return char.ConvertToUtf32(first, value[index++]);
+        index += consumed;
+        return rune.Value;
     }
 
     internal static string? CharacterEscape(char value, bool attribute)

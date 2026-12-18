@@ -183,9 +183,11 @@ public sealed class TrustLifetimeAndMetadataTests
         Assert.DoesNotContain(refs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
 
-        // Core System.Text.Xml must remain 100% free of cryptography, CoreWCF, and IdentityModel references.
+        // Core System.Text.Xml must remain free of System.Text.Xml.Cryptography, System.Security.Cryptography.Xml,
+        // CoreWCF, and IdentityModel references (inbox System.Security.Cryptography is permitted for CryptographicOperations.ZeroMemory).
         string[] coreRefs = typeof(XmlSerializer).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
-        Assert.DoesNotContain(coreRefs, n => n.Contains("Cryptography", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(coreRefs, n => n.Contains("Xml.Cryptography", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(coreRefs, n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(coreRefs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(coreRefs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
     }

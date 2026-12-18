@@ -376,7 +376,7 @@ public static partial class XmlSerializer
             if (required <= _tagScratch.Length) return;
             int newSize = Math.Max(_tagScratch.Length * 2, required);
             byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
-            if (_tagScratchLen > 0) Buffer.BlockCopy(_tagScratch, 0, next, 0, _tagScratchLen);
+            if (_tagScratchLen > 0) _tagScratch.AsSpan(0, _tagScratchLen).CopyTo(next);
             ArrayPool<byte>.Shared.Return(_tagScratch);
             _tagScratch = next;
         }

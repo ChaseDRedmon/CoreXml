@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
 
@@ -381,18 +382,15 @@ internal sealed class DtdAttributeValidator
     private bool Name(ReadOnlySpan<char> token, bool nmtoken)
     {
         if (token.IsEmpty) return false;
-        for (int i = 0; i < token.Length; i++)
+        for (int i = 0; i < token.Length;)
         {
             bool first = i == 0;
-            int scalar = token[i];
-            if (char.IsHighSurrogate(token[i]))
-            {
-                if (i + 1 == token.Length || !char.IsLowSurrogate(token[i + 1])) return false;
-                scalar = char.ConvertToUtf32(token[i], token[++i]);
-            }
-            else if (char.IsLowSurrogate(token[i])) return false;
+            if (Rune.DecodeFromUtf16(token[i..], out Rune rune, out int consumed) != OperationStatus.Done)
+                return false;
+            int scalar = rune.Value;
             if (!(first && !nmtoken ? XmlNameCharacters.IsStart(scalar, _fourthEdition)
                 : XmlNameCharacters.IsCharacter(scalar, _fourthEdition))) return false;
+            i += consumed;
         }
         return true;
     }
