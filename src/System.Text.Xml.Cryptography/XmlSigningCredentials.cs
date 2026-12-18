@@ -152,16 +152,9 @@ public sealed class XmlSigningOptions
             {
                 if (string.IsNullOrWhiteSpace(token))
                     throw new ArgumentException("InclusiveNamespaces PrefixList cannot contain empty tokens.", nameof(value));
-                if (!string.Equals(token, "#default", StringComparison.Ordinal))
+                if (!string.Equals(token, "#default", StringComparison.Ordinal) && !XmlName.IsValidNCName(token))
                 {
-                    try
-                    {
-                        XmlConvert.VerifyNCName(token);
-                    }
-                    catch (XmlException ex)
-                    {
-                        throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(value), ex);
-                    }
+                    throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(value));
                 }
                 if (seen.Add(token))
                     builder.Add(token);

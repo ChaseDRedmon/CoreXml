@@ -1324,13 +1324,9 @@ public static class XmlStreamingSignature
 
         bool emitCert = options.IncludeKeyInfoCertificate && credentials.Certificate is not null;
         bool emitKeyName = !string.IsNullOrWhiteSpace(options.KeyName);
-        if (emitKeyName)
+        if (emitKeyName && !XmlName.IsValidXmlChars(options.KeyName))
         {
-            try { XmlConvert.VerifyXmlChars(options.KeyName!); }
-            catch (XmlException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
-            }
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME");
         }
 
         int extraLen = appendedObjectUtf8?.Length ?? 0;
@@ -1688,8 +1684,8 @@ public static class XmlStreamingSignature
                             string? objId = GetUnqualifiedAttr(attrs, ref arena, "Id"u8);
                             if (!string.IsNullOrEmpty(objId))
                             {
-                                try { XmlConvert.VerifyNCName(objId); }
-                                catch (XmlException ex) { throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID", ex); }
+                                if (!XmlName.IsValidNCName(objId))
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID");
                                 if (!objectOrdinals.TryAdd(objId, elementOrdinal))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_ID");
                             }

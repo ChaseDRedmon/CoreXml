@@ -55,16 +55,9 @@ public sealed class XmlCanonicalizationOptions
             {
                 if (string.IsNullOrWhiteSpace(token))
                     throw new ArgumentException("InclusiveNamespaces PrefixList cannot contain empty tokens.", nameof(value));
-                if (!string.Equals(token, "#default", StringComparison.Ordinal))
+                if (!string.Equals(token, "#default", StringComparison.Ordinal) && !XmlName.IsValidNCName(token))
                 {
-                    try
-                    {
-                        XmlConvert.VerifyNCName(token);
-                    }
-                    catch (XmlException ex)
-                    {
-                        throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(value), ex);
-                    }
+                    throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(value));
                 }
                 if (seen.Add(token))
                     builder.Add(token);
@@ -1553,14 +1546,8 @@ public static class Utf8Canonicalizer
 
     private static void ValidateNcName(string value)
     {
-        try
-        {
-            XmlConvert.VerifyNCName(value);
-        }
-        catch (XmlException ex)
-        {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID", ex);
-        }
+        if (!XmlName.IsValidNCName(value))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_ID");
     }
 
     private static void ChargeWork(

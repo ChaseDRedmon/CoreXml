@@ -654,16 +654,9 @@ public static partial class XmlEncryption
 
             bool emitCert = options.IncludeRecipientCertificate && recipient.Certificate is not null;
             bool emitKeyName = !string.IsNullOrWhiteSpace(recipient.KeyName);
-            if (emitKeyName)
+            if (emitKeyName && !XmlName.IsValidXmlChars(recipient.KeyName))
             {
-                try
-                {
-                    XmlConvert.VerifyXmlChars(recipient.KeyName!);
-                }
-                catch (XmlException ex)
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
-                }
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME");
             }
 
             int cipherB64Len = System.Buffers.Text.Base64.GetMaxEncodedToUtf8Length(wireCipherLen);

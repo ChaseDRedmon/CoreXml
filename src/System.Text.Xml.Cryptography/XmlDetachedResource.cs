@@ -607,13 +607,9 @@ public sealed class XmlDetachedResource
         {
             if (string.IsNullOrWhiteSpace(token))
                 throw new ArgumentException("InclusiveNamespaces PrefixList cannot contain empty tokens.", nameof(prefixes));
-            if (!string.Equals(token, "#default", StringComparison.Ordinal))
+            if (!string.Equals(token, "#default", StringComparison.Ordinal) && !XmlName.IsValidNCName(token))
             {
-                try { XmlConvert.VerifyNCName(token); }
-                catch (XmlException ex)
-                {
-                    throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(prefixes), ex);
-                }
+                throw new ArgumentException($"Invalid Exclusive C14N prefix token '{token}'.", nameof(prefixes));
             }
             if (seen.Add(token))
                 builder.Add(token);
@@ -692,11 +688,8 @@ public sealed class XmlExpectedReference
     internal static void ValidateNcNameId(string id, string paramName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id, paramName);
-        try { XmlConvert.VerifyNCName(id); }
-        catch (XmlException ex)
-        {
-            throw new ArgumentException($"Identifier '{id}' is not a valid XML NCName.", paramName, ex);
-        }
+        if (!XmlName.IsValidNCName(id))
+            throw new ArgumentException($"Identifier '{id}' is not a valid XML NCName.", paramName);
     }
 }
 
