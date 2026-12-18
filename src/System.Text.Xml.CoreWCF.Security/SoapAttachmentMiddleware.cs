@@ -213,13 +213,7 @@ public sealed class SoapAttachmentMiddleware
                 {
                     while (true)
                     {
-                        int total = 0;
-                        while (total < 12 * 1024)
-                        {
-                            int n = attStream.Read(inBuf, total, (12 * 1024) - total);
-                            if (n == 0) break;
-                            total += n;
-                        }
+                        int total = attStream.ReadAtLeast(inBuf.AsSpan(0, 12 * 1024), 12 * 1024, throwOnEndOfStream: false);
                         if (total == 0) break;
                         int maxB64Len = Base64.GetMaxEncodedToUtf8Length(total);
                         if (maxB64Len > maxRehydratedBytes - output.WrittenCount)
@@ -251,16 +245,8 @@ public sealed class SoapAttachmentMiddleware
         output.Advance(data.Length);
     }
 
-    private static bool ContainsHeaderInjectionChar(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (c is '\r' or '\n' or '"' || c < 0x20 || c == 0x7F)
-                return true;
-        }
-        return false;
-    }
+    private static bool ContainsHeaderInjectionChar(string value) =>
+        WsSecurityXmlHelpers.ContainsMimeControlOrQuote(value);
 
     private static void CollectXopIncludeReplacements(
         System.Text.Xml.Dom.XmlElementView body,

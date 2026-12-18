@@ -1551,15 +1551,8 @@ public static class WsSecuritySoapProtector
         return false;
     }
 
-    private static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span)
-    {
-        for (int i = 0; i < span.Length; i++)
-        {
-            if (span[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-                return false;
-        }
-        return true;
-    }
+    private static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span) =>
+        WsSecurityXmlHelpers.IsAllXmlWhitespace(span);
 
     private static ReadOnlySpan<byte> Soap11NamespaceUtf8 => "http://schemas.xmlsoap.org/soap/envelope/"u8;
     private static ReadOnlySpan<byte> Soap12NamespaceUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;

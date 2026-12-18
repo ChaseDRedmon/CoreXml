@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -103,16 +104,28 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
 
     internal static string ComputeHashedKey(string scope, string identifier)
     {
-        byte[] input = Encoding.UTF8.GetBytes(string.Concat(scope, "\0", identifier));
+        int scopeMax = Encoding.UTF8.GetMaxByteCount(scope.Length);
+        int idMax = Encoding.UTF8.GetMaxByteCount(identifier.Length);
+        int maxTotal = checked(scopeMax + 1 + idMax);
+        byte[]? rented = maxTotal > 512 ? ArrayPool<byte>.Shared.Rent(maxTotal) : null;
+        Span<byte> buf = rented is not null ? rented.AsSpan(0, maxTotal) : stackalloc byte[512];
+        int written = 0;
         try
         {
-            Span<byte> hash = stackalloc byte[32];
-            SHA256.HashData(input, hash);
+            int scopeLen = Encoding.UTF8.GetBytes(scope, buf);
+            buf[scopeLen] = 0;
+            written = scopeLen + 1;
+            int idLen = Encoding.UTF8.GetBytes(identifier, buf[written..]);
+            written += idLen;
+            Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+            SHA256.HashData(buf[..written], hash);
             return Convert.ToHexStringLower(hash);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(input);
+            CryptographicOperations.ZeroMemory(buf[..written]);
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
         }
     }
 }

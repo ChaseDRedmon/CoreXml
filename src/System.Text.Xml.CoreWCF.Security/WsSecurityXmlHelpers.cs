@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
@@ -12,7 +13,25 @@ namespace System.Text.Xml.CoreWCF.Security;
 /// </summary>
 internal static class WsSecurityXmlHelpers
 {
+    private static readonly SearchValues<byte> s_xmlWhitespaceBytes = SearchValues.Create(" \t\r\n"u8);
+    private static readonly SearchValues<char> s_mimeControlChars = SearchValues.Create(
+        "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x7F");
+    private static readonly SearchValues<char> s_mimeControlOrQuoteChars = SearchValues.Create(
+        "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\"\x7F");
+
     private static ReadOnlySpan<byte> WsuNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8;
+
+    internal static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span) =>
+        !span.ContainsAnyExcept(s_xmlWhitespaceBytes);
+
+    internal static bool IsPrintableAscii(string value) =>
+        !value.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E');
+
+    internal static bool ContainsMimeControl(string value) =>
+        value.AsSpan().ContainsAny(s_mimeControlChars);
+
+    internal static bool ContainsMimeControlOrQuote(string value) =>
+        value.AsSpan().ContainsAny(s_mimeControlOrQuoteChars);
 
     internal static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew) =>
         DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
