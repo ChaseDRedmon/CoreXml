@@ -21,3 +21,7 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = warning
 - `System.Text.Xml.Performance` (`STX2xxx`, `STX4xxx`–`STX7xxx`) — UTF-8/pipe fast paths, option/schema/transcoder caching
 - `System.Text.Xml.AOT` — `XmlSerializerContext` and trim/NativeAOT-safe overloads
 - `System.Text.Xml.Migration` (`STX3xxx`, companion migration rules) — guided & automated migration from `System.Xml.*`
+
+## Full Rule Reference
+
+See the complete [106-rule index, `.editorconfig` presets, and per-rule documentation](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/analyzers/README.md).
