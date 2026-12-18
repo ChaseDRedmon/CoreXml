@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Runtime.ExceptionServices;
 using System.Text.Unicode;
 
@@ -990,21 +991,18 @@ internal sealed class XmlByteReader : CoreXmlReader
             j++;
             bool hex = false;
             if (j < _length && _bytes[j] == (byte)'x') { hex = true; j++; }
-            int val = 0;
             int start = j;
             while (j < _length && (hex ? char.IsAsciiHexDigit((char)_bytes[j]) : char.IsAsciiDigit((char)_bytes[j])))
-            {
-                if (val <= 0x10FFFF)
-                    val = hex ? val * 16 + HexValue(_bytes[j]) : val * 10 + (_bytes[j] - (byte)'0');
                 j++;
-            }
             if (j == start)
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedSubset, "Character reference requires digits.", Location);
             if (j >= _length || _bytes[j] != (byte)';')
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedSubset, "Malformed numeric character reference.", Location);
-            if (val > 0x10FFFF)
+            ReadOnlySpan<byte> digits = _bytes.AsSpan(start, j - start).TrimStart((byte)'0');
+            uint val = 0;
+            if (!digits.IsEmpty && (!Utf8Parser.TryParse(digits, out val, out int consumed, hex ? 'X' : 'D') || consumed != digits.Length || val > 0x10FFFFu))
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedSubset, "Character reference exceeds the Unicode range.", Location);
-            if (!IsXmlChar(val))
+            if (!IsXmlChar((int)val))
                 ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedDocument, "Invalid character reference.", Location);
             return j + 1;
         }
@@ -1058,11 +1056,6 @@ internal sealed class XmlByteReader : CoreXmlReader
         }
         return (line, column);
     }
-
-    private static int HexValue(byte b) =>
-        b >= (byte)'a' ? b - (byte)'a' + 10
-        : b >= (byte)'A' ? b - (byte)'A' + 10
-        : b - (byte)'0';
 
     private (string local, string prefix, string uri) ResolveElementName(string fullName)
     {

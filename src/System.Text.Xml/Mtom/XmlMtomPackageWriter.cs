@@ -294,16 +294,17 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         if (!_leaveOpen) await _output.DisposeAsync().ConfigureAwait(false);
     }
 
+    private static readonly SearchValues<char> s_validBoundaryChars = SearchValues.Create(
+        "!#$%&'()*+,-./0123456789:<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+    private static readonly SearchValues<char> s_validQuotedParamChars = SearchValues.Create(
+        " !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+
     private static string ValidateBoundary(string value)
     {
         if (value.Length == 0 || value.Length > 70)
             throw new ArgumentException("MIME boundary length must be between 1 and 70 characters (RFC 2046).", nameof(value));
-        for (int i = 0; i < value.Length; i++)
-        {
-            char ch = value[i];
-            if (ch <= 0x20 || ch >= 0x7F || ch is '"' or '\\' or ';')
-                throw new ArgumentException("MIME boundary contains forbidden character.", nameof(value));
-        }
+        if (value.AsSpan().ContainsAnyExcept(s_validBoundaryChars))
+            throw new ArgumentException("MIME boundary contains forbidden character.", nameof(value));
         return value;
     }
 
@@ -311,12 +312,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     {
         if (value.Length == 0 || value.Length > 512)
             throw new ArgumentException("Invalid MIME header value length.", paramName);
-        for (int i = 0; i < value.Length; i++)
-        {
-            char ch = value[i];
-            if (ch < 0x20 || ch >= 0x7F || ch is '"' or '\\')
-                throw new ArgumentException("MIME header parameter contains forbidden character.", paramName);
-        }
+        if (value.AsSpan().ContainsAnyExcept(s_validQuotedParamChars))
+            throw new ArgumentException("MIME header parameter contains forbidden character.", paramName);
         return value;
     }
 
@@ -331,12 +328,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     {
         if (value.Length == 0 || value.Length > 512)
             throw new ArgumentException("Invalid MIME header value length.", paramName);
-        for (int i = 0; i < value.Length; i++)
-        {
-            char ch = value[i];
-            if (ch < 0x20 || ch >= 0x7F)
-                throw new ArgumentException("MIME header value contains forbidden control or non-ASCII character.", paramName);
-        }
+        if (value.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E'))
+            throw new ArgumentException("MIME header value contains forbidden control or non-ASCII character.", paramName);
         return value;
     }
 
