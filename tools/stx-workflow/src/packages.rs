@@ -815,6 +815,23 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         pin_package_path(&selected, false, &mut evidence,
             &format!("{name}-selected-PE-PDB"), &mut pins)?;
     }
+    let bundled_analyzers = root
+        .join("src")
+        .join("System.Text.Xml.CodeFixes")
+        .join("bin")
+        .join(&pc)
+        .join("netstandard2.0");
+    required_package_input(&bundled_analyzers, true)?;
+    for analyzer_dll in ["System.Text.Xml.Analyzers.dll", "System.Text.Xml.CodeFixes.dll"] {
+        required_package_input(&bundled_analyzers.join(analyzer_dll), false)?;
+    }
+    pin_package_path(
+        &bundled_analyzers,
+        false,
+        &mut evidence,
+        "bundled-analyzers-selected-PE",
+        &mut pins,
+    )?;
     let mut commands = Vec::new();
     let mut packages = Vec::new();
     for name in [RUNTIME, GENERATOR] {
@@ -829,7 +846,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
                     .join(format!("{name}.dll")),
             )]
         } else {
-            ["net10.0", "net11.0"]
+            let mut runtime_dlls: Vec<(String, PathBuf)> = ["net10.0", "net11.0"]
                 .into_iter()
                 .map(|tfm| {
                     (
@@ -842,7 +859,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
                             .join(format!("{name}.dll")),
                     )
                 })
-                .collect()
+                .collect();
+            for analyzer_dll in ["System.Text.Xml.Analyzers.dll", "System.Text.Xml.CodeFixes.dll"] {
+                runtime_dlls.push((
+                    format!("analyzers/dotnet/cs/{analyzer_dll}"),
+                    bundled_analyzers.join(analyzer_dll),
+                ));
+            }
+            runtime_dlls
         };
         let mut a = vec![
             "pack".into(),
