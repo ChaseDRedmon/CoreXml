@@ -15,16 +15,17 @@ public sealed class HalfScalarTests
     [Theory]
     [InlineData(0x0000, "0")]
     [InlineData(0x8000, "-0")]
+    [InlineData(0x2e66, "0.1")]
     [InlineData(0x3e00, "1.5")]
-    [InlineData(0x3555, "0.33325195")]
-    [InlineData(0x0001, "5.9604645E-08")]
-    [InlineData(0x0400, "6.1035156E-05")]
-    [InlineData(0x7bff, "65504")]
-    [InlineData(0xfbff, "-65504")]
+    [InlineData(0x3555, "0.3333")]
+    [InlineData(0x0001, "6E-08")]
+    [InlineData(0x0400, "6.104E-05")]
+    [InlineData(0x7bff, "65500")]
+    [InlineData(0xfbff, "-65500")]
     [InlineData(0x7c00, "INF")]
     [InlineData(0xfc00, "-INF")]
     [InlineData(0x7e00, "NaN")]
-    public void Output_uses_invariant_XML_float_lexicals_after_exact_widening(int bits, string text)
+    public void Output_uses_native_Half_shortest_roundtrip_XML_lexicals(int bits, string text)
     {
         var value = BitConverter.UInt16BitsToHalf((ushort)bits);
         string xml = "<Half>" + text + "</Half>";

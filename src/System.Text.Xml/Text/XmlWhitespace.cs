@@ -19,18 +19,8 @@ public static class XmlWhitespace
     public static bool IsXmlWhitespace(byte value) => value is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r';
 
     /// <summary>Trims leading and trailing XML 1.0 whitespace characters from <paramref name="value"/>.</summary>
-    public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> value)
-    {
-        int start = 0;
-        while (start < value.Length && IsXmlWhitespace(value[start]))
-            start++;
-
-        int end = value.Length;
-        while (end > start && IsXmlWhitespace(value[end - 1]))
-            end--;
-
-        return value[start..end];
-    }
+    public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> value) =>
+        value.Trim(" \t\r\n");
 
     /// <summary>Trims leading and trailing XML 1.0 whitespace bytes from <paramref name="utf8Value"/>.</summary>
     public static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> utf8Value) =>

@@ -62,11 +62,23 @@ internal static partial class NumericCompat
     private static bool TryFormatIeeeUtf8<T>(T value, Span<byte> destination, out int written)
         where T : struct, IFloatingPointIeee754<T>, IUtf8SpanFormattable
     {
-        if (T.IsNegativeInfinity(value)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
-        if (T.IsPositiveInfinity(value)) { "INF"u8.CopyTo(destination); written = 3; return true; }
-        if (T.IsNaN(value)) { "NaN"u8.CopyTo(destination); written = 3; return true; }
-        if (value == T.Zero && T.IsNegative(value)) { "-0"u8.CopyTo(destination); written = 2; return true; }
+        if (T.IsNegativeInfinity(value)) return TryCopyLiteral("-INF"u8, destination, out written);
+        if (T.IsPositiveInfinity(value)) return TryCopyLiteral("INF"u8, destination, out written);
+        if (T.IsNaN(value)) return TryCopyLiteral("NaN"u8, destination, out written);
+        if (value == T.Zero && T.IsNegative(value)) return TryCopyLiteral("-0"u8, destination, out written);
         return value.TryFormat(destination, out written, default, NumberFormatInfo.InvariantInfo);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryCopyLiteral(ReadOnlySpan<byte> literal, Span<byte> destination, out int written)
+    {
+        if (!literal.TryCopyTo(destination))
+        {
+            written = 0;
+            return false;
+        }
+        written = literal.Length;
+        return true;
     }
 
     private static string FormatIeee<T>(T value) where T : struct, IFloatingPointIeee754<T>

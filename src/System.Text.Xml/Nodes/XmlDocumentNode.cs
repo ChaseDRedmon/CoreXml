@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Text.Xml.Dom;
+using System.Text.Xml.Internal;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -32,7 +33,7 @@ public sealed class XmlDeclarationNode
 
         if (encoding is not null)
         {
-            if (!IsValidEncName(encoding))
+            if (!Utf8XmlPrimitives.IsValidXmlEncodingName(encoding))
                 throw new ArgumentException($"Invalid XML declaration encoding '{encoding}'.", nameof(encoding));
         }
 
@@ -58,22 +59,6 @@ public sealed class XmlDeclarationNode
             sb.Append(" standalone=\"").Append(Standalone).Append('"');
         sb.Append("?>");
         return sb.ToString();
-    }
-
-    private static bool IsValidEncName(string encoding)
-    {
-        if (encoding.Length == 0)
-            return false;
-        char first = encoding[0];
-        if (first is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')))
-            return false;
-        for (int i = 1; i < encoding.Length; i++)
-        {
-            char c = encoding[i];
-            if (c is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-'))
-                return false;
-        }
-        return true;
     }
 }
 
