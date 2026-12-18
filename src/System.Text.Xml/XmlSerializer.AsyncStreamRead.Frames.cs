@@ -104,7 +104,8 @@ public static partial class XmlSerializer
         private void PushElementFrame(Type type, StreamingReadPlan? cachedPlan, StreamingPropertyPlan[]? parentProps, int parentPropSlot,
             XmlTypeInfo? rootInfo, ReadOnlySpan<byte> elemNsUtf8, bool isOperationRoot, int parentPropertyIndex,
             object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false,
-            XmlConverter? memberConverter = null, bool allowNil = true, XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0)
+            XmlConverter? memberConverter = null, bool allowNil = true, XmlCollectionItemRule[]? collectionItemRules = null, int collectionNestingLevel = 0,
+            StreamingReadPlan? parentCollectionPlan = null)
         {
             bool capture = false;
             if (cachedPlan is null || memberConverter is not null)
@@ -240,6 +241,10 @@ public static partial class XmlSerializer
                         Volatile.Write(ref parentProps[parentPropSlot].UnwrappedItemPlan, plan);
                     else
                         Volatile.Write(ref parentProps[parentPropSlot].ChildPlan, plan);
+                }
+                else if (parentCollectionPlan is not null && memberConverter is null)
+                {
+                    Volatile.Write(ref parentCollectionPlan.CollectionItemPlan, plan);
                 }
             }
 

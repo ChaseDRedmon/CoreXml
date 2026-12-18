@@ -72,8 +72,14 @@ public sealed partial class XmlElementNode : XmlNode
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(utf8Xml.ToArray(), writable: false);
-        return ParseFromStream(stream, options);
+        byte[] fallbackRented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            return ParseFromStream(stream, options);
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(fallbackRented); }
     }
 
     /// <summary>Parses a standalone XML string into an owned <see cref="XmlElementNode"/>.</summary>

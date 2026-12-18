@@ -275,8 +275,67 @@ public static partial class XmlSerializer
             }
             if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
+                if (!options.WriteIndented && fastPlan!.CanPrecompute)
+                {
+                    try
+                    {
+                        if (Internal.ReflectionFastWrite.IsPlanWithinBudget(fastPlan, value, options.DefaultBufferSize))
+                        {
+                            var sink = new PooledStreamSink(utf8Xml, options.DefaultBufferSize);
+                            bool wroteFast = false;
+                            try
+                            {
+                                if (rootInfo is null &&
+                                    options.TypeInfoResolver is XmlSerializerContext context &&
+                                    ReferenceEquals(options, context.Options) &&
+                                    context.TrySerialize(type, value, sink))
+                                {
+                                    wroteFast = true;
+                                }
+                                else if (Internal.ReflectionFastWrite.TrySerializePlanToBufferWriterBounded(fastPlan, value, options, sink, options.DefaultBufferSize))
+                                {
+                                    wroteFast = true;
+                                }
+                            }
+                            catch
+                            {
+                                sink.Dispose();
+                                throw;
+                            }
+                            if (wroteFast)
+                                return FlushAndDisposeSinkAsync(sink, cancellationToken);
+                            sink.Dispose();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        return Task.FromException(ex);
+                    }
+                }
+                if (rootInfo is null &&
+                    options.TypeInfoResolver is XmlSerializerContext streamingContext &&
+                    ReferenceEquals(options, streamingContext.Options))
+                {
+                    var pipeWriter = PipeWriter.Create(utf8Xml, new StreamPipeWriterOptions(leaveOpen: true));
+                    if (streamingContext.TrySerializeAsync(type, value, pipeWriter, cancellationToken, out Task? contextStreamingTask))
+                    {
+                        return CompletePipeStreamAsync(contextStreamingTask!, pipeWriter, utf8Xml, cancellationToken);
+                    }
+                    pipeWriter.Complete();
+                }
                 return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
                     fastPlan!, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+            }
+            if (rootInfo is null &&
+                options.TypeInfoResolver is XmlSerializerContext collectionContext &&
+                ReferenceEquals(options, collectionContext.Options))
+            {
+                var pipeWriter = PipeWriter.Create(utf8Xml, new StreamPipeWriterOptions(leaveOpen: true));
+                if (collectionContext.TrySerializeAsync(type, value, pipeWriter, cancellationToken, out Task? contextStreamingTask))
+                {
+                    return CompletePipeStreamAsync(contextStreamingTask!, pipeWriter, utf8Xml, cancellationToken);
+                }
+                pipeWriter.Complete();
             }
             if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
                 value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
@@ -286,6 +345,31 @@ public static partial class XmlSerializer
             }
         }
         return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
+
+        static async Task FlushAndDisposeSinkAsync(PooledStreamSink sink, CancellationToken ct)
+        {
+            try
+            {
+                await sink.FlushFinalAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                sink.Dispose();
+            }
+        }
+
+        static async Task CompletePipeStreamAsync(Task streamingTask, PipeWriter pipeWriter, Stream stream, CancellationToken ct)
+        {
+            try
+            {
+                await streamingTask.ConfigureAwait(ConfigureAwaitOptions.None);
+                await stream.FlushAsync(ct).ConfigureAwait(ConfigureAwaitOptions.None);
+            }
+            finally
+            {
+                await pipeWriter.CompleteAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     private static async Task WriteRootStreamingAsync(StreamingBufferSink sink, object? value,

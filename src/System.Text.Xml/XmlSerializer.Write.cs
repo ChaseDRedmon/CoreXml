@@ -284,11 +284,16 @@ public static partial class XmlSerializer
                                 itemElementName = dcItemName;
                                 itemElementNamespace = dcItemNs;
                             }
-                            if (!shape.ItemType.IsValueType && value is object[] array)
+                            if (TryWriteScalarCollectionFast(writer, itemElementName, itemElementNamespace, defaultElementNamespace, value, shape.ItemType, options, depth + 1, layoutContent, refResolver is not null))
                             {
-                                for (int i = 0; i < array.Length; i++)
+                                wroteChild = true;
+                            }
+                            else if (!shape.ItemType.IsValueType && value is IList fastList && IsExactArrayOrList(fastList))
+                            {
+                                int count = fastList.Count;
+                                for (int i = 0; i < count; i++)
                                 {
-                                    WriteElementCore(writer, itemElementName, itemElementNamespace, array[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
+                                    WriteElementCore(writer, itemElementName, itemElementNamespace, fastList[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
                                     wroteChild = true;
                                 }
                             }
@@ -304,14 +309,16 @@ public static partial class XmlSerializer
                         else
                         {
                             int nextLevel = collectionNestingLevel + 1;
-                            if (!shape.ItemType.IsValueType && value is object[] array)
+                            if (!shape.ItemType.IsValueType && value is IList fastList && IsExactArrayOrList(fastList))
                             {
-                                for (int i = 0; i < array.Length; i++)
+                                int count = fastList.Count;
+                                for (int i = 0; i < count; i++)
                                 {
-                                    ResolveCollectionItemForWrite(array[i], shape.ItemType, collectionItemName, collectionItemNamespace,
+                                    object? item = fastList[i];
+                                    ResolveCollectionItemForWrite(item, shape.ItemType, collectionItemName, collectionItemNamespace,
                                         collectionItemRules, collectionNestingLevel, options, out string elemName, out string elemNs, out Type elemType, out bool skipNull);
                                     if (skipNull) continue;
-                                    WriteElementCore(writer, elemName, elemNs, array[i], elemType, options, active, depth + 1, rootInfo, layoutContent,
+                                    WriteElementCore(writer, elemName, elemNs, item, elemType, options, active, depth + 1, rootInfo, layoutContent,
                                         defaultElementNamespace: defaultElementNamespace, collectionItemRules: collectionItemRules, collectionNestingLevel: nextLevel, refResolver: refResolver);
                                     wroteChild = true;
                                 }
@@ -588,11 +595,16 @@ public static partial class XmlSerializer
                 try
                 {
                     string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
-                    if (!unwrappedShape.ItemType.IsValueType && member is object[] unwrappedArray)
+                    if (TryWriteScalarCollectionFast(writer, p.Name, memberNs, defaultElementNamespace, member, unwrappedShape.ItemType, options, depth + 1, layoutContent, refResolver is not null))
                     {
-                        for (int u = 0; u < unwrappedArray.Length; u++)
+                        wroteChild = true;
+                    }
+                    else if (!unwrappedShape.ItemType.IsValueType && member is IList unwrappedFastList && IsExactArrayOrList(unwrappedFastList))
+                    {
+                        int count = unwrappedFastList.Count;
+                        for (int u = 0; u < count; u++)
                         {
-                            WriteElementCore(writer, p.Name, memberNs, unwrappedArray[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
+                            WriteElementCore(writer, p.Name, memberNs, unwrappedFastList[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver);
                             wroteChild = true;
                         }
                     }
@@ -755,6 +767,199 @@ public static partial class XmlSerializer
         }
         string scalarText = Scalar.Format(value, actualType);
         if (scalarText.Length > 0) writer.WriteString(scalarText);
+    }
+
+    private static bool IsExactArrayOrList(object value)
+    {
+        Type t = value.GetType();
+        return t.IsArray || (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>));
+    }
+
+    private static bool TryWriteScalarCollectionFast(
+        CoreXmlWriter writer,
+        string itemName,
+        string itemNs,
+        string? defaultElementNamespace,
+        object collection,
+        Type itemType,
+        XmlSerializerOptions options,
+        int itemDepth,
+        bool layoutContent,
+        bool hasRefResolver)
+    {
+        if (options.FrozenNamespaces is not null || options.FindConverter(itemType) is not null)
+            return false;
+
+        string ns = itemNs.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : itemNs;
+        Type collectionType = collection.GetType();
+        if (collectionType == typeof(int[]))
+        {
+            ReadOnlySpan<int> span = ((int[])collection).AsSpan();
+            if (span.IsEmpty) return false;
+            WriteSpanInt32(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(List<int>))
+        {
+            ReadOnlySpan<int> span = CollectionsMarshal.AsSpan((List<int>)collection);
+            if (span.IsEmpty) return false;
+            WriteSpanInt32(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(long[]))
+        {
+            ReadOnlySpan<long> span = ((long[])collection).AsSpan();
+            if (span.IsEmpty) return false;
+            WriteSpanInt64(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(List<long>))
+        {
+            ReadOnlySpan<long> span = CollectionsMarshal.AsSpan((List<long>)collection);
+            if (span.IsEmpty) return false;
+            WriteSpanInt64(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(bool[]))
+        {
+            ReadOnlySpan<bool> span = ((bool[])collection).AsSpan();
+            if (span.IsEmpty) return false;
+            WriteSpanBool(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(List<bool>))
+        {
+            ReadOnlySpan<bool> span = CollectionsMarshal.AsSpan((List<bool>)collection);
+            if (span.IsEmpty) return false;
+            WriteSpanBool(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(double[]))
+        {
+            ReadOnlySpan<double> span = ((double[])collection).AsSpan();
+            if (span.IsEmpty) return false;
+            WriteSpanDouble(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(List<double>))
+        {
+            ReadOnlySpan<double> span = CollectionsMarshal.AsSpan((List<double>)collection);
+            if (span.IsEmpty) return false;
+            WriteSpanDouble(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(string[]) && !hasRefResolver)
+        {
+            ReadOnlySpan<string?> span = ((string?[])collection).AsSpan();
+            if (span.IsEmpty) return false;
+            WriteSpanString(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        if (collectionType == typeof(List<string>) && !hasRefResolver)
+        {
+            ReadOnlySpan<string?> span = CollectionsMarshal.AsSpan((List<string?>)collection);
+            if (span.IsEmpty) return false;
+            WriteSpanString(writer, itemName, ns, span, options, itemDepth, layoutContent);
+            return true;
+        }
+        return false;
+    }
+
+    private static void WriteSpanInt32(CoreXmlWriter writer, string name, string ns, ReadOnlySpan<int> span, XmlSerializerOptions options, int itemDepth, bool layoutContent)
+    {
+        if (span.IsEmpty) return;
+        if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
+        Span<byte> buf = stackalloc byte[16];
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (layoutContent) WriteLayout(writer, itemDepth, options);
+            writer.WriteStartElement(name, ns);
+            if (feWriter is not null && System.Buffers.Text.Utf8Formatter.TryFormat(span[i], buf, out int written))
+                feWriter.WriteValidatedAscii(buf[..written]);
+            else
+                writer.WriteValue(span[i]);
+            writer.WriteEndElement();
+        }
+    }
+
+    private static void WriteSpanInt64(CoreXmlWriter writer, string name, string ns, ReadOnlySpan<long> span, XmlSerializerOptions options, int itemDepth, bool layoutContent)
+    {
+        if (span.IsEmpty) return;
+        if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
+        Span<byte> buf = stackalloc byte[24];
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (layoutContent) WriteLayout(writer, itemDepth, options);
+            writer.WriteStartElement(name, ns);
+            if (feWriter is not null && System.Buffers.Text.Utf8Formatter.TryFormat(span[i], buf, out int written))
+                feWriter.WriteValidatedAscii(buf[..written]);
+            else
+                writer.WriteValue(span[i]);
+            writer.WriteEndElement();
+        }
+    }
+
+    private static void WriteSpanBool(CoreXmlWriter writer, string name, string ns, ReadOnlySpan<bool> span, XmlSerializerOptions options, int itemDepth, bool layoutContent)
+    {
+        if (span.IsEmpty) return;
+        if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (layoutContent) WriteLayout(writer, itemDepth, options);
+            writer.WriteStartElement(name, ns);
+            if (feWriter is not null)
+                feWriter.WriteValidatedAscii(span[i] ? "true"u8 : "false"u8);
+            else
+                writer.WriteValue(span[i]);
+            writer.WriteEndElement();
+        }
+    }
+
+    private static void WriteSpanDouble(CoreXmlWriter writer, string name, string ns, ReadOnlySpan<double> span, XmlSerializerOptions options, int itemDepth, bool layoutContent)
+    {
+        if (span.IsEmpty) return;
+        if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
+        Span<byte> buf = stackalloc byte[40];
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (layoutContent) WriteLayout(writer, itemDepth, options);
+            writer.WriteStartElement(name, ns);
+            double d = span[i];
+            if (feWriter is not null)
+            {
+                if (double.IsNegativeInfinity(d)) feWriter.WriteValidatedAscii("-INF"u8);
+                else if (double.IsPositiveInfinity(d)) feWriter.WriteValidatedAscii("INF"u8);
+                else if (d == 0 && double.IsNegative(d)) feWriter.WriteValidatedAscii("-0"u8);
+                else if (d.TryFormat(buf, out int written, "R", NumberFormatInfo.InvariantInfo))
+                    feWriter.WriteValidatedAscii(buf[..written]);
+                else
+                    writer.WriteString(Scalar.Format(d, typeof(double)));
+            }
+            else
+            {
+                writer.WriteString(Scalar.Format(d, typeof(double)));
+            }
+            writer.WriteEndElement();
+        }
+    }
+
+    private static void WriteSpanString(CoreXmlWriter writer, string name, string ns, ReadOnlySpan<string?> span, XmlSerializerOptions options, int itemDepth, bool layoutContent)
+    {
+        if (span.IsEmpty) return;
+        if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (layoutContent) WriteLayout(writer, itemDepth, options);
+            writer.WriteStartElement(name, ns);
+            string? s = span[i];
+            if (s is null) writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+            else if (s.Length > 0) writer.WriteString(s);
+            writer.WriteEndElement();
+        }
     }
 
     private static void WriteBase64Memory(CoreXmlWriter writer, ReadOnlyMemory<byte> memory)

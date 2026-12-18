@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization.Metadata;
@@ -138,6 +139,7 @@ public static partial class XmlSerializer
         CoreUtf8XmlWriter? writer = null;
         Utf8XmlStreamWriter.Stage? stage = null;
         Utf8XmlStreamWriter? candidate = null;
+        byte[]? scalarScratch = null;
         token.ThrowIfCancellationRequested();
         if (value is not null && value.GetType() != info.Type)
             throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
@@ -149,6 +151,7 @@ public static partial class XmlSerializer
                 maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
                 namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true,
                 fourthEdition: options.FourthEdition);
+            scalarScratch = ArrayPool<byte>.Shared.Rent(128);
         }
         else
         {
@@ -180,6 +183,15 @@ public static partial class XmlSerializer
                     if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
                     continue;
                 }
+                if (candidate is not null && p.NamespaceUri.Length == 0 && !p.Name.StartsWith("xml", StringComparison.Ordinal))
+                {
+                    Type actualAttrType = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                    if (member.GetType() == actualAttrType && Scalar.TryFormatAsciiUtf8(member, actualAttrType, scalarScratch!, out int attrUtf8Len))
+                    {
+                        await candidate.AttributeUtf8Async(p.Name, scalarScratch.AsMemory(0, attrUtf8Len), token).ConfigureAwait(false);
+                        continue;
+                    }
+                }
                 await AttributeAsync(null, p.Name, p.NamespaceUri,
                     Scalar.FormatDeclared(member, p.PropertyType)).ConfigureAwait(false);
             }
@@ -198,11 +210,22 @@ public static partial class XmlSerializer
                 {
                     if (member is not null)
                     {
-                        string text = Scalar.FormatDeclared(member, p.PropertyType);
-                        if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
-                            throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                        await TextAsync(text).ConfigureAwait(false);
-                        token.ThrowIfCancellationRequested();
+                        Type actualTextType = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                        if (candidate is not null && member.GetType() == actualTextType && Scalar.TryFormatAsciiUtf8(member, actualTextType, scalarScratch!, out int textUtf8Len))
+                        {
+                            if (textUtf8Len == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
+                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                            await candidate.TextUtf8Async(scalarScratch.AsMemory(0, textUtf8Len), token).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
+                        }
+                        else
+                        {
+                            string text = Scalar.FormatDeclared(member, p.PropertyType);
+                            if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
+                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                            await TextAsync(text).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
+                        }
                     }
                     else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
                         throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
@@ -223,9 +246,45 @@ public static partial class XmlSerializer
                 {
                     // Stock-aligned empty-content spelling (#392): an element member whose value formats to
                     // "" stages no text at all, so EndElementAsync self-closes - same rule as the sync writer.
-                    string scalarText = Scalar.FormatDeclared(member, p.PropertyType);
-                    if (scalarText.Length > 0)
-                        await TextAsync(scalarText).ConfigureAwait(false);
+                    if (candidate is not null)
+                    {
+                        if (member is string str)
+                        {
+                            if (str.Length > 0)
+                            {
+                                if (str.Length <= 512)
+                                {
+                                    Utf8XmlWriter.ValidateCharacters(str);
+                                    await candidate.TextAsync(str, 0, str.Length, token).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    await TextAsync(str).ConfigureAwait(false);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            Type actualElemType = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                            if (member.GetType() == actualElemType && Scalar.TryFormatAsciiUtf8(member, actualElemType, scalarScratch!, out int elemUtf8Len))
+                            {
+                                if (elemUtf8Len > 0)
+                                    await candidate.TextUtf8Async(scalarScratch.AsMemory(0, elemUtf8Len), token).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                string scalarText = Scalar.FormatDeclared(member, p.PropertyType);
+                                if (scalarText.Length > 0)
+                                    await TextAsync(scalarText).ConfigureAwait(false);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        string scalarText = Scalar.FormatDeclared(member, p.PropertyType);
+                        if (scalarText.Length > 0)
+                            await TextAsync(scalarText).ConfigureAwait(false);
+                    }
                     token.ThrowIfCancellationRequested();
                 }
                 await EndElementAsync().ConfigureAwait(false);
@@ -255,6 +314,7 @@ public static partial class XmlSerializer
         }
         finally
         {
+            if (scalarScratch is not null) ArrayPool<byte>.Shared.Return(scalarScratch);
             stage?.Dispose();
         }
         // Never Close/Dispose: success completes explicitly; failure has no cleanup tail.

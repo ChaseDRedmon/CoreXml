@@ -196,22 +196,22 @@ public static partial class XmlSerializer
                 if (hasNullable) maxNameLength = Math.Max(maxNameLength, "xmlns:xsi".Length);
                 if (defaultNamespace) maxNameLength = Math.Max(maxNameLength, "xmlns".Length);
                 int attributeCount = info.DirectAttributeCount;
-                var buffer = new ArrayBufferWriter<byte>();
-                var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
+                using var buffer = new XmlPooledBufferWriter();
+                using var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
                     maxAttributes: Math.Max(attributeCount, hasNullable ? 2 : 0) + (defaultNamespace ? 1 : 0), maxDocumentBytes: long.MaxValue,
                     namespaceMode: hasNullable || defaultNamespace, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
                     spaceBeforeEmptyClose: hasNullable || defaultNamespace || attributeCount != 0, fourthEdition: options.FourthEdition,
                     flatChildLayout: options.WriteIndented ? GetLayout(CoreXmlSpace.None, 1, options) : null);
                 handler(writer, value);
                 writer.Complete();
-                return buffer.WrittenSpan.ToArray();
+                return buffer.ToArray();
             }
             // Keep the original explicit-root authority. Implicit lookup above uses the same cached
             // instance as RootName/ResolveTypeInfo below, including misses/faults; never retry a resolver.
         }
-        var output = new ArrayBufferWriter<byte>();
+        using var output = new XmlPooledBufferWriter();
         WriteRoot(CreateOwnedWriter(output, options), value, type, options, rootInfo);
-        return output.WrittenSpan.ToArray();
+        return output.ToArray();
     }
 
     /// <summary>Writes UTF-8 without a BOM with explicit options and operation-local metadata; leaves the stream open. Errors may leave partial output.</summary>
@@ -482,9 +482,15 @@ public static partial class XmlSerializer
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
-        using var reader = options.CreateReader(stream);
-        return (T?)ReadRoot(reader, typeof(T), options);
+        byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            using var reader = options.CreateReader(stream);
+            return (T?)ReadRoot(reader, typeof(T), options);
+        }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
     }
 
     /// <summary>Reads a complete document from UTF-8 bytes using the declared type and selected byte-reader profile.</summary>
@@ -509,9 +515,15 @@ public static partial class XmlSerializer
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
-        using var reader = options.CreateReader(stream);
-        return ReadRoot(reader, returnType, options);
+        byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            using var reader = options.CreateReader(stream);
+            return ReadRoot(reader, returnType, options);
+        }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
     }
 
     /// <summary>Reads UTF-8 bytes with explicit options and metadata using the selected byte-reader profile.</summary>
@@ -535,9 +547,15 @@ public static partial class XmlSerializer
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
-        using var reader = options.CreateReader(stream);
-        return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
+        byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            using var reader = options.CreateReader(stream);
+            return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
+        }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
     }
 
     /// <summary>Reads UTF-8 bytes using metadata.Type and explicit options with the selected byte-reader profile.</summary>
@@ -562,9 +580,15 @@ public static partial class XmlSerializer
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
-        using var reader = options.CreateReader(stream);
-        return ReadRoot(reader, typeInfo.Type, options, typeInfo);
+        byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            using var reader = options.CreateReader(stream);
+            return ReadRoot(reader, typeInfo.Type, options, typeInfo);
+        }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>

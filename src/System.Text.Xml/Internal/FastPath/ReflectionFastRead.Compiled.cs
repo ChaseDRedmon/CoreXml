@@ -35,10 +35,19 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readByteArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readStringArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readStringListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readByteArrayArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteArrayArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readByteArrayListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteArrayListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readScalarArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadScalarArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readScalarListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadScalarListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNullableScalarArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableScalarArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNullableScalarListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableScalarListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedStringItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedStringItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedByteArrayItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedByteArrayItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedScalarItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedScalarItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedNullableScalarItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNullableScalarItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedNestedItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNestedItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly FieldInfo s_elementNamesField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.ElementNames), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementsField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.Elements), BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -64,7 +73,7 @@ internal static partial class ReflectionFastRead
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
-                if (p.Scalar != FastScalarKind.String) return null;
+                if (GetCompiledScalarReader(p.Scalar) is null) return null;
             }
             else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
             {
@@ -142,7 +151,7 @@ internal static partial class ReflectionFastRead
                     FastReadProp p = plan.Elements[i];
                     if (!p.IsUnwrapped) continue;
                     Type listType = p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList
-                        ? typeof(List<string?>)
+                        ? typeof(List<>).MakeGenericType(p.ItemType)
                         : typeof(List<>).MakeGenericType(p.ChildPlan!.Type);
                     unwrappedLocals[i] = il.DeclareLocal(listType);
                 }
@@ -216,9 +225,27 @@ internal static partial class ReflectionFastRead
                     LocalBuilder listLocal = unwrappedLocals![i]!;
                     if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
                     {
+                        MethodInfo helper;
+                        if (p.Scalar == FastScalarKind.String)
+                        {
+                            helper = s_readUnwrappedStringItem;
+                        }
+                        else if (p.Scalar == FastScalarKind.ByteArray)
+                        {
+                            helper = s_readUnwrappedByteArrayItem;
+                        }
+                        else if (p.IsNullableValueType)
+                        {
+                            Type underlying = Nullable.GetUnderlyingType(p.ItemType)!;
+                            helper = s_readUnwrappedNullableScalarItem.MakeGenericMethod(underlying);
+                        }
+                        else
+                        {
+                            helper = s_readUnwrappedScalarItem.MakeGenericMethod(p.ItemType);
+                        }
                         il.Emit(OpCodes.Ldarg_1);
                         il.Emit(OpCodes.Ldloca, listLocal);
-                        il.Emit(OpCodes.Call, s_readUnwrappedStringItem);
+                        il.Emit(OpCodes.Call, helper);
                         il.Emit(OpCodes.Brfalse, failLabel);
                     }
                     else
@@ -249,14 +276,24 @@ internal static partial class ReflectionFastRead
                 }
                 else if (p.Kind == FastPropKind.ScalarArray)
                 {
-                    LocalBuilder arrLocal = il.DeclareLocal(typeof(string[]));
+                    Type arrType = p.ItemType.MakeArrayType();
+                    LocalBuilder arrLocal = il.DeclareLocal(arrType);
+                    MethodInfo helper;
+                    if (p.Scalar == FastScalarKind.String)
+                        helper = s_readStringArrayElem;
+                    else if (p.Scalar == FastScalarKind.ByteArray)
+                        helper = s_readByteArrayArrayElem;
+                    else if (p.IsNullableValueType)
+                        helper = s_readNullableScalarArrayElem.MakeGenericMethod(Nullable.GetUnderlyingType(p.ItemType)!);
+                    else
+                        helper = s_readScalarArrayElem.MakeGenericMethod(p.ItemType);
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Ldfld, s_elementsField);
                     il.Emit(OpCodes.Ldc_I4, i);
                     il.Emit(OpCodes.Ldelem_Ref);
                     il.Emit(OpCodes.Ldarg_1);
                     il.Emit(OpCodes.Ldloca, arrLocal);
-                    il.Emit(OpCodes.Call, s_readStringArrayElem);
+                    il.Emit(OpCodes.Call, helper);
                     il.Emit(OpCodes.Brfalse, failLabel);
                     il.Emit(OpCodes.Ldloc, objLocal);
                     il.Emit(OpCodes.Ldloc, arrLocal);
@@ -264,14 +301,24 @@ internal static partial class ReflectionFastRead
                 }
                 else if (p.Kind == FastPropKind.ScalarList)
                 {
-                    LocalBuilder listLocal = il.DeclareLocal(typeof(List<string?>));
+                    Type listType = typeof(List<>).MakeGenericType(p.ItemType);
+                    LocalBuilder listLocal = il.DeclareLocal(listType);
+                    MethodInfo helper;
+                    if (p.Scalar == FastScalarKind.String)
+                        helper = s_readStringListElem;
+                    else if (p.Scalar == FastScalarKind.ByteArray)
+                        helper = s_readByteArrayListElem;
+                    else if (p.IsNullableValueType)
+                        helper = s_readNullableScalarListElem.MakeGenericMethod(Nullable.GetUnderlyingType(p.ItemType)!);
+                    else
+                        helper = s_readScalarListElem.MakeGenericMethod(p.ItemType);
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Ldfld, s_elementsField);
                     il.Emit(OpCodes.Ldc_I4, i);
                     il.Emit(OpCodes.Ldelem_Ref);
                     il.Emit(OpCodes.Ldarg_1);
                     il.Emit(OpCodes.Ldloca, listLocal);
-                    il.Emit(OpCodes.Call, s_readStringListElem);
+                    il.Emit(OpCodes.Call, helper);
                     il.Emit(OpCodes.Brfalse, failLabel);
                     il.Emit(OpCodes.Ldloc, objLocal);
                     il.Emit(OpCodes.Ldloc, listLocal);
@@ -776,6 +823,287 @@ internal static partial class ReflectionFastRead
         if (!TryReadStringElem(ref r, out string? s)) return false;
         (list ??= new List<string?>()).Add(s);
         return true;
+    }
+
+    private static bool TryReadUnwrappedByteArrayItem(ref FastXmlReader r, ref List<byte[]?>? list)
+    {
+        if (!TryReadByteArrayElem(ref r, out byte[]? b)) return false;
+        (list ??= new List<byte[]?>()).Add(b);
+        return true;
+    }
+
+    private static bool TryReadUnwrappedScalarItem<T>(ref FastXmlReader r, ref List<T>? list)
+        where T : struct
+    {
+        if (!TryReadScalarValue(ref r, out T v)) return false;
+        (list ??= new List<T>()).Add(v);
+        return true;
+    }
+
+    private static bool TryReadUnwrappedNullableScalarItem<T>(ref FastXmlReader r, ref List<T?>? list)
+        where T : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || !r.TryConsumeNilElementBody()) return false;
+            (list ??= new List<T?>()).Add(null);
+            return true;
+        }
+        if (r.StructuralError || !TryReadScalarValue(ref r, out T v)) return false;
+        (list ??= new List<T?>()).Add(v);
+        return true;
+    }
+
+    private static bool TryReadByteArrayArrayElem(FastReadProp p, ref FastXmlReader r, out byte[]?[]? result)
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        if (r.IsSelfClosing) { result = Array.Empty<byte[]?>(); return true; }
+
+        var buf = new PendingBuffer<byte[]?>();
+        try
+        {
+            byte[] itemName = p.ItemNameUtf8;
+            string itemNs = p.ItemNamespace;
+            while (true)
+            {
+                if (!r.NextTag(out ReadOnlySpan<byte> tag))
+                {
+                    if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                    break;
+                }
+                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
+                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                {
+                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    continue;
+                }
+                if (!TryReadByteArrayElem(ref r, out byte[]? b)) { result = null; return false; }
+                buf.AddSlot() = b;
+            }
+            result = buf.Count == 0 ? Array.Empty<byte[]?>() : buf.Span.ToArray();
+            return true;
+        }
+        finally
+        {
+            buf.Dispose();
+        }
+    }
+
+    private static bool TryReadByteArrayListElem(FastReadProp p, ref FastXmlReader r, out List<byte[]?>? result)
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<byte[]?>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (!TryReadByteArrayElem(ref r, out byte[]? b)) { result = null; return false; }
+            list.Add(b);
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryReadScalarArrayElem<T>(FastReadProp p, ref FastXmlReader r, out T[]? result)
+        where T : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        if (r.IsSelfClosing) { result = Array.Empty<T>(); return true; }
+
+        var buf = new PendingBuffer<T>();
+        try
+        {
+            byte[] itemName = p.ItemNameUtf8;
+            string itemNs = p.ItemNamespace;
+            while (true)
+            {
+                if (!r.NextTag(out ReadOnlySpan<byte> tag))
+                {
+                    if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                    break;
+                }
+                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
+                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                {
+                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    continue;
+                }
+                if (!TryReadScalarValue(ref r, out T item)) { result = null; return false; }
+                buf.AddSlot() = item;
+            }
+            result = buf.Count == 0 ? Array.Empty<T>() : buf.Span.ToArray();
+            return true;
+        }
+        finally
+        {
+            buf.Dispose();
+        }
+    }
+
+    private static bool TryReadScalarListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T>? result)
+        where T : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<T>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (!TryReadScalarValue(ref r, out T item)) { result = null; return false; }
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryReadNullableScalarArrayElem<T>(FastReadProp p, ref FastXmlReader r, out T?[]? result)
+        where T : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        if (r.IsSelfClosing) { result = Array.Empty<T?>(); return true; }
+
+        var buf = new PendingBuffer<T?>();
+        try
+        {
+            byte[] itemName = p.ItemNameUtf8;
+            string itemNs = p.ItemNamespace;
+            while (true)
+            {
+                if (!r.NextTag(out ReadOnlySpan<byte> tag))
+                {
+                    if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                    break;
+                }
+                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
+                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                {
+                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    continue;
+                }
+                if (r.HasAttributes && r.IsNilElement())
+                {
+                    if (r.StructuralError || !r.TryConsumeNilElementBody()) { result = null; return false; }
+                    buf.AddSlot() = null;
+                    continue;
+                }
+                if (r.StructuralError || !TryReadScalarValue(ref r, out T item)) { result = null; return false; }
+                buf.AddSlot() = item;
+            }
+            result = buf.Count == 0 ? Array.Empty<T?>() : buf.Span.ToArray();
+            return true;
+        }
+        finally
+        {
+            buf.Dispose();
+        }
+    }
+
+    private static bool TryReadNullableScalarListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T?>? result)
+        where T : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<T?>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || !r.TryConsumeNilElementBody()) { result = null; return false; }
+                list.Add(null);
+                continue;
+            }
+            if (r.StructuralError || !TryReadScalarValue(ref r, out T item)) { result = null; return false; }
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadScalarValue<T>(ref FastXmlReader r, out T value)
+        where T : struct
+    {
+        if (typeof(T) == typeof(bool)) { bool ok = TryReadBoolElem(ref r, out bool v); value = Unsafe.As<bool, T>(ref v); return ok; }
+        if (typeof(T) == typeof(int)) { bool ok = TryReadInt32Elem(ref r, out int v); value = Unsafe.As<int, T>(ref v); return ok; }
+        if (typeof(T) == typeof(long)) { bool ok = TryReadInt64Elem(ref r, out long v); value = Unsafe.As<long, T>(ref v); return ok; }
+        if (typeof(T) == typeof(double)) { bool ok = TryReadDoubleElem(ref r, out double v); value = Unsafe.As<double, T>(ref v); return ok; }
+        if (typeof(T) == typeof(float)) { bool ok = TryReadSingleElem(ref r, out float v); value = Unsafe.As<float, T>(ref v); return ok; }
+        if (typeof(T) == typeof(decimal)) { bool ok = TryReadDecimalElem(ref r, out decimal v); value = Unsafe.As<decimal, T>(ref v); return ok; }
+        if (typeof(T) == typeof(DateTime)) { bool ok = TryReadDateTimeElem(ref r, out DateTime v); value = Unsafe.As<DateTime, T>(ref v); return ok; }
+        if (typeof(T) == typeof(DateTimeOffset)) { bool ok = TryReadDateTimeOffsetElem(ref r, out DateTimeOffset v); value = Unsafe.As<DateTimeOffset, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Guid)) { bool ok = TryReadGuidElem(ref r, out Guid v); value = Unsafe.As<Guid, T>(ref v); return ok; }
+        value = default;
+        return false;
     }
 
     private static bool TryReadUnwrappedNestedItem<TItem>(FastReadPlan childPlan, ref FastXmlReader r, ref List<TItem>? list)

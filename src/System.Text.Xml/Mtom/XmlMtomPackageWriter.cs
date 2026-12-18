@@ -93,8 +93,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             throw new InvalidOperationException("The MTOM root XML stream has already been opened.");
         _rootStarted = true;
 
-        byte[] headerBytes = BuildRootHeaderBytes();
-        _output.Write(headerBytes, 0, headerBytes.Length);
+        WriteRootHeader(_output);
         return new BoundedRootWriteStream(_output, _limits.MaxRootXmlBytes);
     }
 
@@ -109,17 +108,55 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             throw new InvalidOperationException("The MTOM root XML stream has already been opened.");
         _rootStarted = true;
 
-        byte[] headerBytes = BuildRootHeaderBytes();
-        await _output.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
+        await WriteRootHeaderAsync(_output, cancellationToken).ConfigureAwait(false);
         return new BoundedRootWriteStream(_output, _limits.MaxRootXmlBytes);
     }
 
-    private byte[] BuildRootHeaderBytes()
+    private void WriteRootHeader(Stream output)
     {
+        int maxBytes = 128 + Boundary.Length + StartContentId.Length + StartInfo.Length;
+        byte[]? rented = maxBytes > 512 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+        Span<byte> buf = rented is not null ? rented : stackalloc byte[512];
+        try
+        {
+            int len = FormatRootHeader(buf);
+            output.Write(buf[..len]);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private async ValueTask WriteRootHeaderAsync(Stream output, CancellationToken cancellationToken)
+    {
+        int maxBytes = 128 + Boundary.Length + StartContentId.Length + StartInfo.Length;
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(512, maxBytes));
+        try
+        {
+            int len = FormatRootHeader(rented);
+            await output.WriteAsync(rented.AsMemory(0, len), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private int FormatRootHeader(Span<byte> destination)
+    {
+        if (System.Text.Unicode.Utf8.TryWrite(
+            destination,
+            CultureInfo.InvariantCulture,
+            $"--{Boundary}\r\nContent-ID: <{StartContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/xop+xml;charset=utf-8;type=\"{StartInfo}\"\r\n\r\n",
+            out int written))
+        {
+            return written;
+        }
         string header = string.Create(
             CultureInfo.InvariantCulture,
             $"--{Boundary}\r\nContent-ID: <{StartContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/xop+xml;charset=utf-8;type=\"{StartInfo}\"\r\n\r\n");
-        return Encoding.ASCII.GetBytes(header);
+        return Encoding.ASCII.GetBytes(header, destination);
     }
 
     /// <inheritdoc />
@@ -186,11 +223,22 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             for (int i = 0; i < _attachments.Count; i++)
             {
                 QueuedAttachment att = _attachments[i];
-                string partHeader = string.Create(
+                if (System.Text.Unicode.Utf8.TryWrite(
+                    buffer,
                     CultureInfo.InvariantCulture,
-                    $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n");
-                byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
-                _output.Write(headerBytes, 0, headerBytes.Length);
+                    $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n",
+                    out int headerLen))
+                {
+                    _output.Write(buffer, 0, headerLen);
+                }
+                else
+                {
+                    string partHeader = string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n");
+                    byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
+                    _output.Write(headerBytes, 0, headerBytes.Length);
+                }
 
                 if (att.Stream is not null)
                 {
@@ -213,8 +261,15 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
                 }
             }
 
-            byte[] closing = Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n"));
-            _output.Write(closing, 0, closing.Length);
+            if (System.Text.Unicode.Utf8.TryWrite(buffer, CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n", out int closingLen))
+            {
+                _output.Write(buffer, 0, closingLen);
+            }
+            else
+            {
+                byte[] closing = Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n"));
+                _output.Write(closing, 0, closing.Length);
+            }
             _output.Flush();
         }
         finally
@@ -241,11 +296,22 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 QueuedAttachment att = _attachments[i];
-                string partHeader = string.Create(
+                if (System.Text.Unicode.Utf8.TryWrite(
+                    buffer,
                     CultureInfo.InvariantCulture,
-                    $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n");
-                byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
-                await _output.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
+                    $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n",
+                    out int headerLen))
+                {
+                    await _output.WriteAsync(buffer.AsMemory(0, headerLen), cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    string partHeader = string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n");
+                    byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
+                    await _output.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
+                }
 
                 if (att.Stream is not null)
                 {
@@ -268,8 +334,15 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
                 }
             }
 
-            byte[] closing = Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n"));
-            await _output.WriteAsync(closing, cancellationToken).ConfigureAwait(false);
+            if (System.Text.Unicode.Utf8.TryWrite(buffer, CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n", out int closingLen))
+            {
+                await _output.WriteAsync(buffer.AsMemory(0, closingLen), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                byte[] closing = Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n"));
+                await _output.WriteAsync(closing, cancellationToken).ConfigureAwait(false);
+            }
             await _output.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         }
         finally

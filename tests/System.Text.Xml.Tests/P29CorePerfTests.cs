@@ -1,0 +1,439 @@
+using System.Buffers;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Dom;
+using System.Text.Xml.Mtom;
+using System.Text.Xml.Nodes;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.XInclude;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace SystemTextXml.Tests;
+
+[XmlRoot("Flat")]
+public sealed class P29FlatItem
+{
+    public int Id { get; set; }
+    public bool Active { get; set; }
+    public double Score { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+[XmlRoot("ScalarCollections")]
+public sealed class P29ScalarCollections
+{
+    public int[] IntArray { get; set; } = [];
+    public List<int> IntList { get; set; } = [];
+    public double[] DoubleArray { get; set; } = [];
+    public List<DateTime> DateList { get; set; } = [];
+    public int?[] NullableIntArray { get; set; } = [];
+}
+
+[XmlRoot("Metrics")]
+public sealed class P29MetricItem
+{
+    public double D { get; set; }
+    public float F { get; set; }
+    public DateTime Dt { get; set; }
+    public DateTimeOffset Dto { get; set; }
+    public TimeSpan Ts { get; set; }
+}
+
+[XmlRoot("MetricBag")]
+public sealed class P29MetricBag
+{
+    public List<P29MetricItem> Items { get; set; } = [];
+}
+
+[XmlRoot("NsMetrics")]
+public sealed class P29NsMetricItem
+{
+    [XmlElement("Val", Namespace = "urn:m4:test")]
+    public double Val { get; set; }
+
+    public System.Xml.XmlQualifiedName? QName { get; set; }
+}
+
+[XmlSerializable(typeof(P29FlatItem))]
+[XmlSerializable(typeof(P29MetricBag))]
+public partial class P29PerfContext : XmlSerializerContext { }
+
+public sealed class P29CorePerfTests(ITestOutputHelper output)
+{
+    private static long MeasureAllocations(Action action, int warmup = 2)
+    {
+        for (int i = 0; i < warmup; i++)
+            action();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        action();
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        return after - before;
+    }
+
+    private static async Task<long> MeasureAllocationsAsync(Func<Task> action)
+    {
+        await action().ConfigureAwait(false);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        await action().ConfigureAwait(false);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        return after - before;
+    }
+
+    [Fact]
+    public void Utf8XmlWriter_NamespaceMode_StartElementAndAttributeUtf8_Allocations()
+    {
+        var buffer = new ArrayBufferWriter<byte>(4096);
+        byte[] root = "root"u8.ToArray();
+        byte[] xmlns = "xmlns"u8.ToArray();
+        byte[] ns = "urn:test"u8.ToArray();
+        byte[] item = "item"u8.ToArray();
+        byte[] attrId = "id"u8.ToArray();
+        byte[] attrVal = "12345"u8.ToArray();
+        byte[] pAttr = "p:code"u8.ToArray();
+        byte[] pXmlns = "xmlns:p"u8.ToArray();
+        byte[] pNs = "urn:p"u8.ToArray();
+
+        void Run()
+        {
+            buffer.Clear();
+            using var writer = new Utf8XmlWriter(buffer, new XmlWriterOptions { NamespaceMode = true });
+            writer.StartElementUtf8(root);
+            writer.AttributeUtf8(xmlns, ns);
+            writer.AttributeUtf8(pXmlns, pNs);
+            for (int i = 0; i < 50; i++)
+            {
+                writer.StartElementUtf8(item);
+                writer.AttributeUtf8(attrId, attrVal);
+                writer.AttributeUtf8(pAttr, attrVal);
+                writer.EndElement();
+            }
+            writer.EndElement();
+            writer.Complete();
+        }
+
+        long bytes = MeasureAllocations(Run);
+        output.WriteLine($"Utf8XmlWriter_NamespaceMode alloc: {bytes} B");
+        Assert.Contains("p:code=\"12345\"", Encoding.UTF8.GetString(buffer.WrittenSpan), StringComparison.Ordinal);
+        Assert.True(bytes <= 4096, $"Expected <= 4096 B, got {bytes} B");
+
+        // Edge cases: duplicate attribute detection across UTF-8 & UTF-16, escaping, and >= 8 attribute HashSet promotion
+        buffer.Clear();
+        using var edgeWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions { NamespaceMode = true });
+        edgeWriter.StartElementUtf8("r"u8);
+        edgeWriter.AttributeUtf8("a1"u8, "v & \"q\" < 1"u8);
+        edgeWriter.AttributeUtf8("a2"u8, "2"u8);
+        edgeWriter.AttributeUtf8("a3"u8, "3"u8);
+        edgeWriter.AttributeUtf8("a4"u8, "4"u8);
+        edgeWriter.AttributeUtf8("a5"u8, "5"u8);
+        edgeWriter.AttributeUtf8("a6"u8, "6"u8);
+        edgeWriter.AttributeUtf8("a7"u8, "7"u8);
+        edgeWriter.AttributeUtf8("a8"u8, "8"u8);
+        edgeWriter.AttributeUtf8("a9"u8, "9"u8);
+        edgeWriter.StartElementUtf8("child"u8);
+        edgeWriter.EndElement();
+        edgeWriter.EndElement();
+        edgeWriter.Complete();
+        Assert.Contains("a1=\"v &amp; &quot;q&quot; &lt; 1\"", Encoding.UTF8.GetString(buffer.WrittenSpan), StringComparison.Ordinal);
+
+        buffer.Clear();
+        using var dupWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions { NamespaceMode = true });
+        dupWriter.StartElementUtf8("r"u8);
+        dupWriter.AttributeUtf8("a1"u8, "1"u8);
+        Assert.Throws<ArgumentException>(() => dupWriter.Attribute("a1", "dup"));
+    }
+
+    [Fact]
+    public void ReflectionFastPath_NonStringScalarCollections_RoundTrips()
+    {
+        var model = new P29ScalarCollections
+        {
+            IntArray = [1, 2, 3, 4, 5, 6, 7, 8],
+            IntList = [10, 20, 30, 40, 50],
+            DoubleArray = [1.5, -2.25, 3.75],
+            DateList = [new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc)],
+            NullableIntArray = [7, null, 9]
+        };
+
+        var buffer = new ArrayBufferWriter<byte>(4096);
+        byte[] bytes = [];
+        P29ScalarCollections? roundTripped = null;
+
+        long writeBytes = MeasureAllocations(() =>
+        {
+            buffer.Clear();
+            XmlSerializer.Serialize(buffer, model);
+        }, warmup: 3);
+        bytes = buffer.WrittenSpan.ToArray();
+
+        long readBytes = MeasureAllocations(() =>
+        {
+            roundTripped = XmlSerializer.Deserialize<P29ScalarCollections>(bytes);
+        }, warmup: 3);
+
+        output.WriteLine($"ReflectionFast scalar write alloc: {writeBytes} B, read alloc: {readBytes} B");
+        Assert.NotNull(roundTripped);
+        Assert.Equal(model.IntArray, roundTripped.IntArray);
+        Assert.Equal(model.IntList, roundTripped.IntList);
+        Assert.Equal(model.DoubleArray, roundTripped.DoubleArray);
+        Assert.Equal(model.DateList, roundTripped.DateList);
+        Assert.Equal(model.NullableIntArray, roundTripped.NullableIntArray);
+        Assert.True(writeBytes <= 256, $"Expected scalar collection write <= 256 B, got {writeBytes} B");
+        Assert.True(readBytes <= 2048, $"Expected scalar collection read <= 2048 B, got {readBytes} B");
+
+        // CoreWriter indented path + IBufferWriter serializer path
+        var indentedOpts = new XmlSerializerOptions { WriteIndented = true };
+        byte[] indentedBytes = XmlSerializer.SerializeToUtf8Bytes(model, indentedOpts);
+        var indentedRoundTrip = XmlSerializer.Deserialize<P29ScalarCollections>(indentedBytes, indentedOpts);
+        Assert.Equal(model.IntArray, indentedRoundTrip!.IntArray);
+        Assert.Equal(model.NullableIntArray, indentedRoundTrip.NullableIntArray);
+    }
+
+    [Fact]
+    public async Task AsyncWrite_AsyncSequenceWrite_AsyncStreamWrite_And_AsyncRead_Allocations()
+    {
+        var flat = new P29FlatItem { Id = 42, Active = true, Score = 12.5, Name = "alpha" };
+        using var stream = new MemoryStream(1024);
+
+        long flatWriteAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            stream.Position = 0;
+            stream.SetLength(0);
+            await XmlSerializer.SerializeAsync(stream, flat);
+        });
+
+        using var nonMemoryStream = new NonMemoryWriteStream(stream);
+        long contextNonMemoryWriteAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            stream.Position = 0;
+            stream.SetLength(0);
+            await XmlSerializer.SerializeAsync(nonMemoryStream, flat, P29PerfContext.Default);
+        });
+
+        static async IAsyncEnumerable<P29FlatItem> Sequence([EnumeratorCancellation] CancellationToken ct = default)
+        {
+            var item = new P29FlatItem { Id = 1, Active = true, Score = 1.5, Name = "item" };
+            for (int i = 0; i < 20; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return item;
+            }
+            await Task.CompletedTask;
+        }
+
+        long seqAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            stream.Position = 0;
+            stream.SetLength(0);
+            await XmlSerializer.SerializeAsyncEnumerable(stream, Sequence(), XmlAsyncSequenceMode.FramedDocuments);
+        });
+
+        var bag = new P29MetricBag();
+        for (int i = 0; i < 20; i++)
+        {
+            bag.Items.Add(new P29MetricItem
+            {
+                D = 12.345 + i,
+                F = 6.5f + i,
+                Dt = new DateTime(2025, 3, 4, 5, 6, 7, DateTimeKind.Utc),
+                Dto = new DateTimeOffset(2025, 3, 4, 5, 6, 7, TimeSpan.FromHours(2)),
+                Ts = TimeSpan.FromMinutes(95)
+            });
+        }
+        long contextBagNonMemoryWriteAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            stream.Position = 0;
+            stream.SetLength(0);
+            await XmlSerializer.SerializeAsync(nonMemoryStream, bag, P29PerfContext.Default);
+        });
+        byte[] bagBytes = XmlSerializer.SerializeToUtf8Bytes(bag, P29PerfContext.Default);
+        P29MetricBag? readBag = null;
+
+        long asyncReadBagAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            using var ms = new MemoryStream(bagBytes, writable: false);
+            readBag = await XmlSerializer.DeserializeAsync<P29MetricBag>(ms);
+        });
+
+        byte[] scalarXml = "<Int32 xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\">     </Int32>"u8.ToArray();
+        int? scalarRead = -1;
+        long asyncScalarReadAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            using var ms = new MemoryStream(scalarXml, writable: false);
+            scalarRead = await XmlSerializer.DeserializeAsync<int?>(ms);
+        });
+
+        byte[] nsXml = "<NsMetrics xmlns:n=\"urn:m4:test\"><n:Val>42.5</n:Val><QName>n:Item</QName></NsMetrics>"u8.ToArray();
+        P29NsMetricItem? nsItem = null;
+        long nsReadAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            using var ms = new MemoryStream(nsXml, writable: false);
+            nsItem = await XmlSerializer.DeserializeAsync<P29NsMetricItem>(ms);
+        });
+
+        output.WriteLine($"AsyncWrite flat alloc: {flatWriteAlloc} B");
+        output.WriteLine($"AsyncStreamWrite context (non-memory Stream flat/bag) alloc: {contextNonMemoryWriteAlloc} B / {contextBagNonMemoryWriteAlloc} B");
+        output.WriteLine($"AsyncSequenceWrite (20 items) alloc: {seqAlloc} B");
+        output.WriteLine($"AsyncStreamRead MetricBag alloc: {asyncReadBagAlloc} B");
+        output.WriteLine($"AsyncRead nil scalar alloc: {asyncScalarReadAlloc} B");
+        output.WriteLine($"AsyncStreamRead NsMetric alloc: {nsReadAlloc} B");
+
+        Assert.Equal(20, readBag?.Items.Count);
+        Assert.Null(scalarRead);
+        Assert.Equal(42.5, nsItem?.Val);
+        Assert.Equal("urn:m4:test", nsItem?.QName?.Namespace);
+        Assert.True(contextNonMemoryWriteAlloc <= 1024, $"Expected non-memory flat context write <= 1024 B, got {contextNonMemoryWriteAlloc} B");
+        Assert.True(contextBagNonMemoryWriteAlloc <= 1536, $"Expected non-memory bag context write <= 1536 B, got {contextBagNonMemoryWriteAlloc} B");
+        Assert.True(seqAlloc <= 4096, $"Expected framed async sequence <= 4096 B, got {seqAlloc} B");
+    }
+
+    private sealed class NonMemoryWriteStream(Stream inner) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => inner.Write(buffer);
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => inner.WriteAsync(buffer, offset, count, cancellationToken);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => inner.WriteAsync(buffer, cancellationToken);
+    }
+
+    [Fact]
+    public async Task XInclude_Allocations()
+    {
+        string xml = "<root><a/><b>text</b><c>more</c></root>";
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        var opts = new XmlIncludeOptions();
+        using var outMs = new MemoryStream();
+
+        long syncDocAlloc = MeasureAllocations(() =>
+        {
+            using XmlDocument doc = XmlIncludeProcessor.ProcessToDocument(utf8, opts);
+        });
+
+        long asyncStreamAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            using var inMs = new MemoryStream(utf8, writable: false);
+            outMs.Position = 0;
+            outMs.SetLength(0);
+            await XmlIncludeProcessor.ProcessAsync(inMs, outMs, opts);
+        });
+
+        output.WriteLine($"XInclude ProcessToDocument alloc: {syncDocAlloc} B");
+        output.WriteLine($"XInclude ProcessAsync(Stream,Stream) alloc: {asyncStreamAlloc} B");
+        Assert.True(outMs.Length > 0);
+        Assert.Equal("<root><a/><b>text</b><c>more</c></root>", XmlIncludeProcessor.Process(xml, opts));
+        Assert.Equal("<root><a/><b>text</b><c>more</c></root>", await XmlIncludeProcessor.ProcessAsync(xml, opts));
+    }
+
+    [Fact]
+    public async Task Mtom_WriteAndReadAsync_Base64_Allocations()
+    {
+        byte[] payload = new byte[32 * 1024];
+        new Random(42).NextBytes(payload);
+        string b64 = Convert.ToBase64String(payload);
+
+        using var pkgStream = new MemoryStream();
+        string contentType = string.Empty;
+
+        long writeAlloc = MeasureAllocations(() =>
+        {
+            pkgStream.Position = 0;
+            pkgStream.SetLength(0);
+            using var writer = new XmlMtomPackageWriter(pkgStream, boundary: "test-boundary-1");
+            contentType = writer.ContentTypeHeader;
+            using (Stream root = writer.OpenRootXmlStream())
+            {
+                root.Write("<root/>"u8);
+            }
+            writer.RegisterAttachment(payload, "application/octet-stream");
+            writer.Complete();
+        });
+
+        // Build a Base64-transfer-encoded MIME multipart package to exercise Utf8XmlBase64Decoder + XmlMultipartReader
+        string b64Part =
+            "--b64boundary\r\n" +
+            "Content-ID: <root@example.org>\r\n" +
+            "Content-Type: application/xop+xml; charset=utf-8; type=\"application/soap+xml\"\r\n" +
+            "Content-Transfer-Encoding: 8bit\r\n" +
+            "\r\n" +
+            "<root/>\r\n" +
+            "--b64boundary\r\n" +
+            "Content-ID: <att@example.org>\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-Transfer-Encoding: base64\r\n" +
+            "X-Extra-One: value-one\r\n" +
+            "X-Extra-Two: value-two\r\n" +
+            "\r\n" +
+            b64 +
+            "\r\n--b64boundary--\r\n";
+        byte[] b64Bytes = Encoding.ASCII.GetBytes(b64Part);
+        string b64Ct = "multipart/related; type=\"application/xop+xml\"; start=\"<root@example.org>\"; boundary=\"b64boundary\"";
+
+        byte[] resolved = new byte[payload.Length];
+        long readAlloc = await MeasureAllocationsAsync(async () =>
+        {
+            using var inMs = new MemoryStream(b64Bytes, writable: false);
+            await using XmlMtomPackageReader pkg = await XmlMtomPackageReader.ReadAsync(inMs, b64Ct);
+            Assert.True(pkg.Resolver.TryOpenAttachment("att@example.org", out Stream? attStream));
+            using (attStream!)
+            {
+                await attStream.ReadExactlyAsync(resolved);
+            }
+        });
+
+        output.WriteLine($"MTOM write alloc: {writeAlloc} B");
+        output.WriteLine($"MTOM base64 readAsync alloc: {readAlloc} B");
+        Assert.Contains("test-boundary-1", contentType, StringComparison.Ordinal);
+        Assert.True(writeAlloc <= 1536, $"Expected MTOM write <= 1536 B, got {writeAlloc} B");
+        Assert.True(readAlloc <= 48000, $"Expected MTOM base64 readAsync <= 48000 B, got {readAlloc} B");
+    }
+
+    [Fact]
+    public void Nodes_InDocumentOrder_And_SpanFallback_Allocations()
+    {
+        var sb = new StringBuilder("<root>");
+        for (int i = 0; i < 64; i++)
+            sb.Append(CultureInfo.InvariantCulture, $"<group id='{i}'><a/><b/><c/></group>");
+        sb.Append("</root>");
+        byte[] xmlBytes = Encoding.UTF8.GetBytes(sb.ToString());
+        XmlDocumentNode doc = XmlDocumentNode.Parse(xmlBytes);
+        XmlElementNode root = doc.Root!;
+        var toSort = new List<XmlElementNode>();
+        foreach (XmlElementNode child in root.Elements())
+        {
+            foreach (XmlElementNode grand in child.Elements())
+                toSort.Add(grand);
+        }
+        toSort.Reverse();
+
+        XmlElementNode[]? ordered = null;
+        long orderAlloc = MeasureAllocations(() =>
+        {
+            ordered = toSort.InDocumentOrder().ToArray();
+        });
+
+        output.WriteLine($"InDocumentOrder (192 nodes) alloc: {orderAlloc} B");
+        Assert.Equal(192, ordered?.Length);
+        Assert.Equal("a", ordered![0].LocalName);
+        Assert.Equal("c", ordered[^1].LocalName);
+        Assert.True(orderAlloc <= 16384, $"Expected InDocumentOrder <= 16384 B, got {orderAlloc} B");
+
+        // Ancestor vs descendant and disjoint roots
+        XmlElementNode firstGroup = root.Elements().First();
+        XmlElementNode[] mixed = new[] { firstGroup.Elements().First(), root, firstGroup }.InDocumentOrder().ToArray();
+        Assert.Same(root, mixed[0]);
+        Assert.Same(firstGroup, mixed[1]);
+        XmlDocumentNode otherDoc = XmlDocumentNode.Parse("<other />"u8);
+        Assert.Throws<InvalidOperationException>(() => new[] { root, otherDoc.Root! }.InDocumentOrder().ToArray());
+    }
+}
