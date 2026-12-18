@@ -1514,13 +1514,13 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("Character references require an element.");
             if (!(_xml11 ? Utf8XmlPrimitives.IsXml11Char(scalar) : IsXmlCharacter(scalar)))
                 ThrowHelper.ThrowArgumentOutOfRangeException(nameof(scalar), _xml11 ? "An XML 1.1 character is required." : "An XML 1.0 character is required.");
-            Span<char> reference = stackalloc char[10];
-            "&#x".AsSpan().CopyTo(reference);
+            Span<byte> reference = stackalloc byte[10];
+            "&#x"u8.CopyTo(reference);
             if (!scalar.TryFormat(reference[3..^1], out int digits, "X", CultureInfo.InvariantCulture))
                 ThrowHelper.ThrowInvalidOperationException("Character reference formatting failed.");
-            reference[3 + digits] = ';';
+            reference[3 + digits] = (byte)';';
             CloseStart();
-            Write(reference[..(4 + digits)]);
+            WriteUtf8Direct(reference[..(4 + digits)]);
         }
         catch { _faulted = true; throw; }
     }
@@ -1535,17 +1535,17 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_elements.Count == 0)
                 ThrowHelper.ThrowInvalidOperationException("Entity references require an element.");
             ArgumentNullException.ThrowIfNull(name);
-            string reference = name.Length switch
+            ReadOnlySpan<byte> reference = name switch
             {
-                2 when string.Equals(name, "lt", StringComparison.Ordinal) => "&lt;",
-                2 when string.Equals(name, "gt", StringComparison.Ordinal) => "&gt;",
-                3 when string.Equals(name, "amp", StringComparison.Ordinal) => "&amp;",
-                4 when string.Equals(name, "apos", StringComparison.Ordinal) => "&apos;",
-                4 when string.Equals(name, "quot", StringComparison.Ordinal) => "&quot;",
+                "lt" => "&lt;"u8,
+                "gt" => "&gt;"u8,
+                "amp" => "&amp;"u8,
+                "apos" => "&apos;"u8,
+                "quot" => "&quot;"u8,
                 _ => throw new ArgumentException("An XML predefined bare entity name is required.", nameof(name))
             };
             CloseStart();
-            Write(reference);
+            WriteUtf8Direct(reference);
         }
         catch { _faulted = true; throw; }
     }

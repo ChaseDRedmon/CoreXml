@@ -607,47 +607,29 @@ internal sealed class XmlStreamTextReader : TextReader
         {
             ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, 4);
             uint cp = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(src) : BinaryPrimitives.ReadUInt32LittleEndian(src);
-            if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu))
+            if (!Rune.TryCreate(cp, out Rune rune))
             {
                 _decodingError = CaptureDecoderFailure(src, flush: true);
                 if (written > 0) return false;
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
             }
             _bytePosition += 4;
-            if (cp <= 0xFFFFu)
-            {
-                _characters[0] = (char)cp;
-                _characterPosition = 0;
-                _characterLength = 1;
-            }
-            else
-            {
-                uint adj = cp - 0x10000u;
-                _characters[0] = (char)(0xD800u + (adj >> 10));
-                _characters[1] = (char)(0xDC00u + (adj & 0x3FFu));
-                _characterPosition = 0;
-                _characterLength = 2;
-            }
+            _characterPosition = 0;
+            _characterLength = rune.EncodeToUtf16(_characters);
             return true;
         }
         while (_byteLength - _bytePosition >= 4 && buffer.Length - written >= 2)
         {
             ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, 4);
             uint cp = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(src) : BinaryPrimitives.ReadUInt32LittleEndian(src);
-            if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu))
+            if (!Rune.TryCreate(cp, out Rune rune))
             {
                 _decodingError = CaptureDecoderFailure(src, flush: true);
                 if (written > 0) return false;
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
             }
             _bytePosition += 4;
-            if (cp <= 0xFFFFu) buffer[written++] = (char)cp;
-            else
-            {
-                uint adj = cp - 0x10000u;
-                buffer[written++] = (char)(0xD800u + (adj >> 10));
-                buffer[written++] = (char)(0xDC00u + (adj & 0x3FFu));
-            }
+            written += rune.EncodeToUtf16(buffer[written..]);
         }
         return true;
     }
@@ -852,11 +834,11 @@ internal sealed class XmlStreamTextReader : TextReader
             return;
         }
         else if (Utf8XmlPrimitives.UnsupportedByteSignature(prefix)) UnsupportedSignature();
-        else if (prefix.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) { _kind = Kind.Utf8; skip = 3; }
-        else if (prefix.StartsWith(new byte[] { 0xFE, 0xFF })) { _kind = Kind.Utf16Be; skip = 2; }
-        else if (prefix.StartsWith(new byte[] { 0xFF, 0xFE })) { _kind = Kind.Utf16Le; skip = 2; }
-        else if (prefix.StartsWith(new byte[] { 0, 0x3C, 0, 0x3F })) _kind = Kind.Utf16Be;
-        else if (prefix.StartsWith(new byte[] { 0x3C, 0, 0x3F, 0 })) _kind = Kind.Utf16Le;
+        else if (prefix is [0xEF, 0xBB, 0xBF, ..]) { _kind = Kind.Utf8; skip = 3; }
+        else if (prefix is [0xFE, 0xFF, ..]) { _kind = Kind.Utf16Be; skip = 2; }
+        else if (prefix is [0xFF, 0xFE, ..]) { _kind = Kind.Utf16Le; skip = 2; }
+        else if (prefix is [0, 0x3C, 0, 0x3F, ..]) _kind = Kind.Utf16Be;
+        else if (prefix is [0x3C, 0, 0x3F, 0, ..]) _kind = Kind.Utf16Le;
         else _kind = Kind.Utf8;
         // Reject excluded signatures before creating a decoder or publishing any characters.
         if (_strictUtf8Utf16 && !_allowAdditionalEncodings && _kind is not (Kind.Utf8 or Kind.Utf16Le or Kind.Utf16Be))

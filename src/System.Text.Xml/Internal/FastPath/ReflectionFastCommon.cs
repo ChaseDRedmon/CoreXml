@@ -112,11 +112,11 @@ internal static class ReflectionFastCommon
         if (string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal) ||
             string.Equals(ns, XmlNamespace, StringComparison.Ordinal))
             return false;
-        for (int i = 0; i < ns.Length; i++)
-        {
-            char c = ns[i];
-            if (c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF') return false;
-        }
-        return true;
+        ReadOnlySpan<char> span = ns.AsSpan();
+        if (!span.ContainsAnyExceptInRange('\x20', '\uD7FF'))
+            return true;
+        return !span.ContainsAnyInRange('\0', '\x1F') &&
+               !span.ContainsAnyInRange('\uD800', '\uDFFF') &&
+               !span.ContainsAny('\uFFFE', '\uFFFF');
     }
 }

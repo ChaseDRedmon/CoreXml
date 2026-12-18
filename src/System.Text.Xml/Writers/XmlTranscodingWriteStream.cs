@@ -12,6 +12,11 @@ public sealed class XmlTranscodingWriteStream : Stream
     private const int Block = 4096;
     private const int MaxWrite = 16 * 1024;
     private static readonly UTF8Encoding s_utf8 = new(false, true);
+    private static readonly byte[] s_utf8Bom = [0xEF, 0xBB, 0xBF];
+    private static readonly byte[] s_utf16LeBom = [0xFF, 0xFE];
+    private static readonly byte[] s_utf16BeBom = [0xFE, 0xFF];
+    private static readonly byte[] s_utf32LeBom = [0xFF, 0xFE, 0x00, 0x00];
+    private static readonly byte[] s_utf32BeBom = [0x00, 0x00, 0xFE, 0xFF];
     private readonly Stream _destination;
     private readonly Encoding _encoding;
     private readonly bool _ascii;
@@ -104,8 +109,12 @@ public sealed class XmlTranscodingWriteStream : Stream
         if (_preamble)
         {
             _preamble = false;
-            _destination.Write(_encoding.Preamble);
-            Check();
+            ReadOnlySpan<byte> preamble = _encoding.Preamble;
+            if (!preamble.IsEmpty)
+            {
+                _destination.Write(preamble);
+                Check();
+            }
         }
         if (buffer.IsEmpty && (!finish || _decoder is null)) return;
         bool done;
@@ -165,8 +174,12 @@ public sealed class XmlTranscodingWriteStream : Stream
         if (_preamble)
         {
             _preamble = false;
-            await _destination.WriteAsync(_encoding.GetPreamble(), cancellationToken).ConfigureAwait(false);
-            Check();
+            ReadOnlyMemory<byte> preamble = GetPreambleMemory();
+            if (!preamble.IsEmpty)
+            {
+                await _destination.WriteAsync(preamble, cancellationToken).ConfigureAwait(false);
+                Check();
+            }
         }
         if (buffer.IsEmpty && (!finish || _decoder is null)) return;
         bool done;
@@ -181,6 +194,18 @@ public sealed class XmlTranscodingWriteStream : Stream
             }
             buffer = buffer[consumed..];
         } while (!done);
+    }
+
+    private ReadOnlyMemory<byte> GetPreambleMemory()
+    {
+        ReadOnlySpan<byte> preamble = _encoding.Preamble;
+        if (preamble.IsEmpty) return ReadOnlyMemory<byte>.Empty;
+        if (preamble.SequenceEqual(s_utf8Bom)) return s_utf8Bom;
+        if (preamble.SequenceEqual(s_utf16LeBom)) return s_utf16LeBom;
+        if (preamble.SequenceEqual(s_utf16BeBom)) return s_utf16BeBom;
+        if (preamble.SequenceEqual(s_utf32LeBom)) return s_utf32LeBom;
+        if (preamble.SequenceEqual(s_utf32BeBom)) return s_utf32BeBom;
+        return _encoding.GetPreamble();
     }
 
     private int Next(ReadOnlySpan<byte> input, bool finish, out int consumed, out bool direct, out bool done)
