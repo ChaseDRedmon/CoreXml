@@ -47,15 +47,37 @@ public static class XmlWhitespace
     public static string Replace(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (value.Length == 0 || value.AsSpan().IndexOfAny('\t', '\n', '\r') < 0)
+        if (value.Length == 0)
             return value;
 
-        return string.Create(value.Length, value, static (dest, src) =>
+        int first = value.AsSpan().IndexOfAny('\t', '\n', '\r');
+        if (first < 0)
+            return value;
+
+        return string.Create(value.Length, (value, first), static (dest, state) =>
         {
-            for (int i = 0; i < src.Length; i++)
+            ReadOnlySpan<char> src = state.value.AsSpan();
+            int pos = state.first;
+            if (pos > 0)
+                src[..pos].CopyTo(dest);
+
+            while (pos < src.Length)
             {
-                char c = src[i];
-                dest[i] = c is '\t' or '\n' or '\r' ? ' ' : c;
+                while (pos < src.Length && src[pos] is '\t' or '\n' or '\r')
+                    dest[pos++] = ' ';
+
+                if (pos >= src.Length)
+                    return;
+
+                int next = src[pos..].IndexOfAny('\t', '\n', '\r');
+                if (next < 0)
+                {
+                    src[pos..].CopyTo(dest[pos..]);
+                    return;
+                }
+
+                src.Slice(pos, next).CopyTo(dest.Slice(pos));
+                pos += next;
             }
         });
     }
@@ -94,12 +116,28 @@ public static class XmlWhitespace
             throw new ArgumentException("Destination cannot overlap source at a higher offset.", nameof(destination));
 
         int written = 0;
-        for (int i = 0; i < source.Length; i++)
+        while (!source.IsEmpty)
         {
-            char c = source[i];
-            if (!IsXmlWhitespace(c))
-                destination[written++] = c;
+            int ws = source.IndexOfAny(Utf8XmlPrimitives.XmlWhitespaceChars);
+            if (ws < 0)
+            {
+                source.CopyTo(destination[written..]);
+                return written + source.Length;
+            }
+
+            if (ws > 0)
+            {
+                source[..ws].CopyTo(destination[written..]);
+                written += ws;
+            }
+
+            int skip = ws + 1;
+            while (skip < source.Length && IsXmlWhitespace(source[skip]))
+                skip++;
+
+            source = source[skip..];
         }
+
         return written;
     }
 

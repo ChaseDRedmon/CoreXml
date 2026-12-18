@@ -1108,9 +1108,18 @@ internal struct XPathEvaluator
 
     private static int CountUnicodeScalars(string s)
     {
+        ReadOnlySpan<char> span = s.AsSpan();
         int count = 0;
-        foreach (Rune _ in s.EnumerateRunes())
-            count++;
+        while (!span.IsEmpty)
+        {
+            int idx = span.IndexOfAnyInRange('\uD800', '\uDFFF');
+            if (idx < 0)
+                return count + span.Length;
+
+            count += idx + 1;
+            int step = char.IsHighSurrogate(span[idx]) && idx + 1 < span.Length && char.IsLowSurrogate(span[idx + 1]) ? 2 : 1;
+            span = span[(idx + step)..];
+        }
         return count;
     }
 

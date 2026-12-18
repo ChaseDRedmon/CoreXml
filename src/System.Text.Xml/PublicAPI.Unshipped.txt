@@ -2584,3 +2584,4 @@ static System.Text.Xml.XmlWhitespace.CharSearchValues.get -> System.Buffers.Sear
 static System.Text.Xml.XmlWhitespace.IsAllXmlWhitespace(System.ReadOnlySpan<byte> utf8Value) -> bool
 static System.Text.Xml.XmlWhitespace.IsAllXmlWhitespace(System.ReadOnlySpan<char> value) -> bool
 static System.Text.Xml.XmlWhitespace.Utf8SearchValues.get -> System.Buffers.SearchValues<byte>!
+static System.Text.Xml.XmlEncoding.CountUtf16Chars(System.ReadOnlySpan<byte> validUtf8) -> int

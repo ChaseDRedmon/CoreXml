@@ -2641,7 +2641,9 @@ public sealed class Utf8XmlWriter : IDisposable
 
     internal static void ValidateXml11Characters(ReadOnlySpan<char> value)
     {
-        for (int i = 0; i < value.Length;)
+        int idx = value.IndexOfAnyExceptInRange('\x0001', '\uD7FF');
+        if (idx < 0) return;
+        for (int i = idx; i < value.Length;)
         {
             int scalar = ReadScalar(value, ref i);
             if (!Utf8XmlPrimitives.IsXml11Char(scalar))
@@ -2651,7 +2653,9 @@ public sealed class Utf8XmlWriter : IDisposable
 
     internal static void ValidateXml11LiteralCharacters(ReadOnlySpan<char> value, bool allowCarriageReturn = true)
     {
-        for (int i = 0; i < value.Length;)
+        int idx = value.IndexOfAnyExceptInRange('\x0020', '\x007E');
+        if (idx < 0) return;
+        for (int i = idx; i < value.Length;)
         {
             int scalar = ReadScalar(value, ref i);
             if (!Utf8XmlPrimitives.IsXml11LiteralChar(scalar))
@@ -2663,6 +2667,9 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private static void ValidateXml11Utf8Characters(ReadOnlySpan<byte> value)
     {
+        int idx = value.IndexOfAnyExceptInRange((byte)0x01, (byte)0x7F);
+        if (idx < 0) return;
+        value = value[idx..];
         while (!value.IsEmpty)
         {
             if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
