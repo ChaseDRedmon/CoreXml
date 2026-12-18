@@ -194,7 +194,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             else if (key.Equals("type", StringComparison.OrdinalIgnoreCase)) typeParam = val;
         }
 
-        if (string.IsNullOrEmpty(boundary) || boundary.Length > 256 || boundary.AsSpan().IndexOfAny('\r', '\n') >= 0)
+        if (!XmlMultipartReader.IsValidBoundary(boundary))
             throw new XmlProcessingException("MTOM Content-Type header requires a valid 'boundary' parameter.");
 
         if (typeParam is not null && !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
@@ -204,80 +204,60 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         return new ParsedContentType(boundary, normalizedStart, startInfo);
     }
 
+    private static XmlMultipartReaderOptions CreateMultipartOptions(XmlXopLimits limits)
+    {
+        long maxDecoded = Math.Max(limits.MaxRootXmlBytes, limits.MaxPartBytes);
+        long maxWireBody = maxDecoded > (long.MaxValue - 4096) / 2
+            ? long.MaxValue
+            : (maxDecoded * 2) + 4096;
+        int maxPreamble = limits.MaxHeaderBytes > int.MaxValue / 4
+            ? int.MaxValue
+            : limits.MaxHeaderBytes * 4;
+        return new XmlMultipartReaderOptions
+        {
+            MaxParts = limits.MaxParts,
+            MaxHeaderBytes = limits.MaxHeaderBytes,
+            MaxHeadersPerPart = 64,
+            MaxPartBodyBytes = maxWireBody,
+            MaxPreambleBytes = maxPreamble,
+            RejectDuplicateHeaders = true,
+            ZeroBuffersOnDispose = false,
+        };
+    }
+
+    private static PartHeaders ExtractMtomPartHeaders(XmlMultipartSection section)
+    {
+        string? contentId = section.ContentId is { } rawCid
+            ? XmlXopCid.NormalizeHeaderContentId(rawCid)
+            : null;
+        string? transferEncoding = section.ContentTransferEncoding;
+        if (transferEncoding is not null &&
+            !string.Equals(transferEncoding, "binary", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(transferEncoding, "8bit", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(transferEncoding, "7bit", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(transferEncoding, "base64", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new XmlProcessingException($"Unsupported MIME Content-Transfer-Encoding '{transferEncoding}'.");
+        }
+
+        return new PartHeaders(contentId, transferEncoding);
+    }
+
     private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
     {
-        byte[] dashBoundary = Encoding.ASCII.GetBytes("--" + ct.Boundary);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(ScanBufferSize, dashBoundary.Length * 4 + 1024));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
         var resolver = new PackageXopResolver();
         try
         {
-            int filled = 0;
-            bool eof = false;
-
-            int EnsureFilled(int minBytes)
-            {
-                while (filled < minBytes && !eof)
-                {
-                    int n = input.Read(buffer, filled, buffer.Length - filled);
-                    if (n == 0) eof = true;
-                    else filled += n;
-                }
-                return filled;
-            }
-
-            void Consume(int count)
-            {
-                if (count <= 0) return;
-                int rem = filled - count;
-                if (rem > 0) Buffer.BlockCopy(buffer, count, buffer, 0, rem);
-                filled = rem;
-            }
-
-            // 1. Skip preamble to first "--boundary"
-            bool foundFirst = false;
-            int preambleScanned = 0;
-            while (!foundFirst)
-            {
-                EnsureFilled(dashBoundary.Length + 4);
-                int idx = buffer.AsSpan(0, filled).IndexOf(dashBoundary);
-                if (idx >= 0)
-                {
-                    Consume(idx + dashBoundary.Length);
-                    foundFirst = true;
-                    break;
-                }
-                if (eof)
-                    throw new XmlProcessingException("MTOM package does not contain the declared MIME boundary.");
-                int keep = dashBoundary.Length - 1;
-                int drop = filled - keep;
-                if (drop > 0)
-                {
-                    preambleScanned += drop;
-                    if (preambleScanned > limits.MaxHeaderBytes * 4)
-                        throw new XmlProcessingException("MTOM preamble exceeds permitted scan limit.");
-                    Consume(drop);
-                }
-            }
-
+            using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
             byte[]? rootXml = null;
             string? rootCid = null;
-            int partCount = 0;
             long totalAttachmentBytes = 0;
 
-            while (true)
+            XmlMultipartSection? section;
+            while ((section = multipart.ReadNextSection()) is not null)
             {
-                // Check for closing "--" or CRLF/LF after boundary
-                EnsureFilled(4);
-                if (filled >= 2 && buffer[0] == (byte)'-' && buffer[1] == (byte)'-')
-                    break;
-
-                ConsumeBoundaryLineBreak(buffer, ref filled, EnsureFilled, Consume, limits.MaxHeaderBytes);
-
-                partCount++;
-                if (partCount > limits.MaxParts)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM package exceeds MaxParts limit ({limits.MaxParts})."));
-
-                PartHeaders headers = ReadPartHeaders(buffer, ref filled, ref eof, EnsureFilled, Consume, limits.MaxHeaderBytes);
+                PartHeaders headers = ExtractMtomPartHeaders(section);
 
                 bool isRootPart = rootXml is null &&
                     (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
@@ -302,62 +282,20 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
                 try
                 {
-                    bool foundBoundary = false;
-                    while (!foundBoundary)
+                    int read;
+                    while ((read = section.Body.Read(buffer, 0, buffer.Length)) > 0)
                     {
-                        EnsureFilled(dashBoundary.Length + 4);
-                        int bIdx = buffer.AsSpan(0, filled).IndexOf(dashBoundary);
-                        if (bIdx >= 0)
+                        ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
+                        if (b64Decoder is not null)
                         {
-                            // Strip preceding CRLF or LF belonging to the boundary delimiter per RFC 2046 §5.1.1
-                            int bodyEnd = bIdx;
-                            if (bodyEnd >= 2 && buffer[bodyEnd - 2] == (byte)'\r' && buffer[bodyEnd - 1] == (byte)'\n')
-                                bodyEnd -= 2;
-                            else if (bodyEnd >= 1 && buffer[bodyEnd - 1] == (byte)'\n')
-                                bodyEnd -= 1;
-
-                            if (bodyEnd > 0)
-                            {
-                                ReadOnlySpan<byte> slice = buffer.AsSpan(0, bodyEnd);
-                                if (b64Decoder is not null)
-                                {
-                                    rawEncodedBytes += slice.Length;
-                                    if (rawEncodedBytes > maxEncodedForPart)
-                                        throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                                    b64Decoder.Decode(slice, b64Sink);
-                                }
-                                else
-                                {
-                                    acc.Write(slice, ref totalAttachmentBytes, maxTotalForPart);
-                                }
-                            }
-
-                            Consume(bIdx + dashBoundary.Length);
-                            foundBoundary = true;
-                            break;
+                            rawEncodedBytes += slice.Length;
+                            if (rawEncodedBytes > maxEncodedForPart)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
+                            b64Decoder.Decode(slice, b64Sink);
                         }
-
-                        if (eof)
-                            throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary in MTOM package.");
-
-                        // Keep enough tail bytes so a split "\r\n--boundary" is never cut
-                        int keep = dashBoundary.Length + 2;
-                        int safe = filled - keep;
-                        if (safe > 0)
+                        else
                         {
-                            ReadOnlySpan<byte> slice = buffer.AsSpan(0, safe);
-                            if (b64Decoder is not null)
-                            {
-                                rawEncodedBytes += slice.Length;
-                                if (rawEncodedBytes > maxEncodedForPart)
-                                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                                b64Decoder.Decode(slice, b64Sink);
-                            }
-                            else
-                            {
-                                acc.Write(slice, ref totalAttachmentBytes, maxTotalForPart);
-                            }
-                            Consume(safe);
+                            acc.Write(slice, ref totalAttachmentBytes, maxTotalForPart);
                         }
                     }
 
@@ -415,133 +353,19 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         XmlXopLimits limits,
         CancellationToken cancellationToken)
     {
-        byte[] dashBoundary = Encoding.ASCII.GetBytes("--" + ct.Boundary);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(ScanBufferSize, dashBoundary.Length * 4 + 1024));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
         var resolver = new PackageXopResolver();
         try
         {
-            int filled = 0;
-            bool eof = false;
-
-            async ValueTask<int> EnsureFilledAsync(int minBytes)
-            {
-                while (filled < minBytes && !eof)
-                {
-                    int n = await input.ReadAsync(buffer.AsMemory(filled, buffer.Length - filled), cancellationToken).ConfigureAwait(false);
-                    if (n == 0) eof = true;
-                    else filled += n;
-                }
-                return filled;
-            }
-
-            void Consume(int count)
-            {
-                if (count <= 0) return;
-                int rem = filled - count;
-                if (rem > 0) Buffer.BlockCopy(buffer, count, buffer, 0, rem);
-                filled = rem;
-            }
-
-            bool foundFirst = false;
-            int preambleScanned = 0;
-            while (!foundFirst)
-            {
-                await EnsureFilledAsync(dashBoundary.Length + 4).ConfigureAwait(false);
-                int idx = buffer.AsSpan(0, filled).IndexOf(dashBoundary);
-                if (idx >= 0)
-                {
-                    Consume(idx + dashBoundary.Length);
-                    foundFirst = true;
-                    break;
-                }
-                if (eof)
-                    throw new XmlProcessingException("MTOM package does not contain the declared MIME boundary.");
-                int keep = dashBoundary.Length - 1;
-                int drop = filled - keep;
-                if (drop > 0)
-                {
-                    preambleScanned += drop;
-                    if (preambleScanned > limits.MaxHeaderBytes * 4)
-                        throw new XmlProcessingException("MTOM preamble exceeds permitted scan limit.");
-                    Consume(drop);
-                }
-            }
-
+            using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
             byte[]? rootXml = null;
             string? rootCid = null;
-            int partCount = 0;
             long totalAttachmentBytes = 0;
 
-            while (true)
+            XmlMultipartSection? section;
+            while ((section = await multipart.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false)) is not null)
             {
-                await EnsureFilledAsync(4).ConfigureAwait(false);
-                if (filled >= 2 && buffer[0] == (byte)'-' && buffer[1] == (byte)'-')
-                    break;
-
-                // Skip optional bounded whitespace padding and CRLF/LF
-                int paddingSkipped = 0;
-                while (true)
-                {
-                    if (filled == 0)
-                        await EnsureFilledAsync(2).ConfigureAwait(false);
-                    if (filled == 0)
-                        throw new XmlProcessingException("Unexpected end of stream after MIME boundary.");
-                    byte b = buffer[0];
-                    if (b is (byte)' ' or (byte)'\t')
-                    {
-                        paddingSkipped++;
-                        if (paddingSkipped > limits.MaxHeaderBytes)
-                            throw new XmlProcessingException("MTOM boundary transport padding exceeds MaxHeaderBytes limit.");
-                        Consume(1);
-                        continue;
-                    }
-                    if (b == (byte)'\r')
-                    {
-                        await EnsureFilledAsync(2).ConfigureAwait(false);
-                        if (filled >= 2 && buffer[1] == (byte)'\n') Consume(2);
-                        else Consume(1);
-                        break;
-                    }
-                    if (b == (byte)'\n')
-                    {
-                        Consume(1);
-                        break;
-                    }
-                    throw new XmlProcessingException("Expected line break after MIME boundary.");
-                }
-
-                partCount++;
-                if (partCount > limits.MaxParts)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM package exceeds MaxParts limit ({limits.MaxParts})."));
-
-                // Read headers async
-                var headerMs = new MemoryStream(256);
-                while (true)
-                {
-                    if (filled < 4)
-                        await EnsureFilledAsync(4).ConfigureAwait(false);
-                    int endPos = FindHeaderTerminator(buffer.AsSpan(0, filled), allowEmptyHeader: headerMs.Length == 0, out int termLen);
-                    if (endPos >= 0)
-                    {
-                        if (headerMs.Length + endPos > limits.MaxHeaderBytes)
-                            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM part headers exceed MaxHeaderBytes limit ({limits.MaxHeaderBytes})."));
-                        if (endPos > 0) headerMs.Write(buffer, 0, endPos);
-                        Consume(endPos + termLen);
-                        break;
-                    }
-                    if (eof)
-                        throw new XmlProcessingException("Unexpected end of stream inside MIME part headers.");
-                    int safe = Math.Max(0, filled - 3);
-                    if (safe > 0)
-                    {
-                        if (headerMs.Length + safe > limits.MaxHeaderBytes)
-                            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM part headers exceed MaxHeaderBytes limit ({limits.MaxHeaderBytes})."));
-                        headerMs.Write(buffer, 0, safe);
-                        Consume(safe);
-                    }
-                    await EnsureFilledAsync(Math.Min(buffer.Length, Math.Max(4, filled + 1))).ConfigureAwait(false);
-                }
-                PartHeaders headers = ParseHeaderBlock(headerMs.TryGetBuffer(out ArraySegment<byte> hSeg) ? hSeg.AsSpan() : headerMs.ToArray());
+                PartHeaders headers = ExtractMtomPartHeaders(section);
 
                 bool isRootPart = rootXml is null &&
                     (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
@@ -566,60 +390,20 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
                 try
                 {
-                    bool foundBoundary = false;
-                    while (!foundBoundary)
+                    int read;
+                    while ((read = await section.Body.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
                     {
-                        await EnsureFilledAsync(dashBoundary.Length + 4).ConfigureAwait(false);
-                        int bIdx = buffer.AsSpan(0, filled).IndexOf(dashBoundary);
-                        if (bIdx >= 0)
+                        ReadOnlyMemory<byte> slice = buffer.AsMemory(0, read);
+                        if (b64Decoder is not null)
                         {
-                            int bodyEnd = bIdx;
-                            if (bodyEnd >= 2 && buffer[bodyEnd - 2] == (byte)'\r' && buffer[bodyEnd - 1] == (byte)'\n')
-                                bodyEnd -= 2;
-                            else if (bodyEnd >= 1 && buffer[bodyEnd - 1] == (byte)'\n')
-                                bodyEnd -= 1;
-
-                            if (bodyEnd > 0)
-                            {
-                                ReadOnlyMemory<byte> slice = buffer.AsMemory(0, bodyEnd);
-                                if (b64Decoder is not null)
-                                {
-                                    rawEncodedBytes += slice.Length;
-                                    if (rawEncodedBytes > maxEncodedForPart)
-                                        throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                                    await b64Decoder.DecodeAsync(slice, b64AsyncSink!, cancellationToken).ConfigureAwait(false);
-                                }
-                                else
-                                {
-                                    totalAttachmentBytes = await acc.WriteAsync(slice, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false);
-                                }
-                            }
-
-                            Consume(bIdx + dashBoundary.Length);
-                            foundBoundary = true;
-                            break;
+                            rawEncodedBytes += slice.Length;
+                            if (rawEncodedBytes > maxEncodedForPart)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
+                            await b64Decoder.DecodeAsync(slice, b64AsyncSink!, cancellationToken).ConfigureAwait(false);
                         }
-
-                        if (eof)
-                            throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary in MTOM package.");
-
-                        int keep = dashBoundary.Length + 2;
-                        int safe = filled - keep;
-                        if (safe > 0)
+                        else
                         {
-                            ReadOnlyMemory<byte> slice = buffer.AsMemory(0, safe);
-                            if (b64Decoder is not null)
-                            {
-                                rawEncodedBytes += slice.Length;
-                                if (rawEncodedBytes > maxEncodedForPart)
-                                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                                await b64Decoder.DecodeAsync(slice, b64AsyncSink!, cancellationToken).ConfigureAwait(false);
-                            }
-                            else
-                            {
-                                totalAttachmentBytes = await acc.WriteAsync(slice, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false);
-                            }
-                            Consume(safe);
+                            totalAttachmentBytes = await acc.WriteAsync(slice, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false);
                         }
                     }
 
@@ -672,168 +456,11 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
     }
 
-    private static void ConsumeBoundaryLineBreak(byte[] buffer, ref int filled, Func<int, int> ensureFilled, Action<int> consume, int maxPaddingBytes)
-    {
-        int paddingSkipped = 0;
-        while (true)
-        {
-            if (filled == 0) ensureFilled(2);
-            if (filled == 0)
-                throw new XmlProcessingException("Unexpected end of stream after MIME boundary.");
-            byte b = buffer[0];
-            if (b is (byte)' ' or (byte)'\t')
-            {
-                paddingSkipped++;
-                if (paddingSkipped > maxPaddingBytes)
-                    throw new XmlProcessingException("MTOM boundary transport padding exceeds MaxHeaderBytes limit.");
-                consume(1);
-                continue;
-            }
-            if (b == (byte)'\r')
-            {
-                ensureFilled(2);
-                if (filled >= 2 && buffer[1] == (byte)'\n') consume(2);
-                else consume(1);
-                return;
-            }
-            if (b == (byte)'\n')
-            {
-                consume(1);
-                return;
-            }
-            throw new XmlProcessingException("Expected line break after MIME boundary.");
-        }
-    }
-
-    private static PartHeaders ReadPartHeaders(
-        byte[] buffer,
-        ref int filled,
-        ref bool eof,
-        Func<int, int> ensureFilled,
-        Action<int> consume,
-        int maxHeaderBytes)
-    {
-        var headerMs = new MemoryStream(256);
-        while (true)
-        {
-            if (filled < 4)
-                ensureFilled(4);
-            int endPos = FindHeaderTerminator(buffer.AsSpan(0, filled), allowEmptyHeader: headerMs.Length == 0, out int termLen);
-            if (endPos >= 0)
-            {
-                if (headerMs.Length + endPos > maxHeaderBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM part headers exceed MaxHeaderBytes limit ({maxHeaderBytes})."));
-                if (endPos > 0) headerMs.Write(buffer, 0, endPos);
-                consume(endPos + termLen);
-                break;
-            }
-            if (eof)
-                throw new XmlProcessingException("Unexpected end of stream inside MIME part headers.");
-            int safe = Math.Max(0, filled - 3);
-            if (safe > 0)
-            {
-                if (headerMs.Length + safe > maxHeaderBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM part headers exceed MaxHeaderBytes limit ({maxHeaderBytes})."));
-                headerMs.Write(buffer, 0, safe);
-                consume(safe);
-            }
-            ensureFilled(Math.Min(buffer.Length, Math.Max(4, filled + 1)));
-        }
-        return ParseHeaderBlock(headerMs.TryGetBuffer(out ArraySegment<byte> seg) ? seg.AsSpan() : headerMs.ToArray());
-    }
-
-    private static int FindHeaderTerminator(ReadOnlySpan<byte> span, bool allowEmptyHeader, out int termLen)
-    {
-        if (allowEmptyHeader)
-        {
-            if (span.Length >= 2 && span[0] == (byte)'\r' && span[1] == (byte)'\n') { termLen = 2; return 0; }
-            if (span.Length >= 1 && span[0] == (byte)'\n') { termLen = 1; return 0; }
-        }
-
-        int crlf = span.IndexOf("\r\n\r\n"u8);
-        int lflf = span.IndexOf("\n\n"u8);
-        if (crlf >= 0 && (lflf < 0 || crlf < lflf))
-        {
-            termLen = 4;
-            return crlf;
-        }
-        if (lflf >= 0)
-        {
-            termLen = 2;
-            return lflf;
-        }
-        termLen = 0;
-        return -1;
-    }
-
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
     private readonly struct PartHeaders(string? contentId, string? transferEncoding)
     {
         public readonly string? ContentId = contentId;
         public readonly string? TransferEncoding = transferEncoding;
-    }
-
-    private static PartHeaders ParseHeaderBlock(ReadOnlySpan<byte> headerBytes)
-    {
-        string text = Encoding.ASCII.GetString(headerBytes);
-        string? contentId = null;
-        string? transferEncoding = null;
-
-        // Unfold RFC 2822 header continuation lines (lines beginning with SP or HTAB).
-        var unfolded = new List<string>();
-        int pos = 0;
-        while (pos < text.Length)
-        {
-            int lineEnd = text.AsSpan(pos).IndexOf('\n');
-            ReadOnlySpan<char> line = lineEnd >= 0 ? text.AsSpan(pos, lineEnd) : text.AsSpan(pos);
-            pos = lineEnd >= 0 ? pos + lineEnd + 1 : text.Length;
-            if (!line.IsEmpty && line[^1] == '\r')
-                line = line[..^1];
-            if (line.IsEmpty) continue;
-
-            if (line[0] is ' ' or '\t')
-            {
-                if (unfolded.Count == 0)
-                    throw new XmlProcessingException("Malformed MIME part header continuation line.");
-                unfolded[^1] = string.Concat(unfolded[^1], " ", line.Trim().ToString());
-            }
-            else
-            {
-                unfolded.Add(line.ToString());
-            }
-        }
-
-        for (int i = 0; i < unfolded.Count; i++)
-        {
-            ReadOnlySpan<char> line = unfolded[i].AsSpan();
-            int colon = line.IndexOf(':');
-            if (colon <= 0)
-                throw new XmlProcessingException("Malformed MIME part header line.");
-
-            ReadOnlySpan<char> name = line[..colon].Trim();
-            ReadOnlySpan<char> value = line[(colon + 1)..].Trim();
-
-            if (name.Equals("Content-ID", StringComparison.OrdinalIgnoreCase))
-            {
-                if (contentId is not null)
-                    throw new XmlProcessingException("Duplicate Content-ID header on a single MIME part.");
-                contentId = XmlXopCid.NormalizeHeaderContentId(value.ToString());
-            }
-            else if (name.Equals("Content-Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
-            {
-                string enc = value.ToString();
-                if (!string.Equals(enc, "binary", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(enc, "8bit", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(enc, "7bit", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(enc, "base64", StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new XmlProcessingException($"Unsupported MIME Content-Transfer-Encoding '{enc}'.");
-                }
-                transferEncoding = enc;
-            }
-        }
-
-        return new PartHeaders(contentId, transferEncoding);
     }
 
     private sealed class PartAccumulator : IDisposable

@@ -1,0 +1,1123 @@
+using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
+namespace System.Text.Xml.Mtom;
+
+/// <summary>Resource and security limits enforced by <see cref="XmlMultipartReader"/>.</summary>
+public sealed class XmlMultipartReaderOptions
+{
+    private int _maxParts = 256;
+    private int _maxHeaderBytes = 16 * 1024;
+    private int _maxHeadersPerPart = 64;
+    private long _maxPartBodyBytes = 256L * 1024 * 1024;
+    private int _maxPreambleBytes = 64 * 1024;
+
+    /// <summary>Gets or sets the maximum number of MIME parts permitted. Defaults to 256.</summary>
+    public int MaxParts
+    {
+        get => _maxParts;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxParts = value;
+        }
+    }
+
+    /// <summary>Gets or sets the maximum raw header block size in bytes per MIME part. Defaults to 16 KiB.</summary>
+    public int MaxHeaderBytes
+    {
+        get => _maxHeaderBytes;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxHeaderBytes = value;
+        }
+    }
+
+    /// <summary>Gets or sets the maximum number of distinct MIME headers permitted on a single part. Defaults to 64.</summary>
+    public int MaxHeadersPerPart
+    {
+        get => _maxHeadersPerPart;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxHeadersPerPart = value;
+        }
+    }
+
+    /// <summary>Gets or sets the maximum raw (wire-encoded) body size in bytes per MIME part. Defaults to 256 MiB.</summary>
+    public long MaxPartBodyBytes
+    {
+        get => _maxPartBodyBytes;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxPartBodyBytes = value;
+        }
+    }
+
+    /// <summary>Gets or sets the maximum number of preamble bytes skipped before the first MIME boundary. Defaults to 64 KiB.</summary>
+    public int MaxPreambleBytes
+    {
+        get => _maxPreambleBytes;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxPreambleBytes = value;
+        }
+    }
+
+    /// <summary>Gets or sets whether duplicate MIME header names (case-insensitive) within a single part are rejected. Defaults to <see langword="true"/>.</summary>
+    public bool RejectDuplicateHeaders { get; set; } = true;
+
+    /// <summary>Gets or sets whether pooled scan and header scratch buffers are zeroed on disposal. Defaults to <see langword="false"/>.</summary>
+    public bool ZeroBuffersOnDispose { get; set; }
+
+    /// <summary>Creates a shallow copy of these options.</summary>
+    public XmlMultipartReaderOptions Clone() => new()
+    {
+        MaxParts = _maxParts,
+        MaxHeaderBytes = _maxHeaderBytes,
+        MaxHeadersPerPart = _maxHeadersPerPart,
+        MaxPartBodyBytes = _maxPartBodyBytes,
+        MaxPreambleBytes = _maxPreambleBytes,
+        RejectDuplicateHeaders = RejectDuplicateHeaders,
+        ZeroBuffersOnDispose = ZeroBuffersOnDispose,
+    };
+}
+
+/// <summary>Represents a single MIME multipart section yielded by <see cref="XmlMultipartReader"/>.</summary>
+public sealed class XmlMultipartSection
+{
+    internal XmlMultipartSection(IReadOnlyDictionary<string, string> headers, Stream body)
+    {
+        Headers = headers;
+        Body = body;
+    }
+
+    /// <summary>Gets the RFC 2822 unfolded MIME headers for this part (case-insensitive keys).</summary>
+    public IReadOnlyDictionary<string, string> Headers { get; }
+
+    /// <summary>Gets the bounded streaming body for this MIME part.</summary>
+    public Stream Body { get; }
+
+    /// <summary>Gets the raw <c>Content-ID</c> header value if present.</summary>
+    public string? ContentId => Headers.TryGetValue("Content-ID", out string? v) ? v : null;
+
+    /// <summary>Gets the raw <c>Content-Type</c> header value if present.</summary>
+    public string? ContentType => Headers.TryGetValue("Content-Type", out string? v) ? v : null;
+
+    /// <summary>Gets the raw <c>Content-Transfer-Encoding</c> header value if present.</summary>
+    public string? ContentTransferEncoding => Headers.TryGetValue("Content-Transfer-Encoding", out string? v) ? v : null;
+}
+
+/// <summary>
+/// Zero-dependency streaming MIME multipart reader with SIMD boundary scanning, RFC 2046 §5.1.1 boundary
+/// framing validation, RFC 2822 header unfolding, typed <see cref="XmlProcessingException"/> quota enforcement,
+/// and optional pooled-buffer zeroing on disposal.
+/// </summary>
+public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
+{
+    private const int ScanBufferSize = 64 * 1024;
+
+    private enum BoundaryMatchResult
+    {
+        NotFound,
+        NeedMoreData,
+        Matched,
+    }
+
+    private readonly Stream _input;
+    private readonly byte[] _dashBoundary;
+    private readonly XmlMultipartReaderOptions _options;
+    private readonly bool _leaveOpen;
+    private byte[]? _buffer;
+    private int _pos;
+    private int _filled;
+    private int _highWaterMark;
+    private bool _eof;
+    private bool _foundFirstBoundary;
+    private bool _reachedFinalBoundary;
+    private int _partCount;
+    private SectionBodyStream? _activeBody;
+    private bool _disposed;
+
+    /// <summary>Initializes a new streaming <see cref="XmlMultipartReader"/> over <paramref name="input"/>.</summary>
+    /// <param name="input">Readable stream containing the MIME multipart body.</param>
+    /// <param name="boundary">MIME boundary token (without leading <c>--</c>).</param>
+    /// <param name="options">Optional quota and security options.</param>
+    /// <param name="leaveOpen">When <see langword="true"/> (default), disposing the reader leaves <paramref name="input"/> open.</param>
+    public XmlMultipartReader(
+        Stream input,
+        string boundary,
+        XmlMultipartReaderOptions? options = null,
+        bool leaveOpen = true)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (!input.CanRead)
+            throw new ArgumentException("Multipart input stream must be readable.", nameof(input));
+        ArgumentException.ThrowIfNullOrEmpty(boundary);
+        if (!IsValidBoundary(boundary))
+            throw new ArgumentException("MIME multipart boundary is invalid or exceeds maximum permitted length (256).", nameof(boundary));
+
+        _input = input;
+        _dashBoundary = Encoding.ASCII.GetBytes("--" + boundary);
+        _options = options?.Clone() ?? new XmlMultipartReaderOptions();
+        _leaveOpen = leaveOpen;
+        _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(ScanBufferSize, (_dashBoundary.Length * 4) + 1024));
+    }
+
+    internal static bool IsValidBoundary([NotNullWhen(true)] string? boundary)
+    {
+        if (string.IsNullOrEmpty(boundary) || boundary.Length > 256)
+            return false;
+        for (int i = 0; i < boundary.Length; i++)
+        {
+            char c = boundary[i];
+            if (c < 0x20 || c >= 0x7F)
+                return false;
+        }
+        return true;
+    }
+
+    private int Available => _filled - _pos;
+
+    /// <summary>Reads the next MIME section synchronously, or returns <see langword="null"/> at the closing boundary.</summary>
+    public XmlMultipartSection? ReadNextSection()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_activeBody is not null)
+        {
+            _activeBody.DrainSync();
+            _activeBody = null;
+        }
+
+        if (_reachedFinalBoundary)
+            return null;
+
+        if (!_foundFirstBoundary)
+            SkipPreambleSync();
+
+        EnsureFilledSync(2);
+        if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+        {
+            Consume(2);
+            _reachedFinalBoundary = true;
+            return null;
+        }
+
+        ConsumeBoundaryLineBreakSync();
+
+        _partCount++;
+        if (_partCount > _options.MaxParts)
+        {
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"MIME multipart stream exceeds MaxParts limit ({_options.MaxParts})."),
+                XmlProcessingFailureKind.MaxSizeExceeded);
+        }
+
+        Dictionary<string, string> headers = ReadPartHeadersSync();
+        var body = new SectionBodyStream(this, _options.MaxPartBodyBytes);
+        _activeBody = body;
+        return new XmlMultipartSection(headers, body);
+    }
+
+    /// <summary>Reads the next MIME section asynchronously, or returns <see langword="null"/> at the closing boundary.</summary>
+    public async ValueTask<XmlMultipartSection?> ReadNextSectionAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_activeBody is not null)
+        {
+            await _activeBody.DrainAsync(cancellationToken).ConfigureAwait(false);
+            _activeBody = null;
+        }
+
+        if (_reachedFinalBoundary)
+            return null;
+
+        if (!_foundFirstBoundary)
+            await SkipPreambleAsync(cancellationToken).ConfigureAwait(false);
+
+        await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
+        if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+        {
+            Consume(2);
+            _reachedFinalBoundary = true;
+            return null;
+        }
+
+        await ConsumeBoundaryLineBreakAsync(cancellationToken).ConfigureAwait(false);
+
+        _partCount++;
+        if (_partCount > _options.MaxParts)
+        {
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"MIME multipart stream exceeds MaxParts limit ({_options.MaxParts})."),
+                XmlProcessingFailureKind.MaxSizeExceeded);
+        }
+
+        Dictionary<string, string> headers = await ReadPartHeadersAsync(cancellationToken).ConfigureAwait(false);
+        var body = new SectionBodyStream(this, _options.MaxPartBodyBytes);
+        _activeBody = body;
+        return new XmlMultipartSection(headers, body);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        ReturnBuffer();
+        if (!_leaveOpen)
+            _input.Dispose();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        ReturnBuffer();
+        if (!_leaveOpen)
+            await _input.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private void ReturnBuffer()
+    {
+        byte[]? buf = _buffer;
+        if (buf is not null)
+        {
+            _buffer = null;
+            if (_options.ZeroBuffersOnDispose && _highWaterMark > 0)
+                XmlPooledBufferWriter.ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
+            ArrayPool<byte>.Shared.Return(buf);
+            _pos = 0;
+            _filled = 0;
+            _highWaterMark = 0;
+        }
+    }
+
+    private void Consume(int count)
+    {
+        if (count <= 0)
+            return;
+        _pos += count;
+        if (_pos == _filled)
+        {
+            _pos = 0;
+            _filled = 0;
+        }
+    }
+
+    private void CompactIfNeeded()
+    {
+        if (_pos == 0)
+            return;
+        int rem = _filled - _pos;
+        if (rem > 0)
+            Buffer.BlockCopy(_buffer!, _pos, _buffer!, 0, rem);
+        _pos = 0;
+        _filled = rem;
+    }
+
+    private int EnsureFilledSync(int minBytes)
+    {
+        if (Available >= minBytes || _eof)
+            return Available;
+
+        CompactIfNeeded();
+        byte[] buf = _buffer!;
+        int target = Math.Min(minBytes, buf.Length);
+        while (_filled < target && !_eof)
+        {
+            int n = _input.Read(buf, _filled, buf.Length - _filled);
+            if (n == 0)
+            {
+                _eof = true;
+            }
+            else
+            {
+                _filled += n;
+                if (_filled > _highWaterMark)
+                    _highWaterMark = _filled;
+            }
+        }
+        return Available;
+    }
+
+    private async ValueTask<int> EnsureFilledAsync(int minBytes, CancellationToken cancellationToken)
+    {
+        if (Available >= minBytes || _eof)
+            return Available;
+
+        CompactIfNeeded();
+        byte[] buf = _buffer!;
+        int target = Math.Min(minBytes, buf.Length);
+        while (_filled < target && !_eof)
+        {
+            int n = await _input.ReadAsync(buf.AsMemory(_filled, buf.Length - _filled), cancellationToken).ConfigureAwait(false);
+            if (n == 0)
+            {
+                _eof = true;
+            }
+            else
+            {
+                _filled += n;
+                if (_filled > _highWaterMark)
+                    _highWaterMark = _filled;
+            }
+        }
+        return Available;
+    }
+
+    /// <summary>
+    /// Scans <paramref name="avail"/> with SIMD <see cref="MemoryExtensions.IndexOf{T}(ReadOnlySpan{T}, ReadOnlySpan{T})"/>
+    /// for a valid RFC 2046 §5.1.1 MIME boundary delimiter: must appear at start-of-line (offset 0 with
+    /// <paramref name="atLineStart"/> or immediately after <c>'\n'</c>) and be followed by either closing <c>"--"</c>
+    /// (followed by EOF, CR, LF, SP, or HTAB) or optional <c>(SP | HTAB)*</c> followed by CR or LF.
+    /// </summary>
+    private BoundaryMatchResult TryFindBoundary(
+        ReadOnlySpan<byte> avail,
+        bool atLineStart,
+        out int matchIndex,
+        out int safePrefixLength)
+    {
+        matchIndex = -1;
+        int searchOffset = 0;
+
+        while (searchOffset < avail.Length)
+        {
+            int rel = avail[searchOffset..].IndexOf(_dashBoundary);
+            if (rel < 0)
+                break;
+
+            int idx = searchOffset + rel;
+            bool isLineStart = (idx == 0 && atLineStart) || (idx > 0 && avail[idx - 1] == (byte)'\n');
+            if (!isLineStart)
+            {
+                searchOffset = idx + 1;
+                continue;
+            }
+
+            int after = idx + _dashBoundary.Length;
+            if (after >= avail.Length)
+            {
+                if (_eof)
+                {
+                    // "--boundary" at exact EOF with no "--" or line break is not a valid delimiter.
+                    searchOffset = idx + 1;
+                    continue;
+                }
+
+                safePrefixLength = ComputeBodyEnd(avail, idx);
+                return BoundaryMatchResult.NeedMoreData;
+            }
+
+            byte next = avail[after];
+            if (next == (byte)'-')
+            {
+                if (after + 1 >= avail.Length)
+                {
+                    if (_eof)
+                    {
+                        searchOffset = idx + 1;
+                        continue;
+                    }
+
+                    safePrefixLength = ComputeBodyEnd(avail, idx);
+                    return BoundaryMatchResult.NeedMoreData;
+                }
+
+                if (avail[after + 1] != (byte)'-')
+                {
+                    // Prefix collision such as "--b-inner"
+                    searchOffset = idx + 1;
+                    continue;
+                }
+
+                // Closing "--boundary--": verify next byte is EOF, CR, LF, SP, or HTAB so "--b--inner" is rejected.
+                if (after + 2 >= avail.Length)
+                {
+                    if (_eof)
+                    {
+                        matchIndex = idx;
+                        safePrefixLength = ComputeBodyEnd(avail, idx);
+                        return BoundaryMatchResult.Matched;
+                    }
+
+                    safePrefixLength = ComputeBodyEnd(avail, idx);
+                    return BoundaryMatchResult.NeedMoreData;
+                }
+
+                byte afterClose = avail[after + 2];
+                if (afterClose is (byte)'\r' or (byte)'\n' or (byte)' ' or (byte)'\t')
+                {
+                    matchIndex = idx;
+                    safePrefixLength = ComputeBodyEnd(avail, idx);
+                    return BoundaryMatchResult.Matched;
+                }
+
+                searchOffset = idx + 1;
+                continue;
+            }
+
+            int p = after;
+            while (p < avail.Length && avail[p] is (byte)' ' or (byte)'\t')
+                p++;
+
+            if (p >= avail.Length)
+            {
+                if (_eof)
+                {
+                    searchOffset = idx + 1;
+                    continue;
+                }
+
+                int safe = ComputeBodyEnd(avail, idx);
+                if (safe > 0 || avail.Length < _buffer!.Length)
+                {
+                    safePrefixLength = safe;
+                    return BoundaryMatchResult.NeedMoreData;
+                }
+
+                // Entire scan buffer is filled with transport padding after "--boundary":
+                // if that exceeds MaxHeaderBytes, accept as match so ConsumeBoundaryLineBreak enforces MaxSizeExceeded.
+                if (p - after > _options.MaxHeaderBytes)
+                {
+                    matchIndex = idx;
+                    safePrefixLength = safe;
+                    return BoundaryMatchResult.Matched;
+                }
+
+                searchOffset = idx + 1;
+                continue;
+            }
+
+            if (avail[p] is (byte)'\r' or (byte)'\n')
+            {
+                matchIndex = idx;
+                safePrefixLength = ComputeBodyEnd(avail, idx);
+                return BoundaryMatchResult.Matched;
+            }
+
+            // Followed by non-delimiter byte (e.g., "--b2" or "--b_extra")
+            searchOffset = idx + 1;
+        }
+
+        safePrefixLength = Math.Max(0, avail.Length - (_dashBoundary.Length + 2));
+        return BoundaryMatchResult.NotFound;
+    }
+
+    private static int ComputeBodyEnd(ReadOnlySpan<byte> avail, int bIdx)
+    {
+        // Strip preceding CRLF or LF belonging to the boundary delimiter per RFC 2046 §5.1.1.
+        if (bIdx >= 2 && avail[bIdx - 2] == (byte)'\r' && avail[bIdx - 1] == (byte)'\n')
+            return bIdx - 2;
+        if (bIdx >= 1 && avail[bIdx - 1] == (byte)'\n')
+            return bIdx - 1;
+        return bIdx;
+    }
+
+    private void SkipPreambleSync()
+    {
+        long preambleScanned = 0;
+        bool atLineStart = true;
+
+        while (true)
+        {
+            EnsureFilledSync(_dashBoundary.Length + 4);
+            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            BoundaryMatchResult result = TryFindBoundary(avail, atLineStart, out int idx, out int safe);
+
+            if (result == BoundaryMatchResult.Matched)
+            {
+                preambleScanned += idx;
+                if (preambleScanned > _options.MaxPreambleBytes)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME multipart preamble exceeds MaxPreambleBytes limit ({_options.MaxPreambleBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                Consume(idx + _dashBoundary.Length);
+                _foundFirstBoundary = true;
+                return;
+            }
+
+            if (_eof)
+                throw new XmlProcessingException("MIME multipart stream does not contain the declared boundary.", XmlProcessingFailureKind.Unspecified);
+
+            if (safe > 0)
+            {
+                preambleScanned += safe;
+                if (preambleScanned > _options.MaxPreambleBytes)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME multipart preamble exceeds MaxPreambleBytes limit ({_options.MaxPreambleBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                atLineStart = avail[safe - 1] == (byte)'\n';
+                Consume(safe);
+            }
+            else if (result == BoundaryMatchResult.NeedMoreData)
+            {
+                EnsureFilledSync(Available + 1);
+            }
+        }
+    }
+
+    private async ValueTask SkipPreambleAsync(CancellationToken cancellationToken)
+    {
+        long preambleScanned = 0;
+        bool atLineStart = true;
+
+        while (true)
+        {
+            await EnsureFilledAsync(_dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
+            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            BoundaryMatchResult result = TryFindBoundary(avail, atLineStart, out int idx, out int safe);
+
+            if (result == BoundaryMatchResult.Matched)
+            {
+                preambleScanned += idx;
+                if (preambleScanned > _options.MaxPreambleBytes)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME multipart preamble exceeds MaxPreambleBytes limit ({_options.MaxPreambleBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                Consume(idx + _dashBoundary.Length);
+                _foundFirstBoundary = true;
+                return;
+            }
+
+            if (_eof)
+                throw new XmlProcessingException("MIME multipart stream does not contain the declared boundary.", XmlProcessingFailureKind.Unspecified);
+
+            if (safe > 0)
+            {
+                preambleScanned += safe;
+                if (preambleScanned > _options.MaxPreambleBytes)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME multipart preamble exceeds MaxPreambleBytes limit ({_options.MaxPreambleBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                atLineStart = avail[safe - 1] == (byte)'\n';
+                Consume(safe);
+            }
+            else if (result == BoundaryMatchResult.NeedMoreData)
+            {
+                await EnsureFilledAsync(Available + 1, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void ConsumeBoundaryLineBreakSync()
+    {
+        int paddingSkipped = 0;
+        while (true)
+        {
+            if (Available == 0)
+                EnsureFilledSync(2);
+            if (Available == 0)
+                throw new XmlProcessingException("Unexpected end of stream after MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+            byte b = _buffer![_pos];
+            if (b is (byte)' ' or (byte)'\t')
+            {
+                paddingSkipped++;
+                if (paddingSkipped > _options.MaxHeaderBytes)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME boundary transport padding exceeds MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                Consume(1);
+                continue;
+            }
+            if (b == (byte)'\r')
+            {
+                EnsureFilledSync(2);
+                if (Available >= 2 && _buffer[_pos + 1] == (byte)'\n') Consume(2);
+                else Consume(1);
+                return;
+            }
+            if (b == (byte)'\n')
+            {
+                Consume(1);
+                return;
+            }
+            throw new XmlProcessingException("Expected line break after MIME boundary.", XmlProcessingFailureKind.Unspecified);
+        }
+    }
+
+    private async ValueTask ConsumeBoundaryLineBreakAsync(CancellationToken cancellationToken)
+    {
+        int paddingSkipped = 0;
+        while (true)
+        {
+            if (Available == 0)
+                await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
+            if (Available == 0)
+                throw new XmlProcessingException("Unexpected end of stream after MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+            byte b = _buffer![_pos];
+            if (b is (byte)' ' or (byte)'\t')
+            {
+                paddingSkipped++;
+                if (paddingSkipped > _options.MaxHeaderBytes)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME boundary transport padding exceeds MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                Consume(1);
+                continue;
+            }
+            if (b == (byte)'\r')
+            {
+                await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
+                if (Available >= 2 && _buffer[_pos + 1] == (byte)'\n') Consume(2);
+                else Consume(1);
+                return;
+            }
+            if (b == (byte)'\n')
+            {
+                Consume(1);
+                return;
+            }
+            throw new XmlProcessingException("Expected line break after MIME boundary.", XmlProcessingFailureKind.Unspecified);
+        }
+    }
+
+    private Dictionary<string, string> ReadPartHeadersSync()
+    {
+        using var headerBuf = new XmlPooledBufferWriter(256, _options.ZeroBuffersOnDispose);
+        while (true)
+        {
+            if (Available < 4)
+                EnsureFilledSync(4);
+
+            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            int endPos = FindHeaderTerminator(avail, allowEmptyHeader: headerBuf.WrittenCount == 0, out int termLen);
+            if (endPos >= 0)
+            {
+                if (endPos > _options.MaxHeaderBytes - headerBuf.WrittenCount)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME part headers exceed MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                if (endPos > 0)
+                    WriteToPooled(headerBuf, avail[..endPos]);
+                Consume(endPos + termLen);
+                break;
+            }
+
+            if (_eof)
+                throw new XmlProcessingException("Unexpected end of stream inside MIME part headers.", XmlProcessingFailureKind.Unspecified);
+
+            int safe = Math.Max(0, Available - 3);
+            if (safe > 0)
+            {
+                if (safe > _options.MaxHeaderBytes - headerBuf.WrittenCount)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME part headers exceed MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                WriteToPooled(headerBuf, avail[..safe]);
+                Consume(safe);
+            }
+
+            EnsureFilledSync(Math.Min(_buffer!.Length, Math.Max(4, Available + 1)));
+        }
+
+        return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders);
+    }
+
+    private async ValueTask<Dictionary<string, string>> ReadPartHeadersAsync(CancellationToken cancellationToken)
+    {
+        using var headerBuf = new XmlPooledBufferWriter(256, _options.ZeroBuffersOnDispose);
+        while (true)
+        {
+            if (Available < 4)
+                await EnsureFilledAsync(4, cancellationToken).ConfigureAwait(false);
+
+            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            int endPos = FindHeaderTerminator(avail, allowEmptyHeader: headerBuf.WrittenCount == 0, out int termLen);
+            if (endPos >= 0)
+            {
+                if (endPos > _options.MaxHeaderBytes - headerBuf.WrittenCount)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME part headers exceed MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                if (endPos > 0)
+                    WriteToPooled(headerBuf, avail[..endPos]);
+                Consume(endPos + termLen);
+                break;
+            }
+
+            if (_eof)
+                throw new XmlProcessingException("Unexpected end of stream inside MIME part headers.", XmlProcessingFailureKind.Unspecified);
+
+            int safe = Math.Max(0, Available - 3);
+            if (safe > 0)
+            {
+                if (safe > _options.MaxHeaderBytes - headerBuf.WrittenCount)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME part headers exceed MaxHeaderBytes limit ({_options.MaxHeaderBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                WriteToPooled(headerBuf, avail[..safe]);
+                Consume(safe);
+            }
+
+            await EnsureFilledAsync(Math.Min(_buffer!.Length, Math.Max(4, Available + 1)), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders);
+    }
+
+    private static void WriteToPooled(XmlPooledBufferWriter writer, ReadOnlySpan<byte> data)
+    {
+        Span<byte> dest = writer.GetSpan(data.Length);
+        data.CopyTo(dest);
+        writer.Advance(data.Length);
+    }
+
+    private static int FindHeaderTerminator(ReadOnlySpan<byte> span, bool allowEmptyHeader, out int termLen)
+    {
+        if (allowEmptyHeader)
+        {
+            if (span.Length >= 2 && span[0] == (byte)'\r' && span[1] == (byte)'\n') { termLen = 2; return 0; }
+            if (span.Length >= 1 && span[0] == (byte)'\n') { termLen = 1; return 0; }
+        }
+
+        int crlf = span.IndexOf("\r\n\r\n"u8);
+        int lflf = span.IndexOf("\n\n"u8);
+        if (crlf >= 0 && (lflf < 0 || crlf < lflf))
+        {
+            termLen = 4;
+            return crlf;
+        }
+        if (lflf >= 0)
+        {
+            termLen = 2;
+            return lflf;
+        }
+        termLen = 0;
+        return -1;
+    }
+
+    private static Dictionary<string, string> ParseHeaderBlock(
+        ReadOnlySpan<byte> headerBytes,
+        int maxHeadersPerPart,
+        bool rejectDuplicateHeaders)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (headerBytes.IsEmpty)
+            return headers;
+
+        string text = Encoding.UTF8.GetString(headerBytes);
+
+        // Unfold RFC 2822 header continuation lines (lines beginning with SP or HTAB) in O(N) using a single StringBuilder.
+        var unfolded = new List<string>();
+        var currentLine = new StringBuilder(128);
+        bool hasCurrentLine = false;
+        int pos = 0;
+        while (pos < text.Length)
+        {
+            int lineEnd = text.AsSpan(pos).IndexOf('\n');
+            ReadOnlySpan<char> line = lineEnd >= 0 ? text.AsSpan(pos, lineEnd) : text.AsSpan(pos);
+            pos = lineEnd >= 0 ? pos + lineEnd + 1 : text.Length;
+            if (!line.IsEmpty && line[^1] == '\r')
+                line = line[..^1];
+            if (line.IsEmpty)
+                continue;
+
+            if (line[0] is ' ' or '\t')
+            {
+                if (!hasCurrentLine)
+                    throw new XmlProcessingException("Malformed MIME part header continuation line.", XmlProcessingFailureKind.Unspecified);
+                currentLine.Append(' ').Append(line.Trim());
+            }
+            else
+            {
+                if (hasCurrentLine)
+                {
+                    unfolded.Add(currentLine.ToString());
+                    currentLine.Clear();
+                }
+
+                if (unfolded.Count >= maxHeadersPerPart)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"MIME part exceeds MaxHeadersPerPart limit ({maxHeadersPerPart})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+
+                currentLine.Append(line);
+                hasCurrentLine = true;
+            }
+        }
+
+        if (hasCurrentLine)
+            unfolded.Add(currentLine.ToString());
+
+        for (int i = 0; i < unfolded.Count; i++)
+        {
+            ReadOnlySpan<char> line = unfolded[i].AsSpan();
+            int colon = line.IndexOf(':');
+            if (colon <= 0)
+                throw new XmlProcessingException("Malformed MIME part header line.", XmlProcessingFailureKind.Unspecified);
+
+            string name = line[..colon].Trim().ToString();
+            if (name.Length == 0)
+                throw new XmlProcessingException("Malformed MIME part header line.", XmlProcessingFailureKind.Unspecified);
+            string value = line[(colon + 1)..].Trim().ToString();
+
+            if (!headers.TryAdd(name, value))
+            {
+                if (rejectDuplicateHeaders)
+                {
+                    throw new XmlProcessingException(
+                        $"Duplicate MIME header '{name}' on a single part.",
+                        XmlProcessingFailureKind.Unspecified);
+                }
+                headers[name] = value;
+            }
+        }
+
+        return headers;
+    }
+
+    private sealed class SectionBodyStream(XmlMultipartReader owner, long maxBodyBytes) : Stream
+    {
+        private long _bytesRead;
+        private bool _atLineStart = true;
+        private bool _ended;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => _bytesRead;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(owner._disposed, this);
+            if (_ended || buffer.IsEmpty)
+                return 0;
+
+            while (true)
+            {
+                owner.EnsureFilledSync(owner._dashBoundary.Length + 4);
+                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+
+                if (result == BoundaryMatchResult.Matched)
+                {
+                    int bodyEnd = safe;
+                    if (bodyEnd > buffer.Length)
+                    {
+                        int toCopy = buffer.Length;
+                        Charge(toCopy);
+                        avail[..toCopy].CopyTo(buffer);
+                        _atLineStart = avail[toCopy - 1] == (byte)'\n';
+                        owner.Consume(toCopy);
+                        return toCopy;
+                    }
+
+                    if (bodyEnd > 0)
+                    {
+                        Charge(bodyEnd);
+                        avail[..bodyEnd].CopyTo(buffer);
+                    }
+
+                    owner.Consume(bIdx + owner._dashBoundary.Length);
+                    _ended = true;
+                    return bodyEnd;
+                }
+
+                if (owner._eof)
+                    throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+                if (safe > 0)
+                {
+                    int toCopy = Math.Min(safe, buffer.Length);
+                    Charge(toCopy);
+                    avail[..toCopy].CopyTo(buffer);
+                    _atLineStart = avail[toCopy - 1] == (byte)'\n';
+                    owner.Consume(toCopy);
+                    return toCopy;
+                }
+
+                if (result == BoundaryMatchResult.NeedMoreData)
+                    owner.EnsureFilledSync(owner.Available + 1);
+            }
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(owner._disposed, this);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_ended || buffer.IsEmpty)
+                return 0;
+
+            while (true)
+            {
+                await owner.EnsureFilledAsync(owner._dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
+                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+
+                if (result == BoundaryMatchResult.Matched)
+                {
+                    int bodyEnd = safe;
+                    if (bodyEnd > buffer.Length)
+                    {
+                        int toCopy = buffer.Length;
+                        Charge(toCopy);
+                        avail[..toCopy].CopyTo(buffer.Span);
+                        _atLineStart = avail[toCopy - 1] == (byte)'\n';
+                        owner.Consume(toCopy);
+                        return toCopy;
+                    }
+
+                    if (bodyEnd > 0)
+                    {
+                        Charge(bodyEnd);
+                        avail[..bodyEnd].CopyTo(buffer.Span);
+                    }
+
+                    owner.Consume(bIdx + owner._dashBoundary.Length);
+                    _ended = true;
+                    return bodyEnd;
+                }
+
+                if (owner._eof)
+                    throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+                if (safe > 0)
+                {
+                    int toCopy = Math.Min(safe, buffer.Length);
+                    Charge(toCopy);
+                    avail[..toCopy].CopyTo(buffer.Span);
+                    _atLineStart = avail[toCopy - 1] == (byte)'\n';
+                    owner.Consume(toCopy);
+                    return toCopy;
+                }
+
+                if (result == BoundaryMatchResult.NeedMoreData)
+                    await owner.EnsureFilledAsync(owner.Available + 1, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        internal void DrainSync()
+        {
+            while (!_ended)
+            {
+                owner.EnsureFilledSync(owner._dashBoundary.Length + 4);
+                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+
+                if (result == BoundaryMatchResult.Matched)
+                {
+                    if (safe > 0)
+                        Charge(safe);
+                    owner.Consume(bIdx + owner._dashBoundary.Length);
+                    _ended = true;
+                    return;
+                }
+
+                if (owner._eof)
+                    throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+                if (safe > 0)
+                {
+                    Charge(safe);
+                    _atLineStart = avail[safe - 1] == (byte)'\n';
+                    owner.Consume(safe);
+                }
+                else if (result == BoundaryMatchResult.NeedMoreData)
+                {
+                    owner.EnsureFilledSync(owner.Available + 1);
+                }
+            }
+        }
+
+        internal async ValueTask DrainAsync(CancellationToken cancellationToken)
+        {
+            while (!_ended)
+            {
+                await owner.EnsureFilledAsync(owner._dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
+                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+
+                if (result == BoundaryMatchResult.Matched)
+                {
+                    if (safe > 0)
+                        Charge(safe);
+                    owner.Consume(bIdx + owner._dashBoundary.Length);
+                    _ended = true;
+                    return;
+                }
+
+                if (owner._eof)
+                    throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+                if (safe > 0)
+                {
+                    Charge(safe);
+                    _atLineStart = avail[safe - 1] == (byte)'\n';
+                    owner.Consume(safe);
+                }
+                else if (result == BoundaryMatchResult.NeedMoreData)
+                {
+                    await owner.EnsureFilledAsync(owner.Available + 1, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private void Charge(int count)
+        {
+            if (count > maxBodyBytes - _bytesRead)
+            {
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"MIME part body exceeds MaxPartBodyBytes limit ({maxBodyBytes} bytes)."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+            _bytesRead += count;
+        }
+    }
+}

@@ -2484,3 +2484,32 @@ System.Text.Xml.XmlPooledBufferWriter.XmlPooledBufferWriter(int initialCapacity 
 System.Text.Xml.XmlPooledBufferWriter.ZeroBuffersOnDispose.get -> bool
 System.Text.Xml.XmlWriterOptions.MaxNamespaceDeclarations.get -> int
 System.Text.Xml.XmlWriterOptions.MaxNamespaceDeclarations.set -> void
+System.Text.Xml.Mtom.XmlMultipartReader
+System.Text.Xml.Mtom.XmlMultipartReader.Dispose() -> void
+System.Text.Xml.Mtom.XmlMultipartReader.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Mtom.XmlMultipartReader.ReadNextSection() -> System.Text.Xml.Mtom.XmlMultipartSection?
+System.Text.Xml.Mtom.XmlMultipartReader.ReadNextSectionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Mtom.XmlMultipartSection?>
+System.Text.Xml.Mtom.XmlMultipartReader.XmlMultipartReader(System.IO.Stream! input, string! boundary, System.Text.Xml.Mtom.XmlMultipartReaderOptions? options = null, bool leaveOpen = true) -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.Clone() -> System.Text.Xml.Mtom.XmlMultipartReaderOptions!
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxHeaderBytes.get -> int
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxHeaderBytes.set -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxHeadersPerPart.get -> int
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxHeadersPerPart.set -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxPartBodyBytes.get -> long
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxPartBodyBytes.set -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxParts.get -> int
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxParts.set -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxPreambleBytes.get -> int
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.MaxPreambleBytes.set -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.RejectDuplicateHeaders.get -> bool
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.RejectDuplicateHeaders.set -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.XmlMultipartReaderOptions() -> void
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.ZeroBuffersOnDispose.get -> bool
+System.Text.Xml.Mtom.XmlMultipartReaderOptions.ZeroBuffersOnDispose.set -> void
+System.Text.Xml.Mtom.XmlMultipartSection
+System.Text.Xml.Mtom.XmlMultipartSection.Body.get -> System.IO.Stream!
+System.Text.Xml.Mtom.XmlMultipartSection.ContentId.get -> string?
+System.Text.Xml.Mtom.XmlMultipartSection.ContentTransferEncoding.get -> string?
+System.Text.Xml.Mtom.XmlMultipartSection.ContentType.get -> string?
+System.Text.Xml.Mtom.XmlMultipartSection.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
