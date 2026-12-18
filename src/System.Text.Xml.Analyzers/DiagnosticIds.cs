@@ -64,5 +64,42 @@ internal static class DiagnosticIds
     public const string MigrateBclXmlWriter = "STX3013";
     public const string MigrateXmlSerializerAssembly = "STX3014";
 
+    // System.Net.Http.Xml (P26.7)
+    public const string UseHttpStreamingXmlWrite = "STX4001";
+    public const string UseHttpStreamingXmlRead = "STX4002";
+    public const string PreferHttpXmlAsyncEnumerable = "STX4003";
+    public const string PreferHttpSerializerContext = "STX4004";
+    public const string UnregisteredHttpContextType = "STX4005";
+    public const string UndisposedHttpXmlResource = "STX4006";
+    public const string ForwardHttpCancellationToken = "STX4007";
+    public const string MigrateManualHttpBclXml = "STX4008";
+
+    // System.Text.Xml.AspNetCore (P26.8)
+    public const string PassContextDirectlyToAspNetCore = "STX4020";
+    public const string DuplicateBclAndStxFormatters = "STX4021";
+    public const string MutatedOptionsAfterAspNetCoreRegistration = "STX4022";
+    public const string IncompatibleAspNetCoreAsyncOptions = "STX4023";
+    public const string UnnecessaryAllowSynchronousIO = "STX4024";
+    public const string InvalidProblemDetailsExtensionKey = "STX4025";
+    public const string AspNetCoreSerializerContextAot = "STX4026";
+    public const string MigrateAspNetCoreBclXmlFormatters = "STX4027";
+
+    // System.Text.Xml.Json & System.Text.Xml.Json.AspNetCore (P26.9)
+    public const string UncachedXmlJsonTranscoder = "STX4040";
+    public const string InvalidXmlJsonTranscodeOptions = "STX4041";
+    public const string PreferXmlJsonFromContext = "STX4042";
+    public const string UnsupportedXmlJsonMetadataModel = "STX4043";
+    public const string AvoidXmlJsonRoundTripThroughPoco = "STX4044";
+    public const string MigrateNewtonsoftXmlJsonConversion = "STX4045";
+
+    // System.Text.Xml.Compression (P26.10)
+    public const string UnboundedZstdDecompression = "STX4060";
+    public const string UndisposedZstdResource = "STX4061";
+    public const string MissingZstdWriterCompletion = "STX4062";
+    public const string PreferZstdSerializerContext = "STX4063";
+    public const string IgnoredTryWriteHttpResult = "STX4064";
+    public const string InvalidZstdHttpDictionaryNegotiation = "STX4065";
+    public const string ZstdDirectoryBuilderOnRequestPath = "STX4066";
+
     public static string HelpLink(string diagnosticId) => $"{HelpLinkPrefix}{diagnosticId}.md";
 }
