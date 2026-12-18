@@ -108,6 +108,44 @@ public sealed class P23TextScalarEncodingTests
         Assert.True(XmlScalar.TryParseSingle("INF".AsSpan(), out flt) && float.IsPositiveInfinity(flt));
         Assert.True(XmlScalar.TryParseSingle("3.25".AsSpan(), out flt) && flt == 3.25f);
         Assert.False(XmlScalar.TryParseSingle("nan".AsSpan(), out _));
+
+        // Int64 / UInt64
+        Assert.True(XmlScalar.TryParseInt64("-9223372036854775808"u8, out long i64) && i64 == long.MinValue);
+        Assert.True(XmlScalar.TryParseInt64("+42"u8, out i64) && i64 == 42);
+        Assert.False(XmlScalar.TryParseInt64(" 42 "u8, out _));
+        Assert.False(XmlScalar.TryParseInt64("42x"u8, out _));
+        Assert.True(XmlScalar.TryParseInt64("+9223372036854775807".AsSpan(), out i64) && i64 == long.MaxValue);
+        Assert.False(XmlScalar.TryParseInt64("".AsSpan(), out _));
+        Assert.False(XmlScalar.TryParseInt64("-".AsSpan(), out _));
+
+        Assert.True(XmlScalar.TryParseUInt64("18446744073709551615"u8, out ulong u64) && u64 == ulong.MaxValue);
+        Assert.True(XmlScalar.TryParseUInt64("+123"u8, out u64) && u64 == 123);
+        Assert.False(XmlScalar.TryParseUInt64("-1"u8, out _));
+        Assert.False(XmlScalar.TryParseUInt64("+"u8, out _));
+        Assert.False(XmlScalar.TryParseUInt64("++1"u8, out _));
+        Assert.True(XmlScalar.TryParseUInt64("+99".AsSpan(), out u64) && u64 == 99);
+        Assert.False(XmlScalar.TryParseUInt64("-0".AsSpan(), out _));
+
+        // DateTimeOffset
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:34:56.789Z"u8, out DateTimeOffset dto));
+        Assert.Equal(TimeSpan.Zero, dto.Offset);
+        Assert.Equal(2026, dto.Year);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T14:34:56+02:00".AsSpan(), out DateTimeOffset dto2));
+        Assert.Equal(dto.UtcDateTime.Date, dto2.UtcDateTime.Date);
+        Assert.Equal(TimeSpan.FromHours(2), dto2.Offset);
+        Assert.False(XmlScalar.TryParseDateTimeOffset("not-a-date".AsSpan(), out _));
+        Assert.False(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:00:00+15:00".AsSpan(), out _));
+
+        // XmlName.IsValidXmlChars
+        Assert.True(XmlName.IsValidXmlChars("hello\t\r\n world \U0001F600"));
+        Assert.True(XmlName.IsValidXmlChars(""));
+        Assert.False(XmlName.IsValidXmlChars((string?)null));
+        Assert.False(XmlName.IsValidXmlChars("bad\0char"));
+        Assert.False(XmlName.IsValidXmlChars("bad\u000Bchar"));
+        Assert.True(XmlName.IsValidXmlChars("xml11\u000Bchar", XmlVersion.Xml11));
+        Assert.False(XmlName.IsValidXmlChars("bad\u0000char", XmlVersion.Xml11));
+        Assert.False(XmlName.IsValidXmlChars("bad\uFFFEchar"));
+        Assert.False(XmlName.IsValidXmlChars("bad\uD800lone"));
     }
 
     [Fact]

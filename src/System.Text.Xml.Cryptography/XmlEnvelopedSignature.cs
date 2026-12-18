@@ -696,16 +696,9 @@ public static class XmlEnvelopedSignature
 
         bool emitCert = options.IncludeKeyInfoCertificate && credentials.Certificate is not null;
         bool emitKeyName = !string.IsNullOrWhiteSpace(options.KeyName);
-        if (emitKeyName)
+        if (emitKeyName && !XmlName.IsValidXmlChars(options.KeyName))
         {
-            try
-            {
-                XmlConvert.VerifyXmlChars(options.KeyName!);
-            }
-            catch (XmlException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
-            }
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME");
         }
 
         using var sink = new PooledZeroBufferWriter(2048);

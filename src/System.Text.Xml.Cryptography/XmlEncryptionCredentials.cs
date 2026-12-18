@@ -39,11 +39,8 @@ public sealed class XmlEncryptionRecipient
         if (keyName is not null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(keyName);
-            try { XmlConvert.VerifyXmlChars(keyName); }
-            catch (XmlException ex)
-            {
-                throw new ArgumentException("Recipient KeyName contains invalid XML characters.", nameof(keyName), ex);
-            }
+            if (!XmlName.IsValidXmlChars(keyName))
+                throw new ArgumentException("Recipient KeyName contains invalid XML characters.", nameof(keyName));
         }
 
         RsaPublicKey = rsaPublicKey;

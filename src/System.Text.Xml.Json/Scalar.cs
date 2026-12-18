@@ -68,7 +68,7 @@ internal static class Scalar
             case WireKind.Int16:
             case WireKind.Int32:
             case WireKind.Int64:
-                if (!Utf8Parser.TryParse(bytes, out long signed, out int signedBytes) || signedBytes != bytes.Length
+                if (!XmlScalar.TryParseInt64(bytes, out long signed)
                     || (kind == WireKind.SByte && signed is < sbyte.MinValue or > sbyte.MaxValue)
                     || (kind == WireKind.Int16 && signed is < short.MinValue or > short.MaxValue)
                     || (kind == WireKind.Int32 && signed is < int.MinValue or > int.MaxValue)) break;
@@ -78,8 +78,7 @@ internal static class Scalar
             case WireKind.UInt16:
             case WireKind.UInt32:
             case WireKind.UInt64:
-                if (bytes.StartsWith("+"u8)) bytes = bytes[1..];
-                if (!Utf8Parser.TryParse(bytes, out ulong unsigned, out int unsignedBytes) || unsignedBytes != bytes.Length
+                if (!XmlScalar.TryParseUInt64(bytes, out ulong unsigned)
                     || (kind == WireKind.Byte && unsigned > byte.MaxValue)
                     || (kind == WireKind.UInt16 && unsigned > ushort.MaxValue)
                     || (kind == WireKind.UInt32 && unsigned > uint.MaxValue)) break;
