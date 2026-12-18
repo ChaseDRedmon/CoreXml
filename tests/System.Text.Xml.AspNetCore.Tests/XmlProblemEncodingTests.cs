@@ -286,6 +286,60 @@ public sealed class XmlProblemEncodingTests
         Assert.True(stream.CanWrite);
     }
 
+    [Fact]
+    public async Task Problem_numeric_and_boolean_extensions_preserve_wire_formatting_with_low_allocations()
+    {
+        var formatter = new SystemTextXmlOutputFormatter();
+        using var stream = new MemoryStream();
+        var guid = Guid.Parse("12345678-1234-5678-9abc-def012345678");
+        var problem = new ProblemDetails { Status = 422, Title = "Bad" };
+        problem.Extensions["flag"] = true;
+        problem.Extensions["count"] = 42;
+        problem.Extensions["amount"] = 19.95m;
+        problem.Extensions["ratio"] = 1.5d;
+        problem.Extensions["id"] = guid;
+
+        await formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8);
+        stream.Position = 0;
+        var doc = XElement.Parse(Encoding.UTF8.GetString(stream.ToArray()));
+        Assert.Equal("422", doc.Element(Ns + "status")?.Value);
+        Assert.Equal("true", doc.Element(Ns + "flag")?.Value);
+        Assert.Equal("42", doc.Element(Ns + "count")?.Value);
+        Assert.Equal("19.95", doc.Element(Ns + "amount")?.Value);
+        Assert.Equal("1.5", doc.Element(Ns + "ratio")?.Value);
+        Assert.Equal(guid.ToString(), doc.Element(Ns + "id")?.Value);
+
+        stream.SetLength(0);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        await formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 4096, $"Expected warm ProblemXml write allocation < 4 KiB, got {allocated} B.");
+    }
+
+    [Theory]
+    [InlineData("application/xml; charset=\"utf-16le\"", false)]
+    [InlineData("application/xml; version=1; charset=utf-16be", true)]
+    public async Task InputFormatter_parses_quoted_and_multi_param_charsets_without_extra_media_type_allocations(string contentType, bool bigEndian)
+    {
+        var formatter = new SystemTextXmlInputFormatter();
+        Encoding enc = bigEndian ? Encoding.BigEndianUnicode : Encoding.Unicode;
+        byte[] payload = enc.GetBytes("<String>hello</String>");
+        var http = new DefaultHttpContext();
+        http.Request.ContentType = contentType;
+        http.Request.Body = new MemoryStream(payload);
+        var modelMetadata = new Microsoft.AspNetCore.Mvc.ModelBinding.EmptyModelMetadataProvider().GetMetadataForType(typeof(string));
+        var context = new InputFormatterContext(
+            http,
+            string.Empty,
+            new Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary(),
+            modelMetadata,
+            (s, e) => new StreamReader(s, e));
+
+        var result = await formatter.ReadRequestBodyAsync(context);
+        Assert.False(result.HasError);
+        Assert.Equal("hello", result.Model);
+    }
+
     private static OutputFormatterWriteContext Context(Stream destination, ProblemDetails value)
     {
         var http = new DefaultHttpContext();

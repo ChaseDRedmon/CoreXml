@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Serialization;
 
 namespace System.Text.Xml.Compression;
@@ -57,7 +58,9 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
         ArgumentNullException.ThrowIfNull(key);
-        if (!_index.TryAdd(key, _entries.Count)) throw new ArgumentException("Duplicate directory key.", nameof(key));
+        ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_index, key, out bool exists);
+        if (exists) throw new ArgumentException("Duplicate directory key.", nameof(key));
+        slot = _entries.Count;
         try
         {
             _entries.Add(Compress(utf8Xml, nameof(utf8Xml)));
@@ -75,13 +78,20 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         ObjectDisposedException.ThrowIf(_index is null, this);
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(context);
-        if (_index.ContainsKey(key)) throw new ArgumentException("Duplicate directory key.", nameof(key));
+        ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_index, key, out bool exists);
+        if (exists) throw new ArgumentException("Duplicate directory key.", nameof(key));
+        slot = _entries.Count;
         ArrayBufferWriter<byte> buffer = _xmlBuffer ??= new ArrayBufferWriter<byte>(512);
         buffer.ResetWrittenCount();
         try
         {
             XmlSerializer.Serialize(buffer, entry, context);
-            Add(key, buffer.WrittenSpan);
+            _entries.Add(Compress(buffer.WrittenSpan, nameof(entry)));
+        }
+        catch
+        {
+            _index.Remove(key);
+            throw;
         }
         finally
         {
@@ -95,29 +105,38 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
         ArgumentNullException.ThrowIfNull(key);
-        if (_index.ContainsKey(key)) throw new ArgumentException("Duplicate directory key.", nameof(key));
-        int length = 0;
-        foreach (ReadOnlyMemory<byte> entry in entries)
-        {
-            if (entry.IsEmpty || entry.Length > DirectoryFrame.Limit - length)
-                throw new ArgumentOutOfRangeException(nameof(entries));
-            length += entry.Length;
-        }
-        if (length == 0) throw new ArgumentException("An empty page has no entries.", nameof(entries));
-        byte[] combined = ArrayPool<byte>.Shared.Rent(length);
+        ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_index, key, out bool exists);
+        if (exists) throw new ArgumentException("Duplicate directory key.", nameof(key));
+        slot = _entries.Count;
+        byte[]? combined = null;
         try
         {
+            int length = 0;
+            foreach (ReadOnlyMemory<byte> entry in entries)
+            {
+                if (entry.IsEmpty || entry.Length > DirectoryFrame.Limit - length)
+                    throw new ArgumentOutOfRangeException(nameof(entries));
+                length += entry.Length;
+            }
+            if (length == 0) throw new ArgumentException("An empty page has no entries.", nameof(entries));
+            combined = ArrayPool<byte>.Shared.Rent(length);
             int offset = 0;
             foreach (ReadOnlyMemory<byte> entry in entries)
             {
                 entry.Span.CopyTo(combined.AsSpan(offset));
                 offset += entry.Length;
             }
-            Add(key, combined.AsSpan(0, length));
+            _entries.Add(Compress(combined.AsSpan(0, length), nameof(entries)));
+        }
+        catch
+        {
+            _index.Remove(key);
+            throw;
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(combined, clearArray: true);
+            if (combined is not null)
+                ArrayPool<byte>.Shared.Return(combined, clearArray: true);
         }
     }
 

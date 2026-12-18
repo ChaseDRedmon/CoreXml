@@ -180,6 +180,18 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        bool isXua = xuaOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, xuaOpts);
+        bool isWsSec = wsSecOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, wsSecOpts);
+        bool isWsProt = wsProtOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, wsProtOpts);
+        bool isAttachVal = attachValOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, attachValOpts);
+        bool isAttachInput = attachInput is not null && SymbolEqualityComparer.Default.Equals(createdType, attachInput);
+        bool isWsTrustRst = wsTrustRst is not null && SymbolEqualityComparer.Default.Equals(createdType, wsTrustRst);
+
+        if (!isXua && !isWsSec && !isWsProt && !isAttachVal && !isAttachInput && !isWsTrustRst)
+        {
+            return;
+        }
+
         var assignments = new Dictionary<string, ISimpleAssignmentOperation>(StringComparer.Ordinal);
         if (creation.Initializer is not null)
         {
@@ -191,13 +203,6 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
                 }
             }
         }
-
-        bool isXua = xuaOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, xuaOpts);
-        bool isWsSec = wsSecOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, wsSecOpts);
-        bool isWsProt = wsProtOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, wsProtOpts);
-        bool isAttachVal = attachValOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, attachValOpts);
-        bool isAttachInput = attachInput is not null && SymbolEqualityComparer.Default.Equals(createdType, attachInput);
-        bool isWsTrustRst = wsTrustRst is not null && SymbolEqualityComparer.Default.Equals(createdType, wsTrustRst);
 
         // STX5013: Per-request / non-cached validation options without explicit ReplayCache
         if ((isXua || isWsSec || isAttachVal)
@@ -311,7 +316,7 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
         foreach (IOperation block in context.OperationBlocks)
         {
             IInvocationOperation? useServiceModelCall = null;
-            var secMiddlewareCalls = new List<IInvocationOperation>();
+            List<IInvocationOperation>? secMiddlewareCalls = null;
             bool hasXuaMiddleware = false;
             bool hasWsSecMiddleware = false;
             bool hasWsTrustCall = false;
@@ -328,7 +333,7 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
                         && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, symbols.StxCoreWcfSecurityExtensions)
                         && s_securityMiddlewareMethods.Contains(inv.TargetMethod.Name))
                     {
-                        secMiddlewareCalls.Add(inv);
+                        (secMiddlewareCalls ??= []).Add(inv);
                         if (string.Equals(inv.TargetMethod.Name, "UseSystemTextXmlXuaSecurity", StringComparison.Ordinal))
                         {
                             hasXuaMiddleware = true;
@@ -375,7 +380,7 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
             }
 
             // STX5010: Security middleware registered AFTER UseServiceModel (both sequential statements and fluent chaining)
-            if (useServiceModelCall is not null)
+            if (useServiceModelCall is not null && secMiddlewareCalls is not null)
             {
                 int serviceModelPos = useServiceModelCall.Syntax.SpanStart;
                 foreach (IInvocationOperation secCall in secMiddlewareCalls)
@@ -393,7 +398,7 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
             }
 
             // STX5014: UseSystemTextXmlXuaSecurity without UseSystemTextXmlWsSecurity
-            if (hasXuaMiddleware && !hasWsSecMiddleware)
+            if (hasXuaMiddleware && !hasWsSecMiddleware && secMiddlewareCalls is not null)
             {
                 IInvocationOperation xuaCall = secMiddlewareCalls.First(
                     static c => string.Equals(c.TargetMethod.Name, "UseSystemTextXmlXuaSecurity", StringComparison.Ordinal));
@@ -459,7 +464,7 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
 
         IOperation val = UnwrapConversion(skewAssign.Value);
         if (val is IFieldReferenceOperation fieldRef
-            && string.Equals(fieldRef.Field.ContainingType?.ToDisplayString(), "System.TimeSpan", StringComparison.Ordinal)
+            && IsSystemTimeSpan(fieldRef.Field.ContainingType)
             && fieldRef.Field.Name is "MaxValue" or "MinValue")
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -470,7 +475,7 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
         }
 
         if (val is IInvocationOperation tsCall
-            && string.Equals(tsCall.TargetMethod.ContainingType?.ToDisplayString(), "System.TimeSpan", StringComparison.Ordinal)
+            && IsSystemTimeSpan(tsCall.TargetMethod.ContainingType)
             && tsCall.Arguments.Length == 1
             && tsCall.Arguments[0].Value.ConstantValue is { HasValue: true } cv)
         {
@@ -496,6 +501,9 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    private static bool IsSystemTimeSpan(INamedTypeSymbol? type) =>
+        type is { Name: "TimeSpan", Arity: 0, ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+
     private static bool ContainsSenderVouches(IOperation op)
     {
         if (op.ConstantValue is { HasValue: true, Value: int bits })
@@ -503,14 +511,48 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
             return (bits & 4) != 0;
         }
 
-        return op.Syntax.ToString().IndexOf("SenderVouches", StringComparison.Ordinal) >= 0;
+        foreach (IOperation child in op.DescendantsAndSelf())
+        {
+            string? name = child switch
+            {
+                IFieldReferenceOperation fieldRef => fieldRef.Field.Name,
+                IPropertyReferenceOperation propRef => propRef.Property.Name,
+                ILocalReferenceOperation localRef => localRef.Local.Name,
+                IParameterReferenceOperation paramRef => paramRef.Parameter.Name,
+                IInvocationOperation inv => inv.TargetMethod.Name,
+                _ => null,
+            };
+            if (name is not null && name.IndexOf("SenderVouches", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsSignThenEncryptProfile(IOperation op)
     {
-        string text = op.Syntax.ToString();
-        return text.IndexOf("SignedAndEncrypted", StringComparison.Ordinal) >= 0
-            || text.IndexOf("SignThenEncrypt", StringComparison.Ordinal) >= 0;
+        foreach (IOperation child in op.DescendantsAndSelf())
+        {
+            string? name = child switch
+            {
+                IFieldReferenceOperation fieldRef => fieldRef.Field.Name,
+                IPropertyReferenceOperation propRef => propRef.Property.Name,
+                ILocalReferenceOperation localRef => localRef.Local.Name,
+                IParameterReferenceOperation paramRef => paramRef.Parameter.Name,
+                IInvocationOperation inv => inv.TargetMethod.Name,
+                _ => null,
+            };
+            if (name is not null
+                && (name.IndexOf("SignedAndEncrypted", StringComparison.Ordinal) >= 0
+                    || name.IndexOf("SignThenEncrypt", StringComparison.Ordinal) >= 0))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsChainedAfter(IInvocationOperation outer, IInvocationOperation inner)

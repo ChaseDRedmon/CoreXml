@@ -468,7 +468,7 @@ public sealed partial class XmlSerializerGenerator
                 SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + n)))) ||
             AllFields(model).Any(f => f.IsRequired || f.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly))))
             return "StructuralStruct requires an ordinary public top-level mutable nongeneric struct with implicit construction, no mapped fields or callbacks";
-        var properties = Properties(model).ToArray();
+        var properties = Properties(model);
         if (!properties.Any(p => GetKind(coreAssembly, p) is not null) || AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||
             Find(coreAssembly, p, Required) is not null || GetCreationHandling(coreAssembly, p) is not null ||
             p.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&
@@ -575,7 +575,7 @@ public sealed partial class XmlSerializerGenerator
     private static string? ValidateFields(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding,
         INamedTypeSymbol model, IMethodSymbol? constructor)
     {
-        var fields = MappedFields(coreAssembly, model).ToArray();
+        var fields = MappedFields(coreAssembly, model);
         if (fields.Length == 0) return null;
         var zero = model.InstanceConstructors.FirstOrDefault(c => c.DeclaredAccessibility == Accessibility.Public &&
             c.Parameters.Length == 0 && !c.IsVararg && !IsErrorObsolete(c));
@@ -801,60 +801,121 @@ public sealed partial class XmlSerializerGenerator
     private static IMethodSymbol? ComputeScalarConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, bool preserveInitOnly, out string? reason)
     {
         reason = null;
-        var marked = model.InstanceConstructors.Where(c => Find(coreAssembly, c, Constructor) is not null).Take(2).ToArray();
-        if (marked.Length > 1) { reason = "only one instance constructor may have XmlConstructor"; return null; }
-        if (marked is [var selected] && (selected.IsVararg || IsErrorObsolete(selected)))
+        IMethodSymbol? markedFirst = null;
+        int markedCount = 0;
+        IMethodSymbol? publicZero = null;
+        IMethodSymbol? singlePublicCtor = null;
+        int publicCtorCount = 0;
+        foreach (var c in model.InstanceConstructors)
+        {
+            if (Find(coreAssembly, c, Constructor) is not null)
+            {
+                if (markedCount == 0) markedFirst = c;
+                markedCount++;
+            }
+            if (c.DeclaredAccessibility == Accessibility.Public)
+            {
+                if (c.Parameters.Length == 0 && publicZero is null) publicZero = c;
+                if (publicCtorCount == 0) singlePublicCtor = c;
+                publicCtorCount++;
+            }
+        }
+        if (markedCount > 1) { reason = "only one instance constructor may have XmlConstructor"; return null; }
+        if (markedCount == 1 && (markedFirst!.IsVararg || IsErrorObsolete(markedFirst)))
         { reason = "XmlConstructor requires a supported constructor"; return null; }
-        if (marked is [var markedZeroOrOut] && markedZeroOrOut.Parameters.All(IsOutParameter)) return null;
-        if (marked.Length != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
-        var zero = marked.Length == 0 ? model.InstanceConstructors.FirstOrDefault(c =>
-            c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public) : null;
-        var properties = ReadableProperties(coreAssembly, model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        if (markedCount == 1 && markedFirst!.Parameters.All(IsOutParameter)) return null;
+        if (markedCount != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
+        var zero = markedCount == 0 ? publicZero : null;
+        var readableProps = ReadableProperties(coreAssembly, model);
+        int propCount = 0;
+        bool hasInitOnlyProp = false;
+        for (int i = 0; i < readableProps.Length; i++)
+        {
+            if (GetKind(coreAssembly, readableProps[i]) is not null)
+            {
+                propCount++;
+                if (readableProps[i].SetMethod?.IsInitOnly == true) hasInitOnlyProp = true;
+            }
+        }
         // Public zero without mapped INIT (or when PreserveInitOnlyPropertyDefaults is true) stays on the direct factory path.
-        if (zero is not null && (preserveInitOnly || !properties.Any(p => p.SetMethod?.IsInitOnly == true))) return null;
+        if (zero is not null && (preserveInitOnly || !hasInitOnlyProp)) return null;
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
             model.DeclaredAccessibility != Accessibility.Public ||
             IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             AllFields(model).Any(f => f.IsRequired)) return null;
-        var constructors = zero is not null ? new[] { zero } : marked.Length == 0
-            ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
-        if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
-        var allRawParams = constructors[0].Parameters;
-        var parameters = GetInputParameters(constructors[0]);
-        if (parameters.Length == 0 && (preserveInitOnly || !properties.Any(p => p.SetMethod?.IsInitOnly == true))) return null;
+        IMethodSymbol? candidateCtor = zero ?? (markedCount == 0 ? (publicCtorCount == 1 ? singlePublicCtor : null) : markedFirst);
+        if (candidateCtor is null || candidateCtor.IsVararg || IsErrorObsolete(candidateCtor)) return null;
+        var allRawParams = candidateCtor.Parameters;
+        var parameters = GetInputParameters(candidateCtor);
+        if (parameters.Length == 0 && (preserveInitOnly || !hasInitOnlyProp)) return null;
         var includedFields = IncludedFields(coreAssembly, model);
-        if (parameters.Length > 32 || properties.Length < 1 || properties.Length + includedFields.Length > 32 || parameters.Length > properties.Length ||
-            properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
-            includedFields.Any(f => f.IsReadOnly || !IsScalar(coreAssembly, f.Type)) ||
+        if (parameters.Length > 32 || propCount < 1 || propCount + includedFields.Length > 32 || parameters.Length > propCount)
+            return null;
+        var properties = new IPropertySymbol[propCount];
+        int pWrite = 0;
+        for (int i = 0; i < readableProps.Length; i++)
+        {
+            var p = readableProps[i];
+            if (GetKind(coreAssembly, p) is null) continue;
+            if (!IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) return null;
+            properties[pWrite++] = p;
+        }
+        if (includedFields.Any(f => f.IsReadOnly || !IsScalar(coreAssembly, f.Type)) ||
             allRawParams.Any(p => p.IsParams || (!IsOutParameter(p) && (p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)))) return null;
         if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
-        var required = AllProperties(model).Where(p => p.IsRequired).ToArray();
+        var allModelProps = AllProperties(model);
+        bool hasRequired = false;
+        bool allRequiredNotBound = true;
+        for (int i = 0; i < allModelProps.Length; i++)
+        {
+            if (!allModelProps[i].IsRequired) continue;
+            hasRequired = true;
+            if (ConstructorBound(candidateCtor, allModelProps[i])) allRequiredNotBound = false;
+        }
         // Hierarchy zero-INIT does not extend the flat source-only required-zero profile.
-        if (!preserveInitOnly && parameters.Length == 0 && model.BaseType?.SpecialType != SpecialType.System_Object && required.Length != 0) return null;
+        if (!preserveInitOnly && parameters.Length == 0 && model.BaseType?.SpecialType != SpecialType.System_Object && hasRequired) return null;
         const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
-        bool setsRequired = constructors[0].GetAttributes().Any(a => a.AttributeClass is { } attribute &&
+        bool setsRequired = candidateCtor.GetAttributes().Any(a => a.AttributeClass is { } attribute &&
             IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
         bool sourceRequired = ScalarHierarchy(model) &&
-            !SetsRequiredMembers(constructors[0]) &&
-            required.All(p => !ConstructorBound(constructors[0], p));
-        if (!preserveInitOnly && parameters.Length == 0 && required.Length != 0 && !sourceRequired) return null;
-        if (required.Length != 0 &&
+            !SetsRequiredMembers(candidateCtor) &&
+            allRequiredNotBound;
+        if (!preserveInitOnly && parameters.Length == 0 && hasRequired && !sourceRequired) return null;
+        if (hasRequired &&
             (!preserveInitOnly && !setsRequired && !sourceRequired ||
              module.ContainingAssembly.GetTypeByMetadataName(languageRequired) is not null ||
              !module.ReferencedAssemblySymbols.Any(a => (a.GetTypeByMetadataName(languageRequired) ?? a.ResolveForwardedType(languageRequired)) is { } attribute &&
-                IsFrameworkType(module, attribute, languageRequired)) ||
-             required.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || !HasWritableSetter(coreAssembly, p)))) return null;
+                IsFrameworkType(module, attribute, languageRequired))))
+            return null;
+        if (hasRequired)
+        {
+            for (int i = 0; i < allModelProps.Length; i++)
+            {
+                var reqProp = allModelProps[i];
+                if (reqProp.IsRequired && (!properties.Contains(reqProp, SymbolEqualityComparer.Default) || !HasWritableSetter(coreAssembly, reqProp)))
+                    return null;
+            }
+        }
         var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
         foreach (var parameter in parameters)
         {
-            var matches = properties.Where(p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
-                SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type)).Take(2).ToArray();
-            if (matches.Length != 1 || !seen.Add(matches[0])) return null;
+            IPropertySymbol? match = null;
+            for (int i = 0; i < properties.Length; i++)
+            {
+                var p = properties[i];
+                if (string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
+                    SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type))
+                {
+                    if (match is not null) return null;
+                    match = p;
+                }
+            }
+            if (match is null || !seen.Add(match)) return null;
         }
         if (properties.Any(p => !seen.Contains(p) && !HasWritableSetter(coreAssembly, p))) return null;
         reason = null;
-        return constructors[0];
+        return candidateCtor;
     }
 
     private static bool CanEmitConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module,

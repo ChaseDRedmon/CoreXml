@@ -119,6 +119,41 @@ public sealed class InfrastructureTests
         await AnalyzerTestHarness.VerifyFixAllAsync<HarnessSmokeAnalyzer, HarnessSmokeCodeFixProvider>(Source, FixedAll, expected);
     }
 
+    [Fact]
+    public void XmlSerializerContextIndex_RecognizesBuiltInScalarsWithoutDisplayStrings()
+    {
+        const string source = """
+            using System;
+            using System.Xml;
+            using System.Text.Xml.Serialization;
+
+            public sealed class ScalarBag
+            {
+                public Guid Id { get; set; }
+                public DateTime Created { get; set; }
+                public Half Ratio { get; set; }
+                public XmlQualifiedName QName { get; set; } = XmlQualifiedName.Empty;
+            }
+
+            [XmlSerializable(typeof(ScalarBag))]
+            public sealed partial class BagContext : XmlSerializerContext { }
+            """;
+
+        CSharpCompilation compilation = AnalyzerTestHarness.CreateCompilation(source, includeSystemTextXml: true);
+        var symbols = new WellKnownSymbols(compilation);
+        var index = System.Text.Xml.Analyzers.Core.XmlSerializerContextIndex.Build(compilation, symbols);
+        INamedTypeSymbol bagType = compilation.GetTypeByMetadataName("ScalarBag")!;
+        INamedTypeSymbol ctxType = compilation.GetTypeByMetadataName("BagContext")!;
+
+        Assert.True(index.IsKnownGeneratedContext(ctxType));
+        foreach (IPropertySymbol prop in bagType.GetMembers().OfType<IPropertySymbol>())
+        {
+            Assert.True(System.Text.Xml.Analyzers.Core.XmlSerializerContextIndex.IsNativelySupportedScalarOrObject(prop.Type));
+        }
+
+        Assert.False(System.Text.Xml.Analyzers.Core.XmlSerializerContextIndex.IsNativelySupportedScalarOrObject(bagType));
+    }
+
 #pragma warning disable RS1001 // Test-only smoke analyzer, never loaded as a Roslyn extension
     private sealed class HarnessSmokeAnalyzer : DiagnosticAnalyzer
 #pragma warning restore RS1001

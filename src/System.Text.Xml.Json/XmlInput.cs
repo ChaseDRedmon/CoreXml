@@ -35,13 +35,43 @@ internal sealed class XmlNamespaces : IDisposable
     internal const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
     private readonly Utf8XmlNamespaceResolver _resolver = new();
+    private Dictionary<int, (byte[] Bytes, string Value)>? _interned;
 
     internal bool Empty => !_resolver.HasBindings;
 
     internal void Push() => _resolver.PushScope();
 
+    internal void Reset() => _resolver.Reset();
+
+    private string Intern(ReadOnlySpan<byte> ns)
+    {
+        if (ns.IsEmpty) return "";
+        if (ns.SequenceEqual("http://hl7.org/fhir"u8)) return FhirSchema.Namespace;
+        if (ns.SequenceEqual("http://www.w3.org/1999/xhtml"u8)) return FhirSchema.Xhtml;
+        if (ns.SequenceEqual("http://www.w3.org/2001/XMLSchema-instance"u8)) return Xsi;
+        if (ns.SequenceEqual("http://www.w3.org/XML/1998/namespace"u8)) return Xml;
+
+        var hash = new HashCode();
+        hash.AddBytes(ns);
+        int key = hash.ToHashCode();
+        if (_interned is not null && _interned.TryGetValue(key, out (byte[] Bytes, string Value) cached) && ns.SequenceEqual(cached.Bytes))
+            return cached.Value;
+
+        string value = Encoding.UTF8.GetString(ns);
+        _interned ??= [];
+        if (_interned.Count < 64)
+            _interned[key] = (ns.ToArray(), value);
+        return value;
+    }
+
     internal void Resolve(Tag tag)
     {
+        if (!_resolver.HasBindings && tag.Name.PrefixByteLength == 0 && tag.Attributes.Count == 0)
+        {
+            tag.Namespace = "";
+            return;
+        }
+
         try
         {
             foreach (TagAttribute a in tag.Attributes)
@@ -52,7 +82,7 @@ internal sealed class XmlNamespaces : IDisposable
             }
 
             ReadOnlySpan<byte> elemNs = _resolver.LookupNamespace(tag.Name.PrefixUtf8, isAttribute: false);
-            tag.Namespace = elemNs.IsEmpty ? "" : Encoding.UTF8.GetString(elemNs);
+            tag.Namespace = Intern(elemNs);
 
             _resolver.BeginAttributeCheck();
             for (int i = 0; i < tag.Attributes.Count; i++)
@@ -61,7 +91,7 @@ internal sealed class XmlNamespaces : IDisposable
                 if (a.Name.Declaration) continue;
                 ReadOnlySpan<byte> attrNs = _resolver.LookupNamespace(a.Name.PrefixUtf8, isAttribute: true);
                 _resolver.AddExpandedAttribute(attrNs, a.Name.LocalUtf8);
-                tag.Attributes[i] = a with { Namespace = attrNs.IsEmpty ? "" : Encoding.UTF8.GetString(attrNs) };
+                tag.Attributes[i] = a with { Namespace = Intern(attrNs) };
             }
         }
         catch (FormatException ex)
@@ -96,6 +126,14 @@ internal sealed class Tag(int maxBytes) : IDisposable
         _values.Reset();
     }
 
+    internal void Reset()
+    {
+        Name = null!;
+        Namespace = "";
+        Attributes.Clear();
+        _values.Reset();
+    }
+
     internal void Add(QName name, ReadOnlySpan<byte> value)
     {
         Attributes.Add(new(name, _values.Length, value.Length, ""));
@@ -107,11 +145,12 @@ internal sealed class Tag(int maxBytes) : IDisposable
 
 internal abstract class XmlSource : TranscodeSession
 {
+    private readonly Utf8XmlReaderOptions _readerOptions;
     private Utf8XmlReaderState _state;
     private readonly Tag _tag;
     private readonly XmlNamespaces _namespaces = new();
     private readonly ByteStore _decoded;
-    private readonly Dictionary<int, QName> _names = [];
+    private Dictionary<int, QName>? _names;
     private int _depth;
     private bool _pending;
     private bool _root;
@@ -119,14 +158,27 @@ internal abstract class XmlSource : TranscodeSession
 
     protected XmlSource(XmlJsonTranscodeOptions options) : base(options)
     {
-        _state = new Utf8XmlReaderState(new Utf8XmlReaderOptions
+        _readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = options.MaxDepth,
             MaxAttributes = options.MaxAttributes,
             MaxNameLength = Math.Min(options.MaxTokenBytes, 4096),
-        });
+        };
+        _state = new Utf8XmlReaderState(_readerOptions);
         _decoded = new ByteStore(options.MaxTokenBytes);
         _tag = new Tag(options.MaxBufferedBytes);
+    }
+
+    protected void ResetSource()
+    {
+        _state = new Utf8XmlReaderState(_readerOptions);
+        _namespaces.Reset();
+        _tag.Reset();
+        _decoded.Reset();
+        _depth = 0;
+        _pending = false;
+        _root = false;
+        _textBytes = 0;
     }
 
     protected virtual bool RequireBareElement => false;
@@ -141,8 +193,9 @@ internal abstract class XmlSource : TranscodeSession
         var hash = new HashCode();
         hash.AddBytes(name);
         int key = hash.ToHashCode();
-        if (_names.TryGetValue(key, out QName? known) && name.SequenceEqual(known.Bytes)) return known;
+        if (_names is not null && _names.TryGetValue(key, out QName? known) && name.SequenceEqual(known.Bytes)) return known;
         var qname = new QName(name);
+        _names ??= [];
         if (_names.Count < 256) _names[key] = qname;
         return qname;
     }

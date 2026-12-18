@@ -300,4 +300,54 @@ public sealed class CoreWcfXmlAnalyzerTests
             source,
             [new ExpectedDiagnostic("STX5010", Severity: DiagnosticSeverity.Warning)]);
     }
+
+    [Fact]
+    public async Task STX5012_STX5014_SenderVouchesAndSignThenEncrypt_DetectViaOperationSymbols()
+    {
+        const string source = """
+            namespace System.Text.Xml.CoreWCF.Security
+            {
+                public enum SamlSubjectConfirmationMethods { HolderOfKey = 1, SenderVouches = 4 }
+                public enum WsSecurityMessageProfile { SignedOnly = 0, SignThenEncrypt = 1 }
+                public sealed class XuaSamlValidationOptions
+                {
+                    public SamlSubjectConfirmationMethods AllowedSubjectConfirmationMethods { get; init; }
+                    public object? SenderVouchesAttestingEntityTrustPolicy { get; init; }
+                    public object? ReplayCache { get; init; }
+                }
+                public sealed class WsSecuritySoapValidationOptions
+                {
+                    public WsSecurityMessageProfile Profile { get; init; }
+                    public object? DecryptionKeyResolver { get; init; }
+                    public object? ReplayCache { get; init; }
+                }
+                public static class Demo
+                {
+                    private static readonly object s_cache = new();
+                    public static void Run(SamlSubjectConfirmationMethods extra)
+                    {
+                        var xua = new XuaSamlValidationOptions
+                        {
+                            AllowedSubjectConfirmationMethods = SamlSubjectConfirmationMethods.SenderVouches | extra,
+                            ReplayCache = s_cache,
+                        };
+                        var ws = new WsSecuritySoapValidationOptions
+                        {
+                            Profile = WsSecurityMessageProfile.SignThenEncrypt,
+                            ReplayCache = s_cache,
+                        };
+                        _ = xua;
+                        _ = ws;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreWcfSecurityAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX5014", Severity: DiagnosticSeverity.Warning, MessageContains: "SenderVouches"),
+                new ExpectedDiagnostic("STX5012", Severity: DiagnosticSeverity.Warning, MessageContains: "SignThenEncrypt"),
+            ]);
+    }
 }

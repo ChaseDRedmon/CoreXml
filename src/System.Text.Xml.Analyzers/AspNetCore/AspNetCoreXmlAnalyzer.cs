@@ -518,12 +518,12 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
         foreach (IOperation block in context.OperationBlocks)
         {
             // STX4021: Duplicate AddXmlSerializerFormatters / AddXmlDataContractSerializerFormatters + AddSystemTextXmlFormatters
-            var stxRegCalls = new List<IInvocationOperation>();
-            var bclRegCalls = new List<IInvocationOperation>();
+            List<IInvocationOperation>? stxRegCalls = null;
+            List<IInvocationOperation>? bclRegCalls = null;
 
             // STX4022: Local XmlSerializerOptions registered via new SystemTextXmlOptions(opts) or AddSystemTextXmlFormatters
-            var registeredOpts = new Dictionary<ILocalSymbol, List<(int End, SyntaxNode? ScopeContainer, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
-            var reassignedOpts = new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+            Dictionary<ILocalSymbol, List<(int End, SyntaxNode? ScopeContainer, SyntaxNode? Callable)>>? registeredOpts = null;
+            Dictionary<ILocalSymbol, List<int>>? reassignedOpts = null;
 
             foreach (IOperation op in block.Descendants())
             {
@@ -534,13 +534,13 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
                         && SymbolEqualityComparer.Default.Equals(containing, symbols.StxAspNetCoreMvcBuilderExtensions)
                         && string.Equals(inv.TargetMethod.Name, "AddSystemTextXmlFormatters", StringComparison.Ordinal))
                     {
-                        stxRegCalls.Add(inv);
+                        (stxRegCalls ??= []).Add(inv);
                     }
                     else if (inv.TargetMethod.Name is "AddXmlSerializerFormatters" or "AddXmlDataContractSerializerFormatters"
                         && ((bclMvcXmlExtensions is not null && SymbolEqualityComparer.Default.Equals(containing, bclMvcXmlExtensions))
                             || (bclMvcDcExtensions is not null && SymbolEqualityComparer.Default.Equals(containing, bclMvcDcExtensions))))
                     {
-                        bclRegCalls.Add(inv);
+                        (bclRegCalls ??= []).Add(inv);
                     }
                 }
                 else if (op is IObjectCreationOperation creation
@@ -554,6 +554,7 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
                     StatementSyntax? stmt = creation.Syntax.FirstAncestorOrSelf<StatementSyntax>();
                     SyntaxNode? scopeContainer = stmt?.Parent is GlobalStatementSyntax gs ? gs.Parent : stmt?.Parent as BlockSyntax;
                     SyntaxNode? callable = FindEnclosingCallable(creation.Syntax);
+                    registeredOpts ??= new Dictionary<ILocalSymbol, List<(int End, SyntaxNode? ScopeContainer, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
                     if (!registeredOpts.TryGetValue(optLocal.Local, out List<(int End, SyntaxNode? ScopeContainer, SyntaxNode? Callable)>? list))
                     {
                         list = [];
@@ -562,38 +563,23 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
 
                     list.Add((creation.Syntax.Span.End, scopeContainer, callable));
                 }
-                else if (op is ISimpleAssignmentOperation reassign
-                    && reassign.Target is ILocalReferenceOperation targetLocal
-                    && symbols.StxXmlSerializerOptions is not null
-                    && SymbolEqualityComparer.Default.Equals(targetLocal.Type, symbols.StxXmlSerializerOptions))
+                else if (op is ISimpleAssignmentOperation assign && registeredOpts is not null)
                 {
-                    if (!reassignedOpts.TryGetValue(targetLocal.Local, out List<int>? list))
+                    if (assign.Target is ILocalReferenceOperation targetLocal
+                        && symbols.StxXmlSerializerOptions is not null
+                        && SymbolEqualityComparer.Default.Equals(targetLocal.Type, symbols.StxXmlSerializerOptions)
+                        && registeredOpts.ContainsKey(targetLocal.Local))
                     {
-                        list = [];
-                        reassignedOpts[targetLocal.Local] = list;
+                        reassignedOpts ??= new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+                        if (!reassignedOpts.TryGetValue(targetLocal.Local, out List<int>? list))
+                        {
+                            list = [];
+                            reassignedOpts[targetLocal.Local] = list;
+                        }
+
+                        list.Add(assign.Syntax.SpanStart);
                     }
-
-                    list.Add(reassign.Syntax.SpanStart);
-                }
-            }
-
-            if (stxRegCalls.Count > 0 && bclRegCalls.Count > 0)
-            {
-                foreach (IInvocationOperation bclCall in bclRegCalls)
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        s_duplicateFormattersRule,
-                        bclCall.Syntax.GetLocation(),
-                        bclCall.TargetMethod.Name));
-                }
-            }
-
-            if (registeredOpts.Count > 0)
-            {
-                foreach (IOperation op in block.Descendants())
-                {
-                    if (op is ISimpleAssignmentOperation assign
-                        && assign.Parent is not IObjectOrCollectionInitializerOperation
+                    else if (assign.Parent is not IObjectOrCollectionInitializerOperation
                         && assign.Target is IPropertyReferenceOperation propRef
                         && symbols.StxXmlSerializerOptions is not null
                         && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, symbols.StxXmlSerializerOptions)
@@ -612,7 +598,8 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
                                 continue;
                             }
 
-                            if (reassignedOpts.TryGetValue(localRef.Local, out List<int>? reassignPositions)
+                            if (reassignedOpts is not null
+                                && reassignedOpts.TryGetValue(localRef.Local, out List<int>? reassignPositions)
                                 && reassignPositions.Exists(p => p > regEnd && p < mutPos))
                             {
                                 continue;
@@ -625,6 +612,17 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
                             break;
                         }
                     }
+                }
+            }
+
+            if (stxRegCalls is not null && bclRegCalls is not null)
+            {
+                foreach (IInvocationOperation bclCall in bclRegCalls)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_duplicateFormattersRule,
+                        bclCall.Syntax.GetLocation(),
+                        bclCall.TargetMethod.Name));
                 }
             }
         }

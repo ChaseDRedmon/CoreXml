@@ -455,9 +455,9 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
 
         foreach (IOperation block in context.OperationBlocks)
         {
-            // Collect freeze points: (FreezeSpanEnd, EnclosingBlock, EnclosingCallable)
-            var freezes = new Dictionary<ILocalSymbol, List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
-            var reassignments = new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+            // Collect freeze points: (FreezeSpanEnd, EnclosingBlock, EnclosingCallable) lazily
+            Dictionary<ILocalSymbol, List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>>? freezes = null;
+            Dictionary<ILocalSymbol, List<int>>? reassignments = null;
 
             foreach (IOperation op in block.Descendants())
             {
@@ -467,6 +467,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                         && string.Equals(invocation.TargetMethod.Name, "MakeReadOnly", StringComparison.Ordinal)
                         && invocation.Instance is ILocalReferenceOperation frozenLocal)
                     {
+                        freezes ??= new Dictionary<ILocalSymbol, List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
                         AddFreeze(freezes, frozenLocal.Local, invocation.Syntax);
                     }
 
@@ -477,64 +478,62 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                             if (UnwrapConversion(arg.Value) is ILocalReferenceOperation optLocal
                                 && SymbolEqualityComparer.Default.Equals(optLocal.Type, symbols.StxXmlSerializerOptions))
                             {
+                                freezes ??= new Dictionary<ILocalSymbol, List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
                                 AddFreeze(freezes, optLocal.Local, invocation.Syntax);
                             }
                         }
                     }
                 }
-                else if (op is ISimpleAssignmentOperation reassign
-                    && reassign.Target is ILocalReferenceOperation targetLocal
-                    && SymbolEqualityComparer.Default.Equals(targetLocal.Type, symbols.StxXmlSerializerOptions))
+                else if (op is ISimpleAssignmentOperation assign)
                 {
-                    if (!reassignments.TryGetValue(targetLocal.Local, out List<int>? list))
+                    if (freezes is not null
+                        && assign.Target is ILocalReferenceOperation targetLocal
+                        && SymbolEqualityComparer.Default.Equals(targetLocal.Type, symbols.StxXmlSerializerOptions)
+                        && freezes.ContainsKey(targetLocal.Local))
                     {
-                        list = [];
-                        reassignments[targetLocal.Local] = list;
+                        reassignments ??= new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+                        if (!reassignments.TryGetValue(targetLocal.Local, out List<int>? list))
+                        {
+                            list = [];
+                            reassignments[targetLocal.Local] = list;
+                        }
+
+                        list.Add(assign.Syntax.SpanStart);
                     }
-
-                    list.Add(reassign.Syntax.SpanStart);
-                }
-            }
-
-            if (freezes.Count == 0)
-            {
-                continue;
-            }
-
-            foreach (IOperation op in block.Descendants())
-            {
-                if (op is ISimpleAssignmentOperation assign
-                    && assign.Parent is not IObjectOrCollectionInitializerOperation
-                    && assign.Target is IPropertyReferenceOperation propRef
-                    && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, symbols.StxXmlSerializerOptions)
-                    && propRef.Instance is ILocalReferenceOperation localRef
-                    && freezes.TryGetValue(localRef.Local, out List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>? freezeList))
-                {
-                    SyntaxNode? mutCallable = FindEnclosingCallable(assign.Syntax);
-                    int mutPos = assign.Syntax.SpanStart;
-
-                    foreach ((int freezeEnd, BlockSyntax? freezeBlock, SyntaxNode? freezeCallable) in freezeList)
+                    else if (freezes is not null
+                        && assign.Parent is not IObjectOrCollectionInitializerOperation
+                        && assign.Target is IPropertyReferenceOperation propRef
+                        && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, symbols.StxXmlSerializerOptions)
+                        && propRef.Instance is ILocalReferenceOperation localRef
+                        && freezes.TryGetValue(localRef.Local, out List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>? freezeList))
                     {
-                        if (mutPos <= freezeEnd
-                            || !ReferenceEquals(mutCallable, freezeCallable)
-                            || freezeBlock is null
-                            || !freezeBlock.Span.Contains(assign.Syntax.Span))
-                        {
-                            continue;
-                        }
+                        SyntaxNode? mutCallable = FindEnclosingCallable(assign.Syntax);
+                        int mutPos = assign.Syntax.SpanStart;
 
-                        // Skip if the local was reassigned between the freeze point and this mutation
-                        if (reassignments.TryGetValue(localRef.Local, out List<int>? reassignPositions)
-                            && reassignPositions.Exists(p => p > freezeEnd && p < mutPos))
+                        foreach ((int freezeEnd, BlockSyntax? freezeBlock, SyntaxNode? freezeCallable) in freezeList)
                         {
-                            continue;
-                        }
+                            if (mutPos <= freezeEnd
+                                || !ReferenceEquals(mutCallable, freezeCallable)
+                                || freezeBlock is null
+                                || !freezeBlock.Span.Contains(assign.Syntax.Span))
+                            {
+                                continue;
+                            }
 
-                        context.ReportDiagnostic(Diagnostic.Create(
-                            s_mutatingFrozenOptionsRule,
-                            assign.Syntax.GetLocation(),
-                            localRef.Local.Name));
-                        break;
+                            // Skip if the local was reassigned between the freeze point and this mutation
+                            if (reassignments is not null
+                                && reassignments.TryGetValue(localRef.Local, out List<int>? reassignPositions)
+                                && reassignPositions.Exists(p => p > freezeEnd && p < mutPos))
+                            {
+                                continue;
+                            }
+
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                s_mutatingFrozenOptionsRule,
+                                assign.Syntax.GetLocation(),
+                                localRef.Local.Name));
+                            break;
+                        }
                     }
                 }
             }

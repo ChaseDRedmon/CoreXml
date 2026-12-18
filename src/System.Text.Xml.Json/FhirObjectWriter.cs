@@ -8,9 +8,10 @@ namespace System.Text.Xml.Json;
 /// Reorders the properties of a bounded resource or entry to match the XML definition.
 /// Slots refer to byte ranges in the caller's current input. They never own a JSON tree.
 /// </summary>
-internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOptions options)
+internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOptions options) : IDisposable
 {
     private static readonly XmlEncodedText s_valueAttribute = XmlEncodedText.EncodeName("value");
+    private FhirNarrative? _narrative;
     internal void Resource(ReadOnlySpan<byte> bytes, bool root, bool followedByEntries)
     {
         ReadOnlySpan<byte> members = Payload(bytes, JsonTokenType.StartObject);
@@ -143,8 +144,9 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
         }
         if (field.Kind == FhirKind.Xhtml)
         {
-            using var narrative = new FhirNarrative(output, options);
-            narrative.Finish(Payload(value, JsonTokenType.String));
+            if (_narrative is null) _narrative = new FhirNarrative(output, options);
+            else _narrative.Reset();
+            _narrative.Finish(Payload(value, JsonTokenType.String));
             return;
         }
 
@@ -181,4 +183,6 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
         internal int InfoStart;
         internal int InfoLength;
     }
+
+    public void Dispose() => _narrative?.Dispose();
 }

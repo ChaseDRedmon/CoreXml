@@ -108,18 +108,20 @@ public sealed partial class XmlSerializerGenerator
                         collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ? ImmutableStackPrefix : null;
                     if (immutablePrefix is not null)
                     {
-                        var arguments = collection.Substring(immutablePrefix.Length);
-                        b.Append(immutablePrefix, 0, immutablePrefix.Length - 1).Append(".CreateRange<").Append(arguments)
-                            .Append("(new global::System.Collections.Generic.List<").Append(arguments).AppendLine("());");
+                        int argStart = immutablePrefix.Length;
+                        int argLen = collection.Length - argStart;
+                        b.Append(immutablePrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
+                            .Append("(new global::System.Collections.Generic.List<").Append(collection, argStart, argLen).AppendLine("());");
                         continue;
                     }
                     var dictionaryPrefix = collection.StartsWith(ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? ImmutableSortedDictionaryPrefix :
                         collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal) ? ImmutableDictionaryPrefix : null;
                     if (dictionaryPrefix is not null)
                     {
-                        var arguments = collection.Substring(dictionaryPrefix.Length);
-                        b.Append(dictionaryPrefix, 0, dictionaryPrefix.Length - 1).Append(".CreateRange<").Append(arguments)
-                            .Append(string.Equals(dictionaryPrefix, ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? "(new global::System.Collections.Generic.SortedDictionary<" : "(new global::System.Collections.Generic.Dictionary<").Append(arguments).AppendLine("());");
+                        int argStart = dictionaryPrefix.Length;
+                        int argLen = collection.Length - argStart;
+                        b.Append(dictionaryPrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
+                            .Append(string.Equals(dictionaryPrefix, ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? "(new global::System.Collections.Generic.SortedDictionary<" : "(new global::System.Collections.Generic.Dictionary<").Append(collection, argStart, argLen).AppendLine("());");
                         continue;
                     }
                     b.Append("new ").Append(collection).AppendLine(collection.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal) ? "().AddLast(value: default!);" : (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);" : collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ? "().Push(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal) ? "().Push(default!);" : "();");
