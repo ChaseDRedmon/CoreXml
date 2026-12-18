@@ -13,12 +13,12 @@
 
 - **Canonicalization:** Exclusive XML C14N 1.0 (with and without comments, plus `InclusiveNamespaces PrefixList`), Inclusive C14N 1.0 (without comments), and **Canonical XML 1.1** (`XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments` and `XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments`, also exposed on `XmlTransformAlgorithm`).
 - **XMLDSig 1.1:** RSA-SHA256/384/512 (`>= 2048`-bit minimum key size); SHA-256/384/512 digests; enveloped, enveloping (`<ds:Object>` XML & Base64), detached (binary, Base64, canonicalized XML), and bounded multi-reference layouts; **W3C XPath Filter 2.0** (`XmlDsigXPathFilter2Transform`, `XmlTransformAlgorithm.XPathFilter2` with `Intersect`/`Subtract`/`Union` clauses backed by `System.Text.Xml.XPath`); and bounded constant-time `ds:KeyInfo` parsing/matching via `XmlKeyInfoMatcher` (`ds:X509Certificate`, `ds:X509SKI`, `ds:RSAKeyValue`, `dsig11:ECKeyValue`; rejects `ds:RetrievalMethod` and conflicting key bindings fail-closed). ECDSA-SHA256/384/512 is currently recognized in algorithm/trust-policy metadata and `XmlKeyInfoMatcher` (not enabled for `XmlEnvelopedSignature` / `XmlStreamingSignature` signing or verification). Legacy SHA-1, MD5, legacy XMLDSig XPath 1.0 transform (`REC-xpath-19991116`), XSLT, external `http://`/`file://` URIs, DTDs, and entity expansion are **permanently rejected**.
-- **XML Encryption 1.1:** Authenticated `AES-256-GCM` / `AES-128-GCM` (`#Element` and `#Content` modes) with `RSA-OAEP` (`SHA-256` + `MGF1-SHA256`), plus **detached binary AEAD / `<xenc:CipherReference>`** via `XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1` and `XmlEncryption.EncryptDetachedBinary` / `DecryptDetachedBinary` (returning `<xenc:EncryptedData>` XML paired with raw `IV || CT || Tag` binary payloads). Legacy `AES-CBC` and `RSAES-PKCS1-v1_5` are **permanently rejected**. Encryption alone provides confidentiality and ciphertext integrity — pair with XMLDSig (`SignThenEncrypt`) when sender authenticity is required.
+- **XML Encryption 1.1:** Authenticated `AES-256-GCM` / `AES-128-GCM` (`#Element` and `#Content` modes) with `RSA-OAEP` (`SHA-256` + `MGF1-SHA256`), plus **detached binary AEAD / `<xenc:CipherReference>`** via `XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1` and `XmlEncryption.EncryptDetachedBinary` / `DecryptDetachedBinary` (returning `<xenc:EncryptedData>` XML paired with raw `IV || CT || Tag` binary payloads). `XmlEncryptedKeyHint` and `XmlResolvedDecryptionKey` implement `IEquatable<T>` value equality (`P29`). Legacy `AES-CBC` and `RSAES-PKCS1-v1_5` are **permanently rejected**. Encryption alone provides confidentiality and ciphertext integrity — pair with XMLDSig (`SignThenEncrypt`) when sender authenticity is required.
 - **SOAP / Healthcare Middleware (`System.Text.Xml.CoreWCF.Security`):** Runs **before `UseServiceModel()`** so untrusted, replayed, oversized, or tampered SOAP 1.2 envelopes are rejected with a privacy-safe SOAP 1.2 Fault before CoreWCF dispatch.
   - **XUA SAML 2.0 confirmation profiles:** Supports Bearer, **Holder-of-Key**, and **Sender-Vouches** (`Saml2SubjectConfirmationMethods`, `HolderOfKeyProofSources`, `XuaProofOfPossession` binding SOAP message signature or mutual-TLS client certificate proof-of-possession against `SubjectConfirmationData/ds:KeyInfo`). **XUA alone does not protect `<s:Body>`:** `AuthenticatedXuaContext.SoapBodyIsProtected` is `false` unless combined with `WsSecuritySoapProfile` (`#688`).
   - **WS-Trust 1.3 / 1.4:** Bounded, DTD-prohibiting UTF-8 serializer/deserializer (`WsTrustSerializer`) for `RequestSecurityToken` (RST), `RequestSecurityTokenResponse` (RSTR), and `RequestSecurityTokenResponseCollection` (RSTRC), preserving exact `wst:RequestedSecurityToken` whitespace so issued SAML 2.0 XMLDSig signatures verify intact.
   - **SwA / MTOM attachments (`#689`):** Content-ID (`cid:`) references are disabled in general XMLDSig and enabled only through `SoapAttachmentSecurityProfile` / `AllowContentIdReferences = true`.
-- **Post-Quantum (`ML-DSA`, `ML-KEM`) and XAdES:** Draft PQ XML URI bindings (`draft-eastlake-rfc9231bis-xmlsec-uris-11`) and XAdES baseline profiles are **disabled / not shipped in stable defaults** pending peer and standards convergence (tracked under GitHub issues `#690` and `#692`–`#694`).
+- **Post-Quantum (`ML-DSA`, `ML-KEM`) and XAdES:** Draft PQ XML URI bindings (`draft-eastlake-rfc9231bis-xmlsec-uris-11`) and XAdES baseline profiles are **disabled / not shipped in stable defaults** pending peer and standards convergence (tracked under closed P16 decision records `#690`, `#692`–`#694`: [PQ Migration Plan](evidence/p16/pq-migration-692.md), [ML-DSA Decision](evidence/p16/pq-mldsa-693.md), [ML-KEM Decision](evidence/p16/pq-mlkem-694.md), and [XAdES Scope Decision](evidence/p16/xades-scope-690.md); see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md)).
 
 ---
 
@@ -51,7 +51,7 @@
    dotnet list package --vulnerable --include-transitive
    ```
    Confirm `Microsoft.IdentityModel.Tokens.Saml`, `CoreWCF.*`, and `Microsoft.Bcl.Cryptography` carry no open advisories when deploying `System.Text.Xml.CoreWCF.Security`.
-3. **Review release qualification & benchmark evidence:** Full interoperability results, dependency audit, NativeAOT verification, and before/after measurements are recorded in [docs/evidence/p16/qualification-691.md](evidence/p16/qualification-691.md), [docs/evidence/p16/canonicalization-684-305.md](evidence/p16/canonicalization-684-305.md), [docs/evidence/p17/tier1-benchmarks.md](evidence/p17/tier1-benchmarks.md), and [docs/evidence/p22/p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md).
+3. **Review release qualification & benchmark evidence:** Full interoperability results, dependency audit, NativeAOT verification, and P16–P22 evidence are recorded in [qualification-691.md](evidence/p16/qualification-691.md), [baseline-681.md](evidence/p16/baseline-681.md), [enveloped-xmldsig-683.md](evidence/p16/enveloped-xmldsig-683.md), [canonicalization-684-305.md](evidence/p16/canonicalization-684-305.md), [streaming-signatures-685.md](evidence/p16/streaming-signatures-685.md), [xml-encryption-686.md](evidence/p16/xml-encryption-686.md), [xua-corewcf-687.md](evidence/p16/xua-corewcf-687.md), [wssec-soap-688.md](evidence/p16/wssec-soap-688.md), [soap-attachments-689.md](evidence/p16/soap-attachments-689.md), [xades-scope-690.md](evidence/p16/xades-scope-690.md), [pq-migration-692.md](evidence/p16/pq-migration-692.md), [pq-mldsa-693.md](evidence/p16/pq-mldsa-693.md), [pq-mlkem-694.md](evidence/p16/pq-mlkem-694.md), [tier1-benchmarks.md](evidence/p17/tier1-benchmarks.md), and [p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md). *(Note: P16 snapshots are historical point-in-time records predating P19 C14N 1.1 and P29 single-pass optimizations.)*
 
 ---
 
@@ -69,3 +69,36 @@ Measured on Linux x64 (Ryzen 9 5900X AVX2, `.NET 10.0.8` and `.NET 11.0.1`) agai
 | **Detached Binary Stream Verify** (`16 MiB`, `.NET 11`) | N/A (not 1-pass streaming in `SignedXml`) | **`7.63 ms` (`>2.0 GiB/s`) · `16.8 KiB` (`0 Gen0`)** | **1-pass streaming over `Stream` / `PipeReader`** |
 | **XML Encryption 1.1 Decrypt** (`1 MiB`, `.NET 11`) | `StringBuilder` + `ArrayPool` doubling (pre-P22) | **`4.82 ms` · `1.05 MiB` (`0 Gen0`) · `203.2 MiB` RSS** | **Direct UTF-8 SIMD Base64 compaction + decode** |
 | **WS-Security SOAP 1.2** (`SignedOnly` protect / validate, `.NET 11`, p50) | `763.4 µs` / `111.6 KiB` · `529.8 µs` / `148.6 KiB` (P17) | **`864.5 µs` / `87.4 KiB` · `578.0 µs` / `106.2 KiB` (`0 Gen0`)** | **-21.7% / -28.6% GC alloc vs. P17** |
+
+---
+
+## P29 Post-Optimization Stage Deltas (`2020cc54` vs. `65414b54`, `--stages-only`)
+
+Measured sequentially via `System.Text.Xml.Cryptography.Benchmarks.dll --stages-only` on Linux x64 (Ryzen 9 5900X AVX2, `.NET SDK 11.0.101`, `.NET 10.0.8`), comparing integrated P29 (`2020cc54`, identical SIMD/security/serialization code prior to final `P29.10` harness/tools cleanup `088d9ea5`) against the P28 baseline (`65414b54`). These single-stage micro-metrics are distinct from the P22 full-process comparison against `SignedXml` above:
+
+| Suite / Workload / Stage | P28 Baseline (`65414b54`) | P29 (`2020cc54`) | Time Delta | Alloc Delta |
+| --- | ---: | ---: | ---: | ---: |
+| `xua-stages / xua-saml-envelope / stx-utf8-preflight` | `263.1 µs` · `5,320 B` | **`253.3 µs` · `2,792 B`** | `-3.7%` | **-47.5%** |
+| `xua-stages / xua-saml-envelope / stx-enveloped-verify` | `1,306.4 µs` · `23,763 B` | **`649.7 µs` · `6,563 B`** | **-50.3%** | **-72.4%** |
+| `xua-stages / xua-saml-envelope / stx-xua-single-verify` | `1,771.5 µs` · `112,403 B` | **`1,089.0 µs` · `72,035 B`** | **-38.5%** | **-35.9%** |
+| `xua-stages / xua-saml-envelope / stx-xua-dual-verify` | `2,927.1 µs` · `260,727 B` | **`1,371.0 µs` · `167,200 B`** | **-53.2%** | **-35.9%** |
+| `workload / soap-body-iti55 / stx-exc-c14n-sha256` | `321.2 µs` · `3,533 B` | **`198.4 µs` · `589 B`** | **-38.2%** | **-83.3%** |
+| `workload / clinical-4k / stx-enveloped-verify` | `1,364.1 µs` · `21,337 B` | **`628.1 µs` · `5,241 B`** | **-54.0%** | **-75.4%** |
+| `workload / clinical-4k / stx-enveloped-sign` | `1,927.7 µs` · `22,932 B` | **`894.3 µs` · `14,036 B`** | **-53.6%** | **-38.8%** |
+| `workload / ns-wide-64ns-48attr / stx-exc-c14n-sha256` | `3,474.2 µs` · `28,637 B` | **`2,357.9 µs` · `13,549 B`** | **-32.1%** | **-52.7%** |
+| `workload / ns-wide-64ns-48attr / stx-exc-c14n-sha256-segmented-4k` | `5,564.0 µs` · `28,637 B` | **`2,329.2 µs` · `13,549 B`** | **-58.1%** | **-52.7%** |
+| `workload / clinical-64k / stx-utf8-preflight` | `1,952.9 µs` · `4,704 B` | **`344.3 µs` · `2,288 B`** | **-82.4%** | **-51.4%** |
+| `workload / clinical-64k / stx-exc-c14n-sha256` | `4,765.0 µs` · `2,848 B` | **`1,607.8 µs` · `264 B`** | **-66.3%** | **-90.7%** |
+| `workload / clinical-64k / stx-enveloped-verify` | `2,196.4 µs` · `21,052 B` | **`1,550.9 µs` · `5,196 B`** | **-29.4%** | **-75.3%** |
+| `workload / clinical-64k / stx-enveloped-sign` | `4,794.2 µs` · `86,323 B` | **`1,708.0 µs` · `77,547 B`** | **-64.4%** | **-10.2%** |
+| `streaming-685 / enveloping-xml-4k / stx-enveloping-verify` | `532.3 µs` · `22,569 B` | **`190.6 µs` · `6,625 B`** | **-64.2%** | **-70.6%** |
+| `streaming-685 / multiref-soap-3ref / stx-multiref-verify` | `1,105.7 µs` · `53,521 B` | **`322.9 µs` · `11,905 B`** | **-70.8%** | **-77.8%** |
+| `workload / clinical-1mb / stx-utf8-preflight` | `9,024.7 µs` · `4,704 B` | **`4,872.1 µs` · `2,264 B`** | **-46.0%** | **-51.9%** |
+| `workload / clinical-1mb / stx-exc-c14n-sha256` | `13,774.2 µs` · `2,838 B` | **`5,759.7 µs` · `254 B`** | **-58.2%** | **-91.0%** |
+| `xmlenc-686 / xmlenc-element-1mb / stx-xmlenc11-encrypt` | `11,522.5 µs` · `9,523,497 B` | **`6,212.5 µs` · `2,900,828 B`** | **-46.1%** | **-69.5%** |
+| `wssec-688 / soap12-iti55-signed-only / stx-wssec-validate` | `509.1 µs` · `111,078 B` | **`336.5 µs` · `31,126 B`** | **-33.9%** | **-72.0%** |
+| `att-689 / mtom-2doc-2mb-signed-inmem / stx-att-validate` | `3,997.9 µs` · `6,412,022 B` | **`2,527.5 µs` · `2,135,918 B`** | **-36.8%** | **-66.7%** |
+| `att-689 / mtom-2doc-2mb-signed-diskspill / stx-att-protect` | `3,454.7 µs` · `2,105,804 B` | **`2,965.7 µs` · `44,895 B`** | **-14.2%** | **-97.9%** |
+| `att-689 / mtom-2doc-2mb-signed-diskspill / stx-att-validate` | `3,954.9 µs` · `546,573 B` | **`3,263.5 µs` · `158,557 B`** | **-17.5%** | **-71.0%** |
+| `workload / clinical-16mb / stx-exc-c14n-sha256` | `86,305.9 µs` · `2,890 B` | **`82,986.3 µs` · `306 B`** | `-3.8%` | **-89.4%** |
+| `workload / clinical-16mb / stx-enveloped-verify` | `236,121.4 µs` · `21,258 B` | **`207,373.9 µs` · `5,258 B`** | **-12.2%** | **-75.3%** |

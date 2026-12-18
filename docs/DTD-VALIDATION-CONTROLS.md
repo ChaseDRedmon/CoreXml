@@ -1,5 +1,7 @@
 # Finite DTD validation controls (#4)
 
+> **Current Status Note:** The sections below preserve the historical `#4` / P2–P3 source-authorship and `XmlConformance` DTD validation audit specifications. Current shipping `System.Text.Xml` enforces `AllowDtd = false` by default, supports opt-in bounded external DTDs via `XmlSerializerOptions.ExternalDtdResolver` (`IXmlExternalResourceResolver` + `XmlExternalDtdLimits`, P21), and executes automated DTD & W3C conformance tests in `tests/System.Text.Xml.Conformance.Tests` (`318/318`) and `tests/System.Text.Xml.Tests` (`10,349/10,349` `net10.0`, `10,391/10,391` `net11.0` in P29 Gate 1).
+
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
 Twenty-two previously verified originals plus `valid-sa-069`, `rmt-e2e-24`,
 `rmt-e2e-2a`, `rmt-e2e-2b`, E15e/f/g/h and E9a/b in source; no vendored XML or parser-derived expected

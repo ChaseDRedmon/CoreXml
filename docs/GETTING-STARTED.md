@@ -1,8 +1,6 @@
 # Getting started with System.Text.Xml
 
-Use the repository's pinned SDK 11.0.101 to build from source. Applications can
-target `net10.0` or `net11.0`. This independent library is in preview. The
-[feature guide](FEATURE-GUIDE.md#limits-and-known-gaps) lists the current limits.
+Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains 15 `src/*` projects producing **14 packable NuGet packages** targeting `net10.0` and `net11.0` (13 packages apply on `net10.0`; all 14 including `net11.0`-only `System.Text.Xml.Compression` apply on `net11.0`). `System.Text.Xml` also bundles `System.Text.Xml.Analyzers` (`106` `STX*` diagnostics + `69` code fixes alongside `11` `STXG*` source-generator diagnostics). This independent library is in preview (`0.1.0-preview.1`). The [feature guide](FEATURE-GUIDE.md#limits-and-known-gaps) and [backlog assessment](BACKLOG-AND-NEXT-STEPS.md) list current limits and open items.
 
 ## 1. Reference the library
 
@@ -64,12 +62,14 @@ byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);
 ```
 
 Buffers, streams, pipes, async sequences, and MTOM packages are supported too:
-`Serializer.Serialize<T>(IBufferWriter<byte>, value)` writes directly into pooled buffers;
-`Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` work over `Stream`,
+`Serializer.Serialize<T>(IBufferWriter<byte>, value)` writes directly into pooled buffers (including `XmlPooledBufferWriter` with `MaxBytes` and `TryReadFrom*` helpers);
+`Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` work over `Stream` (including `XmlPrefixedReadStream`),
 `PipeWriter`, and `PipeReader`; `SerializeAsyncEnumerable` / `DeserializeAsyncEnumerable` stream
 both scalar and complex items (in wrapped documents or `0x1E` `XmlAsyncSequenceMode.FramedDocuments`);
-and `XmlMtomSerializer` streams MIME `multipart/related` (`application/xop+xml`) packages. See the
-[feature guide](FEATURE-GUIDE.md#reading-and-writing) for the full I/O surface.
+`Utf8XmlReader` (`Utf8XmlStartTag`, `FragmentMode`) and `Utf8XmlWriter` (`FragmentMode`, `AddInheritedNamespace*`) provide low-level UTF-8 token I/O;
+and `XmlMtomSerializer` / `XmlMultipartReader` stream MIME `multipart/related` (`application/xop+xml`) packages.
+`System.Text.Xml.Dom.XmlDocument` enforces bounded quotas with typed `XmlProcessingException` (`XmlProcessingFailureKind`) errors, and `XmlWhitespace.{CharSearchValues,Utf8SearchValues,IsAllXmlWhitespace}` / `XmlEncoding.CountUtf16Chars` expose SIMD-accelerated helpers. See the
+[feature guide](FEATURE-GUIDE.md#reading-and-writing) and [UTF-8 token guide](UTF8-TOKENS.md) for the full I/O surface.
 
 ## 4. Options
 
@@ -126,9 +126,11 @@ you intend to deploy. See the [compiler and deployment checks](ENGINEERING.md).
 - [BCL Parity Triage](BCL-PARITY-TRIAGE.md) — `System.Private.Xml` parity ledger and intentional
   divergences.
 - [Conformance](CONFORMANCE.md) & [Performance](PERFORMANCE.md) — XML profiles, test coverage and benchmark results.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `106 STX*` + `11 STXG*` diagnostics and `69` code fixes.
+- [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) — remaining open issues (`#660`, `#537`, `#536`), workflow parity, and pre-`1.0` readiness.
 - Companion packages: [XPath](../src/System.Text.Xml.XPath/README.md),
-  [Schema](../src/System.Text.Xml.Schema/README.md),
+  [Schema](../src/System.Text.Xml.Schema/README.md) (W3C XSD 1.0 only),
   [Schematron](../src/System.Text.Xml.Schematron/README.md),
   [CoreWCF](../src/System.Text.Xml.CoreWCF/README.md) (& [CoreWCF.Security](../src/System.Text.Xml.CoreWCF.Security/README.md)),
-  [Compression](../src/System.Text.Xml.Compression/README.md), and
+  [Compression](../src/System.Text.Xml.Compression/README.md) (`net11.0`), and
   [Json](../src/System.Text.Xml.Json/README.md) (& [Json.AspNetCore](../src/System.Text.Xml.Json.AspNetCore/README.md)).

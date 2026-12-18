@@ -1,9 +1,11 @@
 # Bounded UTF-8 XML tokens (#155 / #491)
 
-> **Current shipping API (`#491` / `#137` / XML 1.1):** `System.Text.Xml` ships three low-level UTF-8 token APIs in Core alongside the owned-engine `XmlSerializer`:
-> - **`public ref partial struct Utf8XmlReader`** — zero-allocation, resumable pull reader accepting `ReadOnlySpan<byte>` and `ReadOnlySequence<byte>`, configured with `Utf8XmlReaderOptions` (`Xml10Edition.Fourth`/`Fifth`, `XmlVersion.Xml10`/`XmlVersion.Xml11`, `MaxDepth`, `MaxNameLength`, `MaxAttributes`, `MaxNamespaceDeclarations`) and resumable across chunks via `Utf8XmlReaderState` (`CurrentState`).
-> - **`public sealed class Utf8XmlWriter`** — synchronous UTF-8 writer over `IBufferWriter<byte>`, configured with `XmlWriterOptions` (`XmlEdition`, `XmlVersion`, quotas, namespace/lexical modes), supporting instance reuse via `Reset(...)`, pre-encoded UTF-8 literals via `XmlEncodedText`, and grammar-validated element-content fragments via `WriteRawUtf8(ReadOnlySpan<byte>)`.
-> - **`public sealed class Utf8XmlStreamWriter`** — bounded async streaming writer over `Stream`, supporting `XmlWriterOptions`, `Reset(...)`, and `XmlEncodedText` overloads.
+> **Current shipping API (`#491` / `#137` / P27 / P29 / XML 1.1):** `System.Text.Xml` ships the following low-level UTF-8 token and buffer APIs in Core alongside the owned-engine `XmlSerializer`:
+> - **`public ref partial struct Utf8XmlReader`** — zero-allocation, resumable pull reader accepting `ReadOnlySpan<byte>` and `ReadOnlySequence<byte>`, configured with `Utf8XmlReaderOptions` (`Edition`, `Version`, `MaxDepth`, `MaxNameLength`, `MaxAttributes`, `MaxNamespaceDeclarations` [P27], `FragmentMode` [P29.2]) and resumable across chunks via `Utf8XmlReaderState` (`CurrentState`). P29.2 adds `LocalNameByteLength`, `NameByteLength`, `PrefixByteLength`, `TryCopyLocalNameTo`, `TryCopyNameTo`, and `TryCopyPrefixTo`.
+> - **`public sealed class Utf8XmlStartTag`** (`P29.2`) — reusable pooled start-tag buffer (`TryReadStartTag`, `ResolveNamespaces`, `TryGetAttributeValue`, `Element*Utf8`, `GetAttribute*Utf8`, `MaxBytes`, `ZeroBuffersOnDispose`) for streaming canonicalization, security preflight, and zero-copy start-tag inspection over `Utf8XmlReader`.
+> - **`public sealed class Utf8XmlWriter`** — synchronous UTF-8 writer over `IBufferWriter<byte>`, configured with `XmlWriterOptions` (`XmlEdition`, `XmlVersion`, quotas including `MaxNamespaceDeclarations` [P27], namespace/lexical modes, and `FragmentMode` [P29.2]), supporting instance reuse via `Reset(...)`, `AddInheritedNamespace` / `AddInheritedNamespaceUtf8` (`P29.2`), pre-encoded UTF-8 literals via `XmlEncodedText`, and grammar-validated element-content fragments via `WriteRawUtf8(ReadOnlySpan<byte>)`.
+> - **`public sealed class Utf8XmlStreamWriter`** — bounded async streaming writer over `Stream`, supporting `XmlWriterOptions`, `Reset(...)`, `AddInheritedNamespace` / `AddInheritedNamespaceUtf8` (`P29.2`), and `XmlEncodedText` overloads.
+> - **`XmlPooledBufferWriter` & `XmlPrefixedReadStream`** — upstream pooled buffer writer (`MaxBytes`, `TryReadFrom`, `TryReadFromAsync` over `Stream` and `PipeReader`) and replay stream (`P27`/`P29.2`).
 >
 > The earlier push-based `Utf8XmlReader` (`Feed(...)` / `Token[]`) and `Utf8XmlStreamReader` wrapper from `#155` were retired in `#491`, and `XmlSerializer` now runs on owned XML engines rather than `System.Xml`. Historical `#155` design and migration notes below are retained for provenance.
 
@@ -52,21 +54,28 @@ The current shipping UTF-8 token types in `System.Text.Xml` are:
   reader over `ReadOnlySpan<byte>` or `ReadOnlySequence<byte>` with `isFinalBlock` and
   `Utf8XmlReaderState` (`CurrentState`). Configured via immutable `Utf8XmlReaderOptions`
   (`Edition`: `Xml10Edition.Fourth`/`Fifth`; `Version`: `XmlVersion.Xml10`/`XmlVersion.Xml11`;
-  `MaxDepth`, `MaxNameLength`, `MaxAttributes`, `MaxNamespaceDeclarations`). Yields `XmlTokenType`
-  events with SIMD scanning and strict UTF-8 / DTD-prohibition enforcement.
+  `MaxDepth` default `64`, `MaxNameLength` default `4096` UTF-8 bytes, `MaxAttributes` default `256`,
+  `MaxNamespaceDeclarations` optional independent `xmlns` quota, `FragmentMode` for well-balanced external
+  general parsed entities/fragments). Exposes `{LocalName,Name,Prefix}ByteLength` and `TryCopy{LocalName,Name,Prefix}To`
+  alongside `TryCopyValueTo`, yielding `XmlTokenType` events with SIMD scanning and strict UTF-8 / DTD-prohibition enforcement.
+- **`Utf8XmlStartTag`** (`public sealed class Utf8XmlStartTag : IDisposable`): pooled start-tag
+  staging buffer (`SetElement`, `AddAttribute`, `TryReadStartTag`, `ResolveNamespaces`,
+  `TryGetAttributeValue`, `Element*Utf8`, `GetAttribute*Utf8`, `MaxBytes`, `ZeroBuffersOnDispose`).
 - **`Utf8XmlWriter`** (`public sealed class Utf8XmlWriter : IDisposable`): synchronous UTF-8 writer
   into a borrowed `IBufferWriter<byte>`, configured with `XmlWriterOptions` (`XmlEdition`,
-  `XmlVersion`, depth/name/attribute/document-byte quotas, namespace and lexical switches) or
-  explicit constructor parameters. Operations include `StartElement`, `Attribute`, `Text`,
-  `TextUtf8`, `AttributeUtf8`, `BinHex`, `Base64Value`, `CharacterReference`, `EndElement`,
-  `FullEndElement`, `Comment`, `ProcessingInstruction`, `CData`, `XmlDeclaration`, validated
+  `XmlVersion`, depth/name/attribute/`MaxNamespaceDeclarations`/document-byte quotas, namespace,
+  lexical, and `FragmentMode` switches) or explicit constructor parameters. Operations include
+  `StartElement`, `Attribute`, `Text`, `TextUtf8`, `AttributeUtf8`, `BinHex`, `Base64Value`,
+  `CharacterReference`, `EndElement`, `FullEndElement`, `Comment`, `ProcessingInstruction`, `CData`,
+  `XmlDeclaration`, `AddInheritedNamespace`, `AddInheritedNamespaceUtf8`, validated
   `WriteRawUtf8(ReadOnlySpan<byte>)`, pre-encoded `XmlEncodedText` overloads, `Complete`,
   `BytesWritten`, and reusable `Reset()` / `Reset(IBufferWriter<byte>)` /
   `Reset(IBufferWriter<byte>, XmlWriterOptions)`.
 - **`Utf8XmlStreamWriter`** (`public sealed class Utf8XmlStreamWriter`): bounded async streaming
   writer over a borrowed `Stream`, supporting `XmlWriterOptions`, staging budgets (1 byte–1 MiB),
-  `XmlEncodedText` overloads, `Reset()` / `Reset(Stream)` / `Reset(Stream, XmlWriterOptions)`,
-  `CompleteAsync`, explicit `FlushAsync`, and `BytesWritten`.
+  `AddInheritedNamespace`, `AddInheritedNamespaceUtf8`, `XmlEncodedText` overloads,
+  `Reset()` / `Reset(Stream)` / `Reset(Stream, XmlWriterOptions)`, `CompleteAsync`, explicit
+  `FlushAsync`, and `BytesWritten`.
 
 > **Historical `#155` surface (retired in `#491`):** The initial `#155` Core import exposed four
 > stateful classes — a push-based `Utf8XmlReader` (`Feed(...)` returning owned `Token[]` batches

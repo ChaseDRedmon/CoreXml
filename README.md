@@ -6,10 +6,11 @@
 
 ## Highlights
 
-- **Reflection & AOT-ready source generation:** Map elements, attributes, namespaces, `[XmlArray]`/`[XmlArrayItem]`, XSD choices (`[XmlChoiceIdentifier]`), `[XmlEnum]`, `[DefaultValue]`, mixed content, wildcards (`[XmlAnyElement]`/`[XmlAnyAttribute]`), unions, polymorphism, `XmlReferenceHandler.Preserve`, `DataContract` contracts, and opt-in `IXmlSerializable` ([Feature Guide](docs/FEATURE-GUIDE.md)).
-- **Streaming UTF-8 & async pipelines:** Serialize directly to `IBufferWriter<byte>`, `Stream`, or `PipeWriter`; read from `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>`, `Stream`, or `PipeReader`, including streaming `SerializeAsyncEnumerable` / `DeserializeAsyncEnumerable` (`WrappedDocument` and `0x1E` `FramedDocuments`) and streaming MTOM/XOP.
-- **Secure-by-default standards profiles:** XML 1.0 Fourth & Fifth Editions, XML 1.1 & Namespaces 1.1, `AllowDtd = false` by default, bounded depth/character/entity quotas, opt-in bounded `ExternalDtdResolver`, `EncodingProvider` support, and `xml:id` / `xml:base` / opt-in XInclude 1.0 & 1.1 ([Conformance](docs/CONFORMANCE.md), [Security Policy](SECURITY.md)).
-- **Document models, query & validation:** Zero-copy read-only `System.Text.Xml.Dom.XmlDocument`, mutable `System.Text.Xml.Nodes.XmlElementNode` with `System.Xml.Linq`-style helpers, plus companion packages for [XPath 1.0](src/System.Text.Xml.XPath/README.md), [XSD 1.0/1.1 validation](src/System.Text.Xml.Schema/README.md), and [ISO Schematron](src/System.Text.Xml.Schematron/README.md).
+- **Reflection & AOT-ready source generation:** Map elements, attributes, namespaces, `[XmlArray]`/`[XmlArrayItem]`, XSD choices (`[XmlChoiceIdentifier]`), `[XmlEnum]`, `[DefaultValue]`, mixed content, wildcards (`[XmlAnyElement]`/`[XmlAnyAttribute]`), unions (C# 15 & F# DUs), closed-hierarchy & open-generic polymorphism, `XmlReferenceHandler.Preserve`, `DataContract` contracts, and opt-in `IXmlSerializable` ([Feature Guide](docs/FEATURE-GUIDE.md)).
+- **Streaming UTF-8 & async pipelines:** Serialize directly to `IBufferWriter<byte>`, `Stream`, or `PipeWriter`; read from `ReadOnlySpan<byte>`, `ReadOnlySequence<byte>`, `Stream`, or `PipeReader`, including `SerializeAsyncEnumerable` / `DeserializeAsyncEnumerable` (`WrappedDocument` and `0x1E` `FramedDocuments`), zero-copy streaming MTOM/XOP (`XmlMultipartReader`), and `XmlPooledBufferWriter` / `XmlPrefixedReadStream`.
+- **Low-level UTF-8 tokens & SIMD fast paths:** Zero-allocation `Utf8XmlReader` / `Utf8XmlStartTag` / `Utf8XmlWriter` / `Utf8XmlStreamWriter` with `FragmentMode`, `AddInheritedNamespace*`, `MaxNamespaceDeclarations`, `XmlWhitespace.*SearchValues`, `XmlEncoding.CountUtf16Chars`, and self-contained per-width SIMD kernels with zero `#if NET*` directives or `System.Xml`/`SignedXml` runtime delegations ([UTF-8 Token APIs](docs/UTF8-TOKENS.md)).
+- **Secure-by-default standards profiles:** XML 1.0 Fourth & Fifth Editions, XML 1.1 & Namespaces 1.1, `AllowDtd = false` by default, typed `Dom.XmlDocument` quota exceptions (`XmlProcessingException` / `XmlProcessingFailureKind`), bounded depth/character/entity quotas, opt-in bounded `ExternalDtdResolver`, `EncodingProvider` support, and `xml:id` / `xml:base` / opt-in XInclude 1.0 & 1.1 ([Conformance](docs/CONFORMANCE.md), [Security Policy](SECURITY.md)).
+- **Document models, query & validation:** Zero-copy read-only `System.Text.Xml.Dom.XmlDocument`, mutable `System.Text.Xml.Nodes.XmlElementNode` with `System.Xml.Linq`-style helpers, plus companion packages for [XPath 1.0](src/System.Text.Xml.XPath/README.md), [W3C XSD 1.0 validation](src/System.Text.Xml.Schema/README.md) (XSD 1.0 only; no XSD 1.1 support), and [ISO Schematron](src/System.Text.Xml.Schematron/README.md).
 - **Web, SOAP, security & transport adapters:** Optional packages for [HttpClient](src/System.Net.Http.Xml/README.md), [ASP.NET Core MVC](src/System.Text.Xml.AspNetCore/README.md), [CoreWCF SOAP 1.1/1.2 + MTOM + WS-Addressing](src/System.Text.Xml.CoreWCF/README.md), [XML Cryptography (Exc-C14N, C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1)](docs/CRYPTOGRAPHY.md), [CoreWCF Security (IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, SwA/MTOM)](src/System.Text.Xml.CoreWCF.Security/README.md), [Zstandard pipes](src/System.Text.Xml.Compression/README.md), and [XML↔JSON / FHIR R4](src/System.Text.Xml.Json/README.md).
 - **Roslyn analyzers, code fixes & `System.Xml` migration:** 106 diagnostics (`STX1001`–`STX7016`) and 69 automated IDE / `dotnet format` code fixes (including `STXG*` generator fixes) covering correctness, security, AOT/UTF-8 fast paths, and guided migration from `System.Xml.*`, `DataContractSerializer`, `SignedXml`, and stock CoreWCF—bundled automatically in `System.Text.Xml` and available standalone via `System.Text.Xml.Analyzers` ([Analyzer & Migration Guide](docs/analyzers/README.md)).
 
@@ -110,13 +111,29 @@ Source generation outperformed native `System.Xml` on **38/38 workloads** in bot
 | Streaming Exc-C14N + SHA-256 (large clinical XML) | **5.5× faster** | **>99.9% fewer GC allocs** (~**51%** lower RSS) |
 | Enveloped XMLDSig verification (large clinical XML) | **3.8× faster** | **>99.9% fewer GC allocs** (~**57%** lower RSS) |
 
+### P29 Cryptography, CoreWCF.Security & SIMD Stage Improvements (`2020cc54` vs. `65414b54`)
+
+Following P27–P29 single-pass cryptography scans, zero-alloc preflight/C14N primitives, and SIMD vectorization (measured via `--stages-only` and `--simd-bdn` on Linux x64 Ryzen 9 5900X AVX2, `.NET SDK 11.0.101`; distinct from the P22 E2E 38-workload comparisons above):
+
+| Benchmark / Stage | Speedup / Time Delta | Allocation / Control Comparison |
+| --- | ---: | ---: |
+| `xua-saml-envelope / stx-enveloped-verify` | **-50.3% time** (`1,306.4 → 649.7 µs`) | **-72.4% alloc** (`23,763 → 6,563 B/op`) |
+| `clinical-64k / stx-utf8-preflight` | **-82.4% time** (`1,952.9 → 344.3 µs`) | **-51.4% alloc** (`4,704 → 2,288 B/op`) |
+| `clinical-64k / stx-exc-c14n-sha256` | **-66.3% time** (`4,765.0 → 1,607.8 µs`) | **-90.7% alloc** (`2,848 → 264 B/op`) |
+| `xmlenc-element-1mb / stx-xmlenc11-encrypt` | **-46.1% time** (`11,522.5 → 6,212.5 µs`) | **-69.5% alloc** (`9.52 MB → 2.90 MB/op`) |
+| `mtom-2doc-2mb-signed-diskspill / stx-att-protect` | **-14.2% time** (`3,454.7 → 2,965.7 µs`) | **-97.9% alloc** (`2,105,804 → 44,895 B/op`) |
+| `Encoding_CountUtf16Chars_Simd` (`64 B` / `4 KiB`, `HostDefault`) | **24.6×** / **25.9×** faster vs. BCL | `2.116 ns` / `138.800 ns` vs. `Encoding.UTF8.GetCharCount` |
+| `Base64_RemoveSpacing_Simd` (`64 B` / `4 KiB`, `Vector128`) | **-31.7%** / **-36.9%** vs. `65414b54` | `3.62×` / `3.99×` vs. scalar (`HostDefault`) |
+
 For detailed tables, methodology, transport tuning, and reproduction scripts, see [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Packages
 
+15 `src/*` projects produce **14 packable NuGet packages** (`System.Text.Xml.Analyzers.csproj` is `IsPackable=false`, while `System.Text.Xml.CodeFixes.csproj` packs under `PackageId=System.Text.Xml.Analyzers`; 13 packages apply on `net10.0`, and all 14 including `net11.0`-only `System.Text.Xml.Compression` apply on `net11.0`):
+
 | Package | Targets | Purpose |
 | --- | --- | --- |
-| [System.Text.Xml](docs/GETTING-STARTED.md) | `net10.0`, `net11.0` | Core reflection & async XML serializer, `Utf8XmlReader`/`Utf8XmlWriter`, `XmlDocument` DOM, `XmlElementNode`, `DataContract`, MTOM/XOP, XML 1.0/1.1 & XInclude |
+| [System.Text.Xml](docs/GETTING-STARTED.md) | `net10.0`, `net11.0` | Core reflection & async XML serializer, `Utf8XmlReader`/`Utf8XmlWriter`, `XmlDocument` DOM, `XmlElementNode`, `DataContract`, MTOM/XOP, XML 1.0/1.1 & XInclude (auto-bundles `System.Text.Xml.Analyzers`) |
 | [System.Text.Xml.SourceGeneration](docs/GETTING-STARTED.md#5-source-generation-optional) | `net10.0` analyzer | Roslyn compile-time serializer & AOT-ready metadata generator (`STXG001`–`STXG011`) |
 | [System.Text.Xml.Analyzers](docs/analyzers/README.md) | `netstandard2.0` analyzer | 106 Roslyn diagnostics (`STX1001`–`STX7016`) & 69 code fixes for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled in `System.Text.Xml`, plus standalone package) |
 | [System.Net.Http.Xml](src/System.Net.Http.Xml/README.md) | `net10.0`, `net11.0` | `XmlContent`, `HttpClient`, and `HttpContent` streaming XML extensions |
@@ -125,7 +142,7 @@ For detailed tables, methodology, transport tuning, and reproduction scripts, se
 | [System.Text.Xml.Cryptography](src/System.Text.Xml.Cryptography/README.md) | `net10.0`, `net11.0` | Streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, and XML Encryption 1.1 (AES-GCM + RSA-OAEP-SHA256) |
 | [System.Text.Xml.CoreWCF.Security](src/System.Text.Xml.CoreWCF.Security/README.md) | `net10.0`, `net11.0` | Pre-dispatch SOAP 1.2 middleware for IHE XUA SAML 2.0 (Bearer/HoK/Sender-Vouches), WS-Security 1.1.1, WS-Trust 1.3/1.4, and SwA/MTOM attachments |
 | [System.Text.Xml.XPath](src/System.Text.Xml.XPath/README.md) | `net10.0`, `net11.0` | Bounded W3C XPath 1.0 compiler & evaluator over `XmlDocument` and `XmlElementNode` |
-| [System.Text.Xml.Schema](src/System.Text.Xml.Schema/README.md) | `net10.0`, `net11.0` | Bounded W3C XSD 1.0 & 1.1 schema compiler and streaming document validator |
+| [System.Text.Xml.Schema](src/System.Text.Xml.Schema/README.md) | `net10.0`, `net11.0` | Bounded W3C XSD 1.0 schema compiler and streaming document validator (XSD 1.0 only; no XSD 1.1 support) |
 | [System.Text.Xml.Schematron](src/System.Text.Xml.Schematron/README.md) | `net10.0`, `net11.0` | ISO Schematron rule compiler and validator built on `System.Text.Xml.XPath` |
 | [System.Text.Xml.Compression](src/System.Text.Xml.Compression/README.md) | `net11.0` | Zstandard `PipeReader`/`PipeWriter` framing, HTTP dictionary negotiation, and reusable precompressed directory frames |
 | [System.Text.Xml.Json](src/System.Text.Xml.Json/README.md) | `net10.0`, `net11.0` | Bounded streaming XML↔JSON transcoder (convention, schema, and FHIR R4 directory profiles) |
@@ -137,11 +154,11 @@ Browse the full [Documentation Hub (`docs/README.md`)](docs/README.md), or jump 
 
 - **Guides:** [Getting Started](docs/GETTING-STARTED.md) · [Feature Guide](docs/FEATURE-GUIDE.md) · [Feature Map](docs/FEATURES.md) · [UTF-8 Token APIs](docs/UTF8-TOKENS.md) · [Cryptography & SOAP Security](docs/CRYPTOGRAPHY.md) · [Roslyn Analyzers & Migration](docs/analyzers/README.md)
 - **Standards & Quality:** [Conformance](docs/CONFORMANCE.md) · [Fuzzing & Security Audit](docs/FUZZING-AND-SECURITY-AUDIT.md) · [BCL Parity Triage](docs/BCL-PARITY-TRIAGE.md) · [Performance & Benchmarks](docs/PERFORMANCE.md) · [Engineering Workflow](docs/ENGINEERING.md)
-- **Project:** [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)
+- **Project:** [Backlog & Next Steps](docs/BACKLOG-AND-NEXT-STEPS.md) · [Provenance](docs/PROVENANCE.md) · [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)
 
 ## Build & Test
 
-`global.json` pins SDK `11.0.101` (building and testing both `net10.0` and `net11.0` across `System.Text.Xml.slnx` and `System.Text.Xml.CoreWCF.slnx`):
+`global.json` pins SDK `11.0.101` (`latestPatch` roll-forward), building and testing both `net10.0` and `net11.0` across `System.Text.Xml.slnx` (33 evaluated MSBuild projects) and `System.Text.Xml.CoreWCF.slnx` (22 evaluated MSBuild projects). In the P29 verification pass (`2020cc54`), unfiltered `System.Text.Xml.Tests` passed **10,349/10,349** (`net10.0`) and **10,391/10,391** (`net11.0`), and all **16 companion test suites** passed **3,665/3,665** with zero warnings:
 
 ```sh
 # Core solutions
@@ -156,7 +173,7 @@ dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Test
 dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter "Category!=Corpus"
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and package-specific test commands.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and commands for all 16 companion test suites.
 
 ## License
 

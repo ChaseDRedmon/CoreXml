@@ -1,5 +1,7 @@
 # XSD suite provenance and bounded semantic controls (#152)
 
+> **Current Status Note:** This document records historical P2/P3 W3C `xsdtests` provenance and `System.Xml.Schema` synthetic semantic controls. For shipping streaming schema validation, use the dedicated companion package **[`System.Text.Xml.Schema`](../src/System.Text.Xml.Schema/README.md)** (added in P19), which provides bounded-memory, NativeAOT-compatible **W3C XSD 1.0** schema compilation and streaming validation over `Utf8XmlReader` (**XSD 1.0 only; no XSD 1.1 support**). Core `XmlSchemaProjection.Export` remains scoped to flat single-namespace write contracts.
+
 This is source provenance, not executed conformance evidence. Machine-readable
 URLs, raw byte counts, SHA-256 digests, original test identifiers and selection
 metadata are in [schema-suite-provenance.json](../tools/XmlConformance/schema-suite-provenance.json).
