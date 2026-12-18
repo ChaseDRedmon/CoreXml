@@ -284,7 +284,7 @@ public static partial class XmlSerializer
                                 itemElementName = dcItemName;
                                 itemElementNamespace = dcItemNs;
                             }
-                            if (TryWriteScalarCollectionFast(writer, itemElementName, itemElementNamespace, defaultElementNamespace, value, shape.ItemType, options, depth + 1, layoutContent, refResolver is not null))
+                            if (TryWriteScalarCollectionFast(writer, itemElementName, itemElementNamespace, value, shape.ItemType, options, depth + 1, layoutContent, refResolver is not null))
                             {
                                 wroteChild = true;
                             }
@@ -595,7 +595,7 @@ public static partial class XmlSerializer
                 try
                 {
                     string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
-                    if (TryWriteScalarCollectionFast(writer, p.Name, memberNs, defaultElementNamespace, member, unwrappedShape.ItemType, options, depth + 1, layoutContent, refResolver is not null))
+                    if (TryWriteScalarCollectionFast(writer, p.Name, memberNs, member, unwrappedShape.ItemType, options, depth + 1, layoutContent, refResolver is not null))
                     {
                         wroteChild = true;
                     }
@@ -779,7 +779,6 @@ public static partial class XmlSerializer
         CoreXmlWriter writer,
         string itemName,
         string itemNs,
-        string? defaultElementNamespace,
         object collection,
         Type itemType,
         XmlSerializerOptions options,
@@ -790,12 +789,13 @@ public static partial class XmlSerializer
         if (options.FrozenNamespaces is not null || options.FindConverter(itemType) is not null)
             return false;
 
-        string ns = itemNs.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : itemNs;
+        string ns = itemNs;
         Type collectionType = collection.GetType();
         if (collectionType == typeof(int[]))
         {
             ReadOnlySpan<int> span = ((int[])collection).AsSpan();
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanInt32(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -803,6 +803,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<int> span = CollectionsMarshal.AsSpan((List<int>)collection);
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanInt32(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -810,6 +811,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<long> span = ((long[])collection).AsSpan();
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanInt64(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -817,6 +819,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<long> span = CollectionsMarshal.AsSpan((List<long>)collection);
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanInt64(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -824,6 +827,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<bool> span = ((bool[])collection).AsSpan();
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanBool(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -831,6 +835,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<bool> span = CollectionsMarshal.AsSpan((List<bool>)collection);
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanBool(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -838,6 +843,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<double> span = ((double[])collection).AsSpan();
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanDouble(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -845,6 +851,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<double> span = CollectionsMarshal.AsSpan((List<double>)collection);
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanDouble(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -852,6 +859,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<string?> span = ((string?[])collection).AsSpan();
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanString(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }
@@ -859,6 +867,7 @@ public static partial class XmlSerializer
         {
             ReadOnlySpan<string?> span = CollectionsMarshal.AsSpan((List<string?>)collection);
             if (span.IsEmpty) return false;
+            VerifySelectedEditionName(itemName, options);
             WriteSpanString(writer, itemName, ns, span, options, itemDepth, layoutContent);
             return true;
         }

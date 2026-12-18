@@ -57,6 +57,13 @@ public sealed class P29NsMetricItem
     public System.Xml.XmlQualifiedName? QName { get; set; }
 }
 
+[XmlRoot("WrappedWrap", Namespace = "urn:ns:wrap")]
+public sealed class P29WrappedDefaultNsModel
+{
+    [XmlArray("Numbers", Namespace = "urn:ns:wrap")]
+    public List<int> Numbers { get; set; } = [];
+}
+
 [XmlSerializable(typeof(P29FlatItem))]
 [XmlSerializable(typeof(P29MetricBag))]
 public partial class P29PerfContext : XmlSerializerContext { }
@@ -435,5 +442,68 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         Assert.Same(firstGroup, mixed[1]);
         XmlDocumentNode otherDoc = XmlDocumentNode.Parse("<other />"u8);
         Assert.Throws<InvalidOperationException>(() => new[] { root, otherDoc.Root! }.InDocumentOrder().ToArray());
+    }
+
+    [Fact]
+    public void TryWriteScalarCollectionFast_DoesNotInheritDefaultElementNamespace_OnWrappedItems()
+    {
+        var model = new P29WrappedDefaultNsModel { Numbers = [10, 20] };
+        using var ms = new MemoryStream();
+        XmlSerializer.Serialize(ms, model);
+        string xml = Encoding.UTF8.GetString(ms.ToArray());
+        Assert.Contains("<Numbers><Item xmlns=\"\">10</Item><Item xmlns=\"\">20</Item></Numbers>", xml, StringComparison.Ordinal);
+        var roundTrip = XmlSerializer.Deserialize<P29WrappedDefaultNsModel>(xml);
+        Assert.Equal([10, 20], roundTrip!.Numbers);
+    }
+
+    [Fact]
+    public async Task StartStreamingToStreamAsync_Fault_DoesNotFlushRemainingPipeBytes()
+    {
+        var bag = new P29MetricBag();
+        for (int i = 0; i < 200; i++)
+        {
+            bag.Items.Add(new P29MetricItem
+            {
+                D = 1.5 + i,
+                F = 2.5f + i,
+                Dt = new DateTime(2025, 3, 4, 5, 6, 7, DateTimeKind.Utc),
+                Dto = new DateTimeOffset(2025, 3, 4, 5, 6, 7, TimeSpan.Zero),
+                Ts = TimeSpan.FromMinutes(1)
+            });
+        }
+        using var probe = new FailOnWriteStream(failOnWriteCount: 2);
+        await Assert.ThrowsAsync<IOException>(() => XmlSerializer.SerializeAsync(probe, bag, P29PerfContext.Default));
+        Assert.Equal(2, probe.WriteCalls);
+    }
+
+    private sealed class FailOnWriteStream(int failOnWriteCount) : Stream
+    {
+        public int WriteCalls { get; private set; }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            WriteCalls++;
+            if (WriteCalls >= failOnWriteCount) throw new IOException("probe write failure");
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            Write(buffer, offset, count);
+            return Task.CompletedTask;
+        }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            WriteCalls++;
+            if (WriteCalls >= failOnWriteCount) return ValueTask.FromException(new IOException("probe write failure"));
+            return ValueTask.CompletedTask;
+        }
     }
 }
