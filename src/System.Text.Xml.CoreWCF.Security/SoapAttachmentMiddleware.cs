@@ -16,7 +16,8 @@ namespace System.Text.Xml.CoreWCF.Security;
 /// </summary>
 public sealed class SoapAttachmentMiddleware
 {
-    private const string XopNamespace = "http://www.w3.org/2004/08/xop/include";
+    private static ReadOnlySpan<byte> Soap12NamespaceUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;
+    private static ReadOnlySpan<byte> XopNamespaceUtf8 => "http://www.w3.org/2004/08/xop/include"u8;
     private readonly RequestDelegate _next;
     private readonly SoapAttachmentValidationOptions _options;
 
@@ -158,29 +159,94 @@ public sealed class SoapAttachmentMiddleware
     {
         XmlSecurityLimits xmlLimits = limits.XmlLimits;
         var replacements = new List<(int Start, int End, string Cid)>(pkg.Attachments.Count);
+        using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
+        using var nsResolver = new Utf8XmlNamespaceResolver(xmlLimits.MaxNamespaceBindings);
+
         try
         {
-            using var doc = System.Text.Xml.Dom.XmlDocument.Parse(
-                soapUtf8,
-                new Utf8XmlReaderOptions
-                {
-                    MaxDepth = xmlLimits.MaxDepth,
-                    MaxAttributes = xmlLimits.MaxAttributesPerElement,
-                },
-                maxDocumentBytes: Math.Max(xmlLimits.MaxInputBytes, soapUtf8.Length));
-
-            System.Text.Xml.Dom.XmlElementView root = doc.RootElement;
-            if (root.LocalNameEquals("Envelope"u8) && root.NamespaceUriEquals("http://www.w3.org/2003/05/soap-envelope"u8))
+            var reader = new Utf8XmlReader(soapUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
-                foreach (System.Text.Xml.Dom.XmlElementView child in root.EnumerateElements())
+                MaxDepth = xmlLimits.MaxDepth,
+                MaxAttributes = xmlLimits.MaxAttributesPerElement,
+                MaxNamespaceDeclarations = xmlLimits.MaxNamespaceBindings,
+                SkipComments = false,
+                SkipProcessingInstructions = false,
+                SkipWhitespace = false,
+            }));
+
+            int depth = 0;
+            bool inEnvelope = false;
+            bool inBody = false;
+            int xopIncludeDepth = -1;
+            int xopIncludeStart = -1;
+            string? xopIncludeCid = null;
+
+            bool more = reader.Read();
+            while (more)
+            {
+                if (reader.TokenType == XmlTokenType.StartElement)
                 {
-                    if (child.LocalNameEquals("Body"u8) && child.NamespaceUriEquals("http://www.w3.org/2003/05/soap-envelope"u8))
-                        CollectXopIncludeReplacements(child, replacements);
+                    int start = checked((int)reader.TokenStartIndex);
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false))
+                        break;
+
+                    depth++;
+                    if (depth == 1)
+                    {
+                        inEnvelope = tag.ElementLocalNameUtf8.SequenceEqual("Envelope"u8) &&
+                            tag.ElementNamespaceUriUtf8.SequenceEqual(Soap12NamespaceUtf8);
+                    }
+                    else if (depth == 2)
+                    {
+                        inBody = inEnvelope &&
+                            tag.ElementLocalNameUtf8.SequenceEqual("Body"u8) &&
+                            tag.ElementNamespaceUriUtf8.SequenceEqual(Soap12NamespaceUtf8);
+                    }
+                    else if (depth >= 3 && inBody && xopIncludeDepth < 0)
+                    {
+                        if (tag.ElementLocalNameUtf8.SequenceEqual("Include"u8) &&
+                            tag.ElementNamespaceUriUtf8.SequenceEqual(XopNamespaceUtf8) &&
+                            tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "href"u8, out ReadOnlySpan<byte> hrefUtf8))
+                        {
+                            xopIncludeDepth = depth;
+                            xopIncludeStart = start;
+                            xopIncludeCid = SoapAttachmentProcessor.NormalizeContentIdToken(Encoding.UTF8.GetString(hrefUtf8));
+                        }
+                    }
+
+                    continue;
                 }
+
+                if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    if (depth == xopIncludeDepth)
+                    {
+                        int end = checked((int)reader.BytesConsumed);
+                        replacements.Add((xopIncludeStart, end, xopIncludeCid!));
+                        xopIncludeDepth = -1;
+                        xopIncludeCid = null;
+                    }
+                    if (depth == 2)
+                        inBody = false;
+                    else if (depth == 1)
+                        inEnvelope = false;
+
+                    if (depth > 0)
+                    {
+                        depth--;
+                        nsResolver.PopScope();
+                    }
+                }
+
+                more = reader.Read();
             }
         }
         catch (XmlSecurityException) { throw; }
         catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && nsResolver.BindingCount >= xmlLimits.MaxNamespaceBindings)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex);
+        }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
 
@@ -191,92 +257,72 @@ public sealed class SoapAttachmentMiddleware
         long maxRehydratedBytes = Math.Min(
             Array.MaxLength,
             (long)xmlLimits.MaxInputBytes + (((maxExpandedAttachments + 2L) / 3L) * 4L) + 4096L);
+        int maxRehydratedInt = (int)Math.Min(maxRehydratedBytes, int.MaxValue);
 
         using var output = new XmlPooledBufferWriter(
             (int)Math.Min((long)soapUtf8.Length + 4096L, Math.Min(maxRehydratedBytes, 64 * 1024)),
-            zeroBuffersOnDispose: true);
+            zeroBuffersOnDispose: true,
+            maxBytes: maxRehydratedInt);
 
-        int pos = 0;
-        for (int i = 0; i < replacements.Count; i++)
+        byte[]? inBuf = null;
+        try
         {
-            (int start, int end, string cid) = replacements[i];
-            if (start < pos)
-                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_ATT_INVALID_XOP_INCLUDE");
-            if (start > pos)
-                AppendBounded(output, soapUtf8.Slice(pos, start - pos), maxRehydratedBytes);
-
-            if (pkg.TryGetAttachmentByContentId(cid, out VerifiedSoapAttachment? att) && att is not null)
+            int pos = 0;
+            for (int i = 0; i < replacements.Count; i++)
             {
-                using Stream attStream = att.OpenReadStream();
-                byte[] inBuf = ArrayPool<byte>.Shared.Rent(12 * 1024);
-                try
+                (int start, int end, string cid) = replacements[i];
+                if (start < pos)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_ATT_INVALID_XOP_INCLUDE");
+                if (start > pos)
+                    AppendBounded(output, soapUtf8.Slice(pos, start - pos));
+
+                if (pkg.TryGetAttachmentByContentId(cid, out VerifiedSoapAttachment? att) && att is not null)
                 {
+                    using Stream attStream = att.OpenReadStream();
+                    inBuf ??= ArrayPool<byte>.Shared.Rent(12 * 1024);
                     while (true)
                     {
                         int total = attStream.ReadAtLeast(inBuf.AsSpan(0, 12 * 1024), 12 * 1024, throwOnEndOfStream: false);
                         if (total == 0) break;
                         int maxB64Len = Base64.GetMaxEncodedToUtf8Length(total);
-                        if (maxB64Len > maxRehydratedBytes - output.WrittenCount)
+                        if (maxB64Len > output.MaxBytes - output.WrittenCount)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_AGGREGATE_BYTES");
                         Base64.EncodeToUtf8(inBuf.AsSpan(0, total), output.GetSpan(maxB64Len), out _, out int written, isFinalBlock: total < 12 * 1024);
                         output.Advance(written);
                     }
                 }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(inBuf.AsSpan(0, 12 * 1024));
-                    ArrayPool<byte>.Shared.Return(inBuf);
-                }
+                pos = end;
             }
-            pos = end;
+            if (pos < soapUtf8.Length)
+                AppendBounded(output, soapUtf8[pos..]);
+            return output.ToArray();
         }
-        if (pos < soapUtf8.Length)
-            AppendBounded(output, soapUtf8[pos..], maxRehydratedBytes);
-        return output.ToArray();
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_AGGREGATE_BYTES", ex);
+        }
+        finally
+        {
+            if (inBuf is not null)
+            {
+                CryptographicOperations.ZeroMemory(inBuf.AsSpan(0, 12 * 1024));
+                ArrayPool<byte>.Shared.Return(inBuf);
+            }
+        }
     }
 
-    private static void AppendBounded(XmlPooledBufferWriter output, ReadOnlySpan<byte> data, long maxBytes)
+    private static void AppendBounded(XmlPooledBufferWriter output, ReadOnlySpan<byte> data)
     {
-        if (data.Length > maxBytes - output.WrittenCount)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_AGGREGATE_BYTES");
         if (data.IsEmpty)
             return;
+        if (data.Length > output.MaxBytes - output.WrittenCount)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_AGGREGATE_BYTES");
         data.CopyTo(output.GetSpan(data.Length));
         output.Advance(data.Length);
     }
 
     private static bool ContainsHeaderInjectionChar(string value) =>
         WsSecurityXmlHelpers.ContainsMimeControlOrQuote(value);
-
-    private static void CollectXopIncludeReplacements(
-        System.Text.Xml.Dom.XmlElementView body,
-        List<(int Start, int End, string Cid)> replacements)
-    {
-        // Iterative pre-order traversal preserves document order without recursion depth risk.
-        var stack = new Stack<System.Text.Xml.Dom.XmlElementView.ElementEnumerator>();
-        stack.Push(body.EnumerateElements());
-        while (stack.Count > 0)
-        {
-            var iter = stack.Pop();
-            if (!iter.MoveNext())
-                continue;
-
-            System.Text.Xml.Dom.XmlElementView elem = iter.Current;
-            stack.Push(iter);
-
-            if (elem.LocalNameEquals("Include"u8) && elem.NamespaceUriEquals("http://www.w3.org/2004/08/xop/include"u8))
-            {
-                if (elem.TryGetAttribute("href", out string? href))
-                {
-                    int start = elem.RawUtf8StartOffset;
-                    replacements.Add((start, start + elem.RawUtf8Length, SoapAttachmentProcessor.NormalizeContentIdToken(href)));
-                }
-                continue;
-            }
-
-            stack.Push(elem.EnumerateElements());
-        }
-    }
 
     private bool MatchesProtectedPath(PathString requestPath)
     {

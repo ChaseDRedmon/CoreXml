@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -7,8 +8,6 @@ using System.Text.Xml.Cryptography;
 using System.Xml;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Tokens.Saml2;
-using StxXmlDocument = System.Text.Xml.Dom.XmlDocument;
-using XmlElementView = System.Text.Xml.Dom.XmlElementView;
 
 namespace System.Text.Xml.CoreWCF.Security;
 
@@ -286,6 +285,14 @@ public sealed class XuaSamlAssertionValidator
     private const string HolderOfKeyConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key";
     private const string SenderVouchesConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches";
 
+    private static readonly string[] s_validAlgorithms = [XmlSecurityAlgorithmUris.RsaSha256];
+
+    private static ReadOnlySpan<byte> Soap12NamespaceUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;
+    private static ReadOnlySpan<byte> WsseNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8;
+    private static ReadOnlySpan<byte> Saml2NamespaceUtf8 => "urn:oasis:names:tc:SAML:2.0:assertion"u8;
+    private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
+    private static ReadOnlySpan<byte> HolderOfKeyConfirmationMethodUtf8 => "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key"u8;
+
     private static readonly XmlTargetSelector AssertionSelector = XmlTargetSelector.ForIdentifiedElement(
         new XmlExpandedName("Assertion", Saml2Namespace),
         XmlIdAttributeRule.SamlId,
@@ -297,6 +304,8 @@ public sealed class XuaSamlAssertionValidator
 
     private readonly XuaSamlValidationOptions _options;
     private readonly Saml2SecurityTokenHandler _handler;
+    private readonly XmlReaderSettings _xmlReaderSettings;
+    private readonly TokenValidationParameters _singleVerifyParameters;
 
     /// <summary>Initializes a new <see cref="XuaSamlAssertionValidator"/>.</summary>
     public XuaSamlAssertionValidator(XuaSamlValidationOptions options)
@@ -318,6 +327,29 @@ public sealed class XuaSamlAssertionValidator
 
         _options = options;
         _handler = new Saml2SecurityTokenHandler { MaximumTokenSizeInBytes = options.Limits.MaxInputBytes };
+        _xmlReaderSettings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = options.Limits.MaxDecodedCharacters,
+        };
+        _singleVerifyParameters = new TokenValidationParameters
+        {
+            RequireSignedTokens = false,
+            ValidateIssuerSigningKey = false,
+            TryAllIssuerSigningKeys = false,
+            ValidAlgorithms = s_validAlgorithms,
+            ValidateIssuer = true,
+            ValidIssuers = options.ValidIssuers,
+            ValidateAudience = true,
+            ValidAudiences = options.ValidAudiences,
+            RequireAudience = true,
+            IgnoreTrailingSlashWhenValidatingAudience = false,
+            ValidateLifetime = false,
+            RequireExpirationTime = true,
+            ClockSkew = options.ClockSkew,
+            AuthenticationType = options.AuthenticationType,
+        };
     }
 
     /// <summary>
@@ -434,6 +466,7 @@ public sealed class XuaSamlAssertionValidator
         {
             (principal, samlToken) = ValidateSaml2TokenPolicy(
                 soapEnvelopeUtf8,
+                assertionSpan,
                 verifiedAssertionBytes,
                 expectedId,
                 verifiedSigner,
@@ -511,6 +544,7 @@ public sealed class XuaSamlAssertionValidator
 
     private (ClaimsPrincipal Principal, Saml2SecurityToken Token) ValidateSaml2TokenPolicy(
         ReadOnlySpan<byte> originalSoapEnvelopeUtf8,
+        SoapAssertionSpan assertionSpan,
         byte[] verifiedAssertionBytes,
         string expectedId,
         XmlVerifiedSigner verifiedSigner,
@@ -518,42 +552,35 @@ public sealed class XuaSamlAssertionValidator
         DateTime nowUtc)
     {
         bool dualVerify = assertionHadEnvelopedSignature && _options.VerificationMode == XuaVerificationMode.DualVerify;
-        SecurityKey? dualSigningKey = null;
+        TokenValidationParameters parameters;
         if (dualVerify)
         {
-            X509Certificate2? matchedCert = FindTrustedCertificateByThumbprint(originalSoapEnvelopeUtf8, verifiedSigner.ThumbprintSha256);
+            X509Certificate2? matchedCert = FindTrustedCertificateByThumbprint(verifiedSigner.ThumbprintSha256);
             if (matchedCert is null)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_XUA_SIGNER_CERT_REQUIRED");
-            dualSigningKey = new X509SecurityKey(matchedCert);
-        }
-
-        var parameters = new TokenValidationParameters
-        {
-            RequireSignedTokens = dualVerify,
-            ValidateIssuerSigningKey = dualVerify,
-            IssuerSigningKey = dualSigningKey,
-            TryAllIssuerSigningKeys = false,
-            ValidAlgorithms = [XmlSecurityAlgorithmUris.RsaSha256],
-            ValidateIssuer = true,
-            ValidIssuers = _options.ValidIssuers,
-            ValidateAudience = true,
-            ValidAudiences = _options.ValidAudiences,
-            RequireAudience = true,
-            IgnoreTrailingSlashWhenValidatingAudience = false,
-            ValidateLifetime = true,
-            RequireExpirationTime = true,
-            ClockSkew = _options.ClockSkew,
-            LifetimeValidator = (notBefore, expires, _, validationParams) =>
+            parameters = new TokenValidationParameters
             {
-                if (!notBefore.HasValue || !expires.HasValue)
-                    return false;
-                DateTime nb = NormalizeUtc(notBefore.Value);
-                DateTime exp = NormalizeUtc(expires.Value);
-                TimeSpan skew = validationParams.ClockSkew;
-                return SubtractSkewClamped(nb, skew) <= nowUtc && nowUtc < AddSkewClamped(exp, skew);
-            },
-            AuthenticationType = _options.AuthenticationType,
-        };
+                RequireSignedTokens = true,
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new X509SecurityKey(matchedCert),
+                TryAllIssuerSigningKeys = false,
+                ValidAlgorithms = s_validAlgorithms,
+                ValidateIssuer = true,
+                ValidIssuers = _options.ValidIssuers,
+                ValidateAudience = true,
+                ValidAudiences = _options.ValidAudiences,
+                RequireAudience = true,
+                IgnoreTrailingSlashWhenValidatingAudience = false,
+                ValidateLifetime = false,
+                RequireExpirationTime = true,
+                ClockSkew = _options.ClockSkew,
+                AuthenticationType = _options.AuthenticationType,
+            };
+        }
+        else
+        {
+            parameters = _singleVerifyParameters;
+        }
 
         ClaimsPrincipal principal;
         SecurityToken validated;
@@ -561,39 +588,27 @@ public sealed class XuaSamlAssertionValidator
         {
             if (dualVerify)
             {
-                byte[] envelopeCopy = originalSoapEnvelopeUtf8.ToArray();
+                int sliceLen = originalSoapEnvelopeUtf8.Length;
+                byte[] rentedEnv = ArrayPool<byte>.Shared.Rent(sliceLen);
                 try
                 {
-                    using var envStream = new MemoryStream(envelopeCopy, writable: false);
-                    using var envReader = XmlReader.Create(envStream, new XmlReaderSettings
-                    {
-                        DtdProcessing = DtdProcessing.Prohibit,
-                        XmlResolver = null,
-                        MaxCharactersInDocument = _options.Limits.MaxDecodedCharacters,
-                    });
-                    var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
-                    doc.Load(envReader);
-                    XmlElement? assertionElem = FindDirectSamlAssertionElement(doc, expectedId);
-                    if (assertionElem is null)
+                    originalSoapEnvelopeUtf8.CopyTo(rentedEnv);
+                    using var envStream = new MemoryStream(rentedEnv, 0, sliceLen, writable: false);
+                    using var envReader = XmlReader.Create(envStream, _xmlReaderSettings);
+                    if (!MoveToDirectSamlAssertionElement(envReader, expectedId))
                         throw SecurityFailures.Create(XmlSecurityFailureKind.TargetNotFound, "STX_XUA_ASSERTION_NOT_FOUND");
-                    using var nodeReader = new XmlNodeReader(assertionElem);
-                    nodeReader.MoveToContent();
-                    principal = _handler.ValidateToken(nodeReader, parameters, out validated);
+                    principal = _handler.ValidateToken(envReader, parameters, out validated);
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(envelopeCopy);
+                    CryptographicOperations.ZeroMemory(rentedEnv.AsSpan(0, sliceLen));
+                    ArrayPool<byte>.Shared.Return(rentedEnv);
                 }
             }
             else
             {
                 using var stream = new MemoryStream(verifiedAssertionBytes, writable: false);
-                using var reader = XmlReader.Create(stream, new XmlReaderSettings
-                {
-                    DtdProcessing = DtdProcessing.Prohibit,
-                    XmlResolver = null,
-                    MaxCharactersInDocument = _options.Limits.MaxDecodedCharacters,
-                });
+                using var reader = XmlReader.Create(stream, _xmlReaderSettings);
                 reader.MoveToContent();
                 principal = _handler.ValidateToken(reader, parameters, out validated);
             }
@@ -630,26 +645,50 @@ public sealed class XuaSamlAssertionValidator
         if (validated is not Saml2SecurityToken samlToken)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_UNEXPECTED_TOKEN_TYPE");
 
+        ValidateTokenLifetime(samlToken, nowUtc, _options.ClockSkew);
+
         return (principal, samlToken);
     }
 
-    private X509Certificate2? FindTrustedCertificateByThumbprint(ReadOnlySpan<byte> envelopeUtf8, string expectedThumbprintSha256)
+    private static void ValidateTokenLifetime(Saml2SecurityToken samlToken, DateTime nowUtc, TimeSpan clockSkew)
     {
-        XmlSecurityPreflightResult preflight = XmlSecurityPreflight.Analyze(
-            envelopeUtf8,
-            AssertionSelector,
-            XmlSignatureProfile.Saml2EnvelopedRsaSha256V1,
-            encryptionProfile: null,
-            _options.Limits);
+        DateTime? notBefore = samlToken.Assertion.Conditions?.NotBefore;
+        DateTime? expires = samlToken.Assertion.Conditions?.NotOnOrAfter;
+        if (!notBefore.HasValue || !expires.HasValue)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_INVALID_LIFETIME");
 
-        IReadOnlyList<X509Certificate2>? candidates = _options.SignerTrustPolicy.ResolveCandidateCertificates(preflight.UntrustedSignerHint);
-        if (candidates is null)
+        DateTime nb = NormalizeUtc(notBefore.Value);
+        DateTime exp = NormalizeUtc(expires.Value);
+        if (nb > exp)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_INVALID_LIFETIME");
+        if (nowUtc < SubtractSkewClamped(nb, clockSkew))
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_TOKEN_NOT_YET_VALID");
+        if (nowUtc >= AddSkewClamped(exp, clockSkew))
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_TOKEN_EXPIRED");
+    }
+
+    private X509Certificate2? FindTrustedCertificateByThumbprint(string expectedThumbprintSha256)
+    {
+        IReadOnlyList<X509Certificate2>? candidates = _options.SignerTrustPolicy.ResolveCandidateCertificates(XmlSignerHint.Empty);
+        if (candidates is null || candidates.Count == 0)
             return null;
+
+        Span<byte> expectedHash = stackalloc byte[32];
+        if (Convert.FromHexString(expectedThumbprintSha256, expectedHash, out int charsConsumed, out int hexBytes) != OperationStatus.Done ||
+            charsConsumed != expectedThumbprintSha256.Length ||
+            hexBytes != 32)
+        {
+            return null;
+        }
+
+        Span<byte> actualHash = stackalloc byte[32];
         for (int i = 0; i < candidates.Count; i++)
         {
             X509Certificate2? candidate = candidates[i];
             if (candidate is not null &&
-                string.Equals(candidate.GetCertHashString(HashAlgorithmName.SHA256), expectedThumbprintSha256, StringComparison.OrdinalIgnoreCase))
+                candidate.TryGetCertHash(HashAlgorithmName.SHA256, actualHash, out int written) &&
+                written == 32 &&
+                CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
             {
                 return candidate;
             }
@@ -657,34 +696,90 @@ public sealed class XuaSamlAssertionValidator
         return null;
     }
 
-    private static XmlElement? FindDirectSamlAssertionElement(XmlDocument doc, string expectedId)
+    private static bool MoveToDirectSamlAssertionElement(XmlReader reader, string expectedId)
     {
-        XmlElement? env = doc.DocumentElement;
-        if (env is null) return null;
-        foreach (XmlNode hNode in env.ChildNodes)
+        if (reader.MoveToContent() != XmlNodeType.Element ||
+            !string.Equals(reader.LocalName, "Envelope", StringComparison.Ordinal) ||
+            !string.Equals(reader.NamespaceURI, Soap12Namespace, StringComparison.Ordinal))
         {
-            if (hNode is XmlElement hdr && string.Equals(hdr.LocalName, "Header", StringComparison.Ordinal) &&
-                string.Equals(hdr.NamespaceURI, Soap12Namespace, StringComparison.Ordinal))
+            return false;
+        }
+
+        if (reader.IsEmptyElement || !reader.Read())
+            return false;
+
+        while (reader.NodeType != XmlNodeType.None)
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == 0)
+                return false;
+
+            if (reader.NodeType == XmlNodeType.Element && reader.Depth == 1)
             {
-                foreach (XmlNode sNode in hdr.ChildNodes)
+                if (string.Equals(reader.LocalName, "Header", StringComparison.Ordinal) &&
+                    string.Equals(reader.NamespaceURI, Soap12Namespace, StringComparison.Ordinal) &&
+                    !reader.IsEmptyElement)
                 {
-                    if (sNode is XmlElement sec && string.Equals(sec.LocalName, "Security", StringComparison.Ordinal) &&
-                        string.Equals(sec.NamespaceURI, WsseNamespace, StringComparison.Ordinal))
+                    if (!reader.Read())
+                        return false;
+
+                    while (reader.NodeType != XmlNodeType.None)
                     {
-                        foreach (XmlNode aNode in sec.ChildNodes)
+                        if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == 1)
+                            break;
+
+                        if (reader.NodeType == XmlNodeType.Element && reader.Depth == 2)
                         {
-                            if (aNode is XmlElement a && string.Equals(a.LocalName, "Assertion", StringComparison.Ordinal) &&
-                                string.Equals(a.NamespaceURI, Saml2Namespace, StringComparison.Ordinal) &&
-                                string.Equals(a.GetAttribute("ID"), expectedId, StringComparison.Ordinal))
+                            if (string.Equals(reader.LocalName, "Security", StringComparison.Ordinal) &&
+                                string.Equals(reader.NamespaceURI, WsseNamespace, StringComparison.Ordinal) &&
+                                !reader.IsEmptyElement)
                             {
-                                return a;
+                                if (!reader.Read())
+                                    return false;
+
+                                while (reader.NodeType != XmlNodeType.None)
+                                {
+                                    if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == 2)
+                                        break;
+
+                                    if (reader.NodeType == XmlNodeType.Element && reader.Depth == 3)
+                                    {
+                                        if (string.Equals(reader.LocalName, "Assertion", StringComparison.Ordinal) &&
+                                            string.Equals(reader.NamespaceURI, Saml2Namespace, StringComparison.Ordinal) &&
+                                            string.Equals(reader.GetAttribute("ID"), expectedId, StringComparison.Ordinal))
+                                        {
+                                            return true;
+                                        }
+                                        reader.Skip();
+                                        continue;
+                                    }
+
+                                    if (!reader.Read())
+                                        return false;
+                                }
+                            }
+                            else
+                            {
+                                reader.Skip();
+                                continue;
                             }
                         }
+
+                        if (!reader.Read())
+                            return false;
                     }
                 }
+                else
+                {
+                    reader.Skip();
+                    continue;
+                }
             }
+
+            if (!reader.Read())
+                return false;
         }
-        return null;
+
+        return false;
     }
 
     private Saml2SubjectConfirmationMethods ValidateSubjectConfirmation(
@@ -698,7 +793,14 @@ public sealed class XuaSamlAssertionValidator
         if (assertion.Subject is null || assertion.Subject.SubjectConfirmations.Count != 1)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_SUBJECT_CONFIRMATION");
 
-        Saml2SubjectConfirmation confirmation = assertion.Subject.SubjectConfirmations.Single();
+        Saml2SubjectConfirmation? confirmation = null;
+        foreach (Saml2SubjectConfirmation sc in assertion.Subject.SubjectConfirmations)
+        {
+            confirmation = sc;
+            break;
+        }
+        if (confirmation is null)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_SUBJECT_CONFIRMATION");
         string? methodUri = confirmation.Method?.AbsoluteUri;
         Saml2SubjectConfirmationMethods method = methodUri switch
         {
@@ -766,50 +868,266 @@ public sealed class XuaSamlAssertionValidator
         if (proof is null)
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_MISSING_PROOF");
 
-        List<byte[]> keyInfoFragments = ExtractSubjectConfirmationKeyInfos(verifiedAssertionBytes);
-        if (keyInfoFragments.Count == 0)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_HOK_MISSING_KEY_INFO");
-
         bool allowSoapSig = _options.AllowedHolderOfKeyProofSources.HasFlag(HolderOfKeyProofSources.SoapMessageSignature);
         bool allowTlsCert = _options.AllowedHolderOfKeyProofSources.HasFlag(HolderOfKeyProofSources.TlsClientCertificate);
-        if (!allowSoapSig && !allowTlsCert)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_NO_PROOF_SOURCE");
-
         bool hasAnyProofSource =
             (allowSoapSig && (proof.SoapMessageSignerCertificate is not null || proof.SoapMessageSigner is not null)) ||
             (allowTlsCert && proof.TlsClientCertificate is not null);
-        if (!hasAnyProofSource)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_MISSING_PROOF");
 
-        XmlKeyInfoMatchMode mode = _options.HolderOfKeyMatchMode;
-        for (int i = 0; i < keyInfoFragments.Count; i++)
+        var reader = new Utf8XmlReader(verifiedAssertionBytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
-            XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(keyInfoFragments[i], _options.Limits);
-            if (!parsed.HasKeyMaterial)
-                continue;
+            MaxDepth = _options.Limits.MaxDepth,
+            MaxAttributes = _options.Limits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = _options.Limits.MaxNamespaceBindings,
+            SkipComments = false,
+            SkipProcessingInstructions = false,
+            SkipWhitespace = false,
+        }));
 
-            if (allowSoapSig)
+        using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
+        using var nsResolver = new Utf8XmlNamespaceResolver(_options.Limits.MaxNamespaceBindings);
+        using var kiScratch = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
+        var ancestorNs = new List<(int Depth, byte[] Prefix, byte[] Uri)>(4);
+
+        bool inSubject = false;
+        bool inHokSc = false;
+        bool inScd = false;
+        int kiDepth = -1;
+        int kiStart = -1;
+        int kiNameEnd = -1;
+        int kiStartBindingCount = 0;
+        int keyInfoCount = 0;
+        int depth = 0;
+
+        try
+        {
+            bool more = reader.Read();
+            while (more)
             {
-                if (proof.SoapMessageSignerCertificate is not null &&
-                    XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.SoapMessageSignerCertificate, mode))
+                if (reader.TokenType == XmlTokenType.StartElement)
                 {
-                    return;
+                    int start = checked((int)reader.TokenStartIndex);
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                        break;
+
+                    depth++;
+                    if (depth <= 4)
+                    {
+                        for (int i = 0; i < tag.AttributeCount; i++)
+                        {
+                            if (tag.GetAttributeIsNamespaceDeclaration(i))
+                            {
+                                ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
+                                    ? ReadOnlySpan<byte>.Empty
+                                    : tag.GetAttributeLocalNameUtf8(i);
+                                ancestorNs.Add((depth, declPrefix.ToArray(), tag.GetAttributeValueUtf8(i).ToArray()));
+                            }
+                        }
+                    }
+
+                    ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
+                    ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
+
+                    if (depth == 2)
+                    {
+                        inSubject = local.SequenceEqual("Subject"u8) && ns.SequenceEqual(Saml2NamespaceUtf8);
+                    }
+                    else if (depth == 3 && inSubject)
+                    {
+                        inHokSc = local.SequenceEqual("SubjectConfirmation"u8) &&
+                            ns.SequenceEqual(Saml2NamespaceUtf8) &&
+                            tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Method"u8, out ReadOnlySpan<byte> method) &&
+                            method.SequenceEqual(HolderOfKeyConfirmationMethodUtf8);
+                    }
+                    else if (depth == 4 && inHokSc)
+                    {
+                        inScd = local.SequenceEqual("SubjectConfirmationData"u8) && ns.SequenceEqual(Saml2NamespaceUtf8);
+                    }
+                    else if (depth == 5 && inScd && kiDepth < 0 &&
+                        local.SequenceEqual("KeyInfo"u8) && ns.SequenceEqual(XmlDsigNamespaceUtf8))
+                    {
+                        kiDepth = depth;
+                        kiStart = start;
+                        kiNameEnd = start + 1 + tag.ElementNameUtf8.Length;
+                        kiStartBindingCount = ancestorNs.Count;
+                        for (int i = 0; i < tag.AttributeCount; i++)
+                        {
+                            if (tag.GetAttributeIsNamespaceDeclaration(i))
+                            {
+                                ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
+                                    ? ReadOnlySpan<byte>.Empty
+                                    : tag.GetAttributeLocalNameUtf8(i);
+                                ancestorNs.Add((depth, declPrefix.ToArray(), tag.GetAttributeValueUtf8(i).ToArray()));
+                            }
+                        }
+                    }
+
+                    continue;
                 }
-                if (proof.SoapMessageSigner is not null &&
-                    XmlKeyInfoMatcher.MatchesSigner(parsed, proof.SoapMessageSigner, mode))
+
+                if (reader.TokenType == XmlTokenType.EndElement)
                 {
-                    return;
+                    if (depth == kiDepth)
+                    {
+                        int kiEnd = checked((int)reader.BytesConsumed);
+                        keyInfoCount++;
+                        if (!allowSoapSig && !allowTlsCert)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_NO_PROOF_SOURCE");
+                        if (!hasAnyProofSource)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_MISSING_PROOF");
+
+                        ReadOnlySpan<byte> kiSlice = BuildKeyInfoWithInheritedNamespaces(
+                            verifiedAssertionBytes.Slice(kiStart, kiEnd - kiStart),
+                            kiNameEnd - kiStart,
+                            ancestorNs,
+                            kiStartBindingCount,
+                            kiScratch);
+
+                        if (MatchesHolderOfKey(kiSlice, proof, allowSoapSig, allowTlsCert))
+                            return;
+
+                        kiDepth = -1;
+                        while (ancestorNs.Count > kiStartBindingCount)
+                            ancestorNs.RemoveAt(ancestorNs.Count - 1);
+                    }
+
+                    if (depth <= 4)
+                    {
+                        while (ancestorNs.Count > 0 && ancestorNs[^1].Depth >= depth)
+                            ancestorNs.RemoveAt(ancestorNs.Count - 1);
+                    }
+
+                    if (depth == 4) inScd = false;
+                    else if (depth == 3) inHokSc = false;
+                    else if (depth == 2) inSubject = false;
+
+                    if (depth > 0)
+                    {
+                        depth--;
+                        nsResolver.PopScope();
+                    }
+                }
+
+                more = reader.Read();
+            }
+        }
+        catch (XmlSecurityException) { throw; }
+        catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
+        catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
+        catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex); }
+
+        if (keyInfoCount == 0)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_HOK_MISSING_KEY_INFO");
+
+        throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_PROOF_MISMATCH");
+    }
+
+    private static ReadOnlySpan<byte> BuildKeyInfoWithInheritedNamespaces(
+        ReadOnlySpan<byte> kiSlice,
+        int nameEndRelative,
+        List<(int Depth, byte[] Prefix, byte[] Uri)> bindings,
+        int inheritedCount,
+        XmlPooledBufferWriter scratch)
+    {
+        if (inheritedCount == 0)
+            return kiSlice;
+
+        scratch.Reset();
+        scratch.Write(kiSlice[..nameEndRelative]);
+        bool anyAdded = false;
+
+        for (int i = 0; i < inheritedCount; i++)
+        {
+            byte[] prefix = bindings[i].Prefix;
+            // Skip if shadowed by a newer binding in inheritedCount or already declared on <KeyInfo>.
+            bool shadowed = false;
+            for (int j = i + 1; j < bindings.Count; j++)
+            {
+                if (bindings[j].Prefix.AsSpan().SequenceEqual(prefix))
+                {
+                    shadowed = true;
+                    break;
                 }
             }
+            if (shadowed)
+                continue;
 
-            if (allowTlsCert && proof.TlsClientCertificate is not null &&
-                XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.TlsClientCertificate, mode))
+            byte[] uri = bindings[i].Uri;
+            if (prefix.Length == 0 && uri.Length == 0)
+                continue;
+
+            anyAdded = true;
+            if (prefix.Length == 0)
             {
-                return;
+                scratch.Write(" xmlns=\""u8);
+            }
+            else
+            {
+                scratch.Write(" xmlns:"u8);
+                scratch.Write(prefix);
+                scratch.Write("=\""u8);
+            }
+            WriteXmlAttributeEscapedUtf8(scratch, uri);
+            scratch.Write("\""u8);
+        }
+
+        if (!anyAdded)
+            return kiSlice;
+
+        scratch.Write(kiSlice[nameEndRelative..]);
+        return scratch.WrittenSpan;
+    }
+
+    private static void WriteXmlAttributeEscapedUtf8(XmlPooledBufferWriter writer, ReadOnlySpan<byte> utf8)
+    {
+        for (int i = 0; i < utf8.Length; i++)
+        {
+            byte b = utf8[i];
+            switch (b)
+            {
+                case (byte)'&': writer.Write("&amp;"u8); break;
+                case (byte)'<': writer.Write("&lt;"u8); break;
+                case (byte)'"': writer.Write("&quot;"u8); break;
+                default:
+                    writer.GetSpan(1)[0] = b;
+                    writer.Advance(1);
+                    break;
+            }
+        }
+    }
+
+    private bool MatchesHolderOfKey(
+        ReadOnlySpan<byte> keyInfoUtf8,
+        XuaProofOfPossession proof,
+        bool allowSoapSig,
+        bool allowTlsCert)
+    {
+        XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(keyInfoUtf8, _options.Limits);
+        if (!parsed.HasKeyMaterial)
+            return false;
+
+        XmlKeyInfoMatchMode mode = _options.HolderOfKeyMatchMode;
+        if (allowSoapSig)
+        {
+            if (proof.SoapMessageSignerCertificate is not null &&
+                XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.SoapMessageSignerCertificate, mode))
+            {
+                return true;
+            }
+            if (proof.SoapMessageSigner is not null &&
+                XmlKeyInfoMatcher.MatchesSigner(parsed, proof.SoapMessageSigner, mode))
+            {
+                return true;
             }
         }
 
-        throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_PROOF_MISMATCH");
+        if (allowTlsCert && proof.TlsClientCertificate is not null &&
+            XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.TlsClientCertificate, mode))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private void ValidateSenderVouchesAttestation(string assertionId, XuaProofOfPossession? proof)
@@ -867,52 +1185,6 @@ public sealed class XuaSamlAssertionValidator
         return false;
     }
 
-    private List<byte[]> ExtractSubjectConfirmationKeyInfos(ReadOnlySpan<byte> verifiedAssertionBytes)
-    {
-        var results = new List<byte[]>();
-        using StxXmlDocument doc = WsSecurityXmlHelpers.LoadBoundedDomDocument(verifiedAssertionBytes, _options.Limits);
-        XmlElementView root = doc.RootElement;
-
-        foreach (XmlElementView subject in root.EnumerateElements())
-        {
-            if (!subject.LocalNameEquals("Subject"u8) ||
-                !subject.NamespaceUriEquals(Saml2Namespace))
-            {
-                continue;
-            }
-
-            foreach (XmlElementView sc in subject.EnumerateElements())
-            {
-                if (!sc.LocalNameEquals("SubjectConfirmation"u8) ||
-                    !sc.NamespaceUriEquals(Saml2Namespace) ||
-                    !string.Equals(sc.GetAttribute("Method"), HolderOfKeyConfirmationMethod, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                foreach (XmlElementView scd in sc.EnumerateElements())
-                {
-                    if (!scd.LocalNameEquals("SubjectConfirmationData"u8) ||
-                        !scd.NamespaceUriEquals(Saml2Namespace))
-                    {
-                        continue;
-                    }
-
-                    foreach (XmlElementView ki in scd.EnumerateElements())
-                    {
-                        if (ki.LocalNameEquals("KeyInfo"u8) &&
-                            ki.NamespaceUriEquals(XmlDsigNamespace))
-                        {
-                            results.Add(WsSecurityXmlHelpers.SerializeElementWithInScopeNamespaces(ki, _options.Limits));
-                        }
-                    }
-                }
-            }
-        }
-
-        return results;
-    }
-
     private static XmlVerifiedSigner CreateSignerSummary(X509Certificate2 cert)
     {
         byte[] spki = cert.PublicKey.ExportSubjectPublicKeyInfo();
@@ -936,20 +1208,35 @@ public sealed class XuaSamlAssertionValidator
             ski);
     }
 
+    private enum XuaSlot : byte
+    {
+        None = 0,
+        Envelope,
+        Header,
+        Body,
+        Security,
+        Assertion,
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct XuaFrame(XuaSlot Slot, int StartOffset);
+
     private SoapAssertionSpan ValidateSoap12XuaStructure(ReadOnlySpan<byte> utf8, CancellationToken cancellationToken)
     {
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
             MaxDepth = _options.Limits.MaxDepth,
             MaxAttributes = _options.Limits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = _options.Limits.MaxNamespaceBindings,
             SkipComments = false,
             SkipProcessingInstructions = false,
             SkipWhitespace = false,
         }));
 
-        var stack = new List<(string Local, string Ns, int StartOffset)>(16);
+        using var tag = new Utf8XmlStartTag(512, 16, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(_options.Limits.MaxNamespaceBindings);
-        var rawAttrs = new List<(string Local, string Prefix, string Value)>(8);
+        XuaFrame[] stack = ArrayPool<XuaFrame>.Shared.Rent(16);
+        int stackDepth = 0;
 
         int headerCount = 0;
         int bodyCount = 0;
@@ -974,150 +1261,129 @@ public sealed class XuaSamlAssertionValidator
 
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
-                    int depth = stack.Count + 1;
-                    int elemStart = checked((int)reader.TokenStartIndex);
-                    nsResolver.PushScope();
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                        break;
 
-                    string prefix = reader.GetPrefix();
-                    string local = reader.GetLocalName();
-                    rawAttrs.Clear();
+                    int depth = stackDepth + 1;
+                    workUnits += tag.AttributeCount;
+                    if (workUnits > maxWorkUnits)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
 
-                    while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                    {
-                        if (++workUnits > maxWorkUnits)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_WORK_UNITS");
-
-                        string aPrefix = reader.GetPrefix();
-                        string aLocal = reader.GetLocalName();
-                        string aVal = reader.GetString();
-                        if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                        {
-                            SecurityFailures.DeclareNamespace(nsResolver, string.Empty, aVal, _options.Limits.MaxNamespaceBindings);
-                        }
-                        else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                        {
-                            SecurityFailures.DeclareNamespace(nsResolver, aLocal, aVal, _options.Limits.MaxNamespaceBindings);
-                        }
-                        else
-                        {
-                            rawAttrs.Add((aLocal, aPrefix, aVal));
-                        }
-                    }
-
-                    string ns = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
+                    int elemStart = checked((int)tag.ElementTokenStartIndex);
+                    ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
+                    ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
+                    XuaSlot slot = XuaSlot.None;
 
                     if (depth == 1)
                     {
-                        if (!string.Equals(local, "Envelope", StringComparison.Ordinal) ||
-                            !string.Equals(ns, Soap12Namespace, StringComparison.Ordinal))
-                        {
+                        if (!local.SequenceEqual("Envelope"u8) || !ns.SequenceEqual(Soap12NamespaceUtf8))
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_NOT_SOAP12_ENVELOPE");
+                        slot = XuaSlot.Envelope;
+                    }
+                    else if (depth == 2 && ns.SequenceEqual(Soap12NamespaceUtf8))
+                    {
+                        if (local.SequenceEqual("Header"u8))
+                        {
+                            headerCount++;
+                            slot = XuaSlot.Header;
+                        }
+                        else if (local.SequenceEqual("Body"u8))
+                        {
+                            bodyCount++;
+                            slot = XuaSlot.Body;
                         }
                     }
-                    else if (depth == 2 && string.Equals(ns, Soap12Namespace, StringComparison.Ordinal))
+                    else if (depth == 3 && ns.SequenceEqual(WsseNamespaceUtf8) && local.SequenceEqual("Security"u8))
                     {
-                        if (string.Equals(local, "Header", StringComparison.Ordinal))
-                            headerCount++;
-                        else if (string.Equals(local, "Body", StringComparison.Ordinal))
-                            bodyCount++;
-                    }
-                    else if (depth == 3 &&
-                        string.Equals(ns, WsseNamespace, StringComparison.Ordinal) &&
-                        string.Equals(local, "Security", StringComparison.Ordinal))
-                    {
-                        if (!IsParent(stack, "Header", Soap12Namespace))
+                        if (stackDepth == 0 || stack[stackDepth - 1].Slot != XuaSlot.Header)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MISPLACED_SECURITY_HEADER");
 
                         securityCount++;
                         if (securityCount > 1)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_DUPLICATE_SECURITY_HEADER");
 
-                        string? mustUnderstand = null;
-                        string? role = null;
-                        for (int i = 0; i < rawAttrs.Count; i++)
+                        bool mustUnderstandOk = false;
+                        bool hasRole = false;
+                        ReadOnlySpan<byte> roleUtf8 = default;
+
+                        for (int i = 0; i < tag.AttributeCount; i++)
                         {
-                            (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                            string aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
-                            if (string.Equals(aNs, Soap12Namespace, StringComparison.Ordinal))
+                            if (tag.GetAttributeIsNamespaceDeclaration(i))
+                                continue;
+                            if (tag.GetAttributeNamespaceUriUtf8(i).SequenceEqual(Soap12NamespaceUtf8))
                             {
-                                if (string.Equals(aLocal, "mustUnderstand", StringComparison.Ordinal))
-                                    mustUnderstand = aVal;
-                                else if (string.Equals(aLocal, "role", StringComparison.Ordinal))
-                                    role = aVal;
+                                ReadOnlySpan<byte> aLocal = tag.GetAttributeLocalNameUtf8(i);
+                                ReadOnlySpan<byte> aVal = tag.GetAttributeValueUtf8(i);
+                                if (aLocal.SequenceEqual("mustUnderstand"u8))
+                                    mustUnderstandOk = aVal.SequenceEqual("1"u8) || aVal.SequenceEqual("true"u8);
+                                else if (aLocal.SequenceEqual("role"u8))
+                                {
+                                    hasRole = true;
+                                    roleUtf8 = aVal;
+                                }
                             }
                         }
 
-                        if (_options.RequireMustUnderstand &&
-                            !string.Equals(mustUnderstand, "1", StringComparison.Ordinal) &&
-                            !string.Equals(mustUnderstand, "true", StringComparison.Ordinal))
-                        {
+                        if (_options.RequireMustUnderstand && !mustUnderstandOk)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MUST_UNDERSTAND_REQUIRED");
-                        }
 
                         if (_options.ExpectedSecurityHeaderRole is null)
                         {
-                            if (role is not null)
+                            if (hasRole)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_UNEXPECTED_SECURITY_ROLE");
                         }
-                        else if (!string.Equals(role, _options.ExpectedSecurityHeaderRole, StringComparison.Ordinal))
+                        else if (!hasRole || !string.Equals(Encoding.UTF8.GetString(roleUtf8), _options.ExpectedSecurityHeaderRole, StringComparison.Ordinal))
                         {
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_UNEXPECTED_SECURITY_ROLE");
                         }
+
+                        slot = XuaSlot.Security;
                     }
 
-                    if (string.Equals(ns, Saml2Namespace, StringComparison.Ordinal) &&
-                        string.Equals(local, "Assertion", StringComparison.Ordinal))
+                    if (ns.SequenceEqual(Saml2NamespaceUtf8) && local.SequenceEqual("Assertion"u8))
                     {
                         totalAssertionCount++;
-                        if (depth != 4 || !IsParent(stack, "Security", WsseNamespace))
+                        if (depth != 4 || stackDepth == 0 || stack[stackDepth - 1].Slot != XuaSlot.Security)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MISPLACED_ASSERTION");
 
-                        string? version = null;
-                        string? id = null;
-                        for (int i = 0; i < rawAttrs.Count; i++)
-                        {
-                            (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                            if (aPrefix.Length == 0)
-                            {
-                                if (string.Equals(aLocal, "Version", StringComparison.Ordinal)) version = aVal;
-                                else if (string.Equals(aLocal, "ID", StringComparison.Ordinal)) id = aVal;
-                            }
-                        }
+                        bool versionOk = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Version"u8, out ReadOnlySpan<byte> verUtf8) &&
+                            verUtf8.SequenceEqual("2.0"u8);
+                        bool hasId = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "ID"u8, out ReadOnlySpan<byte> idUtf8) &&
+                            !idUtf8.IsEmpty;
 
-                        if (!string.Equals(version, "2.0", StringComparison.Ordinal) || string.IsNullOrEmpty(id))
+                        if (!versionOk || !hasId)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_INVALID_ASSERTION_ATTRIBUTES");
 
                         validDirectAssertionCount++;
-                        assertionId = id;
+                        assertionId = Encoding.UTF8.GetString(idUtf8);
                         assertionStart = elemStart;
+                        slot = XuaSlot.Assertion;
                     }
                     else if (depth == 5 &&
-                        string.Equals(ns, XmlDsigNamespace, StringComparison.Ordinal) &&
-                        string.Equals(local, "Signature", StringComparison.Ordinal) &&
-                        IsParent(stack, "Assertion", Saml2Namespace))
+                        ns.SequenceEqual(XmlDsigNamespaceUtf8) &&
+                        local.SequenceEqual("Signature"u8) &&
+                        stackDepth > 0 && stack[stackDepth - 1].Slot == XuaSlot.Assertion)
                     {
                         hasEnvelopedSignature = true;
                     }
 
-                    stack.Add((local, ns, elemStart));
+                    if (stackDepth == stack.Length)
+                    {
+                        XuaFrame[] grown = ArrayPool<XuaFrame>.Shared.Rent(stack.Length * 2);
+                        stack.AsSpan(0, stackDepth).CopyTo(grown);
+                        ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: false);
+                        stack = grown;
+                    }
+                    stack[stackDepth++] = new XuaFrame(slot, elemStart);
                     continue;
                 }
 
-                if (reader.TokenType == XmlTokenType.EndElement)
+                if (reader.TokenType == XmlTokenType.EndElement && stackDepth > 0)
                 {
-                    int depth = stack.Count;
-                    if (depth > 0)
-                    {
-                        (string closedLocal, string closedNs, _) = stack[depth - 1];
-                        if (depth == 4 &&
-                            string.Equals(closedLocal, "Assertion", StringComparison.Ordinal) &&
-                            string.Equals(closedNs, Saml2Namespace, StringComparison.Ordinal))
-                        {
-                            assertionEnd = checked((int)reader.BytesConsumed);
-                        }
-                        stack.RemoveAt(depth - 1);
-                        nsResolver.PopScope();
-                    }
+                    XuaFrame closed = stack[--stackDepth];
+                    if (stackDepth + 1 == 4 && closed.Slot == XuaSlot.Assertion)
+                        assertionEnd = checked((int)reader.BytesConsumed);
+                    nsResolver.PopScope();
                 }
 
                 more = reader.Read();
@@ -1135,6 +1401,10 @@ public sealed class XuaSamlAssertionValidator
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && nsResolver.BindingCount >= _options.Limits.MaxNamespaceBindings)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_NAMESPACES", ex);
+        }
         catch (XmlProcessingException ex)
         {
             throw SecurityFailures.FromProcessingException(ex);
@@ -1142,6 +1412,10 @@ public sealed class XuaSamlAssertionValidator
         catch (FormatException ex)
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML", ex);
+        }
+        finally
+        {
+            ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: false);
         }
 
         if (headerCount != 1 || bodyCount != 1 || securityCount != 1 || totalAssertionCount != 1 || validDirectAssertionCount != 1 ||
@@ -1152,11 +1426,6 @@ public sealed class XuaSamlAssertionValidator
 
         return new SoapAssertionSpan(assertionId, assertionStart, assertionEnd, hasEnvelopedSignature);
     }
-
-    private static bool IsParent(List<(string Local, string Ns, int StartOffset)> stack, string local, string ns) =>
-        stack.Count > 0 &&
-        string.Equals(stack[^1].Local, local, StringComparison.Ordinal) &&
-        string.Equals(stack[^1].Ns, ns, StringComparison.Ordinal);
 
     private static DateTime NormalizeUtc(DateTime value) =>
         value.Kind == DateTimeKind.Local

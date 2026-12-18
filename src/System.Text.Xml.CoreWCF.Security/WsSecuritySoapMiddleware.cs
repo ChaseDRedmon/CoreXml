@@ -62,153 +62,144 @@ public sealed class WsSecuritySoapMiddleware
 
         long startTs = Stopwatch.GetTimestamp();
         string endpointPath = context.Request.Path.Value ?? "/";
-        byte[]? buffered = null;
-        int bufferedLen = 0;
+
+        using var bodyBuffer = new XmlPooledBufferWriter(
+            Math.Min(_options.Limits.MaxInputBytes, 16 * 1024),
+            zeroBuffersOnDispose: true,
+            maxBytes: _options.Limits.MaxInputBytes);
+
+        ValidatedSoapEnvelope validated;
 
         try
         {
-            ValidatedSoapEnvelope validated;
+            string? httpAction = ExtractSoap12ContentTypeAction(
+                context.Request.ContentType,
+                _options.RequireHttpContentTypeActionMatch);
+
+            if (!await bodyBuffer.TryReadFromAsync(context.Request.Body, context.RequestAborted).ConfigureAwait(false))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+            (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
+                bodyBuffer.WrittenMemory,
+                _options,
+                httpAction,
+                context.RequestAborted,
+                context.Connection.ClientCertificate).ConfigureAwait(false);
+        }
+        catch (WsSecurityStageException stageEx)
+        {
+            EmitAudit(
+                false,
+                stageEx.Stage,
+                stageEx.InnerSecurityException.FailureKind,
+                stageEx.InnerSecurityException.FailureCode,
+                endpointPath,
+                stageEx.ReplayKeyHash,
+                null,
+                startTs);
+            await Soap12FaultWriter.WriteSecurityFaultAsync(
+                context.Response,
+                stageEx.InnerSecurityException.FailureKind,
+                context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+        catch (XmlSecurityException ex)
+        {
+            EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
+            await Soap12FaultWriter.WriteSecurityFaultAsync(
+                context.Response,
+                ex.FailureKind,
+                context.RequestAborted).ConfigureAwait(false);
+            return;
+        }
+
+        using (validated)
+        {
+            AuthenticatedWsSecurityContext auth = validated.Context;
+            EmitAudit(
+                true,
+                "accepted",
+                null,
+                null,
+                endpointPath,
+                auth.ReplayKeyHashSha256,
+                auth.Signer.ThumbprintSha256,
+                startTs);
+
+            byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader);
+            Stream originalReqBody = context.Request.Body;
+            long? originalReqLength = context.Request.ContentLength;
+
+            IHttpResponseBodyFeature? originalBodyFeature = null;
+            BufferingResponseBodyFeature? bufferingFeature = null;
 
             try
             {
-                string? httpAction = ExtractSoap12ContentTypeAction(
-                    context.Request.ContentType,
-                    _options.RequireHttpContentTypeActionMatch);
+                using var replayStream = new MemoryStream(dispatchBytes, 0, dispatchBytes.Length, writable: false);
+                context.Request.Body = replayStream;
+                context.Request.ContentLength = dispatchBytes.Length;
+                context.User = auth.Principal;
+                context.Features.Set(auth);
+                if (auth.XuaContext is not null)
+                    context.Features.Set(auth.XuaContext);
 
-                (buffered, bufferedLen) = await ReadBoundedBodyAsync(
-                    context.Request.Body,
-                    _options.Limits.MaxInputBytes,
-                    context.RequestAborted).ConfigureAwait(false);
-
-                (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
-                    buffered.AsMemory(0, bufferedLen),
-                    _options,
-                    httpAction,
-                    context.RequestAborted,
-                    context.Connection.ClientCertificate).ConfigureAwait(false);
-            }
-            catch (WsSecurityStageException stageEx)
-            {
-                EmitAudit(
-                    false,
-                    stageEx.Stage,
-                    stageEx.InnerSecurityException.FailureKind,
-                    stageEx.InnerSecurityException.FailureCode,
-                    endpointPath,
-                    stageEx.ReplayKeyHash,
-                    null,
-                    startTs);
-                await Soap12FaultWriter.WriteSecurityFaultAsync(
-                    context.Response,
-                    stageEx.InnerSecurityException.FailureKind,
-                    context.RequestAborted).ConfigureAwait(false);
-                return;
-            }
-            catch (XmlSecurityException ex)
-            {
-                EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
-                await Soap12FaultWriter.WriteSecurityFaultAsync(
-                    context.Response,
-                    ex.FailureKind,
-                    context.RequestAborted).ConfigureAwait(false);
-                return;
-            }
-
-            using (validated)
-            {
-                AuthenticatedWsSecurityContext auth = validated.Context;
-                EmitAudit(
-                    true,
-                    "accepted",
-                    null,
-                    null,
-                    endpointPath,
-                    auth.ReplayKeyHashSha256,
-                    auth.Signer.ThumbprintSha256,
-                    startTs);
-
-                byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader);
-                Stream originalReqBody = context.Request.Body;
-                long? originalReqLength = context.Request.ContentLength;
-
-                IHttpResponseBodyFeature? originalBodyFeature = null;
-                BufferingResponseBodyFeature? bufferingFeature = null;
-
-                try
+                if (_options.ResponseProtection is not null)
                 {
-                    using var replayStream = new MemoryStream(dispatchBytes, 0, dispatchBytes.Length, writable: false);
-                    context.Request.Body = replayStream;
-                    context.Request.ContentLength = dispatchBytes.Length;
-                    context.User = auth.Principal;
-                    context.Features.Set(auth);
-                    if (auth.XuaContext is not null)
-                        context.Features.Set(auth.XuaContext);
+                    originalBodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
+                    bufferingFeature = new BufferingResponseBodyFeature(_options.ResponseProtection.Limits.MaxInputBytes);
+                    context.Features.Set<IHttpResponseBodyFeature>(bufferingFeature);
+                }
 
-                    if (_options.ResponseProtection is not null)
+                await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
+
+                if (_options.ResponseProtection is { } respProtection && bufferingFeature is not null && originalBodyFeature is not null)
+                {
+                    await bufferingFeature.CompleteAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+                    context.Features.Set(originalBodyFeature);
+                    originalBodyFeature = null;
+
+                    MemoryStream capturedResp = bufferingFeature.Buffer;
+                    if (capturedResp.Length > respProtection.Limits.MaxInputBytes)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+                    if (capturedResp.Length > 0 && IsSoap12ResponseContentType(context.Response.ContentType))
                     {
-                        originalBodyFeature = context.Features.Get<IHttpResponseBodyFeature>();
-                        bufferingFeature = new BufferingResponseBodyFeature(_options.ResponseProtection.Limits.MaxInputBytes);
-                        context.Features.Set<IHttpResponseBodyFeature>(bufferingFeature);
-                    }
-
-                    await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
-
-                    if (_options.ResponseProtection is { } respProtection && bufferingFeature is not null && originalBodyFeature is not null)
-                    {
-                        await bufferingFeature.CompleteAsync().ConfigureAwait(ConfigureAwaitOptions.None);
-                        context.Features.Set(originalBodyFeature);
-                        originalBodyFeature = null;
-
-                        MemoryStream capturedResp = bufferingFeature.Buffer;
-                        if (capturedResp.Length > respProtection.Limits.MaxInputBytes)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-
-                        if (capturedResp.Length > 0 && IsSoap12ResponseContentType(context.Response.ContentType))
+                        ReadOnlyMemory<byte> plainResp = capturedResp.TryGetBuffer(out ArraySegment<byte> respSeg)
+                            ? respSeg.AsMemory()
+                            : capturedResp.ToArray();
+                        byte[]? protectedResp = null;
+                        try
                         {
-                            byte[] plainResp = capturedResp.ToArray();
-                            byte[]? protectedResp = null;
-                            try
-                            {
-                                protectedResp = await WsSecuritySoapProtector.ProtectAsync(
-                                    plainResp,
-                                    respProtection,
-                                    context.RequestAborted).ConfigureAwait(false);
+                            protectedResp = await WsSecuritySoapProtector.ProtectAsync(
+                                plainResp,
+                                respProtection,
+                                context.RequestAborted).ConfigureAwait(false);
 
-                                context.Response.ContentLength = protectedResp.Length;
-                                await context.Response.Body.WriteAsync(protectedResp, context.RequestAborted).ConfigureAwait(false);
-                            }
-                            finally
-                            {
-                                CryptographicOperations.ZeroMemory(plainResp);
-                                if (protectedResp is not null)
-                                    CryptographicOperations.ZeroMemory(protectedResp);
-                            }
+                            context.Response.ContentLength = protectedResp.Length;
+                            await context.Response.Body.WriteAsync(protectedResp, context.RequestAborted).ConfigureAwait(false);
                         }
-                        else if (capturedResp.Length > 0)
+                        finally
                         {
-                            capturedResp.Position = 0;
-                            context.Response.ContentLength = capturedResp.Length;
-                            await capturedResp.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.None);
+                            if (protectedResp is not null)
+                                CryptographicOperations.ZeroMemory(protectedResp);
                         }
                     }
-                }
-                finally
-                {
-                    context.Request.Body = originalReqBody;
-                    context.Request.ContentLength = originalReqLength;
-                    if (originalBodyFeature is not null)
-                        context.Features.Set(originalBodyFeature);
-                    bufferingFeature?.Dispose();
-                    CryptographicOperations.ZeroMemory(dispatchBytes);
+                    else if (capturedResp.Length > 0)
+                    {
+                        capturedResp.Position = 0;
+                        context.Response.ContentLength = capturedResp.Length;
+                        await capturedResp.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.None);
+                    }
                 }
             }
-        }
-        finally
-        {
-            if (buffered is not null)
+            finally
             {
-                CryptographicOperations.ZeroMemory(buffered.AsSpan(0, bufferedLen));
-                ArrayPool<byte>.Shared.Return(buffered);
+                context.Request.Body = originalReqBody;
+                context.Request.ContentLength = originalReqLength;
+                if (originalBodyFeature is not null)
+                    context.Features.Set(originalBodyFeature);
+                bufferingFeature?.Dispose();
+                CryptographicOperations.ZeroMemory(dispatchBytes);
             }
         }
     }
@@ -291,65 +282,6 @@ public sealed class WsSecuritySoapMiddleware
     private static bool IsSoap12ResponseContentType(string? contentType) =>
         !string.IsNullOrEmpty(contentType) &&
         contentType.Contains("application/soap+xml", StringComparison.OrdinalIgnoreCase);
-
-    private static async ValueTask<(byte[] Buffer, int Length)> ReadBoundedBodyAsync(
-        Stream stream,
-        int maxBytes,
-        CancellationToken cancellationToken)
-    {
-        int capacity = Math.Min(maxBytes, 16 * 1024);
-        if (capacity < 256)
-            capacity = Math.Max(maxBytes, 1);
-
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(capacity);
-        int totalRead = 0;
-        try
-        {
-            while (true)
-            {
-                int space = Math.Min(buffer.Length, maxBytes) - totalRead;
-                if (space == 0)
-                {
-                    if (totalRead == maxBytes)
-                    {
-                        byte[] probe = ArrayPool<byte>.Shared.Rent(1);
-                        try
-                        {
-                            if (await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) > 0)
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-                        }
-                        finally
-                        {
-                            CryptographicOperations.ZeroMemory(probe.AsSpan(0, 1));
-                            ArrayPool<byte>.Shared.Return(probe);
-                        }
-                        break;
-                    }
-
-                    int newCap = (int)Math.Min((long)buffer.Length * 2, maxBytes);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(newCap);
-                    Buffer.BlockCopy(buffer, 0, grown, 0, totalRead);
-                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                    space = Math.Min(buffer.Length, maxBytes) - totalRead;
-                }
-
-                int read = await stream.ReadAsync(buffer.AsMemory(totalRead, space), cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                    break;
-                totalRead += read;
-            }
-
-            return (buffer, totalRead);
-        }
-        catch
-        {
-            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-            ArrayPool<byte>.Shared.Return(buffer);
-            throw;
-        }
-    }
 
     private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
     {
