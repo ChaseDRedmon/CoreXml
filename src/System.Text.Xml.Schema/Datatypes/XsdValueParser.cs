@@ -268,6 +268,12 @@ internal readonly struct XsdDecimalValue
         {
             unscaled = BigInteger.Zero;
         }
+        else if (fracPart.IsEmpty && intPart.Length <= 19 && XmlScalar.TryParseUInt64(intPart, out ulong fastMag))
+        {
+            unscaled = new BigInteger(fastMag);
+            if (negative && !unscaled.IsZero)
+                unscaled = -unscaled;
+        }
         else
         {
             string digits = string.Concat(intPart, fracPart);

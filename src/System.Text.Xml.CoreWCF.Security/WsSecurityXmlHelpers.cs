@@ -167,22 +167,14 @@ internal static class WsSecurityXmlHelpers
         // Require explicit timezone indicator ('Z' or +/-HH:MM) per WS-Security 1.1.1 §10.
         bool hasZone = (text.Length > 0 && text[^1] is 'Z' or 'z') ||
             (text.Length >= 6 && (text[^6] is '+' or '-') && text[^3] == ':');
-        if (!hasZone)
+        if (!hasZone || !XmlScalar.TryParseDateTimeOffset(text.AsSpan(), out DateTimeOffset parsed))
         {
             valueUtc = default;
             return false;
         }
 
-        try
-        {
-            valueUtc = XmlConvert.ToDateTimeOffset(text).ToUniversalTime();
-            return true;
-        }
-        catch (FormatException)
-        {
-            valueUtc = default;
-            return false;
-        }
+        valueUtc = parsed.ToUniversalTime();
+        return true;
     }
 
     internal static string ReadVerifiedLeafElementText(VerifiedXmlSelection selection, XmlSecurityLimits limits, string errorCode)

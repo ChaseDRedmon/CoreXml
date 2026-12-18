@@ -241,13 +241,9 @@ public static partial class XmlEncryption
             plaintext.Length > int.MaxValue - GcmNonceBytes - GcmTagBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-        if (!string.IsNullOrWhiteSpace(recipient.KeyName))
+        if (!string.IsNullOrWhiteSpace(recipient.KeyName) && !XmlName.IsValidXmlChars(recipient.KeyName))
         {
-            try { XmlConvert.VerifyXmlChars(recipient.KeyName!); }
-            catch (XmlException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME", ex);
-            }
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_KEY_NAME");
         }
 
         int cipherTotalLen = checked(GcmNonceBytes + plaintext.Length + GcmTagBytes);

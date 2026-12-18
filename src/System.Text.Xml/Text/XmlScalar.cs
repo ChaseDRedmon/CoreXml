@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -192,6 +193,120 @@ public static class XmlScalar
             return false;
         }
         return float.TryParse(lexical, FloatNumberStyles, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>Parses a strict XSD signed integer (<c>xs:long</c>) lexical value from UTF-8 bytes.</summary>
+    public static bool TryParseInt64(ReadOnlySpan<byte> utf8Lexical, out long value)
+    {
+        if (utf8Lexical.IsEmpty)
+        {
+            value = 0;
+            return false;
+        }
+        if (Utf8Parser.TryParse(utf8Lexical, out value, out int consumed) && consumed == utf8Lexical.Length)
+            return true;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Parses a strict XSD signed integer (<c>xs:long</c>) lexical value from characters.</summary>
+    public static bool TryParseInt64(ReadOnlySpan<char> lexical, out long value)
+    {
+        if (!IsValidIntegerLexical(lexical, allowNegative: true))
+        {
+            value = 0;
+            return false;
+        }
+        return long.TryParse(lexical, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>Parses a strict XSD unsigned integer (<c>xs:unsignedLong</c>, accepting optional leading <c>'+'</c>) lexical value from UTF-8 bytes.</summary>
+    public static bool TryParseUInt64(ReadOnlySpan<byte> utf8Lexical, out ulong value)
+    {
+        if (utf8Lexical.IsEmpty)
+        {
+            value = 0;
+            return false;
+        }
+        if (utf8Lexical[0] == (byte)'+')
+        {
+            utf8Lexical = utf8Lexical[1..];
+            if (utf8Lexical.IsEmpty || utf8Lexical[0] is < (byte)'0' or > (byte)'9')
+            {
+                value = 0;
+                return false;
+            }
+        }
+        if (Utf8Parser.TryParse(utf8Lexical, out value, out int consumed) && consumed == utf8Lexical.Length)
+            return true;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Parses a strict XSD unsigned integer (<c>xs:unsignedLong</c>, accepting optional leading <c>'+'</c>) lexical value from characters.</summary>
+    public static bool TryParseUInt64(ReadOnlySpan<char> lexical, out ulong value)
+    {
+        if (!IsValidIntegerLexical(lexical, allowNegative: false))
+        {
+            value = 0;
+            return false;
+        }
+        if (lexical[0] == '+')
+            lexical = lexical[1..];
+        return ulong.TryParse(lexical, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>Parses an XSD calendar/timestamp lexical value into a <see cref="DateTimeOffset"/> from UTF-8 bytes.</summary>
+    public static bool TryParseDateTimeOffset(ReadOnlySpan<byte> utf8Lexical, out DateTimeOffset value) =>
+        ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8Lexical, out value);
+
+    /// <summary>Parses an XSD calendar/timestamp lexical value into a <see cref="DateTimeOffset"/> from characters.</summary>
+    public static bool TryParseDateTimeOffset(ReadOnlySpan<char> lexical, out DateTimeOffset value)
+    {
+        if (lexical.IsEmpty)
+        {
+            value = default;
+            return false;
+        }
+
+        byte[]? rented = lexical.Length > 128 ? ArrayPool<byte>.Shared.Rent(lexical.Length) : null;
+        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
+        try
+        {
+            for (int i = 0; i < lexical.Length; i++)
+            {
+                char ch = lexical[i];
+                if (ch > 0x7F)
+                {
+                    value = default;
+                    return false;
+                }
+                utf8[i] = (byte)ch;
+            }
+            return ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8, out value);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static bool IsValidIntegerLexical(ReadOnlySpan<char> s, bool allowNegative)
+    {
+        if (s.IsEmpty)
+            return false;
+        int i = 0;
+        if (s[0] == '+' || (allowNegative && s[0] == '-'))
+            i = 1;
+        if (i == s.Length)
+            return false;
+        for (; i < s.Length; i++)
+        {
+            if (s[i] is < '0' or > '9')
+                return false;
+        }
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
