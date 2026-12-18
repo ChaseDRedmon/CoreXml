@@ -274,9 +274,7 @@ public sealed class WsSecuritySoapMiddleware
             if (foundAction is not null)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
 
-            string raw = param.Value.HasValue ? param.Value.Value! : string.Empty;
-            if (raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"')
-                raw = raw[1..^1];
+            string raw = HeaderUtilities.RemoveQuotes(param.Value).ToString();
 
             if (string.IsNullOrWhiteSpace(raw))
             {

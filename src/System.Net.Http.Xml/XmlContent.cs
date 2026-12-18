@@ -320,14 +320,6 @@ public sealed class XmlContent : HttpContent
         return bytesUsed;
     }
 
-    private static MediaTypeHeaderValue CloneMediaType(MediaTypeHeaderValue mediaType)
-    {
-        var clone = new MediaTypeHeaderValue(mediaType.MediaType!);
-        foreach (NameValueHeaderValue param in mediaType.Parameters)
-        {
-            clone.Parameters.Add(new NameValueHeaderValue(param.Name, param.Value));
-        }
-
-        return clone;
-    }
+    private static MediaTypeHeaderValue CloneMediaType(MediaTypeHeaderValue mediaType) =>
+        (MediaTypeHeaderValue)((ICloneable)mediaType).Clone();
 }
