@@ -39,6 +39,18 @@ internal static class AnalyzerTestHarness
     public static MetadataReference JsonAspNetCoreXmlReference { get; } =
         MetadataReference.CreateFromFile(typeof(System.Text.Xml.Json.AspNetCore.FhirDirectoryBridge).Assembly.Location);
 
+    public static MetadataReference CryptographyXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Cryptography.Utf8Canonicalizer).Assembly.Location);
+
+    public static MetadataReference XPathXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.XPath.XmlXPathExpression).Assembly.Location);
+
+    public static MetadataReference SchemaXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Schema.XmlCompiledSchema).Assembly.Location);
+
+    public static MetadataReference SchematronXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Schematron.SchematronSchema).Assembly.Location);
+
 #if NET11_0_OR_GREATER
     public static MetadataReference CompressionXmlReference { get; } =
         MetadataReference.CreateFromFile(typeof(System.Text.Xml.Compression.ZstandardPipeReader).Assembly.Location);
