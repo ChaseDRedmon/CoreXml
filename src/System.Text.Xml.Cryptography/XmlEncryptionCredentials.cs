@@ -80,7 +80,7 @@ public sealed class XmlEncryptionRecipient
 
 /// <summary>Untrusted recipient key hint extracted from <c>xenc:EncryptedKey/ds:KeyInfo</c>.</summary>
 [StructLayout(LayoutKind.Auto)]
-public readonly struct XmlEncryptedKeyHint
+public readonly struct XmlEncryptedKeyHint : IEquatable<XmlEncryptedKeyHint>
 {
     /// <summary>Gets the optional <c>ds:KeyName</c> text from <c>xenc:EncryptedKey/ds:KeyInfo</c>.</summary>
     public string? KeyName { get; }
@@ -103,6 +103,31 @@ public readonly struct XmlEncryptedKeyHint
             ? null
             : StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificateDer.Span);
     }
+
+    /// <inheritdoc/>
+    public bool Equals(XmlEncryptedKeyHint other) =>
+        string.Equals(KeyName, other.KeyName, StringComparison.Ordinal) &&
+        string.Equals(CertificateThumbprintSha256, other.CertificateThumbprintSha256, StringComparison.Ordinal) &&
+        CertificateDer.Span.SequenceEqual(other.CertificateDer.Span);
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is XmlEncryptedKeyHint other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(KeyName, StringComparer.Ordinal);
+        hash.Add(CertificateThumbprintSha256, StringComparer.Ordinal);
+        hash.AddBytes(CertificateDer.Span);
+        return hash.ToHashCode();
+    }
+
+    /// <summary>Compares two <see cref="XmlEncryptedKeyHint"/> values for equality.</summary>
+    public static bool operator ==(XmlEncryptedKeyHint left, XmlEncryptedKeyHint right) => left.Equals(right);
+
+    /// <summary>Compares two <see cref="XmlEncryptedKeyHint"/> values for inequality.</summary>
+    public static bool operator !=(XmlEncryptedKeyHint left, XmlEncryptedKeyHint right) => !left.Equals(right);
 }
 
 /// <summary>
@@ -110,7 +135,7 @@ public readonly struct XmlEncryptedKeyHint
 /// Callers may return a borrowed handle (<see cref="OwnsKey"/> = <see langword="false"/>) or a per-call handle to be disposed after unwrapping.
 /// </summary>
 [StructLayout(LayoutKind.Auto)]
-public readonly struct XmlResolvedDecryptionKey
+public readonly struct XmlResolvedDecryptionKey : IEquatable<XmlResolvedDecryptionKey>
 {
     /// <summary>Gets the local recipient key identifier (for audit logging; does not authenticate sender identity).</summary>
     public string KeyId { get; }
@@ -130,6 +155,28 @@ public readonly struct XmlResolvedDecryptionKey
         PrivateKey = privateKey;
         OwnsKey = ownsKey;
     }
+
+    /// <inheritdoc/>
+    public bool Equals(XmlResolvedDecryptionKey other) =>
+        string.Equals(KeyId, other.KeyId, StringComparison.Ordinal) &&
+        ReferenceEquals(PrivateKey, other.PrivateKey) &&
+        OwnsKey == other.OwnsKey;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is XmlResolvedDecryptionKey other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() =>
+        HashCode.Combine(
+            KeyId is null ? 0 : StringComparer.Ordinal.GetHashCode(KeyId),
+            PrivateKey,
+            OwnsKey);
+
+    /// <summary>Compares two <see cref="XmlResolvedDecryptionKey"/> values for equality.</summary>
+    public static bool operator ==(XmlResolvedDecryptionKey left, XmlResolvedDecryptionKey right) => left.Equals(right);
+
+    /// <summary>Compares two <see cref="XmlResolvedDecryptionKey"/> values for inequality.</summary>
+    public static bool operator !=(XmlResolvedDecryptionKey left, XmlResolvedDecryptionKey right) => !left.Equals(right);
 }
 
 /// <summary>

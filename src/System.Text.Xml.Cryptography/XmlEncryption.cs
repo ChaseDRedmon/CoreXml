@@ -65,8 +65,12 @@ public static partial class XmlEncryption
         ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
         {
-
-            // Stage 1: Bounded preflight of input XML (prohibits DTDs, enforces depth/attribute/work limits & ID uniqueness).
+            // Stage 1: Single-pass bounded preflight + target byte range + missing ancestor namespace capture.
+            var extraction = new PreflightExtractionState
+            {
+                Mode = PreflightMode.EncryptionEncrypt,
+                CaptureMissingNamespaces = mode == XmlEncryptionMode.Element,
+            };
             _ = XmlSecurityPreflight.AnalyzeCore(
                 utf8,
                 targetSelector,
@@ -74,48 +78,52 @@ public static partial class XmlEncryption
                 encryptionProfile: null,
                 limits,
                 requireTargetReferenceMatch: false,
+                ref extraction,
                 cancellationToken);
 
-            // Stage 2: Locate exact target byte range and capture in-scope ancestor namespaces.
-            EncryptionTargetSlice target = LocateEncryptionTarget(utf8, targetSelector, limits, cancellationToken);
-
-            // Stage 3: Prepare UTF-8 plaintext (for #Element mode, inject missing in-scope ancestor namespace declarations).
+            // Stage 2: Prepare UTF-8 plaintext (for #Element mode, inject missing in-scope ancestor namespace declarations).
             byte[]? augmentedPlaintext = null;
+            byte[]? missingNsDecl = extraction.MissingAncestorDeclUtf8;
+            byte[]? targetQName = extraction.TargetQNameUtf8;
+            int elemStart = extraction.ElementStart;
+            int elemEnd = extraction.ElementEnd;
             ReadOnlySpan<byte> plaintext;
             int spliceStart;
             int spliceEnd;
-            string? selfClosingOpenPrefix = null;
-            string? selfClosingCloseSuffix = null;
+            bool isSelfClosingContent = false;
 
             if (mode == XmlEncryptionMode.Element)
             {
-                spliceStart = target.ElementStart;
-                spliceEnd = target.ElementEnd;
-                ReadOnlySpan<byte> rawElem = utf8.Slice(target.ElementStart, target.ElementEnd - target.ElementStart);
-                augmentedPlaintext = InjectMissingAncestorNamespaces(rawElem, target.MissingAncestorNamespaces);
+                spliceStart = elemStart;
+                spliceEnd = elemEnd;
+                ReadOnlySpan<byte> rawElem = utf8.Slice(elemStart, elemEnd - elemStart);
+                augmentedPlaintext = InjectMissingAncestorNamespaces(rawElem, missingNsDecl);
                 plaintext = augmentedPlaintext is not null ? augmentedPlaintext.AsSpan() : rawElem;
             }
             else
             {
-                if (target.IsSelfClosing)
+                int gtIndex = FindStartTagCloseBracket(utf8, elemStart, elemEnd);
+                bool isSelfClosing = gtIndex > elemStart && utf8[gtIndex - 1] == (byte)'/';
+                if (isSelfClosing)
                 {
-                    spliceStart = target.SelfClosingSlashOffset;
-                    spliceEnd = target.ElementEnd;
-                    selfClosingOpenPrefix = ">";
-                    selfClosingCloseSuffix = "</" + target.RawQualifiedName + ">";
+                    spliceStart = gtIndex - 1;
+                    spliceEnd = elemEnd;
+                    isSelfClosingContent = true;
                     plaintext = [];
                 }
                 else
                 {
-                    spliceStart = target.ContentStart;
-                    spliceEnd = target.ContentEnd;
-                    plaintext = utf8.Slice(target.ContentStart, target.ContentEnd - target.ContentStart);
+                    int contentStart = gtIndex + 1;
+                    int contentEnd = FindCloseTagStartBracket(utf8, contentStart, elemEnd);
+                    spliceStart = contentStart;
+                    spliceEnd = contentEnd;
+                    plaintext = utf8.Slice(contentStart, contentEnd - contentStart);
                 }
             }
 
             try
             {
-                // Stage 4: Encrypt plaintext with fresh CEK & fresh 96-bit IV, wrap CEK with recipient RSA-OAEP-SHA256.
+                // Stage 3: Encrypt plaintext with fresh CEK & fresh 96-bit IV, wrap CEK with recipient RSA-OAEP-SHA256.
                 byte[] encryptedDataUtf8 = EncryptPlaintextToXmlEnc11(
                     plaintext,
                     mode,
@@ -125,14 +133,14 @@ public static partial class XmlEncryption
 
                 try
                 {
-                    // Stage 5: Splice <xenc:EncryptedData> into fresh output buffer (preserving prolog and outer siblings).
+                    // Stage 4: Splice <xenc:EncryptedData> into fresh output buffer (preserving prolog and outer siblings).
                     return SpliceEncryptedData(
                         utf8,
                         spliceStart,
                         spliceEnd,
-                        selfClosingOpenPrefix,
-                        encryptedDataUtf8,
-                        selfClosingCloseSuffix);
+                        isSelfClosingContent,
+                        isSelfClosingContent ? targetQName : default,
+                        encryptedDataUtf8);
                 }
                 finally
                 {
@@ -143,6 +151,8 @@ public static partial class XmlEncryption
             {
                 if (augmentedPlaintext is not null)
                     CryptographicOperations.ZeroMemory(augmentedPlaintext);
+                if (missingNsDecl is not null)
+                    CryptographicOperations.ZeroMemory(missingNsDecl);
             }
         }
     }
@@ -223,15 +233,10 @@ public static partial class XmlEncryption
         XmlEncryptionOptions effective = options ?? XmlEncryptionOptions.Default;
         ValidateEncryptionConfiguration(mode, effective);
 
-        byte[] staged = await XmlDetachedResource.ReadBoundedStreamAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
         byte[] encrypted;
-        try
+        using (XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false))
         {
-            encrypted = Encrypt(staged, targetSelector, mode, recipient, effective, encryptedDataId, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(staged);
+            encrypted = Encrypt(staged.WrittenSpan, targetSelector, mode, recipient, effective, encryptedDataId, cancellationToken);
         }
 
         try
@@ -267,15 +272,10 @@ public static partial class XmlEncryption
         XmlEncryptionOptions effective = options ?? XmlEncryptionOptions.Default;
         ValidateEncryptionConfiguration(mode, effective);
 
-        byte[] staged = await XmlDetachedResource.ReadBoundedPipeAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
         byte[] encrypted;
-        try
+        using (XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedPipeAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false))
         {
-            encrypted = Encrypt(staged, targetSelector, mode, recipient, effective, encryptedDataId, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(staged);
+            encrypted = Encrypt(staged.WrittenSpan, targetSelector, mode, recipient, effective, encryptedDataId, cancellationToken);
         }
 
         try
@@ -322,21 +322,12 @@ public static partial class XmlEncryption
         ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
         {
-
-            // Stage 1: Bounded preflight with full encryption profile (rejects DTD, CipherReference, RetrievalMethod,
-            //          OAEPparams, recursive EncryptedKey, AES-CBC, RSA v1.5, missing/mismatched MGF, depth/work/node limits).
-            _ = XmlSecurityPreflight.AnalyzeCore(
-                utf8,
-                encryptedDataSelector,
-                signatureProfile: null,
-                encryptionProfile: profile,
-                limits,
-                requireTargetReferenceMatch: false,
-                cancellationToken);
-
-            // Stage 2 & 3: Extract target xenc:EncryptedData, decode Base64 cipher values via SIMD UTF-8 compaction,
-            //              and perform authenticated RSA-OAEP + AES-GCM decryption.
+            // Stage 1: Single-pass bounded preflight with full encryption profile + target xenc:EncryptedData extraction.
             // All cryptographic failures collapse to uniform AuthenticationFailed (STX_SEC_DECRYPTION_FAILED).
+            var extraction = new PreflightExtractionState
+            {
+                Mode = PreflightMode.EncryptionDecrypt,
+            };
             byte[]? wrappedKeyBytes = null;
             byte[]? wireCipherBytes = null;
             byte[]? cekBuf = null;
@@ -348,17 +339,28 @@ public static partial class XmlEncryption
 
             try
             {
-                ParsedEncryptedData parsed = ParseTargetEncryptedData(utf8, encryptedDataSelector, profile, limits, cancellationToken);
-                wrappedKeyBytes = parsed.WrappedKeyBytes;
-                wireCipherBytes = parsed.ContentCipherBytes;
+                _ = XmlSecurityPreflight.AnalyzeCore(
+                    utf8,
+                    encryptedDataSelector,
+                    signatureProfile: null,
+                    encryptionProfile: profile,
+                    limits,
+                    requireTargetReferenceMatch: false,
+                    ref extraction,
+                    cancellationToken);
 
-                int expectedKeyBytes = parsed.ContentAlgorithm == XmlContentEncryptionAlgorithm.Aes256Gcm ? 32 : 16;
+                wrappedKeyBytes = extraction.WrappedKeyBytes;
+                wireCipherBytes = extraction.ContentCipherBytes;
+                extraction.WrappedKeyBytes = null;
+                extraction.ContentCipherBytes = null;
+
+                int expectedKeyBytes = extraction.ContentAlgorithm == XmlContentEncryptionAlgorithm.Aes256Gcm ? 32 : 16;
                 cekBuf = ArrayPool<byte>.Shared.Rent(Math.Max(expectedKeyBytes, 64));
 
-                if (wireCipherBytes.Length < GcmNonceBytes + GcmTagBytes)
+                if (wireCipherBytes is null || wrappedKeyBytes is null || wireCipherBytes.Length < GcmNonceBytes + GcmTagBytes)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
 
-                var hint = new XmlEncryptedKeyHint(parsed.KeyNameHint, parsed.CertificateDerHint);
+                var hint = new XmlEncryptedKeyHint(extraction.KeyNameHint, extraction.CertificateDerHint);
                 if (!keyResolver.TryResolveKey(hint, out XmlResolvedDecryptionKey resolvedKey) ||
                     resolvedKey.PrivateKey is null ||
                     string.IsNullOrWhiteSpace(resolvedKey.KeyId))
@@ -420,17 +422,17 @@ public static partial class XmlEncryption
                 // Clear CEK immediately after AES-GCM authentication completes.
                 CryptographicOperations.ZeroMemory(cekBuf.AsSpan(0, cekBuf.Length));
 
-                // Stage 4: Authenticated! Now perform bounded post-decryption XML validation BEFORE releasing plaintext.
+                // Stage 2: Authenticated! Now perform bounded post-decryption XML validation BEFORE releasing plaintext.
                 ValidateDecryptedXmlPostAuth(
                     plaintextPooled.AsSpan(0, plaintextLen),
-                    parsed.Mode,
-                    parsed.ContainerNamespaces,
+                    extraction.EncryptionMode,
+                    extraction.ContainerNamespaces ?? [],
                     limits,
                     cancellationToken);
 
-                // Stage 5: Reconstruct outer document into an owned pooled buffer without mutating caller input.
-                int prefixLen = parsed.EncryptedDataStart;
-                int suffixStart = parsed.EncryptedDataEnd;
+                // Stage 3: Reconstruct outer document into an owned pooled buffer without mutating caller input.
+                int prefixLen = extraction.EncDataStart;
+                int suffixStart = extraction.EncDataEnd;
                 int suffixLen = utf8.Length - suffixStart;
                 reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
                 if (reconstructedLen > limits.MaxInputBytes)
@@ -442,22 +444,23 @@ public static partial class XmlEncryption
                 utf8[suffixStart..].CopyTo(reconstructedPooled.AsSpan(prefixLen + plaintextLen));
 
                 var result = new DecryptedXmlResult(
-                    parsed.Mode,
+                    extraction.EncryptionMode,
                     profile.Name,
-                    parsed.ContentAlgorithm,
-                    parsed.KeyManagementAlgorithm,
+                    extraction.ContentAlgorithm,
+                    extraction.KeyManagementAlgorithm,
                     resolvedKey.KeyId,
                     plaintextPooled,
                     plaintextLen,
                     reconstructedPooled,
                     reconstructedLen,
-                    wasWholeDocument: encryptedDataSelector.IsWholeDocument && parsed.Mode == XmlEncryptionMode.Element);
+                    wasWholeDocument: encryptedDataSelector.IsWholeDocument && extraction.EncryptionMode == XmlEncryptionMode.Element);
 
                 transferredOwnership = true;
                 return result;
             }
             finally
             {
+                extraction.ZeroOwnedSensitiveBuffers();
                 if (cekBuf is not null)
                 {
                     CryptographicOperations.ZeroMemory(cekBuf);
@@ -499,15 +502,8 @@ public static partial class XmlEncryption
             throw new ArgumentException("Source stream must be readable.", nameof(source));
 
         XmlDecryptionOptions effective = options ?? XmlDecryptionOptions.Default;
-        byte[] staged = await XmlDetachedResource.ReadBoundedStreamAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return Decrypt(staged, encryptedDataSelector, keyResolver, effective, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(staged);
-        }
+        using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
+        return Decrypt(staged.WrittenSpan, encryptedDataSelector, keyResolver, effective, cancellationToken);
     }
 
     /// <summary>Reads a bounded encrypted XML <see cref="PipeReader"/> and authenticates/decrypts it with full holdback.</summary>
@@ -523,15 +519,8 @@ public static partial class XmlEncryption
         ArgumentNullException.ThrowIfNull(keyResolver);
 
         XmlDecryptionOptions effective = options ?? XmlDecryptionOptions.Default;
-        byte[] staged = await XmlDetachedResource.ReadBoundedPipeAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return Decrypt(staged, encryptedDataSelector, keyResolver, effective, cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(staged);
-        }
+        using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedPipeAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
+        return Decrypt(staged.WrittenSpan, encryptedDataSelector, keyResolver, effective, cancellationToken);
     }
 
     // -------------------------------------------------------------------------
@@ -706,545 +695,10 @@ public static partial class XmlEncryption
         }
     }
 
-    private static EncryptionTargetSlice LocateEncryptionTarget(
-        ReadOnlySpan<byte> utf8,
-        XmlTargetSelector selector,
-        XmlSecurityLimits limits,
-        CancellationToken cancellationToken)
-    {
-        var reader = CreateReader(utf8, limits);
-        var stack = new List<(string Local, string Ns, int StartOffset, string RawName, bool IsTarget)>(16);
-        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        var localDeclaredPrefixes = new HashSet<string>(StringComparer.Ordinal);
-        var missingAncestorNs = new List<(string Prefix, string Uri)>(8);
-
-        int elemStart = -1;
-        int elemEnd = -1;
-        string rawName = string.Empty;
-        bool found = false;
-
-        bool more = reader.Read();
-        while (more)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (reader.TokenType == XmlTokenType.StartElement)
-            {
-                int depth = stack.Count + 1;
-                nsResolver.PushScope();
-                int startOff = checked((int)reader.TokenStartIndex);
-                string rawQName = Encoding.UTF8.GetString(reader.NameSpan);
-                string prefix = reader.GetPrefix();
-                string local = reader.GetLocalName();
-
-                localDeclaredPrefixes.Clear();
-                var rawAttrs = new List<(string Local, string Prefix, string Value)>(4);
-
-                while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    string aPrefix = reader.GetPrefix();
-                    string aLocal = reader.GetLocalName();
-                    string aVal = reader.GetString();
-
-                    if (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal))
-                    {
-                        nsResolver.Declare(ReadOnlySpan<byte>.Empty, aVal.AsSpan());
-                        localDeclaredPrefixes.Add(string.Empty);
-                    }
-                    else if (string.Equals(aPrefix, "xmlns", StringComparison.Ordinal))
-                    {
-                        nsResolver.Declare(aLocal.AsSpan(), aVal.AsSpan());
-                        localDeclaredPrefixes.Add(aLocal);
-                    }
-                    else
-                    {
-                        rawAttrs.Add((aLocal, aPrefix, aVal));
-                    }
-                }
-
-                string? matchedId = null;
-                if (selector.IdAttributeRule is not null)
-                {
-                    for (int i = 0; i < rawAttrs.Count; i++)
-                    {
-                        (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                        string aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
-                        if (selector.IdAttributeRule.Matches(aLocal, aNs))
-                            matchedId = aVal;
-                    }
-                }
-
-                string elemNs = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
-                bool isTarget = false;
-                if (!found)
-                {
-                    if (selector.IsWholeDocument && depth == 1)
-                    {
-                        isTarget = true;
-                    }
-                    else if (!selector.IsWholeDocument &&
-                        (selector.IdAttributeRule is null || matchedId is not null) &&
-                        string.Equals(local, selector.ElementName!.Name, StringComparison.Ordinal) &&
-                        string.Equals(elemNs, selector.ElementName.Namespace, StringComparison.Ordinal) &&
-                        AncestorPathMatches(stack, selector.ExpectedAncestorPath))
-                    {
-                        isTarget = true;
-                    }
-                }
-
-                if (isTarget)
-                {
-                    found = true;
-                    elemStart = startOff;
-                    rawName = rawQName;
-                    CollectMissingAncestorNamespaces(nsResolver, depth, localDeclaredPrefixes, missingAncestorNs);
-                }
-
-                stack.Add((local, elemNs, startOff, rawQName, isTarget));
-                continue;
-            }
-
-            if (reader.TokenType == XmlTokenType.EndElement)
-            {
-                int depth = stack.Count;
-                var frame = stack[depth - 1];
-                stack.RemoveAt(depth - 1);
-
-                if (frame.IsTarget)
-                {
-                    elemEnd = checked((int)reader.BytesConsumed);
-                    break;
-                }
-
-                nsResolver.PopScope();
-            }
-
-            more = reader.Read();
-        }
-
-        if (!found || elemStart < 0 || elemEnd <= elemStart)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
-
-        // Locate exact unquoted '>' closing the start tag.
-        int gtIndex = FindStartTagCloseBracket(utf8, elemStart, elemEnd);
-        bool isSelfClosing = gtIndex > elemStart && utf8[gtIndex - 1] == (byte)'/';
-        int slashOffset = isSelfClosing ? gtIndex - 1 : -1;
-        int contentStart = isSelfClosing ? -1 : gtIndex + 1;
-        int contentEnd = isSelfClosing ? -1 : FindCloseTagStartBracket(utf8, contentStart, elemEnd);
-
-        return new EncryptionTargetSlice(
-            elemStart,
-            elemEnd,
-            contentStart,
-            contentEnd,
-            isSelfClosing,
-            slashOffset,
-            rawName,
-            missingAncestorNs);
-    }
-
-    private static ParsedEncryptedData ParseTargetEncryptedData(
-        ReadOnlySpan<byte> utf8,
-        XmlTargetSelector selector,
-        XmlEncryptionProfile profile,
-        XmlSecurityLimits limits,
-        CancellationToken cancellationToken)
-    {
-        var reader = CreateReader(utf8, limits);
-        var stack = new List<(string Local, string Ns, int StartOffset, bool IsSelectorTarget)>(16);
-        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-
-        int encDataStart = -1;
-        int encDataEnd = -1;
-        int encDataDepth = -1;
-        int selectorTargetDepth = -1;
-        bool insideSelectorTarget = false;
-        bool selectorTargetIsContainer = false;
-        int containerChildElementCount = 0;
-
-        List<(string Prefix, string Uri)> containerNamespaces = [];
-
-        XmlEncryptionMode mode = XmlEncryptionMode.Element;
-        XmlContentEncryptionAlgorithm contentAlg = default;
-        bool hasContentAlg = false;
-        XmlKeyManagementAlgorithm keyMgmtAlg = default;
-        bool hasKeyMgmtAlg = false;
-        byte[]? contentCipherBytes = null;
-        byte[]? wrappedKeyBytes = null;
-        string? keyNameHint = null;
-        byte[]? certDerHint = null;
-
-        int encDataKeyInfoDepth = -1;
-        int encDataKeyInfoCount = 0;
-        int encKeyDepth = -1;
-        int encKeyCount = 0;
-        int encKeyMethodDepth = -1;
-        string? encKeyMethodAlg = null;
-        string? encKeyDigestAlg = null;
-        string? encKeyMgfAlg = null;
-        int cipherDataDepth = -1;
-        int encKeyInfoDepth = -1;
-        int encKeyInfoCount = 0;
-        bool inEncDataCipherValue = false;
-        bool inEncKeyCipherValue = false;
-        bool inKeyName = false;
-        bool inX509Cert = false;
-        using var base64Writer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
-        StringBuilder? keyNameText = null;
-        Span<byte> textScratch = stackalloc byte[512];
-
-        try
-        {
-        bool more = reader.Read();
-        while (more)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (reader.TokenType == XmlTokenType.StartElement)
-            {
-                int depth = stack.Count + 1;
-                nsResolver.PushScope();
-                int startOff = checked((int)reader.TokenStartIndex);
-                string prefix = reader.GetPrefix();
-                string local = reader.GetLocalName();
-
-                string? matchedId = null;
-                string? typeAttr = null;
-                string? algAttr = null;
-
-                var rawAttrs = new List<(string Local, string Prefix, string Value)>(4);
-                while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    string aPrefix = reader.GetPrefix();
-                    string aLocal = reader.GetLocalName();
-                    string aVal = reader.GetString();
-
-                    if (!nsResolver.TryDeclare(aPrefix.AsSpan(), aLocal.AsSpan(), aVal.AsSpan()))
-                        rawAttrs.Add((aLocal, aPrefix, aVal));
-                }
-
-                string elemNs = nsResolver.LookupNamespaceOrEmpty(prefix, isAttribute: false);
-
-                for (int i = 0; i < rawAttrs.Count; i++)
-                {
-                    (string aLocal, string aPrefix, string aVal) = rawAttrs[i];
-                    string aNs = nsResolver.LookupNamespaceOrEmpty(aPrefix, isAttribute: true);
-                    if (selector.IdAttributeRule is not null && selector.IdAttributeRule.Matches(aLocal, aNs))
-                        matchedId = aVal;
-                    if (aNs.Length == 0)
-                    {
-                        if (string.Equals(aLocal, "Type", StringComparison.Ordinal)) typeAttr = aVal;
-                        else if (string.Equals(aLocal, "Algorithm", StringComparison.Ordinal)) algAttr = aVal;
-                    }
-                }
-
-                bool isSelectorTarget = false;
-                if (!insideSelectorTarget && encDataEnd < 0)
-                {
-                    if (selector.IsWholeDocument && depth == 1)
-                    {
-                        isSelectorTarget = true;
-                    }
-                    else if (!selector.IsWholeDocument &&
-                        (selector.IdAttributeRule is null || matchedId is not null) &&
-                        string.Equals(local, selector.ElementName!.Name, StringComparison.Ordinal) &&
-                        string.Equals(elemNs, selector.ElementName.Namespace, StringComparison.Ordinal) &&
-                        AncestorPathMatches(stack, selector.ExpectedAncestorPath))
-                    {
-                        isSelectorTarget = true;
-                    }
-                }
-
-                if (isSelectorTarget)
-                {
-                    insideSelectorTarget = true;
-                    selectorTargetDepth = depth;
-                    if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
-                        string.Equals(local, "EncryptedData", StringComparison.Ordinal))
-                    {
-                        encDataStart = startOff;
-                        encDataDepth = depth;
-                        mode = ParseEncryptionMode(typeAttr, profile);
-                        if (mode == XmlEncryptionMode.Content && depth == 1)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_MISMATCH");
-                        SnapshotEffectiveNamespaces(nsResolver, depth - 1, containerNamespaces);
-                    }
-                    else
-                    {
-                        selectorTargetIsContainer = true;
-                        SnapshotEffectiveNamespaces(nsResolver, depth, containerNamespaces);
-                    }
-                }
-                else if (insideSelectorTarget && selectorTargetIsContainer && depth == selectorTargetDepth + 1)
-                {
-                    containerChildElementCount++;
-                    if (containerChildElementCount > 1 ||
-                        !string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) ||
-                        !string.Equals(local, "EncryptedData", StringComparison.Ordinal))
-                    {
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                    }
-
-                    encDataStart = startOff;
-                    encDataDepth = depth;
-                    mode = ParseEncryptionMode(typeAttr, profile);
-                    if (mode != XmlEncryptionMode.Content)
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_MISMATCH");
-                }
-                else if (encDataDepth > 0 && depth > encDataDepth)
-                {
-                    // Inside target <xenc:EncryptedData>
-                    if (depth == encDataDepth + 1)
-                    {
-                        if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal))
-                        {
-                            if (string.Equals(local, "EncryptionMethod", StringComparison.Ordinal))
-                            {
-                                if (!profile.IsContentEncryptionAlgorithmAllowed(algAttr, out contentAlg))
-                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
-                                hasContentAlg = true;
-                            }
-                            else if (string.Equals(local, "CipherData", StringComparison.Ordinal))
-                            {
-                                cipherDataDepth = depth;
-                            }
-                            else
-                            {
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                            }
-                        }
-                        else if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                            string.Equals(local, "KeyInfo", StringComparison.Ordinal))
-                        {
-                            encDataKeyInfoCount++;
-                            if (encDataKeyInfoCount > 1)
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_KEY_INFO");
-                            encDataKeyInfoDepth = depth;
-                        }
-                        else
-                        {
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                        }
-                    }
-                    else if (cipherDataDepth == encDataDepth + 1 && depth == cipherDataDepth + 1 &&
-                        string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
-                        string.Equals(local, "CipherValue", StringComparison.Ordinal))
-                    {
-                        inEncDataCipherValue = true;
-                        base64Writer.Reset();
-                    }
-                    else if (encKeyDepth < 0 && encDataKeyInfoDepth == encDataDepth + 1 && depth == encDataDepth + 2 &&
-                        string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
-                        string.Equals(local, "EncryptedKey", StringComparison.Ordinal))
-                    {
-                        encKeyCount++;
-                        if (encKeyCount > 1)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MULTIPLE_ENCRYPTED_KEYS");
-                        encKeyDepth = depth;
-                    }
-                    else if (encKeyDepth > 0 && depth > encKeyDepth)
-                    {
-                        if (depth == encKeyDepth + 1 &&
-                            string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal))
-                        {
-                            if (string.Equals(local, "EncryptionMethod", StringComparison.Ordinal))
-                            {
-                                encKeyMethodDepth = depth;
-                                encKeyMethodAlg = algAttr;
-                            }
-                            else if (string.Equals(local, "CipherData", StringComparison.Ordinal))
-                            {
-                                cipherDataDepth = depth;
-                            }
-                            else
-                            {
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                            }
-                        }
-                        else if (depth == encKeyDepth + 1 &&
-                            string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                            string.Equals(local, "KeyInfo", StringComparison.Ordinal))
-                        {
-                            encKeyInfoCount++;
-                            if (encKeyInfoCount > 1)
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_KEY_INFO");
-                            encKeyInfoDepth = depth;
-                        }
-                        else if (encKeyMethodDepth > 0 && depth == encKeyMethodDepth + 1)
-                        {
-                            if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                                string.Equals(local, "DigestMethod", StringComparison.Ordinal))
-                            {
-                                encKeyDigestAlg = algAttr;
-                            }
-                            else if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEnc11Namespace, StringComparison.Ordinal) &&
-                                string.Equals(local, "MGF", StringComparison.Ordinal))
-                            {
-                                encKeyMgfAlg = algAttr;
-                            }
-                            else
-                            {
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                            }
-                        }
-                        else if (cipherDataDepth == encKeyDepth + 1 && depth == cipherDataDepth + 1 &&
-                            string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
-                            string.Equals(local, "CipherValue", StringComparison.Ordinal))
-                        {
-                            inEncKeyCipherValue = true;
-                            base64Writer.Reset();
-                        }
-                        else if (encKeyInfoDepth > 0)
-                        {
-                            if (depth == encKeyInfoDepth + 1 &&
-                                string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                                string.Equals(local, "KeyName", StringComparison.Ordinal))
-                            {
-                                inKeyName = true;
-                                (keyNameText ??= new StringBuilder()).Clear();
-                            }
-                            else if (depth == encKeyInfoDepth + 1 &&
-                                string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                                string.Equals(local, "X509Data", StringComparison.Ordinal))
-                            {
-                                // Allowed container for ds:X509Certificate
-                            }
-                            else if (depth == encKeyInfoDepth + 2 &&
-                                string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                                string.Equals(local, "X509Certificate", StringComparison.Ordinal))
-                            {
-                                inX509Cert = true;
-                                base64Writer.Reset();
-                            }
-                            else
-                            {
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                            }
-                        }
-                        else
-                        {
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                        }
-                    }
-                    else
-                    {
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                    }
-                }
-
-                stack.Add((local, elemNs, startOff, isSelectorTarget));
-                continue;
-            }
-
-            if (reader.TokenType == XmlTokenType.EndElement)
-            {
-                int depth = stack.Count;
-                stack.RemoveAt(depth - 1);
-
-                if (inEncDataCipherValue)
-                {
-                    contentCipherBytes = DecodeCompactedBase64Bounded(base64Writer.WrittenSpan, limits.MaxDecodedBase64Bytes);
-                    base64Writer.Reset();
-                    inEncDataCipherValue = false;
-                }
-                else if (inEncKeyCipherValue)
-                {
-                    wrappedKeyBytes = DecodeCompactedBase64Bounded(base64Writer.WrittenSpan, limits.MaxDecodedBase64Bytes);
-                    base64Writer.Reset();
-                    inEncKeyCipherValue = false;
-                }
-                else if (inKeyName)
-                {
-                    keyNameHint ??= keyNameText!.ToString();
-                    keyNameText!.Clear();
-                    inKeyName = false;
-                }
-                else if (inX509Cert)
-                {
-                    certDerHint ??= DecodeCompactedBase64Bounded(base64Writer.WrittenSpan, limits.MaxDecodedBase64Bytes);
-                    base64Writer.Reset();
-                    inX509Cert = false;
-                }
-
-                if (depth == encKeyMethodDepth)
-                {
-                    if (!profile.IsKeyManagementAlgorithmAllowed(encKeyMethodAlg, encKeyDigestAlg, encKeyMgfAlg, out keyMgmtAlg))
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG");
-                    hasKeyMgmtAlg = true;
-                    encKeyMethodDepth = -1;
-                }
-
-                if (depth == cipherDataDepth)
-                    cipherDataDepth = -1;
-                if (depth == encKeyInfoDepth)
-                    encKeyInfoDepth = -1;
-                if (depth == encKeyDepth)
-                    encKeyDepth = -1;
-                if (depth == encDataKeyInfoDepth)
-                    encDataKeyInfoDepth = -1;
-
-                if (depth == encDataDepth)
-                {
-                    encDataEnd = checked((int)reader.BytesConsumed);
-                    encDataDepth = -1;
-                }
-
-                if (depth == selectorTargetDepth)
-                {
-                    insideSelectorTarget = false;
-                    break;
-                }
-
-                nsResolver.PopScope();
-            }
-            else if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
-            {
-                if (insideSelectorTarget && selectorTargetIsContainer && encDataDepth < 0 &&
-                    stack.Count == selectorTargetDepth &&
-                    reader.TokenType != XmlTokenType.Whitespace &&
-                    !IsAllXmlWhitespace(reader.ValueSpan))
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                }
-
-                if (inEncDataCipherValue || inEncKeyCipherValue || (inX509Cert && certDerHint is null))
-                    AppendBase64CompactedUtf8(base64Writer, ref reader, textScratch);
-                else if (inKeyName)
-                    keyNameText!.Append(reader.GetString());
-            }
-
-            more = reader.Read();
-        }
-
-        if (encDataStart < 0 || encDataEnd <= encDataStart)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_TARGET_NOT_FOUND");
-        if (!hasContentAlg || !hasKeyMgmtAlg || encKeyCount != 1 || contentCipherBytes is null || wrappedKeyBytes is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
-
-        return new ParsedEncryptedData(
-            encDataStart,
-            encDataEnd,
-            mode,
-            contentAlg,
-            keyMgmtAlg,
-            contentCipherBytes,
-            wrappedKeyBytes,
-            keyNameHint,
-            certDerHint,
-            containerNamespaces);
-        }
-        catch
-        {
-            if (contentCipherBytes is not null)
-                CryptographicOperations.ZeroMemory(contentCipherBytes);
-            if (wrappedKeyBytes is not null)
-                CryptographicOperations.ZeroMemory(wrappedKeyBytes);
-            throw;
-        }
-    }
-
     private static void ValidateDecryptedXmlPostAuth(
         ReadOnlySpan<byte> plaintextUtf8,
         XmlEncryptionMode mode,
-        List<(string Prefix, string Uri)> containerNamespaces,
+        (byte[] Prefix, byte[] Uri)[] containerNamespaces,
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
@@ -1264,189 +718,40 @@ public static partial class XmlEncryption
             return;
         }
 
-        // Content mode: wrap plaintext inside synthetic container carrying exact in-scope namespaces.
-        var openSb = new StringBuilder(128);
-        openSb.Append("<_stx_enc_content");
-        for (int i = 0; i < containerNamespaces.Count; i++)
+        // Content mode: validate plaintext directly as an XML fragment seeded with exact in-scope container namespaces.
+        var fragExtraction = new PreflightExtractionState
         {
-            (string pfx, string uri) = containerNamespaces[i];
-            if (pfx.Length == 0)
-                openSb.Append(" xmlns=\"");
-            else
-                openSb.Append(" xmlns:").Append(pfx).Append("=\"");
-            AppendEscapedXmlAttr(openSb, uri);
-            openSb.Append('"');
-        }
-        openSb.Append('>');
-
-        byte[] openBytes = Encoding.UTF8.GetBytes(openSb.ToString());
-        ReadOnlySpan<byte> closeBytes = "</_stx_enc_content>"u8;
-        int wrapperOverhead = checked(openBytes.Length + closeBytes.Length);
-        int totalLen = checked(wrapperOverhead + plaintextUtf8.Length);
-        byte[] wrapped = ArrayPool<byte>.Shared.Rent(totalLen);
-        try
-        {
-            openBytes.CopyTo(wrapped, 0);
-            plaintextUtf8.CopyTo(wrapped.AsSpan(openBytes.Length));
-            closeBytes.CopyTo(wrapped.AsSpan(openBytes.Length + plaintextUtf8.Length));
-
-            var contentLimits = new XmlSecurityLimits
-            {
-                MaxInputBytes = SaturatingAdd(limits.MaxInputBytes, wrapperOverhead),
-                MaxDepth = SaturatingAdd(limits.MaxDepth, 1),
-                MaxAttributesPerElement = limits.MaxAttributesPerElement,
-                MaxNamespaceBindings = SaturatingAdd(limits.MaxNamespaceBindings, containerNamespaces.Count),
-                MaxDecodedCharacters = SaturatingAdd(limits.MaxDecodedCharacters, wrapperOverhead),
-                MaxDecodedBase64Bytes = limits.MaxDecodedBase64Bytes,
-                MaxExpandedCanonicalBytes = SaturatingAdd(limits.MaxExpandedCanonicalBytes, SaturatingAdd(wrapperOverhead, wrapperOverhead)),
-                MaxReferences = limits.MaxReferences,
-                MaxTransformsPerReference = limits.MaxTransformsPerReference,
-                MaxCertificatesInKeyInfo = limits.MaxCertificatesInKeyInfo,
-                MaxIdsInDocument = limits.MaxIdsInDocument,
-                MaxEncryptedNodes = limits.MaxEncryptedNodes,
-                MaxAggregateWorkUnits = limits.MaxAggregateWorkUnits,
-            };
-
-            _ = XmlSecurityPreflight.AnalyzeCore(
-                wrapped.AsSpan(0, totalLen),
-                XmlTargetSelector.WholeDocument,
-                signatureProfile: null,
-                encryptionProfile: null,
-                contentLimits,
-                requireTargetReferenceMatch: false,
-                cancellationToken);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(wrapped.AsSpan(0, totalLen));
-            ArrayPool<byte>.Shared.Return(wrapped);
-        }
+            Mode = PreflightMode.FragmentValidate,
+            InheritedNamespaces = containerNamespaces,
+        };
+        _ = XmlSecurityPreflight.AnalyzeCore(
+            plaintextUtf8,
+            XmlTargetSelector.WholeDocument,
+            signatureProfile: null,
+            encryptionProfile: null,
+            limits,
+            requireTargetReferenceMatch: false,
+            ref fragExtraction,
+            cancellationToken);
     }
 
-    private static XmlEncryptionMode ParseEncryptionMode(string? typeAttr, XmlEncryptionProfile profile)
-    {
-        if (string.Equals(typeAttr, XmlEncElementType, StringComparison.Ordinal))
-        {
-            if (!profile.AllowElementReplacement)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
-            return XmlEncryptionMode.Element;
-        }
-
-        if (string.Equals(typeAttr, XmlEncContentType, StringComparison.Ordinal))
-        {
-            if (!profile.AllowContentReplacement)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
-            return XmlEncryptionMode.Content;
-        }
-
-        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ENC_TYPE_DISALLOWED");
-    }
-
-    private static void AppendBase64CompactedUtf8(
-        XmlPooledBufferWriter writer,
-        ref Utf8XmlReader reader,
-        scoped Span<byte> textScratch)
-    {
-        ReadOnlySpan<byte> valSpan = reader.ValueSpan;
-        if (valSpan.IsEmpty)
-            return;
-
-        if (!reader.ValueIsEscaped)
-        {
-            Span<byte> dest = writer.GetSpan(valSpan.Length);
-            int written = XmlEncoding.RemoveXmlWhitespace(valSpan, dest);
-            writer.RecordScratchExtent(valSpan.Length);
-            writer.Advance(written);
-            return;
-        }
-
-        byte[]? rented = valSpan.Length > textScratch.Length ? ArrayPool<byte>.Shared.Rent(valSpan.Length) : null;
-        Span<byte> scratch = rented is not null ? rented.AsSpan(0, valSpan.Length) : textScratch;
-        try
-        {
-            if (!Utf8XmlReader.TryUnescapeUtf8(valSpan, reader.TokenType, scratch, out int unescapedLen))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
-            ReadOnlySpan<byte> unescaped = scratch[..unescapedLen];
-            if (!unescaped.IsEmpty)
-            {
-                Span<byte> dest = writer.GetSpan(unescaped.Length);
-                int written = XmlEncoding.RemoveXmlWhitespace(unescaped, dest);
-                writer.RecordScratchExtent(unescaped.Length);
-                writer.Advance(written);
-            }
-        }
-        finally
-        {
-            if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, valSpan.Length));
-                ArrayPool<byte>.Shared.Return(rented);
-            }
-            else
-            {
-                CryptographicOperations.ZeroMemory(textScratch[..valSpan.Length]);
-            }
-        }
-    }
-
-    private static byte[] DecodeCompactedBase64Bounded(ReadOnlySpan<byte> cleanUtf8, int maxDecodedBytes)
-    {
-        if (cleanUtf8.IsEmpty || (cleanUtf8.Length & 3) != 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-
-        int padding = 0;
-        if (cleanUtf8[^1] == (byte)'=') padding++;
-        if (cleanUtf8.Length >= 2 && cleanUtf8[^2] == (byte)'=') padding++;
-
-        int expectedDecoded = (cleanUtf8.Length / 4) * 3 - padding;
-        if (expectedDecoded <= 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-        if (expectedDecoded > maxDecodedBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_BASE64_BYTES");
-
-        byte[] result = new byte[expectedDecoded];
-        OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
-            cleanUtf8, result, out int consumed, out int written, isFinalBlock: true);
-        if (status != OperationStatus.Done || consumed != cleanUtf8.Length || written != expectedDecoded)
-        {
-            CryptographicOperations.ZeroMemory(result);
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_INVALID_BASE64");
-        }
-        return result;
-    }
-
-    private static readonly SearchValues<byte> s_xmlWhitespaceBytes = SearchValues.Create(" \t\r\n"u8);
     private static readonly SearchValues<byte> s_startTagNameDelims = SearchValues.Create(" \t\r\n>/"u8);
-    private static readonly SearchValues<char> s_xmlAttrEscapeChars = SearchValues.Create("&<\"\t\n\r");
 
     private static byte[]? InjectMissingAncestorNamespaces(
         ReadOnlySpan<byte> rawElementUtf8,
-        List<(string Prefix, string Uri)> missingNamespaces)
+        byte[]? missingNamespaceDeclUtf8)
     {
-        if (missingNamespaces.Count == 0)
+        if (missingNamespaceDeclUtf8 is null || missingNamespaceDeclUtf8.Length == 0)
             return null;
 
         // Find end of element name right after '<'.
         int rel = rawElementUtf8[1..].IndexOfAny(s_startTagNameDelims);
         int nameEnd = rel < 0 ? rawElementUtf8.Length : 1 + rel;
 
-        var sb = new StringBuilder(missingNamespaces.Count * 48);
-        for (int i = 0; i < missingNamespaces.Count; i++)
-        {
-            (string pfx, string uri) = missingNamespaces[i];
-            if (pfx.Length == 0)
-                sb.Append(" xmlns=\"");
-            else
-                sb.Append(" xmlns:").Append(pfx).Append("=\"");
-            AppendEscapedXmlAttr(sb, uri);
-            sb.Append('"');
-        }
-
-        byte[] declBytes = Encoding.UTF8.GetBytes(sb.ToString());
-        byte[] augmented = new byte[rawElementUtf8.Length + declBytes.Length];
+        byte[] augmented = new byte[rawElementUtf8.Length + missingNamespaceDeclUtf8.Length];
         rawElementUtf8[..nameEnd].CopyTo(augmented);
-        declBytes.CopyTo(augmented.AsSpan(nameEnd));
-        rawElementUtf8[nameEnd..].CopyTo(augmented.AsSpan(nameEnd + declBytes.Length));
+        missingNamespaceDeclUtf8.CopyTo(augmented.AsSpan(nameEnd));
+        rawElementUtf8[nameEnd..].CopyTo(augmented.AsSpan(nameEnd + missingNamespaceDeclUtf8.Length));
         return augmented;
     }
 
@@ -1454,69 +759,32 @@ public static partial class XmlEncryption
         ReadOnlySpan<byte> originalUtf8,
         int spliceStart,
         int spliceEnd,
-        string? openPrefix,
-        byte[] encryptedDataUtf8,
-        string? closeSuffix)
+        bool isSelfClosingContent,
+        ReadOnlySpan<byte> selfClosingQNameUtf8,
+        byte[] encryptedDataUtf8)
     {
-        byte[] openBytes = openPrefix is not null ? Encoding.UTF8.GetBytes(openPrefix) : [];
-        byte[] closeBytes = closeSuffix is not null ? Encoding.UTF8.GetBytes(closeSuffix) : [];
+        int openLen = isSelfClosingContent ? 1 : 0;
+        int closeLen = isSelfClosingContent ? 3 + selfClosingQNameUtf8.Length : 0;
         int tailLen = originalUtf8.Length - spliceEnd;
-        byte[] result = new byte[spliceStart + openBytes.Length + encryptedDataUtf8.Length + closeBytes.Length + tailLen];
+        byte[] result = new byte[spliceStart + openLen + encryptedDataUtf8.Length + closeLen + tailLen];
 
         int pos = 0;
         originalUtf8[..spliceStart].CopyTo(result);
         pos += spliceStart;
-        openBytes.CopyTo(result, pos);
-        pos += openBytes.Length;
+        if (isSelfClosingContent)
+            result[pos++] = (byte)'>';
         encryptedDataUtf8.CopyTo(result, pos);
         pos += encryptedDataUtf8.Length;
-        closeBytes.CopyTo(result, pos);
-        pos += closeBytes.Length;
+        if (isSelfClosingContent)
+        {
+            result[pos++] = (byte)'<';
+            result[pos++] = (byte)'/';
+            selfClosingQNameUtf8.CopyTo(result.AsSpan(pos));
+            pos += selfClosingQNameUtf8.Length;
+            result[pos++] = (byte)'>';
+        }
         originalUtf8[spliceEnd..].CopyTo(result.AsSpan(pos));
         return result;
-    }
-
-    private static void CollectMissingAncestorNamespaces(
-        Utf8XmlNamespaceResolver nsResolver,
-        int targetDepth,
-        HashSet<string> localDeclaredPrefixes,
-        List<(string Prefix, string Uri)> output)
-    {
-        output.Clear();
-        var seen = new HashSet<string>(localDeclaredPrefixes, StringComparer.Ordinal);
-        for (int i = nsResolver.BindingCount - 1; i >= 0; i--)
-        {
-            nsResolver.GetBinding(i, out int depth, out ReadOnlySpan<byte> pfxSpan, out ReadOnlySpan<byte> uriSpan);
-            if (depth >= targetDepth)
-                continue;
-            string pfx = pfxSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(pfxSpan);
-            if (!seen.Add(pfx))
-                continue;
-            if (pfx.Length == 0 && uriSpan.IsEmpty)
-                continue;
-            output.Add((pfx, uriSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriSpan)));
-        }
-        output.Reverse();
-    }
-
-    private static void SnapshotEffectiveNamespaces(
-        Utf8XmlNamespaceResolver nsResolver,
-        int maxDepth,
-        List<(string Prefix, string Uri)> output)
-    {
-        output.Clear();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = nsResolver.BindingCount - 1; i >= 0; i--)
-        {
-            nsResolver.GetBinding(i, out int depth, out ReadOnlySpan<byte> pfxSpan, out ReadOnlySpan<byte> uriSpan);
-            if (depth > maxDepth)
-                continue;
-            string pfx = pfxSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(pfxSpan);
-            if (!seen.Add(pfx))
-                continue;
-            output.Add((pfx, uriSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriSpan)));
-        }
-        output.Reverse();
     }
 
     private static int FindStartTagCloseBracket(ReadOnlySpan<byte> utf8, int elemStart, int elemEnd)
@@ -1548,48 +816,6 @@ public static partial class XmlEncryption
         if (rel >= 0)
             return contentStart + rel;
         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
-    }
-
-    private static int SaturatingAdd(int a, int b)
-    {
-        long sum = (long)a + b;
-        return sum > int.MaxValue ? int.MaxValue : (int)sum;
-    }
-
-    private static bool AncestorPathMatches<T>(
-        List<T> stack,
-        IReadOnlyList<XmlExpandedName> expectedPath)
-        where T : ITuple
-    {
-        if (stack.Count != expectedPath.Count)
-            return false;
-        for (int i = 0; i < expectedPath.Count; i++)
-        {
-            string local = (string)stack[i][0]!;
-            string ns = (string)stack[i][1]!;
-            if (!string.Equals(local, expectedPath[i].Name, StringComparison.Ordinal) ||
-                !string.Equals(ns, expectedPath[i].Namespace, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span) =>
-        !span.ContainsAnyExcept(s_xmlWhitespaceBytes);
-
-    private static Utf8XmlReader CreateReader(ReadOnlySpan<byte> utf8, XmlSecurityLimits limits)
-    {
-        var state = new Utf8XmlReaderState(new Utf8XmlReaderOptions
-        {
-            MaxDepth = limits.MaxDepth,
-            MaxAttributes = limits.MaxAttributesPerElement,
-            SkipComments = false,
-            SkipProcessingInstructions = false,
-            SkipWhitespace = false,
-        });
-        return new Utf8XmlReader(utf8, isFinalBlock: true, state);
     }
 
     private static async ValueTask WriteToStreamChunkedAsync(Stream destination, byte[] data, CancellationToken cancellationToken)
@@ -1625,77 +851,5 @@ public static partial class XmlEncryption
                 break;
             }
         }
-    }
-
-    private static void AppendEscapedXmlAttr(StringBuilder sb, string text)
-    {
-        ReadOnlySpan<char> remaining = text.AsSpan();
-        while (!remaining.IsEmpty)
-        {
-            int idx = remaining.IndexOfAny(s_xmlAttrEscapeChars);
-            if (idx < 0)
-            {
-                sb.Append(remaining);
-                return;
-            }
-            if (idx > 0)
-                sb.Append(remaining[..idx]);
-            sb.Append(remaining[idx] switch
-            {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '"' => "&quot;",
-                '\t' => "&#x9;",
-                '\n' => "&#xA;",
-                _ => "&#xD;",
-            });
-            remaining = remaining[(idx + 1)..];
-        }
-    }
-
-    [StructLayout(LayoutKind.Auto)]
-    private readonly struct EncryptionTargetSlice(
-        int elementStart,
-        int elementEnd,
-        int contentStart,
-        int contentEnd,
-        bool isSelfClosing,
-        int selfClosingSlashOffset,
-        string rawQualifiedName,
-        List<(string Prefix, string Uri)> missingAncestorNamespaces)
-    {
-        public int ElementStart { get; } = elementStart;
-        public int ElementEnd { get; } = elementEnd;
-        public int ContentStart { get; } = contentStart;
-        public int ContentEnd { get; } = contentEnd;
-        public bool IsSelfClosing { get; } = isSelfClosing;
-        public int SelfClosingSlashOffset { get; } = selfClosingSlashOffset;
-        public string RawQualifiedName { get; } = rawQualifiedName;
-        public List<(string Prefix, string Uri)> MissingAncestorNamespaces { get; } = missingAncestorNamespaces;
-    }
-
-    [StructLayout(LayoutKind.Auto)]
-    private readonly struct ParsedEncryptedData(
-        int encryptedDataStart,
-        int encryptedDataEnd,
-        XmlEncryptionMode mode,
-        XmlContentEncryptionAlgorithm contentAlgorithm,
-        XmlKeyManagementAlgorithm keyManagementAlgorithm,
-        byte[] contentCipherBytes,
-        byte[] wrappedKeyBytes,
-        string? keyNameHint,
-        byte[]? certificateDerHint,
-        List<(string Prefix, string Uri)> containerNamespaces)
-    {
-        public int EncryptedDataStart { get; } = encryptedDataStart;
-        public int EncryptedDataEnd { get; } = encryptedDataEnd;
-        public XmlEncryptionMode Mode { get; } = mode;
-        public XmlContentEncryptionAlgorithm ContentAlgorithm { get; } = contentAlgorithm;
-        public XmlKeyManagementAlgorithm KeyManagementAlgorithm { get; } = keyManagementAlgorithm;
-        public byte[] ContentCipherBytes { get; } = contentCipherBytes;
-        public byte[] WrappedKeyBytes { get; } = wrappedKeyBytes;
-        public string? KeyNameHint { get; } = keyNameHint;
-        public byte[]? CertificateDerHint { get; } = certificateDerHint;
-        public List<(string Prefix, string Uri)> ContainerNamespaces { get; } = containerNamespaces;
     }
 }

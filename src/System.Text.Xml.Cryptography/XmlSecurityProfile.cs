@@ -396,6 +396,30 @@ public sealed class XmlSignatureProfile
         return true;
     }
 
+    internal bool IsSignatureAlgorithmAllowed(ReadOnlySpan<byte> uriUtf8, out XmlSignatureAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(uriUtf8, out algorithm) &&
+        _allowedSignatureAlgorithms.Contains(algorithm);
+
+    internal bool IsDigestAlgorithmAllowed(ReadOnlySpan<byte> uriUtf8, out XmlDigestAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(uriUtf8, out algorithm) &&
+        _allowedDigestAlgorithms.Contains(algorithm);
+
+    internal bool IsCanonicalizationAlgorithmAllowed(ReadOnlySpan<byte> uriUtf8, out XmlCanonicalizationAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(uriUtf8, out algorithm) &&
+        _allowedCanonicalizationAlgorithms.Contains(algorithm);
+
+    internal bool MatchesRequiredTransforms(ReadOnlySpan<XmlTransformAlgorithm> transforms)
+    {
+        if (transforms.Length != _requiredTransforms.Length)
+            return false;
+        for (int i = 0; i < _requiredTransforms.Length; i++)
+        {
+            if (transforms[i] != _requiredTransforms[i])
+                return false;
+        }
+        return true;
+    }
+
     internal static ImmutableArray<TEnum> SnapshotEnums<TEnum>(IEnumerable<TEnum> values, string paramName, bool allowEmpty)
         where TEnum : struct, Enum
     {
@@ -506,5 +530,20 @@ public sealed class XmlEncryptionProfile
     /// <summary>Returns <see langword="true"/> if the key management URI and explicit OAEP parameters are permitted by this profile.</summary>
     public bool IsKeyManagementAlgorithmAllowed(string? uri, string? digestMethodUri, string? mgfUri, out XmlKeyManagementAlgorithm algorithm) =>
         XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(uri, digestMethodUri, mgfUri, out algorithm) &&
+        _allowedKeyManagementAlgorithms.Contains(algorithm);
+
+    internal bool IsContentEncryptionAlgorithmAllowed(ReadOnlySpan<byte> uriUtf8, out XmlContentEncryptionAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(uriUtf8, out algorithm) &&
+        _allowedContentEncryptionAlgorithms.Contains(algorithm);
+
+    internal bool IsKeyManagementAlgorithmAllowed(
+        ReadOnlySpan<byte> uriUtf8,
+        ReadOnlySpan<byte> digestMethodUriUtf8,
+        ReadOnlySpan<byte> mgfUriUtf8,
+        out XmlKeyManagementAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(uriUtf8, digestMethodUriUtf8, mgfUriUtf8, out algorithm) &&
+        _allowedKeyManagementAlgorithms.Contains(algorithm);
+
+    internal bool IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm algorithm) =>
         _allowedKeyManagementAlgorithms.Contains(algorithm);
 }

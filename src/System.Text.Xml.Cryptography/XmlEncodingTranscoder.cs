@@ -74,63 +74,21 @@ internal static class XmlEncodingTranscoder
         string? originalDeclaredEncoding) =>
         XmlEncoding.EncodeUtf8ToDetectedEncoding(signedUtf8, detected, originalDeclaredEncoding);
 
-    internal static byte[] ReadBoundedStream(
+    internal static XmlPooledBufferWriter ReadBoundedStream(
         Stream stream,
         int maxBytes,
-        out int length,
         string limitFailureCode = "STX_SEC_LIMIT_INPUT_BYTES")
     {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (!stream.CanRead)
-            throw new ArgumentException("Stream must be readable.", nameof(stream));
-
-        if (stream.CanSeek)
-        {
-            long remaining = stream.Length - stream.Position;
-            if (remaining > maxBytes)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, limitFailureCode);
-        }
-
-        int initialCapacity = Math.Min(maxBytes, 8192);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(initialCapacity);
-        int totalRead = 0;
-
+        var writer = new XmlPooledBufferWriter(Math.Min(maxBytes, 8192), zeroBuffersOnDispose: true, maxBytes);
         try
         {
-            Span<byte> overflowProbe = stackalloc byte[1];
-            while (true)
-            {
-                if (totalRead >= maxBytes)
-                {
-                    if (stream.Read(overflowProbe) > 0)
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, limitFailureCode);
-                    break;
-                }
-
-                if (totalRead == buffer.Length)
-                {
-                    int nextSize = (int)Math.Min((long)buffer.Length * 2, maxBytes);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, totalRead).CopyTo(grown);
-                    CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                }
-
-                int space = Math.Min(buffer.Length - totalRead, maxBytes - totalRead);
-                int read = stream.Read(buffer, totalRead, space);
-                if (read == 0)
-                    break;
-                totalRead += read;
-            }
-
-            length = totalRead;
-            return buffer;
+            if (!writer.TryReadFrom(stream))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, limitFailureCode);
+            return writer;
         }
         catch
         {
-            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, totalRead));
-            ArrayPool<byte>.Shared.Return(buffer);
+            writer.Dispose();
             throw;
         }
     }
