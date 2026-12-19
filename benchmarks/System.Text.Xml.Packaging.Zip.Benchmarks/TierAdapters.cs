@@ -471,7 +471,9 @@ internal static class OfficeBenchAdapters
 
     public static long WriteStxStreaming(XlsxSpec spec, CompressionLevel level)
     {
-        return SyntheticOfficeGenerator.BuildXlsx(spec, level, out _).Length;
+        using var ms = new MemoryStream();
+        SyntheticOfficeGenerator.WriteXlsxToStream(ms, spec, level, out _);
+        return ms.Length;
     }
 
     public static long WriteBclPackage(XlsxSpec spec, CompressionLevel level)

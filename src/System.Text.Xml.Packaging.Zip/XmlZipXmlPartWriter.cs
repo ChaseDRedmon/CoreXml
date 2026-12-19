@@ -71,6 +71,10 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
     public void AttributeUtf8(ReadOnlySpan<byte> utf8Name, ReadOnlySpan<byte> utf8Value) =>
         EnsureSyncWriter().AttributeUtf8(utf8Name, utf8Value);
 
+    /// <summary>Writes an attribute with a pre-validated, pre-encoded name and a strict UTF-8 value.</summary>
+    public void AttributeUtf8(XmlEncodedText name, ReadOnlySpan<byte> utf8Value) =>
+        EnsureSyncWriter().AttributeUtf8(name, utf8Value);
+
     /// <summary>Writes an attribute with a strict UTF-8 value span without allocating.</summary>
     public void AttributeUtf8(string name, ReadOnlySpan<byte> value) =>
         EnsureSyncWriter().AttributeUtf8(name, value);

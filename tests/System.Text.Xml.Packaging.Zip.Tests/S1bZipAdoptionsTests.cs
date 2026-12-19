@@ -149,6 +149,110 @@ public sealed class S1bZipAdoptionsTests
     }
 
     [Fact]
+    public void PartWriter_AttributeUtf8_XmlEncodedText_HandlesValuesNamespacesAndErrors()
+    {
+        XmlEncodedText rootName = XmlEncodedText.EncodeName("root");
+        XmlEncodedText xmlnsName = XmlEncodedText.EncodeName("xmlns");
+        XmlEncodedText plainName = XmlEncodedText.EncodeName("plain");
+        XmlEncodedText escapedName = XmlEncodedText.EncodeName("esc");
+        XmlEncodedText emptyName = XmlEncodedText.EncodeName("empty");
+        XmlEncodedText utf8Name = XmlEncodedText.EncodeName("unicode");
+
+        // NamespaceMode = true (default): normal, escaping, empty, non-ASCII, xmlns declaration.
+        using (var ms = new MemoryStream())
+        {
+            using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+            {
+                using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-true.xml", new XmlWriterOptions { NamespaceMode = true });
+                xml.StartElement(rootName);
+                xml.AttributeUtf8(xmlnsName, "urn:example:ns"u8);
+                xml.AttributeUtf8(plainName, "abc"u8);
+                xml.AttributeUtf8(escapedName, "a&b<c>\"d'"u8);
+                xml.AttributeUtf8(emptyName, ReadOnlySpan<byte>.Empty);
+                xml.AttributeUtf8(utf8Name, "café \U0001F600"u8);
+                xml.EndElement();
+                xml.Complete();
+            }
+
+            ms.Position = 0;
+            using var reader = XmlZipPackageReader.Open(ms);
+            string text = Encoding.UTF8.GetString(reader.ReadEntryBytes("ns-true.xml"));
+            Assert.Contains("xmlns=\"urn:example:ns\"", text, StringComparison.Ordinal);
+            Assert.Contains("plain=\"abc\"", text, StringComparison.Ordinal);
+            Assert.Contains("esc=\"a&amp;b&lt;c&gt;&quot;d'\"", text, StringComparison.Ordinal);
+            Assert.Contains("empty=\"\"", text, StringComparison.Ordinal);
+            Assert.Contains("unicode=\"café \U0001F600\"", text, StringComparison.Ordinal);
+        }
+
+        // NamespaceMode = false: normal, escaping, empty, non-ASCII; xmlns is rejected.
+        using (var ms = new MemoryStream())
+        {
+            using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+            {
+                using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-false.xml", new XmlWriterOptions { NamespaceMode = false });
+                xml.StartElement(rootName);
+                xml.AttributeUtf8(plainName, "xyz"u8);
+                xml.AttributeUtf8(escapedName, "x&y<z>\"w'"u8);
+                xml.AttributeUtf8(emptyName, ReadOnlySpan<byte>.Empty);
+                xml.AttributeUtf8(utf8Name, "naïve \U0001F680"u8);
+                xml.EndElement();
+                xml.Complete();
+            }
+
+            ms.Position = 0;
+            using var reader = XmlZipPackageReader.Open(ms);
+            string text = Encoding.UTF8.GetString(reader.ReadEntryBytes("ns-false.xml"));
+            Assert.Contains("plain=\"xyz\"", text, StringComparison.Ordinal);
+            Assert.Contains("esc=\"x&amp;y&lt;z&gt;&quot;w'\"", text, StringComparison.Ordinal);
+            Assert.Contains("empty=\"\"", text, StringComparison.Ordinal);
+            Assert.Contains("unicode=\"naïve \U0001F680\"", text, StringComparison.Ordinal);
+        }
+
+        using (var ms = new MemoryStream())
+        using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-false-xmlns.xml", new XmlWriterOptions { NamespaceMode = false });
+            xml.StartElement(rootName);
+            Assert.Throws<ArgumentException>(() => xml.AttributeUtf8(xmlnsName, "urn:bad"u8));
+            // Faulted underlying Utf8XmlWriter throws on implicit Complete() during Dispose().
+            Assert.Throws<InvalidOperationException>(xml.Dispose);
+        }
+
+        // Duplicate attribute rejection (ns=true and ns=false).
+        foreach (bool nsMode in new[] { true, false })
+        {
+            using var ms = new MemoryStream();
+            using var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true);
+            XmlZipXmlPartWriter xml = writer.OpenXmlWriter($"dup-{nsMode}.xml", new XmlWriterOptions { NamespaceMode = nsMode });
+            xml.StartElement(rootName);
+            xml.AttributeUtf8(plainName, "first"u8);
+            Assert.Throws<ArgumentException>(() => xml.AttributeUtf8(plainName, "second"u8));
+            Assert.Throws<InvalidOperationException>(xml.Dispose);
+        }
+
+        // Default XmlEncodedText rejected.
+        using (var ms = new MemoryStream())
+        using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            XmlZipXmlPartWriter xml = writer.OpenXmlWriter("default-name.xml");
+            xml.StartElement(rootName);
+            Assert.Throws<ArgumentException>(() => xml.AttributeUtf8(default(XmlEncodedText), "val"u8));
+            Assert.Throws<InvalidOperationException>(xml.Dispose);
+        }
+
+        // Disposed writer guard.
+        using (var ms = new MemoryStream())
+        using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            XmlZipXmlPartWriter xml = writer.OpenXmlWriter("disposed.xml");
+            xml.StartElement(rootName);
+            xml.EndElement();
+            xml.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => xml.AttributeUtf8(plainName, "val"u8));
+        }
+    }
+
+    [Fact]
     public async Task PartWriter_SyncAsyncMixing_IsRejected_AndLazyUnderlyingWriterWorks()
     {
         using var ms1 = new MemoryStream();

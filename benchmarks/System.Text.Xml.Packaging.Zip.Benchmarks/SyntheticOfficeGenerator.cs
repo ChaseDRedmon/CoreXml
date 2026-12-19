@@ -37,6 +37,14 @@ internal static class SyntheticOfficeGenerator
     public static readonly string[] ColumnLetters = BuildColumnLetters(32);
     public static readonly byte[][] ColumnLettersUtf8 = Array.ConvertAll(ColumnLetters, Encoding.ASCII.GetBytes);
     private static readonly byte[] MainNsUtf8 = Encoding.UTF8.GetBytes(MainNs);
+    private static readonly XmlEncodedText s_worksheetName = XmlEncodedText.EncodeName("worksheet");
+    private static readonly XmlEncodedText s_xmlnsName = XmlEncodedText.EncodeName("xmlns");
+    private static readonly XmlEncodedText s_sheetDataName = XmlEncodedText.EncodeName("sheetData");
+    private static readonly XmlEncodedText s_rowName = XmlEncodedText.EncodeName("row");
+    private static readonly XmlEncodedText s_cName = XmlEncodedText.EncodeName("c");
+    private static readonly XmlEncodedText s_vName = XmlEncodedText.EncodeName("v");
+    private static readonly XmlEncodedText s_rName = XmlEncodedText.EncodeName("r");
+    private static readonly XmlEncodedText s_tName = XmlEncodedText.EncodeName("t");
 
     private static string[] BuildSharedStrings(int count)
     {
@@ -111,6 +119,12 @@ internal static class SyntheticOfficeGenerator
     public static byte[] BuildXlsx(XlsxSpec spec, CompressionLevel compressionLevel, out long uncompressedWorksheetBytes)
     {
         using var ms = new MemoryStream();
+        WriteXlsxToStream(ms, spec, compressionLevel, out uncompressedWorksheetBytes);
+        return ms.ToArray();
+    }
+
+    public static void WriteXlsxToStream(Stream destination, XlsxSpec spec, CompressionLevel compressionLevel, out long uncompressedWorksheetBytes)
+    {
         var options = new OpcPackageOptions
         {
             CompressionLevel = compressionLevel,
@@ -122,7 +136,7 @@ internal static class SyntheticOfficeGenerator
         };
 
         long wsBytes;
-        using (OpcPackageWriter writer = OpcPackageWriter.Create(ms, options, leaveOpen: true))
+        using (OpcPackageWriter writer = OpcPackageWriter.Create(destination, options, leaveOpen: true))
         {
             writer.AddPackageRelationship("rId1", OfficeDocRel, "xl/workbook.xml");
             writer.AddPartRelationship("xl/workbook.xml", "rId1", WorksheetRel, "worksheets/sheet1.xml");
@@ -139,15 +153,14 @@ internal static class SyntheticOfficeGenerator
         }
 
         uncompressedWorksheetBytes = wsBytes;
-        return ms.ToArray();
     }
 
     public static void WriteWorksheetWithStx(XmlZipXmlPartWriter ws, XlsxSpec spec)
     {
         ws.XmlDeclaration();
-        ws.StartElementUtf8("worksheet"u8);
-        ws.AttributeUtf8("xmlns"u8, MainNsUtf8);
-        ws.StartElementUtf8("sheetData"u8);
+        ws.StartElement(s_worksheetName);
+        ws.AttributeUtf8(s_xmlnsName, MainNsUtf8);
+        ws.StartElement(s_sheetDataName);
 
         Span<byte> rowBuf = stackalloc byte[16];
         Span<byte> refBuf = stackalloc byte[16];
@@ -157,10 +170,10 @@ internal static class SyntheticOfficeGenerator
 
         for (int r = 1; r <= rows; r++)
         {
-            ws.StartElementUtf8("row"u8);
+            ws.StartElement(s_rowName);
             Utf8Formatter.TryFormat(r, rowBuf, out int rLen);
             ReadOnlySpan<byte> rowBytes = rowBuf[..rLen];
-            ws.AttributeUtf8("r"u8, rowBytes);
+            ws.AttributeUtf8(s_rName, rowBytes);
 
             for (int c = 0; c < cols; c++)
             {
@@ -168,18 +181,18 @@ internal static class SyntheticOfficeGenerator
                 col.CopyTo(refBuf);
                 rowBytes.CopyTo(refBuf[col.Length..]);
 
-                ws.StartElementUtf8("c"u8);
-                ws.AttributeUtf8("r"u8, refBuf[..(col.Length + rLen)]);
+                ws.StartElement(s_cName);
+                ws.AttributeUtf8(s_rName, refBuf[..(col.Length + rLen)]);
                 if ((c & 1) == 0)
                 {
-                    ws.StartElementUtf8("v"u8);
+                    ws.StartElement(s_vName);
                     ws.TextValue(CellNumber(r, c));
                     ws.EndElement();
                 }
                 else
                 {
-                    ws.AttributeUtf8("t"u8, "s"u8);
-                    ws.StartElementUtf8("v"u8);
+                    ws.AttributeUtf8(s_tName, "s"u8);
+                    ws.StartElement(s_vName);
                     ws.TextValue(CellStringIndex(r, c));
                     ws.EndElement();
                 }
