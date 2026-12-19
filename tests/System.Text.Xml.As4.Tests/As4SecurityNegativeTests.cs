@@ -522,4 +522,47 @@ public sealed class As4SecurityNegativeTests
         Assert.True(cache.TryAccept("after-short-evicted", t0.AddMinutes(3), t0.AddMinutes(10)));
         Assert.Equal(2, cache.Count);
     }
+
+    [Theory]
+    [InlineData("undeclared-elem", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><x:Header/></s:Envelope>""", "AS4_UNDECLARED_NAMESPACE")]
+    [InlineData("undeclared-attr", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" x:bad="1"/>""", "AS4_UNDECLARED_NAMESPACE")]
+    [InlineData("prefix-undeclare-xml10", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:p="urn:p"><s:Header xmlns:p=""/></s:Envelope>""", "AS4_MALFORMED_SOAP")]
+    [InlineData("bad-xml-prefix", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xml="http://wrong.invalid"/>""", "AS4_MALFORMED_SOAP")]
+    public void SoapEnvelopeReader_Enforces_Namespaces10_Rules(string _, string xml, string expectedCode)
+    {
+        As4Exception ex = Assert.Throws<As4Exception>(() =>
+            As4SoapEnvelopeReader.Inspect(Encoding.UTF8.GetBytes(xml), As4Limits.Default));
+        Assert.Equal(As4FailureKind.InvalidMessage, ex.FailureKind);
+        Assert.Equal(expectedCode, ex.FailureCode);
+    }
+
+    [Fact]
+    public void ReceiptSignatureHelper_Enforces_Namespaces10_Rules()
+    {
+        byte[] undeclared = Encoding.UTF8.GetBytes(
+            """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Header><x:Bad/></s:Header></s:Envelope>""");
+        var envInfo = new As4SoapEnvelopeInfo
+        {
+            MessagingElementUtf8 = [],
+            MessagingWsuId = "m1",
+            BodyElementUtf8 = [],
+            BodyWsuId = "b1",
+        };
+        As4PMode pMode = As4PMode.CreateEDelivery115("ns-receipt-test");
+        using ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 cert = As4TestFixtures.CreateEcCert("CN=ns-receipt", ec, DateTimeOffset.UtcNow);
+        var trust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+
+        As4Exception ex1 = Assert.Throws<As4Exception>(() =>
+            As4ReceiptSignatureHelper.VerifyReceiptEnvelope(undeclared, envInfo, pMode, trust, customProvider: null));
+        Assert.Equal(As4FailureKind.InvalidMessage, ex1.FailureKind);
+        Assert.Equal("AS4_UNDECLARED_NAMESPACE", ex1.FailureCode);
+
+        byte[] badXmlNs = Encoding.UTF8.GetBytes(
+            """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:p="urn:p"><s:Header xmlns:p=""/></s:Envelope>""");
+        As4Exception ex2 = Assert.Throws<As4Exception>(() =>
+            As4ReceiptSignatureHelper.VerifyReceiptEnvelope(badXmlNs, envInfo, pMode, trust, customProvider: null));
+        Assert.Equal(As4FailureKind.SignatureFailed, ex2.FailureKind);
+        Assert.Equal("AS4_MALFORMED_RECEIPT_SIGNATURE", ex2.FailureCode);
+    }
 }

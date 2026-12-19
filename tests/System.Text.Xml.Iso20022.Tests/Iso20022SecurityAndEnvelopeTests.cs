@@ -598,6 +598,42 @@ public sealed class Iso20022SecurityAndEnvelopeTests
         Assert.Equal(Iso20022ErrorCode.TimezoneRequired, ex3.ErrorCode);
     }
 
+    [Theory]
+    [InlineData("xmlns:p=\"\"")]
+    [InlineData("xmlns:xml=\"http://wrong.invalid\"")]
+    [InlineData("xmlns:xmlns=\"http://www.w3.org/2000/xmlns/\"")]
+    public void EnvelopeReader_rejects_invalid_namespace_declarations(string badDecl)
+    {
+        string xml = Encoding.UTF8.GetString(BuildSyntheticEnvelope())
+            .Replace("<BusinessMessage>", $"<BusinessMessage xmlns:p=\"urn:p\" {badDecl}>", StringComparison.Ordinal);
+        if (string.Equals(badDecl, "xmlns:p=\"\"", StringComparison.Ordinal))
+        {
+            xml = Encoding.UTF8.GetString(BuildSyntheticEnvelope())
+                .Replace("<BusinessMessage>", "<BusinessMessage xmlns:p=\"urn:p\">", StringComparison.Ordinal)
+                .Replace("<AppHdr ", "<AppHdr xmlns:p=\"\" ", StringComparison.Ordinal);
+        }
+
+        Iso20022EnvelopeValidationResult res = Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(xml));
+        Assert.False(res.IsValid);
+        Assert.Contains(res.Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.MalformedEnvelope);
+    }
+
+    [Fact]
+    public void EnvelopeReader_resolves_prefixed_sections_and_builtin_xml_prefix()
+    {
+        const string prefixed =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
+            "<BusinessMessage xmlns:h=\"urn:iso:std:iso:20022:tech:xsd:head.001.001.03\" xmlns:p=\"urn:iso:std:iso:20022:tech:xsd:pain.001.001.11\">" +
+            "<h:AppHdr xml:lang=\"en\"><h:BizMsgIdr>BIZ-1</h:BizMsgIdr><h:MsgDefIdr>pain.001.001.11</h:MsgDefIdr><h:CreDt>2025-05-01T08:15:30Z</h:CreDt></h:AppHdr>" +
+            "<p:Document><p:CstmrCdtTrfInitn><p:GrpHdr><p:MsgId>MSG-1</p:MsgId><p:CreDtTm>2025-05-01T08:15:30Z</p:CreDtTm></p:GrpHdr>" +
+            "<p:PmtInf><p:CdtTrfTxInf><p:EndToEndId>E2E-1</p:EndToEndId><p:InstdAmt Ccy=\"EUR\">10.00</p:InstdAmt></p:CdtTrfTxInf></p:PmtInf>" +
+            "</p:CstmrCdtTrfInitn></p:Document></BusinessMessage>";
+
+        Iso20022EnvelopeValidationResult res = Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(prefixed));
+        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
+        Assert.Equal(1, res.TransactionCount);
+    }
+
     private sealed class NonSeekableOneByteStream(byte[] data) : Stream
     {
         private int _pos;
