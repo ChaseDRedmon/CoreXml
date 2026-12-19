@@ -100,9 +100,16 @@ internal static class Program
 
     private static void Measure(string fixture, byte[] utf8, string engine, int iterations, Action action)
     {
-        // Warmup.
-        action();
-        action();
+        // Warmup long enough (iteration and elapsed-time floors) for Tier-1 Dynamic PGO promotion.
+        const int MinWarmupIterations = 20;
+        const double MinWarmupMs = 300.0;
+        long warmupStart = Stopwatch.GetTimestamp();
+        int warmupIterations = 0;
+        while (warmupIterations < MinWarmupIterations || Stopwatch.GetElapsedTime(warmupStart).TotalMilliseconds < MinWarmupMs)
+        {
+            action();
+            warmupIterations++;
+        }
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
