@@ -546,7 +546,11 @@ internal static class AotGateProgram
     private static void VerifyCryptographyRoundTrips()
     {
         Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256), "Expected RSA-SHA256 supported");
-        Require(!XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256), "Expected ECDSA-SHA256 unsupported");
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha256), "Expected RSA-PSS-SHA256 supported");
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256), "Expected ECDSA-SHA256 supported");
+        Require(!XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.Ed25519), "Expected Ed25519 unsupported by default");
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap), "Expected ECDH-ES HKDF AES-256-KW supported");
+        Require(!XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap), "Expected X25519 unsupported by default");
 
         GateOrder sample = CreateSampleOrder();
         byte[] rawUtf8 = Serializer.SerializeToUtf8Bytes(sample, GateContext.Default);
@@ -589,7 +593,72 @@ internal static class AotGateProgram
             AssertOrderEqual(sample, decryptedOrder, "crypto-xmlenc");
         }
 
-        Console.WriteLine("  OK System.Text.Xml.Cryptography (C14N + Preflight + XMLDSig + XMLEnc)");
+        // 3. ECDSA-SHA256 enveloped round-trip (IEEE P1363)
+        using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+        {
+            var ecReq = new CertificateRequest("CN=aot-ec.example.invalid", ecdsa, HashAlgorithmName.SHA256);
+            ecReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+            using X509Certificate2 ecCert = ecReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+            var ecSignOpts = new XmlSigningOptions
+            {
+                Profile = XmlSignatureProfile.EnvelopedEcdsaSha256ExcC14nV1,
+                SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256,
+            };
+            byte[] ecSigned = XmlEnvelopedSignature.SerializeAndSign(sample, target, XmlSigningCredentials.FromEcdsa(ecdsa, ecCert), GateContext.Default, ecSignOpts);
+            using VerifiedXmlSelection ecVerified = XmlEnvelopedSignature.Verify(
+                ecSigned,
+                target,
+                new PinnedCertificateTrustPolicy([ecCert]),
+                new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedEcdsaSha256ExcC14nV1 });
+            AssertOrderEqual(sample, ecVerified.Deserialize<GateOrder>(GateContext.Default), "crypto-ecdsa-p256");
+        }
+
+        // 4. RSA-PSS-SHA256 enveloped round-trip
+        var pssSignOpts = new XmlSigningOptions
+        {
+            Profile = XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1,
+            SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha256,
+        };
+        byte[] pssSigned = XmlEnvelopedSignature.SerializeAndSign(sample, target, creds, GateContext.Default, pssSignOpts);
+        using (VerifiedXmlSelection pssVerified = XmlEnvelopedSignature.Verify(
+            pssSigned,
+            target,
+            trustPolicy,
+            new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1 }))
+        {
+            AssertOrderEqual(sample, pssVerified.Deserialize<GateOrder>(GateContext.Default), "crypto-rsa-pss");
+        }
+
+        // 5. HMAC-SHA256 LAU over canonicalized XML + Inclusive C14N 1.0 with comments
+        byte[] lauKey = RandomNumberGenerator.GetBytes(32);
+        var c14nCommentsOpts = new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments };
+        byte[] withCommentUtf8 = Encoding.UTF8.GetBytes("<!--header-->" + Encoding.UTF8.GetString(rawUtf8));
+        byte[] c14nWithComments = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(withCommentUtf8, c14nCommentsOpts);
+        Require(Encoding.UTF8.GetString(c14nWithComments).StartsWith("<!--header-->\n", StringComparison.Ordinal), "InclusiveC14n10WithComments mismatch");
+        byte[] mac = XmlHmacLauAuthenticator.ComputeCanonicalMac(withCommentUtf8, lauKey, XmlHmacAlgorithm.HmacSha256, c14nCommentsOpts);
+        Require(XmlHmacLauAuthenticator.VerifyCanonicalMac(withCommentUtf8, lauKey, mac, XmlHmacAlgorithm.HmacSha256, c14nCommentsOpts), "HMAC-SHA256 LAU verify failed");
+
+        // 6. ECDH-ES (P-256) + HKDF-SHA256 + AES-256-KW + AES-256-GCM round-trip
+        using (ECDiffieHellman recEcdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256))
+        {
+            var ecdhEncOpts = new XmlEncryptionOptions
+            {
+                Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1,
+                ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+                KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+            };
+            var ecdhDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1 };
+            byte[] ecdhEnc = XmlEncryption.SerializeAndEncrypt(
+                sample,
+                XmlEncryptionRecipient.FromEcdhPublicKey(recEcdh, keyName: "ecdh-aot"),
+                GateContext.Default,
+                ecdhEncOpts);
+            var ecdhResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(recEcdh, keyId: "ecdh-aot");
+            using DecryptedXmlResult ecdhDec = XmlEncryption.Decrypt(ecdhEnc, encSelector, ecdhResolver, ecdhDecOpts);
+            AssertOrderEqual(sample, ecdhDec.DeserializeDecrypted<GateOrder>(GateContext.Default), "crypto-ecdh-es-hkdf");
+        }
+
+        Console.WriteLine("  OK System.Text.Xml.Cryptography (C14N/1.0+Comments + Preflight + RSA/PSS/ECDSA + HMAC-LAU + RSA-OAEP/ECDH-ES)");
     }
 
     private static void VerifyPackagingZipRoundTrips()

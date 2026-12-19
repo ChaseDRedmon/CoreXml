@@ -186,6 +186,69 @@ public sealed class XmlSignatureProfile
         allowMultipleReferences: true,
         allowDetachedReferences: true);
 
+    /// <summary>
+    /// Opt-in enveloped XMLDSig profile using ECDSA-SHA256 (NIST P-256, IEEE P1363 fixed concatenation):
+    /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
+    /// single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedEcdsaSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-ecdsa-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.EcdsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>
+    /// Opt-in enveloped XMLDSig profile using RSASSA-PSS with SHA-256 and MGF1-SHA256:
+    /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
+    /// minimum 2048-bit RSA key, single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedRsaPssSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-rsa-pss-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>
+    /// Opt-in bounded multi-reference XMLDSig profile allowing modern BCL signature algorithms
+    /// (RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, ECDSA-SHA256/384/512), SHA-256/384/512 digests,
+    /// and Exclusive C14N 1.0 without comments.
+    /// </summary>
+    public static XmlSignatureProfile MultiReferenceModernExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-multiref-modern-exc-c14n/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaSha256,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+            XmlSignatureAlgorithm.RsaPssSha256,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha256,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256, XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true);
+
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
 
@@ -466,6 +529,106 @@ public sealed class XmlEncryptionProfile
         allowContentReplacement: false,
         allowDetachedCipherReference: true);
 
+    /// <summary>
+    /// Opt-in XML Encryption 1.1 profile: AES-256-GCM content encryption with ECDH-ES (NIST P-256/P-384/P-521),
+    /// HKDF-SHA256 key derivation, and RFC 3394 AES-256 Key Wrap; element and content modes permitted.
+    /// </summary>
+    public static XmlEncryptionProfile Aes256GcmEcdhEsHkdfV1 { get; } = new(
+        name: "stx-xmlenc11-aes256-gcm-ecdh-es-hkdf/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap],
+        minimumRsaKeySizeBits: 2048,
+        allowElementReplacement: true,
+        allowContentReplacement: true);
+
+    /// <summary>
+    /// Opt-in XML Encryption 1.1 profile: AES-128-GCM content encryption with ECDH-ES (NIST P-256/P-384/P-521),
+    /// HKDF-SHA256 key derivation, and RFC 3394 AES-128 Key Wrap; element and content modes permitted.
+    /// </summary>
+    public static XmlEncryptionProfile Aes128GcmEcdhEsHkdfV1 { get; } = new(
+        name: "stx-xmlenc11-aes128-gcm-ecdh-es-hkdf/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes128Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap],
+        minimumRsaKeySizeBits: 2048,
+        allowElementReplacement: true,
+        allowContentReplacement: true);
+
+    /// <summary>
+    /// Opt-in detached binary XML Encryption 1.1 profile: raw binary AES-256-GCM (<c>IV[12] || CT || TAG[16]</c>)
+    /// with ECDH-ES, HKDF-SHA256, RFC 3394 AES-256 Key Wrap, and explicit <c>&lt;xenc:CipherReference&gt;</c> descriptors.
+    /// </summary>
+    public static XmlEncryptionProfile DetachedAes256GcmEcdhEsHkdfV1 { get; } = new(
+        name: "stx-xmlenc11-detached-aes256-gcm-ecdh-es-hkdf/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap],
+        minimumRsaKeySizeBits: 2048,
+        allowElementReplacement: false,
+        allowContentReplacement: false,
+        allowDetachedCipherReference: true);
+
+    /// <summary>
+    /// Opt-in enveloped XMLDSig profile using ECDSA-SHA256 (NIST P-256, IEEE P1363 fixed concatenation):
+    /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
+    /// single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedEcdsaSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-ecdsa-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.EcdsaSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>
+    /// Opt-in enveloped XMLDSig profile using RSASSA-PSS with SHA-256 and MGF1-SHA256:
+    /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
+    /// minimum 2048-bit RSA key, single reference.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedRsaPssSha256ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-rsa-pss-sha256-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha256],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false);
+
+    /// <summary>
+    /// Opt-in bounded multi-reference XMLDSig profile allowing modern BCL signature algorithms
+    /// (RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, ECDSA-SHA256/384/512), SHA-256/384/512 digests,
+    /// and Exclusive C14N 1.0 without comments.
+    /// </summary>
+    public static XmlSignatureProfile MultiReferenceModernExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-multiref-modern-exc-c14n/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaSha256,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+            XmlSignatureAlgorithm.RsaPssSha256,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha256,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256, XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true);
+
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
 
@@ -532,6 +695,16 @@ public sealed class XmlEncryptionProfile
         XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(uri, digestMethodUri, mgfUri, out algorithm) &&
         _allowedKeyManagementAlgorithms.Contains(algorithm);
 
+    /// <summary>Returns <see langword="true"/> if the key agreement tuple (agreement URI, HKDF KDF URI, SHA-256 digest URI, and AES Key Wrap URI) is permitted by this profile.</summary>
+    public bool IsKeyAgreementAlgorithmAllowed(
+        string? agreementUri,
+        string? keyDerivationUri,
+        string? digestMethodUri,
+        string? keyWrapUri,
+        out XmlKeyManagementAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseKeyAgreementAlgorithm(agreementUri, keyDerivationUri, digestMethodUri, keyWrapUri, out algorithm) &&
+        _allowedKeyManagementAlgorithms.Contains(algorithm);
+
     internal bool IsContentEncryptionAlgorithmAllowed(ReadOnlySpan<byte> uriUtf8, out XmlContentEncryptionAlgorithm algorithm) =>
         XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(uriUtf8, out algorithm) &&
         _allowedContentEncryptionAlgorithms.Contains(algorithm);
@@ -542,6 +715,15 @@ public sealed class XmlEncryptionProfile
         ReadOnlySpan<byte> mgfUriUtf8,
         out XmlKeyManagementAlgorithm algorithm) =>
         XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(uriUtf8, digestMethodUriUtf8, mgfUriUtf8, out algorithm) &&
+        _allowedKeyManagementAlgorithms.Contains(algorithm);
+
+    internal bool IsKeyAgreementAlgorithmAllowed(
+        ReadOnlySpan<byte> agreementUriUtf8,
+        ReadOnlySpan<byte> keyDerivationUriUtf8,
+        ReadOnlySpan<byte> digestMethodUriUtf8,
+        ReadOnlySpan<byte> keyWrapUriUtf8,
+        out XmlKeyManagementAlgorithm algorithm) =>
+        XmlSecurityAlgorithmUris.TryParseKeyAgreementAlgorithm(agreementUriUtf8, keyDerivationUriUtf8, digestMethodUriUtf8, keyWrapUriUtf8, out algorithm) &&
         _allowedKeyManagementAlgorithms.Contains(algorithm);
 
     internal bool IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm algorithm) =>

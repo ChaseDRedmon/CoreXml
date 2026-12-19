@@ -109,14 +109,27 @@ public sealed class TrustLifetimeAndMetadataTests
         Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256));
         Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha384));
         Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha512));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha256));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha384));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha512));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha384));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha512));
 
-        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256));
-        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha384));
-        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha512));
+        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.Ed25519));
+        XmlSecurityException edEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlCryptoProviderCapabilities.EnsureSupported(XmlSignatureAlgorithm.Ed25519));
+        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, edEx.FailureKind);
+        Assert.Equal("STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", edEx.FailureCode);
 
-        XmlSecurityException ecdsaEx = Assert.Throws<XmlSecurityException>(() =>
-            XmlCryptoProviderCapabilities.EnsureSupported(XmlSignatureAlgorithm.EcdsaSha256));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, ecdsaEx.FailureKind);
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap));
+        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap));
+        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap));
+        XmlSecurityException x25519Ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlCryptoProviderCapabilities.EnsureSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap));
+        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, x25519Ex.FailureKind);
+        Assert.Equal("STX_SEC_UNSUPPORTED_PROVIDER_KEYMGMT", x25519Ex.FailureCode);
     }
 
     [Fact]

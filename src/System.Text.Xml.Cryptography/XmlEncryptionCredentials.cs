@@ -19,13 +19,38 @@ public enum XmlEncryptionMode
 }
 
 /// <summary>
-/// Borrowed RSA recipient public key for XML Encryption 1.1 key transport (<c>xenc:EncryptedKey</c>).
-/// Caller-supplied <see cref="RSA"/> keys and <see cref="X509Certificate2"/> instances are never exported or disposed by this library.
+/// Opt-in extensibility hook for non-BCL key agreement algorithms (such as X25519).
+/// Implementations must derive shared secrets safely and clear temporary sensitive buffers.
+/// </summary>
+public interface IXmlKeyAgreementProvider
+{
+    /// <summary>Returns <see langword="true"/> when this provider implements <paramref name="algorithm"/>.</summary>
+    bool Supports(XmlKeyManagementAlgorithm algorithm);
+
+    /// <summary>Performs sender-side ephemeral key agreement, returning the shared secret, originator public key bytes, and named curve OID.</summary>
+    (byte[] SharedSecret, byte[] OriginatorPublicKey, string NamedCurveOid) DeriveSenderSecret(
+        XmlKeyManagementAlgorithm algorithm,
+        XmlEncryptionRecipient recipient);
+
+    /// <summary>Performs recipient-side key agreement from the originator public key and recipient key hint.</summary>
+    byte[] DeriveRecipientSecret(
+        XmlKeyManagementAlgorithm algorithm,
+        ReadOnlySpan<byte> originatorPublicKey,
+        string? originatorCurveOid,
+        XmlEncryptedKeyHint recipientHint);
+}
+
+/// <summary>
+/// Borrowed recipient public key for XML Encryption 1.1 key transport (<c>xenc:EncryptedKey</c>) or key agreement (<c>xenc:AgreementMethod</c>).
+/// Caller-supplied <see cref="RSA"/>, <see cref="ECDiffieHellman"/> keys and <see cref="X509Certificate2"/> instances are never exported or disposed by this library.
 /// </summary>
 public sealed class XmlEncryptionRecipient
 {
     /// <summary>Gets the borrowed RSA public key, if supplied directly.</summary>
     public RSA? RsaPublicKey { get; }
+
+    /// <summary>Gets the borrowed ECDH public key, if supplied directly.</summary>
+    public ECDiffieHellman? EcdhPublicKey { get; }
 
     /// <summary>Gets the optional borrowed recipient <see cref="X509Certificate2"/>.</summary>
     public X509Certificate2? Certificate { get; }
@@ -33,7 +58,7 @@ public sealed class XmlEncryptionRecipient
     /// <summary>Gets the optional explicit <c>ds:KeyName</c> recipient identifier hint.</summary>
     public string? KeyName { get; }
 
-    private XmlEncryptionRecipient(RSA? rsaPublicKey, X509Certificate2? certificate, string? keyName)
+    private XmlEncryptionRecipient(RSA? rsaPublicKey, ECDiffieHellman? ecdhPublicKey, X509Certificate2? certificate, string? keyName)
     {
         if (keyName is not null)
         {
@@ -43,6 +68,7 @@ public sealed class XmlEncryptionRecipient
         }
 
         RsaPublicKey = rsaPublicKey;
+        EcdhPublicKey = ecdhPublicKey;
         Certificate = certificate;
         KeyName = keyName;
     }
@@ -51,14 +77,28 @@ public sealed class XmlEncryptionRecipient
     public static XmlEncryptionRecipient FromCertificate(X509Certificate2 certificate, string? keyName = null)
     {
         ArgumentNullException.ThrowIfNull(certificate);
-        return new XmlEncryptionRecipient(rsaPublicKey: null, certificate, keyName);
+        return new XmlEncryptionRecipient(rsaPublicKey: null, ecdhPublicKey: null, certificate, keyName);
     }
 
     /// <summary>Creates a recipient backed by a borrowed <see cref="RSA"/> public key handle.</summary>
     public static XmlEncryptionRecipient FromRsaPublicKey(RSA publicKey, string? keyName = null, X509Certificate2? certificate = null)
     {
         ArgumentNullException.ThrowIfNull(publicKey);
-        return new XmlEncryptionRecipient(publicKey, certificate, keyName);
+        return new XmlEncryptionRecipient(publicKey, ecdhPublicKey: null, certificate, keyName);
+    }
+
+    /// <summary>Creates a recipient backed by a borrowed <see cref="ECDiffieHellman"/> public key handle (NIST P-256/P-384/P-521).</summary>
+    public static XmlEncryptionRecipient FromEcdhPublicKey(ECDiffieHellman publicKey, string? keyName = null, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(publicKey);
+        return new XmlEncryptionRecipient(rsaPublicKey: null, publicKey, certificate, keyName);
+    }
+
+    /// <summary>Creates a recipient backed by a borrowed EC <see cref="X509Certificate2"/> public key for ECDH-ES key agreement.</summary>
+    public static XmlEncryptionRecipient FromEcdhCertificate(X509Certificate2 certificate, string? keyName = null)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        return new XmlEncryptionRecipient(rsaPublicKey: null, ecdhPublicKey: null, certificate, keyName);
     }
 
     internal RSA AcquirePublicRsaHandle(out bool shouldDispose)
@@ -70,6 +110,22 @@ public sealed class XmlEncryptionRecipient
         }
 
         RSA? key = Certificate?.GetRSAPublicKey();
+        if (key is null)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_RECIPIENT_KEY_UNAVAILABLE");
+
+        shouldDispose = true;
+        return key;
+    }
+
+    internal ECDiffieHellman AcquirePublicEcdhHandle(out bool shouldDispose)
+    {
+        if (EcdhPublicKey is not null)
+        {
+            shouldDispose = false;
+            return EcdhPublicKey;
+        }
+
+        ECDiffieHellman? key = Certificate?.GetECDiffieHellmanPublicKey();
         if (key is null)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_RECIPIENT_KEY_UNAVAILABLE");
 
@@ -187,6 +243,183 @@ public interface IXmlDecryptionKeyResolver
 {
     /// <summary>Attempts to resolve a local recipient RSA private key for <paramref name="hint"/>.</summary>
     bool TryResolveKey(XmlEncryptedKeyHint hint, out XmlResolvedDecryptionKey resolvedKey);
+}
+
+/// <summary>
+/// Represents a locally resolved ECDH decryption key returned by <see cref="IXmlKeyAgreementDecryptionKeyResolver"/>.
+/// </summary>
+[StructLayout(LayoutKind.Auto)]
+public readonly struct XmlResolvedKeyAgreementKey : IEquatable<XmlResolvedKeyAgreementKey>
+{
+    /// <summary>Gets the local recipient key identifier (for audit logging; does not authenticate sender identity).</summary>
+    public string KeyId { get; }
+
+    /// <summary>Gets the ECDH private key handle used for ECDH-ES key agreement.</summary>
+    public ECDiffieHellman PrivateKey { get; }
+
+    /// <summary>Gets whether <see cref="XmlEncryption"/> should dispose <see cref="PrivateKey"/> after key agreement completes.</summary>
+    public bool OwnsKey { get; }
+
+    /// <summary>Initializes a resolved local ECDH decryption key.</summary>
+    public XmlResolvedKeyAgreementKey(string keyId, ECDiffieHellman privateKey, bool ownsKey = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        ArgumentNullException.ThrowIfNull(privateKey);
+        KeyId = keyId;
+        PrivateKey = privateKey;
+        OwnsKey = ownsKey;
+    }
+
+    /// <inheritdoc/>
+    public bool Equals(XmlResolvedKeyAgreementKey other) =>
+        string.Equals(KeyId, other.KeyId, StringComparison.Ordinal) &&
+        ReferenceEquals(PrivateKey, other.PrivateKey) &&
+        OwnsKey == other.OwnsKey;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is XmlResolvedKeyAgreementKey other && Equals(other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() =>
+        HashCode.Combine(
+            KeyId is null ? 0 : StringComparer.Ordinal.GetHashCode(KeyId),
+            PrivateKey,
+            OwnsKey);
+
+    /// <summary>Compares two <see cref="XmlResolvedKeyAgreementKey"/> values for equality.</summary>
+    public static bool operator ==(XmlResolvedKeyAgreementKey left, XmlResolvedKeyAgreementKey right) => left.Equals(right);
+
+    /// <summary>Compares two <see cref="XmlResolvedKeyAgreementKey"/> values for inequality.</summary>
+    public static bool operator !=(XmlResolvedKeyAgreementKey left, XmlResolvedKeyAgreementKey right) => !left.Equals(right);
+}
+
+/// <summary>
+/// Bounded, local-only key resolver mapping an untrusted <see cref="XmlEncryptedKeyHint"/> to an explicitly configured local recipient ECDH private key.
+/// </summary>
+public interface IXmlKeyAgreementDecryptionKeyResolver
+{
+    /// <summary>Attempts to resolve a local recipient ECDH private key for <paramref name="hint"/>.</summary>
+    bool TryResolveKey(XmlEncryptedKeyHint hint, out XmlResolvedKeyAgreementKey resolvedKey);
+}
+
+/// <summary>
+/// Bounded local recipient key resolver supporting explicit key rotation across one or more borrowed ECDH private keys or certificates.
+/// Caller-supplied <see cref="ECDiffieHellman"/> and <see cref="X509Certificate2"/> instances remain caller-owned and are never disposed by this resolver.
+/// </summary>
+public sealed class StaticEcdhDecryptionKeyResolver : IXmlKeyAgreementDecryptionKeyResolver
+{
+    private readonly ImmutableArray<Entry> _entries;
+    private readonly Entry? _defaultFallback;
+
+    private StaticEcdhDecryptionKeyResolver(ImmutableArray<Entry> entries, Entry? defaultFallback)
+    {
+        _entries = entries;
+        _defaultFallback = defaultFallback;
+    }
+
+    /// <summary>Creates a resolver bound to a single borrowed <see cref="ECDiffieHellman"/> private key.</summary>
+    public static StaticEcdhDecryptionKeyResolver FromEcdh(ECDiffieHellman privateKey, string keyId = "default", X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(privateKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
+        string? thumb = certificate is not null ? StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificate.RawDataMemory.Span) : null;
+        var entry = new Entry(keyId, privateKey, certificate: null, thumb);
+        return new StaticEcdhDecryptionKeyResolver([entry], entry);
+    }
+
+    /// <summary>Creates a resolver bound to a single borrowed EC <see cref="X509Certificate2"/> containing a private key.</summary>
+    public static StaticEcdhDecryptionKeyResolver FromCertificate(X509Certificate2 certificate, string? keyId = null)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        if (!certificate.HasPrivateKey)
+            throw new ArgumentException("Decryption certificate must have an associated private key.", nameof(certificate));
+        string thumb = StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificate.RawDataMemory.Span);
+        var entry = new Entry(string.IsNullOrWhiteSpace(keyId) ? thumb : keyId, privateKey: null, certificate, thumb);
+        return new StaticEcdhDecryptionKeyResolver([entry], entry);
+    }
+
+    /// <summary>Creates a rotation-capable resolver over an explicit set of named local ECDH keys.</summary>
+    public static StaticEcdhDecryptionKeyResolver FromKeyRing(
+        IEnumerable<(string KeyId, ECDiffieHellman PrivateKey, X509Certificate2? Certificate)> keys,
+        bool allowFallbackToFirstKey = false)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var builder = ImmutableArray.CreateBuilder<Entry>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string keyId, ECDiffieHellman privateKey, X509Certificate2? cert) in keys)
+        {
+            if (string.IsNullOrWhiteSpace(keyId))
+                throw new ArgumentException("Recipient key identifier cannot be null or whitespace.", nameof(keys));
+            if (privateKey is null)
+                throw new ArgumentException("Recipient ECDH private key cannot be null.", nameof(keys));
+            if (!seenIds.Add(keyId))
+                throw new ArgumentException($"Duplicate recipient key identifier '{keyId}'.", nameof(keys));
+            string? thumb = cert is not null ? StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(cert.RawDataMemory.Span) : null;
+            builder.Add(new Entry(keyId, privateKey, certificate: null, thumb));
+        }
+
+        if (builder.Count == 0)
+            throw new ArgumentException("At least one decryption key is required.", nameof(keys));
+
+        ImmutableArray<Entry> snapshot = builder.ToImmutable();
+        return new StaticEcdhDecryptionKeyResolver(snapshot, allowFallbackToFirstKey ? snapshot[0] : null);
+    }
+
+    /// <inheritdoc />
+    public bool TryResolveKey(XmlEncryptedKeyHint hint, out XmlResolvedKeyAgreementKey resolvedKey)
+    {
+        if (hint.CertificateThumbprintSha256 is not null)
+        {
+            for (int i = 0; i < _entries.Length; i++)
+            {
+                if (_entries[i].ThumbprintSha256 is not null &&
+                    string.Equals(_entries[i].ThumbprintSha256, hint.CertificateThumbprintSha256, StringComparison.Ordinal))
+                {
+                    return _entries[i].TryMaterialize(out resolvedKey);
+                }
+            }
+        }
+
+        if (hint.KeyName is not null)
+        {
+            for (int i = 0; i < _entries.Length; i++)
+            {
+                if (string.Equals(_entries[i].KeyId, hint.KeyName, StringComparison.Ordinal))
+                    return _entries[i].TryMaterialize(out resolvedKey);
+            }
+        }
+
+        if (_defaultFallback is not null)
+            return _defaultFallback.TryMaterialize(out resolvedKey);
+
+        resolvedKey = default;
+        return false;
+    }
+
+    private sealed class Entry(string keyId, ECDiffieHellman? privateKey, X509Certificate2? certificate, string? thumbprintSha256)
+    {
+        public string KeyId { get; } = keyId;
+        public string? ThumbprintSha256 { get; } = thumbprintSha256;
+
+        public bool TryMaterialize(out XmlResolvedKeyAgreementKey resolved)
+        {
+            if (privateKey is not null)
+            {
+                resolved = new XmlResolvedKeyAgreementKey(KeyId, privateKey, ownsKey: false);
+                return true;
+            }
+
+            ECDiffieHellman? ecdh = certificate?.GetECDiffieHellmanPrivateKey();
+            if (ecdh is not null)
+            {
+                resolved = new XmlResolvedKeyAgreementKey(KeyId, ecdh, ownsKey: true);
+                return true;
+            }
+
+            resolved = default;
+            return false;
+        }
+    }
 }
 
 /// <summary>
@@ -385,6 +618,9 @@ public sealed class XmlEncryptionOptions
 
     /// <summary>Gets or initializes an optional bounded concurrent security operation admission gate.</summary>
     public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
+
+    /// <summary>Gets or initializes an optional opt-in key agreement provider (for example, X25519).</summary>
+    public IXmlKeyAgreementProvider? KeyAgreementProvider { get; init; }
 }
 
 /// <summary>Options controlling bounded XML Encryption 1.1 authenticated decryption behavior.</summary>
@@ -420,6 +656,9 @@ public sealed class XmlDecryptionOptions
 
     /// <summary>Gets or initializes an optional bounded concurrent security operation admission gate.</summary>
     public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
+
+    /// <summary>Gets or initializes an optional opt-in key agreement provider (for example, X25519).</summary>
+    public IXmlKeyAgreementProvider? KeyAgreementProvider { get; init; }
 }
 
 /// <summary>

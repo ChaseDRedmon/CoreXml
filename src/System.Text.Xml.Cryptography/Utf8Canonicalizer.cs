@@ -24,9 +24,17 @@ public sealed class XmlCanonicalizationOptions
     /// Supported: <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments"/>,
     /// <see cref="XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments"/>,
     /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments"/>,
+    /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments"/>,
     /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments"/>, and
     /// <see cref="XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments"/>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Security warning: Using any <c>WithComments</c> canonicalization variant authenticates XML comments
+    /// as part of the signed or MACed byte stream. Downstream consumers must not concatenate text nodes
+    /// across comment boundaries without preserving comment separation to prevent comment-injection ambiguity.
+    /// </para>
+    /// </remarks>
     public XmlCanonicalizationAlgorithm Algorithm
     {
         get => _algorithm;
@@ -393,6 +401,7 @@ public static class Utf8Canonicalizer
             case XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments:
                 break;
             case XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments:
+            case XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments:
             case XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments:
             case XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments:
                 if (options.InclusiveNamespacePrefixes.Count > 0)
@@ -453,7 +462,10 @@ public static class Utf8Canonicalizer
         XmlSecurityLimits limits = options.Limits;
         bool isExclusive = XmlSecurityAlgorithmUris.IsExclusive(options.Algorithm);
         bool isC14n11 = options.Algorithm is XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
-        bool includeComments = options.Algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
+        bool includeComments = options.Algorithm is
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments or
+            XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments or
+            XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
 
         bool isMasked = elementMask is not null;
         XmlTargetSelector? selector = targetOverride.HasValue || isMasked ? null : options.TargetSelector;
