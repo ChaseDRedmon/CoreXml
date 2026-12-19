@@ -276,8 +276,13 @@ internal static class XdmTemporalHelpers
         return era * 146097 + doe - 719468;
     }
 
+    internal static readonly long MinEpochDays = DaysSinceEpoch(-9999, 1, 1);
+    internal static readonly long MaxEpochDays = DaysSinceEpoch(9999, 12, 31);
+
     internal static void FromDaysSinceEpoch(long days, out int xsdYear, out int month, out int day)
     {
+        if (days < MinEpochDays || days > MaxEpochDays)
+            throw new OverflowException("XDM date year out of supported range (-9999..9999).");
         long z = days + 719468;
         long era = z >= 0 ? z / 146097 : (z - 146096) / 146097;
         long doe = z - era * 146097;
@@ -721,9 +726,9 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
         {
             long wholeDays = checked((long)decimal.Floor(duration.TotalSeconds / 86400m));
             long newEpochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + wholeDays);
-            XdmTemporalHelpers.FromDaysSinceEpoch(newEpochDays, out y, out m, out d);
-            if (y is < -9999 or > 9999)
+            if (newEpochDays < XdmTemporalHelpers.MinEpochDays || newEpochDays > XdmTemporalHelpers.MaxEpochDays)
                 throw new OverflowException("XDM date year out of supported range (-9999..9999).");
+            XdmTemporalHelpers.FromDaysSinceEpoch(newEpochDays, out y, out m, out d);
         }
         return new XdmDate(y, m, d, TimezoneOffset);
     }
@@ -1070,9 +1075,9 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
         decimal remSecs = totalSecs - dayDelta * 86400m;
 
         long epochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + dayDelta);
-        XdmTemporalHelpers.FromDaysSinceEpoch(epochDays, out y, out m, out d);
-        if (y is < -9999 or > 9999)
+        if (epochDays < XdmTemporalHelpers.MinEpochDays || epochDays > XdmTemporalHelpers.MaxEpochDays)
             throw new OverflowException("XDM dateTime year out of supported range (-9999..9999).");
+        XdmTemporalHelpers.FromDaysSinceEpoch(epochDays, out y, out m, out d);
 
         int h = (int)decimal.Truncate(remSecs / 3600m);
         remSecs -= h * 3600m;

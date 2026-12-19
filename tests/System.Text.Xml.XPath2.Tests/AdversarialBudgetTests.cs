@@ -137,6 +137,14 @@ public sealed class AdversarialBudgetTests
         Assert.Equal(5000L, distinctCount);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"distinct-values took too long: {sw.Elapsed}");
 
+        // Mixed numeric/string distinct-values parity (including xs:float vs xs:decimal/xs:integer).
+        Assert.Equal(1L, XmlXPath2Expression.Compile("count(distinct-values((xs:decimal('0.1'), xs:float('0.1'))))").Evaluate(doc)[0].AsInteger());
+        Assert.Equal(1L, XmlXPath2Expression.Compile("count(distinct-values((xs:float('0.1'), xs:decimal('0.1'))))").Evaluate(doc)[0].AsInteger());
+        Assert.Equal(1L, XmlXPath2Expression.Compile("count(distinct-values((xs:integer(16777217), xs:float('16777216'))))").Evaluate(doc)[0].AsInteger());
+        Assert.Equal(1L, XmlXPath2Expression.Compile("count(distinct-values((xs:float('16777216'), xs:integer(16777217))))").Evaluate(doc)[0].AsInteger());
+        Assert.Equal(1L, XmlXPath2Expression.Compile("count(distinct-values((xs:integer(1), xs:decimal('1.0'), xs:double('1.0'))))").Evaluate(doc)[0].AsInteger());
+        Assert.Equal(1L, XmlXPath2Expression.Compile("count(distinct-values((xs:string('1'), xs:untypedAtomic('1'))))").Evaluate(doc)[0].AsInteger());
+
         // Dictionary-backed translate enforces MaxStringLength and stays linear.
         string bigMap = new string('a', 2000) + "b";
         string translated = XmlXPath2Expression.Compile($"translate('ab', '{bigMap}', '{new string('x', 2000)}y')").EvaluateString(doc);
@@ -174,6 +182,14 @@ public sealed class AdversarialBudgetTests
         XmlXPathException roundOv = Assert.Throws<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("round-half-to-even(xs:decimal('79228162514264337593543950335'), -28)").Evaluate(doc));
         Assert.Equal("FOAR0002", roundOv.FailureCode);
+        XmlXPathException roundOv29Even = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("round-half-to-even(xs:decimal('79228162514264337593543950335'), -29)").Evaluate(doc));
+        Assert.Equal("FOAR0002", roundOv29Even.FailureCode);
+        Assert.Equal(0m, XmlXPath2Expression.Compile("round-half-to-even(xs:decimal('50000000000000000000000000000'), -29)").EvaluateDecimal(doc));
+        XmlXPathException roundOv29Pos = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("round(xs:decimal('50000000000000000000000000000'), -29)").Evaluate(doc));
+        Assert.Equal("FOAR0002", roundOv29Pos.FailureCode);
+        Assert.Equal(79228162514264337593543950335m, XmlXPath2Expression.Compile("round(xs:decimal('79228162514264337593543950335'), 1)").EvaluateDecimal(doc));
 
         // Signed zero and NaN Equals/GetHashCode agreement.
         XdmItem posZero = XdmItem.FromDouble(0.0);
@@ -208,9 +224,13 @@ public sealed class AdversarialBudgetTests
         var ns = new XmlNamespaceContext().AddNamespace("p", "urn:p");
         Assert.Throws<XmlXPathException>(() => XmlXPath2Expression.Compile("/p: *", ns));
 
-        // doc-available returns false on resolver IO/parse exception, while null resolver still throws STX_XPATH2_EXTERNAL_DOCUMENT_DENIED.
+        // doc-available returns false on resolver IO/parse exception, while preserving LimitExceeded and null-resolver denial.
         var throwingCtx = new XmlXPath2Context { DocumentResolver = new ThrowingResolver() };
         Assert.False(XmlXPath2Expression.Compile("doc-available('urn:boom')").EvaluateBoolean(doc, throwingCtx));
+        var limitCtx = new XmlXPath2Context { DocumentResolver = new LimitThrowingResolver() };
+        XmlXPathException limitEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("doc-available('urn:quota')").Evaluate(doc, limitCtx));
+        Assert.Equal("STX_TEST_LIMIT", limitEx.FailureCode);
 
         // Nested container deduplication for //a//b[1].
         using XmlDocument nested = XmlDocument.Parse("<r><a><a><b id='x'/><b id='y'/></a></a></r>");
@@ -238,5 +258,11 @@ public sealed class AdversarialBudgetTests
     {
         public XmlXPathDocument? ResolveDocument(string uri, string? baseUri) =>
             throw new IOException("simulated read failure");
+    }
+
+    private sealed class LimitThrowingResolver : IXmlXPath2DocumentResolver
+    {
+        public XmlXPathDocument? ResolveDocument(string uri, string? baseUri) =>
+            throw new XmlXPathException(XmlXPathFailureKind.LimitExceeded, "STX_TEST_LIMIT", "simulated parse quota exceeded");
     }
 }

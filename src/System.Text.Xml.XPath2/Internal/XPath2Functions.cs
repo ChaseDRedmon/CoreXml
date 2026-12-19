@@ -218,13 +218,13 @@ internal static class XPath2Functions
                 if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn));
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count == 0) return true;
-                var seen = new HashSet<XdmItem>(new DistinctValueComparer(state));
+                var tracker = new DistinctValueTracker(state);
                 var distinct = new List<XdmItem>(Math.Min(seq.Count, 16));
                 for (int i = 0; i < seq.Count; i++)
                 {
                     state.ChargeSteps();
                     XdmItem atom = seq[i].Atomize();
-                    if (seen.Add(atom))
+                    if (tracker.TryAdd(atom))
                         distinct.Add(atom);
                 }
                 result = distinct.Count == 0 ? XdmSequence.Empty : distinct.Count == 1 ? XdmSequence.Singleton(distinct[0]) : XdmSequence.WrapOwned(distinct.ToArray());
@@ -926,7 +926,7 @@ internal static class XPath2Functions
                 {
                     available = state.Context.DocumentResolver.ResolveDocument(uri, baseUri) is not null;
                 }
-                catch (XmlXPathException ex) when (string.Equals(ex.FailureCode, "STX_XPATH2_EXTERNAL_DOCUMENT_DENIED", StringComparison.Ordinal))
+                catch (XmlXPathException ex) when (ex.FailureKind == XmlXPathFailureKind.LimitExceeded)
                 {
                     throw;
                 }
@@ -1318,8 +1318,15 @@ internal static class XPath2Functions
                 int clamped = precision > 28 ? 28 : (int)precision;
                 return XdmItem.FromDecimal(Math.Round(d, clamped, MidpointRounding.ToEven));
             }
-            if (precision < -28)
+            if (precision < -29)
                 return t == XdmAtomicType.Integer ? XdmItem.FromInteger(0) : XdmItem.FromDecimal(0m);
+            if (precision == -29)
+            {
+                const decimal half1e29 = 50_000_000_000_000_000_000_000_000_000m;
+                if (Math.Abs(d) > half1e29)
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", "round-half-to-even overflowed xs:decimal range.");
+                return t == XdmAtomicType.Integer ? XdmItem.FromInteger(0) : XdmItem.FromDecimal(0m);
+            }
             try
             {
                 decimal scale = Pow10Decimal((int)-precision);
@@ -1374,7 +1381,7 @@ internal static class XPath2Functions
             }
             if (precision > 0)
             {
-                if (t == XdmAtomicType.Integer || precision > 28)
+                if (t == XdmAtomicType.Integer || precision > 28 || decimal.Truncate(d) == d)
                     return atom;
                 try
                 {
@@ -1387,8 +1394,15 @@ internal static class XPath2Functions
                     throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
                 }
             }
-            if (precision < -28)
+            if (precision < -29)
                 return t == XdmAtomicType.Integer ? XdmItem.FromInteger(0) : XdmItem.FromDecimal(0m);
+            if (precision == -29)
+            {
+                const decimal half1e29 = 50_000_000_000_000_000_000_000_000_000m;
+                if (d >= half1e29 || d < -half1e29)
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", "round overflowed xs:decimal range.");
+                return t == XdmAtomicType.Integer ? XdmItem.FromInteger(0) : XdmItem.FromDecimal(0m);
+            }
             try
             {
                 decimal negScale = Pow10Decimal((int)-precision);
@@ -1833,6 +1847,61 @@ internal static class XPath2Functions
             ? ci.StringValue
             : throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPDY0002", "Context item is absent.");
 
+    private sealed class DistinctValueTracker(XPath2ExecutionState state)
+    {
+        private HashSet<XdmItem>? _nonNumeric;
+        private HashSet<decimal>? _exactDecimals;
+        private HashSet<long>? _doubleFromDouble;
+        private HashSet<long>? _doubleFromAnyNumeric;
+        private HashSet<int>? _floatFromFloat;
+        private HashSet<int>? _floatFromDecInt;
+
+        public bool TryAdd(XdmItem item)
+        {
+            XdmAtomicType t = item.AtomicType!.Value;
+            if (!XdmItem.IsNumericType(t))
+                return (_nonNumeric ??= new HashSet<XdmItem>(new DistinctValueComparer(state))).Add(item);
+
+            long doubleBits = XdmItem.NormalizeDoubleHashBits(item.AsDouble());
+            if (t == XdmAtomicType.Double)
+            {
+                if (_doubleFromAnyNumeric is not null && _doubleFromAnyNumeric.Contains(doubleBits))
+                    return false;
+                (_doubleFromDouble ??= []).Add(doubleBits);
+                (_doubleFromAnyNumeric ??= []).Add(doubleBits);
+                return true;
+            }
+
+            if (t == XdmAtomicType.Float)
+            {
+                int floatBits = XdmItem.NormalizeFloatHashBits(item.AsFloat());
+                if ((_doubleFromDouble is not null && _doubleFromDouble.Contains(doubleBits)) ||
+                    (_floatFromFloat is not null && _floatFromFloat.Contains(floatBits)) ||
+                    (_floatFromDecInt is not null && _floatFromDecInt.Contains(floatBits)))
+                {
+                    return false;
+                }
+                (_floatFromFloat ??= []).Add(floatBits);
+                (_doubleFromAnyNumeric ??= []).Add(doubleBits);
+                return true;
+            }
+
+            // Decimal or Integer
+            decimal dec = item.AsDecimal();
+            int decAsFloatBits = XdmItem.NormalizeFloatHashBits(item.AsFloat());
+            if ((_exactDecimals is not null && _exactDecimals.Contains(dec)) ||
+                (_doubleFromDouble is not null && _doubleFromDouble.Contains(doubleBits)) ||
+                (_floatFromFloat is not null && _floatFromFloat.Contains(decAsFloatBits)))
+            {
+                return false;
+            }
+            (_exactDecimals ??= []).Add(dec);
+            (_floatFromDecInt ??= []).Add(decAsFloatBits);
+            (_doubleFromAnyNumeric ??= []).Add(doubleBits);
+            return true;
+        }
+    }
+
     private sealed class DistinctValueComparer(XPath2ExecutionState state) : IEqualityComparer<XdmItem>
     {
         public bool Equals(XdmItem x, XdmItem y)
@@ -1844,11 +1913,6 @@ internal static class XPath2Functions
         public int GetHashCode(XdmItem obj)
         {
             XdmAtomicType t = obj.AtomicType!.Value;
-            if (XdmItem.IsNumericType(t))
-            {
-                double d = obj.AsDouble();
-                return HashCode.Combine(1, XdmItem.NormalizeDoubleHashBits(d));
-            }
             if (XdmItem.IsStringLike(t))
                 return HashCode.Combine(2, StringComparer.Ordinal.GetHashCode(obj.StringValue));
             if (t == XdmAtomicType.Boolean)

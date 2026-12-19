@@ -254,6 +254,23 @@ public sealed class SchematronXPath2Tests
         SchematronSchema curSchema = SchematronSchema.Compile(currentSch, new SchematronCompilationOptions().UseXPath2());
         Assert.True(curSchema.Validate("<root><target code='OK'/><ref to='OK'/></root>").IsValid);
         Assert.False(curSchema.Validate("<root><target code='OK'/><ref to='NO'/></root>").IsValid);
+
+        // Singleton value-of select="concat(...)" must NOT double-charge SharedStringBudget when MaxTotalStringChars == MaxStringLength.
+        const string singleConcatSch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
+              <pattern>
+                <rule context="item">
+                  <assert id="a-single" test="false()">Bad <value-of select="concat('0123456789', '0123456789')"/></assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+        SchematronSchema singleConcatSchema = SchematronSchema.Compile(
+            singleConcatSch,
+            new SchematronCompilationOptions().UseXPath2(new XmlXPath2Options { MaxStringLength = 25, MaxTotalStringChars = 25 }));
+        SchematronReport singleRep = singleConcatSchema.Validate("<root><item/></root>");
+        Assert.False(singleRep.IsValid);
+        Assert.Contains("01234567890123456789", singleRep.Findings[0].Message, StringComparison.Ordinal);
     }
 
     private sealed class AlwaysYesBinding : ISchematronQueryBinding

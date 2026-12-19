@@ -332,7 +332,6 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
                         "STX_XPATH2_LIMIT_STRING_LENGTH",
                         string.Create(CultureInfo.InvariantCulture, $"Schematron value-of string exceeded maximum length of {maxLen}."));
                 }
-                ctx.SharedStringBudget?.CheckAndCharge(single.Length, maxTotal);
                 return single;
             }
 
