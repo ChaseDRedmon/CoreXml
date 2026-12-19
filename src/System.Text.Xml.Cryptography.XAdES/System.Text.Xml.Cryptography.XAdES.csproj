@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Offline-first ETSI EN 319 132-1 V1.3.1 XAdES Baseline (B-B, B-T, B-LT, B-LTA) signing and verification library built on System.Text.Xml and System.Text.Xml.Cryptography.</Description>
+    <PackageTags>xml;cryptography;xades;xmldsig;rfc3161;ocsp;crl;c14n11;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="System.Text.Xml.Packaging.Asic" />
+    <InternalsVisibleTo Include="System.Text.Xml.Cryptography.XAdES.Tests" />
+    <InternalsVisibleTo Include="System.Text.Xml.Packaging.Asic.Tests" />
+  </ItemGroup>
+</Project>

@@ -17,6 +17,7 @@
     <StxXPathAssembly Condition="'$(StxXPathAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath.dll</StxXPathAssembly>
     <StxTriviaAssembly Condition="'$(StxTriviaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Trivia/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Trivia.dll</StxTriviaAssembly>
     <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.dll</StxCryptographyAssembly>
+    <StxXadesAssembly Condition="'$(StxXadesAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography.XAdES/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.XAdES.dll</StxXadesAssembly>
     <StxSchemaAssembly Condition="'$(StxSchemaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schema/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schema.dll</StxSchemaAssembly>
     <StxCatalogsAssembly Condition="'$(StxCatalogsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Catalogs/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Catalogs.dll</StxCatalogsAssembly>
     <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schematron.dll</StxSchematronAssembly>
@@ -24,6 +25,7 @@
     <StxJsonAssembly Condition="'$(StxJsonAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.dll</StxJsonAssembly>
     <StxJsonAspNetCoreAssembly Condition="'$(StxJsonAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.AspNetCore.dll</StxJsonAspNetCoreAssembly>
     <StxLinkingAssembly Condition="'$(StxLinkingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Linking/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Linking.dll</StxLinkingAssembly>
+    <StxPackagingAsicAssembly Condition="'$(StxPackagingAsicAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Packaging.Asic/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Packaging.Asic.dll</StxPackagingAsicAssembly>
     <StxPackagingZipAssembly Condition="'$(StxPackagingZipAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Packaging.Zip/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Packaging.Zip.dll</StxPackagingZipAssembly>
     <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Compression/bin/$(StxLibraryConfiguration)/net11.0/System.Text.Xml.Compression.dll</StxCompressionAssembly>
     <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
@@ -48,6 +50,7 @@
     <Reference Include="System.Text.Xml.XPath" HintPath="$(StxXPathAssembly)" />
     <Reference Include="System.Text.Xml.Trivia" HintPath="$(StxTriviaAssembly)" />
     <Reference Include="System.Text.Xml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
+    <Reference Include="System.Text.Xml.Cryptography.XAdES" HintPath="$(StxXadesAssembly)" />
     <Reference Include="System.Text.Xml.Schema" HintPath="$(StxSchemaAssembly)" />
     <Reference Include="System.Text.Xml.Catalogs" HintPath="$(StxCatalogsAssembly)" />
     <Reference Include="System.Text.Xml.Schematron" HintPath="$(StxSchematronAssembly)" />
@@ -55,11 +58,13 @@
     <Reference Include="System.Text.Xml.Json" HintPath="$(StxJsonAssembly)" />
     <Reference Include="System.Text.Xml.Json.AspNetCore" HintPath="$(StxJsonAspNetCoreAssembly)" />
     <Reference Include="System.Text.Xml.Linking" HintPath="$(StxLinkingAssembly)" />
+    <Reference Include="System.Text.Xml.Packaging.Asic" HintPath="$(StxPackagingAsicAssembly)" />
     <Reference Include="System.Text.Xml.Packaging.Zip" HintPath="$(StxPackagingZipAssembly)" />
     <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Analyzer Include="$(StxAnalyzerAssembly)" />
     <Compile Include="Cases/aot-gate.cs" />
+    <Compile Include="Cases/aot-gate-xades.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -70,6 +75,7 @@
     <Error Condition="!Exists('$(StxXPathAssembly)')" Text="Selected System.Text.Xml.XPath DLL is missing." />
     <Error Condition="!Exists('$(StxTriviaAssembly)')" Text="Selected System.Text.Xml.Trivia DLL is missing." />
     <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected System.Text.Xml.Cryptography DLL is missing." />
+    <Error Condition="!Exists('$(StxXadesAssembly)')" Text="Selected System.Text.Xml.Cryptography.XAdES DLL is missing." />
     <Error Condition="!Exists('$(StxSchemaAssembly)')" Text="Selected System.Text.Xml.Schema DLL is missing." />
     <Error Condition="!Exists('$(StxCatalogsAssembly)')" Text="Selected System.Text.Xml.Catalogs DLL is missing." />
     <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected System.Text.Xml.Schematron DLL is missing." />
@@ -77,6 +83,7 @@
     <Error Condition="!Exists('$(StxJsonAssembly)')" Text="Selected System.Text.Xml.Json DLL is missing." />
     <Error Condition="!Exists('$(StxJsonAspNetCoreAssembly)')" Text="Selected System.Text.Xml.Json.AspNetCore DLL is missing." />
     <Error Condition="!Exists('$(StxLinkingAssembly)')" Text="Selected System.Text.Xml.Linking DLL is missing." />
+    <Error Condition="!Exists('$(StxPackagingAsicAssembly)')" Text="Selected System.Text.Xml.Packaging.Asic DLL is missing." />
     <Error Condition="!Exists('$(StxPackagingZipAssembly)')" Text="Selected System.Text.Xml.Packaging.Zip DLL is missing." />
     <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected System.Text.Xml.Compression DLL is missing." />
   </Target>
