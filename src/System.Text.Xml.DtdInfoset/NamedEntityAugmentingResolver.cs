@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Xml.Catalogs;
 
 namespace System.Text.Xml.DtdInfoset;
 
@@ -44,9 +45,9 @@ internal sealed class NamedEntityAugmentingResolver(
             return null;
         }
 
-        if (ShouldAppendToCatalogSubset(request) && inner is CatalogJailedDtdResolver jailed)
+        if (ShouldAppendToCatalogSubset(request) && TryResolveCatalogDirect(inner, request, out XmlExternalResource? appended))
         {
-            return jailed.ResolveWithTrailingEntities(request, table, _neRefPeName);
+            return appended;
         }
 
         return inner.Resolve(request);
@@ -76,12 +77,42 @@ internal sealed class NamedEntityAugmentingResolver(
             return new ValueTask<XmlExternalResource?>((XmlExternalResource?)null);
         }
 
-        if (ShouldAppendToCatalogSubset(request) && inner is CatalogJailedDtdResolver jailed)
+        if (ShouldAppendToCatalogSubset(request) && TryResolveCatalogDirect(inner, request, out XmlExternalResource? appended))
         {
-            return new ValueTask<XmlExternalResource?>(jailed.ResolveWithTrailingEntities(request, table, _neRefPeName));
+            return new ValueTask<XmlExternalResource?>(appended);
         }
 
         return inner.ResolveAsync(request, cancellationToken);
+    }
+
+    private bool TryResolveCatalogDirect(
+        IXmlExternalResourceResolver resolver,
+        XmlExternalResourceRequest request,
+        out XmlExternalResource? resource)
+    {
+        if (resolver is CatalogJailedDtdResolver jailed)
+        {
+            resource = jailed.ResolveWithTrailingEntities(request, table, _neRefPeName);
+            return true;
+        }
+
+        if (resolver is CatalogExternalResourceResolver catalogResolver)
+        {
+            if (CatalogJailedDtdResolver.TryResolveCatalogBytes(catalogResolver, request, out ReadOnlyMemory<byte> bytes, out string? resolvedUri))
+            {
+                resource = XmlExternalResource.FromStream(
+                    CreateAppendedStream(bytes, table, _neRefPeName),
+                    resolvedUri!,
+                    leaveOpen: false);
+                return true;
+            }
+
+            resource = null;
+            return true;
+        }
+
+        resource = null;
+        return false;
     }
 
     private bool ShouldAppendToCatalogSubset(XmlExternalResourceRequest request) =>

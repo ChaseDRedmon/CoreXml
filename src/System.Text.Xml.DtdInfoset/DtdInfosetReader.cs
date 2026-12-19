@@ -1,5 +1,5 @@
-using System.Buffers;
 using System.Globalization;
+using System.Text.Xml.Catalogs;
 using System.Text.Xml.Dom;
 
 namespace System.Text.Xml.DtdInfoset;
@@ -27,7 +27,7 @@ public static class DtdInfosetReader
 
         bool hasNamedEntities = options.NamedEntityTable is { Count: > 0 };
         bool needsPrologScan = !options.AllowInternalSubset || hasNamedEntities;
-        bool wrapCustomExternal = hasNamedEntities && options.ExternalDtdResolver is not null && options.ExternalDtdResolver is not CatalogJailedDtdResolver;
+        bool wrapCustomExternal = ShouldWrapCustomExternalResolver(hasNamedEntities, options.ExternalDtdResolver);
 
         Stream effectiveStream = stream;
         bool ownsStream = false;
@@ -80,7 +80,7 @@ public static class DtdInfosetReader
 
         bool hasNamedEntities = options.NamedEntityTable is { Count: > 0 };
         bool needsPrologScan = !options.AllowInternalSubset || hasNamedEntities;
-        bool wrapCustomExternal = hasNamedEntities && options.ExternalDtdResolver is not null && options.ExternalDtdResolver is not CatalogJailedDtdResolver;
+        bool wrapCustomExternal = ShouldWrapCustomExternalResolver(hasNamedEntities, options.ExternalDtdResolver);
 
         TextReader effectiveReader = reader;
         bool ownsReader = false;
@@ -131,7 +131,7 @@ public static class DtdInfosetReader
 
         bool hasNamedEntities = options.NamedEntityTable is { Count: > 0 };
         bool needsPrologScan = !options.AllowInternalSubset || hasNamedEntities;
-        bool wrapCustomExternal = hasNamedEntities && options.ExternalDtdResolver is not null && options.ExternalDtdResolver is not CatalogJailedDtdResolver;
+        bool wrapCustomExternal = ShouldWrapCustomExternalResolver(hasNamedEntities, options.ExternalDtdResolver);
 
         byte[] sourceBytes;
         bool isStandaloneYes = false;
@@ -172,7 +172,7 @@ public static class DtdInfosetReader
 
         bool hasNamedEntities = options.NamedEntityTable is { Count: > 0 };
         bool needsPrologScan = !options.AllowInternalSubset || hasNamedEntities;
-        bool wrapCustomExternal = hasNamedEntities && options.ExternalDtdResolver is not null && options.ExternalDtdResolver is not CatalogJailedDtdResolver;
+        bool wrapCustomExternal = ShouldWrapCustomExternalResolver(hasNamedEntities, options.ExternalDtdResolver);
 
         string sourceXml = xml;
         bool isStandaloneYes = false;
@@ -225,7 +225,7 @@ public static class DtdInfosetReader
 
         bool hasNamedEntities = options.NamedEntityTable is { Count: > 0 };
         bool needsPrologScan = !options.AllowInternalSubset || hasNamedEntities;
-        bool wrapCustomExternal = hasNamedEntities && options.ExternalDtdResolver is not null && options.ExternalDtdResolver is not CatalogJailedDtdResolver;
+        bool wrapCustomExternal = ShouldWrapCustomExternalResolver(hasNamedEntities, options.ExternalDtdResolver);
 
         Stream effectiveStream = stream;
         bool ownsStream = false;
@@ -262,6 +262,13 @@ public static class DtdInfosetReader
         }
     }
 
+    private static bool ShouldWrapCustomExternalResolver(
+        bool hasNamedEntities,
+        IXmlExternalResourceResolver? resolver) =>
+        hasNamedEntities &&
+        resolver is not null &&
+        resolver is not CatalogJailedDtdResolver and not CatalogExternalResourceResolver;
+
     private static XmlSerializerOptions BuildSerializerOptions(
         DtdInfosetOptions options,
         bool isStandaloneYes,
@@ -294,7 +301,7 @@ public static class DtdInfosetReader
 
     private static DtdInfosetDocument Materialize(CoreXmlReader reader, DtdInfosetOptions options)
     {
-        var bufferWriter = new BoundedPooledBufferWriter(options.MaxOutputBytes);
+        using var bufferWriter = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: false, maxBytes: options.MaxOutputBytes);
         XmlDocument? document = null;
         try
         {
@@ -303,28 +310,39 @@ public static class DtdInfosetReader
             var pathTracker = new ElementPathTracker();
             List<DtdDefaultedAttribute>? defaulted = null;
             XmlDtdMetadata? dtdMetadata = null;
+            bool hitDefaultAttrCap = false;
 
-            while (reader.Read())
+            try
             {
-                ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata);
+                while (reader.Read())
+                {
+                    ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata, ref hitDefaultAttrCap);
+                }
+
+                writer.Complete();
+            }
+            catch (Exception ex) when (
+                !hitDefaultAttrCap &&
+                (ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
+                 ex is InvalidOperationException && ex.Message.Contains("Document byte quota exceeded", StringComparison.Ordinal)))
+            {
+                throw CreateOutputLimitException(options.MaxOutputBytes, ex);
             }
 
-            writer.Complete();
             dtdMetadata ??= reader.DtdMetadata;
 
-            document = XmlDocument.Parse(bufferWriter.WrittenSpan, CreateDocumentOptions(options));
-            (byte[]? ownedBuffer, int writtenLength) = bufferWriter.DetachBuffer();
+            byte[] ownedBytes = bufferWriter.ToArray();
+            document = XmlDocument.Parse(ownedBytes, CreateDocumentOptions(options));
             IReadOnlyList<DtdDefaultedAttribute> defaultedList = defaulted is null
                 ? Array.Empty<DtdDefaultedAttribute>()
                 : defaulted.AsReadOnly();
-            var result = new DtdInfosetDocument(document, ownedBuffer, writtenLength, dtdMetadata, defaultedList);
+            var result = new DtdInfosetDocument(document, ownedBytes, dtdMetadata, defaultedList);
             document = null;
             return result;
         }
         finally
         {
             document?.Dispose();
-            bufferWriter.Dispose();
         }
     }
 
@@ -333,7 +351,7 @@ public static class DtdInfosetReader
         DtdInfosetOptions options,
         CancellationToken cancellationToken)
     {
-        var bufferWriter = new BoundedPooledBufferWriter(options.MaxOutputBytes);
+        using var bufferWriter = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: false, maxBytes: options.MaxOutputBytes);
         XmlDocument? document = null;
         try
         {
@@ -342,36 +360,53 @@ public static class DtdInfosetReader
             var pathTracker = new ElementPathTracker();
             List<DtdDefaultedAttribute>? defaulted = null;
             XmlDtdMetadata? dtdMetadata = null;
+            bool hitDefaultAttrCap = false;
 
-            while (true)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
+                while (true)
                 {
-                    break;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
+                    {
+                        break;
+                    }
+
+                    ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata, ref hitDefaultAttrCap);
                 }
 
-                ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata);
+                writer.Complete();
+            }
+            catch (Exception ex) when (
+                !hitDefaultAttrCap &&
+                (ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
+                 ex is InvalidOperationException && ex.Message.Contains("Document byte quota exceeded", StringComparison.Ordinal)))
+            {
+                throw CreateOutputLimitException(options.MaxOutputBytes, ex);
             }
 
-            writer.Complete();
             dtdMetadata ??= reader.DtdMetadata;
 
-            document = XmlDocument.Parse(bufferWriter.WrittenSpan, CreateDocumentOptions(options));
-            (byte[]? ownedBuffer, int writtenLength) = bufferWriter.DetachBuffer();
+            byte[] ownedBytes = bufferWriter.ToArray();
+            document = XmlDocument.Parse(ownedBytes, CreateDocumentOptions(options));
             IReadOnlyList<DtdDefaultedAttribute> defaultedList = defaulted is null
                 ? Array.Empty<DtdDefaultedAttribute>()
                 : defaulted.AsReadOnly();
-            var result = new DtdInfosetDocument(document, ownedBuffer, writtenLength, dtdMetadata, defaultedList);
+            var result = new DtdInfosetDocument(document, ownedBytes, dtdMetadata, defaultedList);
             document = null;
             return result;
         }
         finally
         {
             document?.Dispose();
-            bufferWriter.Dispose();
         }
     }
+
+    private static XmlProcessingException CreateOutputLimitException(int maxBytes, Exception inner) =>
+        new(
+            string.Create(CultureInfo.InvariantCulture, $"Materialized DTD Infoset output exceeds the limit of {maxBytes} bytes."),
+            XmlProcessingFailureKind.MaxSizeExceeded,
+            inner);
 
     private static void ProcessNode(
         CoreXmlReader reader,
@@ -379,7 +414,8 @@ public static class DtdInfosetReader
         DtdInfosetOptions options,
         ref ElementPathTracker pathTracker,
         ref List<DtdDefaultedAttribute>? defaulted,
-        ref XmlDtdMetadata? dtdMetadata)
+        ref XmlDtdMetadata? dtdMetadata,
+        ref bool hitDefaultAttrCap)
     {
         switch (reader.NodeType)
         {
@@ -425,6 +461,7 @@ public static class DtdInfosetReader
                                 defaulted ??= [];
                                 if (defaulted.Count >= options.MaxRecordedDefaultAttributes)
                                 {
+                                    hitDefaultAttrCap = true;
                                     throw new XmlProcessingException(
                                         string.Create(
                                             CultureInfo.InvariantCulture,
@@ -620,98 +657,6 @@ public static class DtdInfosetReader
             public int LastChildOrdinal;
             public Dictionary<string, int>? ChildCounts;
             public string? CachedPath;
-        }
-    }
-
-    private sealed class BoundedPooledBufferWriter(int maxBytes) : IBufferWriter<byte>, IDisposable
-    {
-        private byte[]? _buffer;
-        private int _written;
-
-        public ReadOnlySpan<byte> WrittenSpan =>
-            _buffer is null ? ReadOnlySpan<byte>.Empty : _buffer.AsSpan(0, _written);
-
-        public void Advance(int count)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(count);
-            if (_buffer is null || count > _buffer.Length - _written)
-            {
-                throw new InvalidOperationException("Cannot advance past the end of the rented buffer.");
-            }
-
-            _written += count;
-            if (_written > maxBytes)
-            {
-                throw new XmlProcessingException(
-                    string.Create(CultureInfo.InvariantCulture, $"Materialized DTD Infoset output exceeds the limit of {maxBytes} bytes."),
-                    XmlProcessingFailureKind.MaxSizeExceeded);
-            }
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return _buffer.AsMemory(_written);
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return _buffer.AsSpan(_written);
-        }
-
-        public (byte[]? Buffer, int Length) DetachBuffer()
-        {
-            byte[]? buffer = _buffer;
-            int length = _written;
-            _buffer = null;
-            _written = 0;
-            return (buffer, length);
-        }
-
-        private void EnsureCapacity(int sizeHint)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
-            if (sizeHint == 0)
-            {
-                sizeHint = 1;
-            }
-
-            if (_buffer is not null && _buffer.Length - _written >= sizeHint)
-            {
-                return;
-            }
-
-            long requiredLong = (long)_written + sizeHint;
-            if (requiredLong > maxBytes)
-            {
-                throw new XmlProcessingException(
-                    string.Create(CultureInfo.InvariantCulture, $"Materialized DTD Infoset output exceeds the limit of {maxBytes} bytes."),
-                    XmlProcessingFailureKind.MaxSizeExceeded);
-            }
-
-            int currentLen = _buffer?.Length ?? 0;
-            long growTo = Math.Max(requiredLong, Math.Max(4096L, (long)currentLen * 2));
-            int newSize = (int)Math.Min(growTo, maxBytes);
-            byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
-            if (_buffer is not null)
-            {
-                _buffer.AsSpan(0, _written).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(_buffer, clearArray: false);
-            }
-
-            _buffer = next;
-        }
-
-        public void Dispose()
-        {
-            byte[]? buffer = _buffer;
-            _buffer = null;
-            _written = 0;
-            if (buffer is not null)
-            {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: false);
-            }
         }
     }
 

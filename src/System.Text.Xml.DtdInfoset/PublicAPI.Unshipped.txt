@@ -1,23 +1,14 @@
 #nullable enable
 System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver
-static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromCatalogFile(string! jailRootDirectory, string! catalogRelativePath, System.Text.Xml.DtdInfoset.DtdCatalogLimits? limits = null, bool redactFilePaths = true) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
-static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromDirectory(string! jailRootDirectory, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? systemMappings = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? publicMappings = null, bool redactFilePaths = true) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
-static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromInMemoryCatalog(System.ReadOnlySpan<byte> catalogUtf8Xml, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! resources, System.Text.Xml.DtdInfoset.DtdCatalogLimits? limits = null) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
+static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromCatalog(System.Text.Xml.Catalogs.CatalogExternalResourceResolver! resolver) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
+static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromCatalog(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
+static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromCatalog(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! jailRootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null, bool redactFilePaths = true) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
+static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromCatalogFile(string! jailRootDirectory, string! catalogRelativePath = "catalog.xml", System.Text.Xml.Catalogs.XmlCatalogOptions? options = null, bool redactFilePaths = true) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
+static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromDirectory(string! jailRootDirectory, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? systemMappings = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? publicMappings = null, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null, bool redactFilePaths = true) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
+static System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.FromInMemoryCatalog(System.ReadOnlySpan<byte> catalogUtf8Xml, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! resources, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver!
 System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.Resolve(System.Text.Xml.XmlExternalResourceRequest! request) -> System.Text.Xml.XmlExternalResource?
-System.Text.Xml.DtdInfoset.DtdCatalogLimits
-static System.Text.Xml.DtdInfoset.DtdCatalogLimits.Default.get -> System.Text.Xml.DtdInfoset.DtdCatalogLimits!
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.DtdCatalogLimits() -> void
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogBytes.get -> long
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogBytes.init -> void
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogDepth.get -> int
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogDepth.init -> void
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogDocuments.get -> int
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogDocuments.init -> void
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogEntries.get -> int
-System.Text.Xml.DtdInfoset.DtdCatalogLimits.MaxCatalogEntries.init -> void
-System.Text.Xml.DtdInfoset.DtdCatalogPrefer
-System.Text.Xml.DtdInfoset.DtdCatalogPrefer.Public = 0 -> System.Text.Xml.DtdInfoset.DtdCatalogPrefer
-System.Text.Xml.DtdInfoset.DtdCatalogPrefer.System = 1 -> System.Text.Xml.DtdInfoset.DtdCatalogPrefer
+System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.ResolveAsync(System.Text.Xml.XmlExternalResourceRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.XmlExternalResource?>
+System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogExternalResourceResolver!
 System.Text.Xml.DtdInfoset.DtdDefaultedAttribute
 System.Text.Xml.DtdInfoset.DtdDefaultedAttribute.<Clone>$() -> System.Text.Xml.DtdInfoset.DtdDefaultedAttribute!
 System.Text.Xml.DtdInfoset.DtdDefaultedAttribute.AttributeLocalName.get -> string!

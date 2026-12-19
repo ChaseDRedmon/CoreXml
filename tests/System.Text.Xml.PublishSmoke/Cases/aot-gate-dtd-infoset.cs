@@ -54,6 +54,16 @@ internal static partial class AotGateProgram
         Require(string.Equals(titleText, "\u03B1 \u2264 \u03B2 \u2014 \u00A9", StringComparison.Ordinal),
             "DtdInfoset MathML/JATS entity expansion mismatch: " + titleText);
 
-        Console.WriteLine("  OK System.Text.Xml.DtdInfoset (Catalog + DITA defaults + NDATA/NOTATION + MathML/JATS)");
+        // Also exercise direct CatalogExternalResourceResolver fast path under AOT.
+        var directOptions = new DtdInfosetOptions
+        {
+            ExternalDtdResolver = resolver.Resolver,
+            NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
+            ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalResources = 1, MaxExternalEntityDepth = 1 },
+        };
+        using DtdInfosetDocument directInfoset = DtdInfosetReader.Parse(sampleXml, directOptions);
+        Require(directInfoset.DefaultedAttributes.Count == 3, "DtdInfoset direct CatalogExternalResourceResolver defaulted attr mismatch");
+
+        Console.WriteLine("  OK System.Text.Xml.DtdInfoset (Catalog + direct CatalogExternalResourceResolver + DITA defaults + NDATA/NOTATION + MathML/JATS)");
     }
 }

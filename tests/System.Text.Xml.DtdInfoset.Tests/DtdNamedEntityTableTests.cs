@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Catalogs;
 using System.Text.Xml.DtdInfoset;
 using Xunit;
 
@@ -124,7 +125,25 @@ public sealed class DtdNamedEntityTableTests
             Assert.Equal("EXT|\u03B2", extWin.Document.RootElement.GetInnerText());
         }
 
-        // Opaque custom IXmlExternalResourceResolver (not CatalogJailedDtdResolver) also respects precedence via wrapper PE.
+        // Direct CatalogExternalResourceResolver also takes the single-slot trailing-entity fast path.
+        XmlCatalog directCatalog = XmlCatalog.Parse(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"urn:ext\" uri=\"ext.dtd\"/></catalog>"u8);
+        var directResolver = new CatalogExternalResourceResolver(
+            directCatalog,
+            key => string.Equals(key, "ext.dtd", StringComparison.Ordinal) ? "<!ENTITY alpha \"DIRECT\">"u8.ToArray() : null);
+        using (DtdInfosetDocument directWin = DtdInfosetReader.Parse(
+            "<!DOCTYPE doc SYSTEM \"urn:ext\"><doc>&alpha;|&beta;</doc>",
+            new DtdInfosetOptions
+            {
+                ExternalDtdResolver = directResolver,
+                ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalResources = 1, MaxExternalEntityDepth = 1 },
+                NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
+            }))
+        {
+            Assert.Equal("DIRECT|\u03B2", directWin.Document.RootElement.GetInnerText());
+        }
+
+        // Opaque custom IXmlExternalResourceResolver (not CatalogJailedDtdResolver or CatalogExternalResourceResolver) also respects precedence via wrapper PE.
         var customResolver = new CustomOpaqueResolver("<!ENTITY alpha \"OPAQUE\">");
         using (DtdInfosetDocument opaqueWin = DtdInfosetReader.Parse(
             "<!DOCTYPE doc SYSTEM \"urn:opaque\"><doc>&alpha;|&beta;</doc>",
@@ -190,11 +209,12 @@ public sealed class DtdNamedEntityTableTests
         Assert.NotNull(matched);
         Assert.Equal(NamedEntityAugmentingResolver.VirtualSubsetUri, matched.ResolvedUri);
 
-        Assert.Throws<XmlProcessingException>(() => augmenting.Resolve(new XmlExternalResourceRequest(
+        var wrongPeEx = Assert.Throws<XmlCatalogException>(() => augmenting.Resolve(new XmlExternalResourceRequest(
             XmlExternalResourceKind.ExternalParameterEntity,
             "__stx_dtd_infoset_ne_ref",
             publicId: null,
             NamedEntityAugmentingResolver.VirtualSubsetUri)));
+        Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, wrongPeEx.FailureKind);
 
         // EBCDIC external DTD signature throws explicitly instead of silently dropping named entities.
         byte[] ebcdicPrefix = [0x4C, 0x6F, 0xA7, 0x94, 0x40];

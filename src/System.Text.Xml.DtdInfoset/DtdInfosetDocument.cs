@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Dom;
@@ -25,25 +24,22 @@ public sealed record DtdDefaultedAttribute(
 
 /// <summary>
 /// Owns a materialized DTD-free <see cref="XmlDocument"/> along with captured DTD metadata
-/// (unparsed entities, notations, and defaulted attributes). Dispose when finished to release pooled buffers.
+/// (unparsed entities, notations, and defaulted attributes). Dispose when finished to release the owned DOM.
 /// </summary>
 public sealed class DtdInfosetDocument : IDisposable
 {
     private XmlDocument? _document;
-    private byte[]? _pooledBuffer;
-    private int _utf8Length;
+    private byte[]? _utf8Bytes;
     private bool _disposed;
 
     internal DtdInfosetDocument(
         XmlDocument document,
-        byte[]? pooledBuffer,
-        int utf8Length,
+        byte[]? utf8Bytes,
         XmlDtdMetadata? dtdMetadata,
         IReadOnlyList<DtdDefaultedAttribute> defaultedAttributes)
     {
         _document = document;
-        _pooledBuffer = pooledBuffer;
-        _utf8Length = utf8Length;
+        _utf8Bytes = utf8Bytes;
         DtdMetadata = dtdMetadata;
         UnparsedEntities = dtdMetadata?.UnparsedEntities ?? ReadOnlyDictionary<string, XmlDtdUnparsedEntity>.Empty;
         Notations = dtdMetadata?.Notations ?? ReadOnlyDictionary<string, XmlDtdNotation>.Empty;
@@ -78,7 +74,7 @@ public sealed class DtdInfosetDocument : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _pooledBuffer is null ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(_pooledBuffer, 0, _utf8Length);
+            return _utf8Bytes is null ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(_utf8Bytes);
         }
     }
 
@@ -96,7 +92,7 @@ public sealed class DtdInfosetDocument : IDisposable
         return Notations.TryGetValue(name, out notation);
     }
 
-    /// <summary>Disposes the owned <see cref="XmlDocument"/> and returns any pooled UTF-8 buffer.</summary>
+    /// <summary>Disposes the owned <see cref="XmlDocument"/> and releases the owned UTF-8 buffer reference.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -108,13 +104,6 @@ public sealed class DtdInfosetDocument : IDisposable
         XmlDocument? document = _document;
         _document = null;
         document?.Dispose();
-
-        byte[]? buffer = _pooledBuffer;
-        _pooledBuffer = null;
-        _utf8Length = 0;
-        if (buffer is not null)
-        {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: false);
-        }
+        _utf8Bytes = null;
     }
 }

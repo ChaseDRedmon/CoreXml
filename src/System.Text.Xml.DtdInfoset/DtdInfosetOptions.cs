@@ -34,7 +34,8 @@ public sealed class DtdInfosetOptions
     /// </summary>
     /// <remarks>
     /// Pairing a non-empty table with an opaque custom <see cref="IXmlExternalResourceResolver"/> (other than
-    /// <see cref="CatalogJailedDtdResolver"/>) uses an in-memory wrapper subset, requiring
+    /// <see cref="CatalogJailedDtdResolver"/> or <see cref="System.Text.Xml.Catalogs.CatalogExternalResourceResolver"/>)
+    /// uses an in-memory wrapper subset, requiring
     /// <see cref="XmlExternalDtdLimits.MaxExternalResources"/> &gt;= 2 and
     /// <see cref="XmlExternalDtdLimits.MaxExternalEntityDepth"/> &gt;= 2.
     /// Pairing a non-ASCII custom table with a non-UTF-8 ASCII-compatible external DTD uses the same extra

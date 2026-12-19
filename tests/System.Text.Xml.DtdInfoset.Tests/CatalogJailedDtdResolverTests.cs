@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Catalogs;
 using System.Text.Xml.DtdInfoset;
 using Xunit;
 
@@ -17,10 +18,10 @@ public sealed class CatalogJailedDtdResolverTests
               <rewriteSystem systemIdStartString="http://example.invalid/dita/v1.3/" rewritePrefix="dita13/"/>
               <delegateSystem systemIdStartString="http://delegated.invalid/" catalog="cat/sys-del.xml"/>
               <delegatePublic publicIdStartString="-//DEL//" catalog="cat/pub-del.xml"/>
-              <group prefer="system" xml:base="grouped">
+              <group prefer="system" xml:base="grouped/">
                 <public publicId="-//SYS-PREF//DTD X//EN" uri="should-not-match-with-sys.dtd"/>
               </group>
-              <group prefer="public" xml:base="grouped">
+              <group prefer="public" xml:base="grouped/">
                 <public publicId="-//PUB-PREF//DTD X//EN" uri="pub.dtd"/>
               </group>
               <nextCatalog catalog="cat/next.xml"/>
@@ -75,7 +76,7 @@ public sealed class CatalogJailedDtdResolverTests
             entityName: null,
             publicId: "-//SYS-PREF//DTD X//EN",
             systemId: "unmapped.dtd")));
-        Assert.Throws<XmlProcessingException>(() => resolver.Resolve(new XmlExternalResourceRequest(
+        Assert.Throws<XmlCatalogException>(() => resolver.Resolve(new XmlExternalResourceRequest(
             XmlExternalResourceKind.ExternalDtdSubset,
             entityName: null,
             publicId: "-//SYS-PREF//DTD X//EN",
@@ -83,6 +84,45 @@ public sealed class CatalogJailedDtdResolverTests
 
         // Normalized public ID whitespace collapses properly (XML 1.0 PubidChar allows space/CR/LF, not tab).
         Assert.Equal("pubpref", ResolveAttr(resolver, publicId: "  -//PUB-PREF//DTD\n  X//EN  ", systemId: "unmapped.dtd"));
+    }
+
+    [Fact]
+    public void FromCatalog_OverloadsAndResolverProperty_WorkDirectly()
+    {
+        byte[] catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <public publicId="-//STX//DTD Direct//EN" uri="direct.dtd"/>
+            </catalog>
+            """u8.ToArray();
+        byte[] dtd = "<!ATTLIST r k CDATA \"direct\">"u8.ToArray();
+        XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
+        ReadOnlyMemory<byte>? Lookup(string key) => string.Equals(key, "direct.dtd", StringComparison.Ordinal) ? dtd : null;
+
+        var directExternal = new CatalogExternalResourceResolver(catalog, Lookup);
+        CatalogJailedDtdResolver wrapped = CatalogJailedDtdResolver.FromCatalog(directExternal);
+        Assert.Same(directExternal, wrapped.Resolver);
+        Assert.Equal("direct", ResolveAttr(wrapped, "-//STX//DTD Direct//EN", "http://example.invalid/direct.dtd"));
+
+        CatalogJailedDtdResolver fromFunc = CatalogJailedDtdResolver.FromCatalog(catalog, Lookup, new XmlCatalogOptions { MaxEntries = 100 });
+        Assert.Equal("direct", ResolveAttr(fromFunc, "-//STX//DTD Direct//EN", "http://example.invalid/direct.dtd"));
+
+        string tempDir = Path.Combine(Path.GetTempPath(), "stx-dtd-fromcat-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            File.WriteAllBytes(Path.Combine(tempDir, "direct.dtd"), dtd);
+            CatalogJailedDtdResolver fromDir = CatalogJailedDtdResolver.FromCatalog(catalog, tempDir, redactFilePaths: true);
+            Assert.Equal("direct", ResolveAttr(fromDir, "-//STX//DTD Direct//EN", "http://example.invalid/direct.dtd"));
+            Assert.False(fromDir.Resolver.Resolver.IsVirtual);
+            Assert.True(fromDir.Resolver.Resolver.Options.PrivacySafeDiagnostics);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 
     [Fact]
@@ -143,16 +183,19 @@ public sealed class CatalogJailedDtdResolverTests
             CatalogJailedDtdResolver unredacted = CatalogJailedDtdResolver.FromCatalogFile(jailDir, "catalog.xml", redactFilePaths: false);
             if (createdSymlinks)
             {
-                var fileEx = Assert.Throws<XmlProcessingException>(() =>
+                var fileEx = Assert.Throws<XmlCatalogException>(() =>
                     resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:symlink-file")));
+                Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, fileEx.FailureKind);
                 Assert.DoesNotContain(tempRoot, fileEx.Message, StringComparison.Ordinal);
 
-                var dirEx = Assert.Throws<XmlProcessingException>(() =>
+                var dirEx = Assert.Throws<XmlCatalogException>(() =>
                     resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:symlink-dir")));
+                Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, dirEx.FailureKind);
                 Assert.DoesNotContain(tempRoot, dirEx.Message, StringComparison.Ordinal);
 
-                var unredactedEx = Assert.Throws<XmlProcessingException>(() =>
+                var unredactedEx = Assert.Throws<XmlCatalogException>(() =>
                     unredacted.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:symlink-file")));
+                Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, unredactedEx.FailureKind);
                 Assert.Contains("jail2", unredactedEx.Message, StringComparison.Ordinal);
             }
         }
@@ -185,7 +228,7 @@ public sealed class CatalogJailedDtdResolverTests
             catalog,
             new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal));
 
-        Assert.Throws<XmlProcessingException>(() =>
+        Assert.Throws<XmlCatalogException>(() =>
             resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, systemId)));
     }
 
@@ -197,12 +240,13 @@ public sealed class CatalogJailedDtdResolverTests
             catalog,
             new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal));
 
-        Assert.Throws<XmlProcessingException>(() =>
+        var ex = Assert.Throws<XmlCatalogException>(() =>
             resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, " http://example.invalid/evil.dtd")));
+        Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex.FailureKind);
     }
 
     [Fact]
-    public void SharedSubCatalog_DelegateSystemMiss_StillAllowsDelegatePublicMatch()
+    public void DiamondSharedSubCatalog_CompilesWithoutCycle_AndDelegateSystemMissSuppressesDelegatePublic()
     {
         byte[] rootCatalog = """
             <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
@@ -212,6 +256,7 @@ public sealed class CatalogJailedDtdResolverTests
             """u8.ToArray();
         byte[] sharedCatalog = """
             <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="http://shared.invalid/sys.dtd" uri="sys.dtd"/>
               <public publicId="-//SHARED//DTD Topic//EN" uri="topic.dtd"/>
             </catalog>
             """u8.ToArray();
@@ -221,14 +266,30 @@ public sealed class CatalogJailedDtdResolverTests
             new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
             {
                 ["shared.xml"] = sharedCatalog,
-                ["topic.dtd"] = "<!ATTLIST r k CDATA \"shared-hit\">"u8.ToArray(),
+                ["sys.dtd"] = "<!ATTLIST r k CDATA \"shared-sys\">"u8.ToArray(),
+                ["topic.dtd"] = "<!ATTLIST r k CDATA \"shared-pub\">"u8.ToArray(),
             });
 
-        Assert.Equal("shared-hit", ResolveAttr(resolver, "-//SHARED//DTD Topic//EN", "http://shared.invalid/missing.dtd"));
+        // Diamond sub-catalog resolves via both delegateSystem and delegatePublic without false cycle errors.
+        Assert.Equal("shared-sys", ResolveAttr(resolver, publicId: null, "http://shared.invalid/sys.dtd"));
+        Assert.Equal("shared-pub", ResolveAttr(resolver, "-//SHARED//DTD Topic//EN", "unmapped.dtd"));
+
+        // Per OASIS XML Catalogs 1.1 §7.1.2, when a delegateSystem matches and misses, delegatePublic is suppressed.
+        Assert.Null(resolver.Resolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: "-//SHARED//DTD Topic//EN",
+            systemId: "http://shared.invalid/missing.dtd")));
+        var suppressedEx = Assert.Throws<XmlCatalogException>(() => resolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: "-//SHARED//DTD Topic//EN",
+            systemId: "http://shared.invalid/missing.dtd")));
+        Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, suppressedEx.FailureKind);
     }
 
     [Fact]
-    public void MutuallyRecursiveDirectorySymlinks_ThrowXmlProcessingException()
+    public void MutuallyRecursiveDirectorySymlinks_ThrowXmlCatalogException()
     {
         string tempRoot = Path.Combine(Path.GetTempPath(), "stx-dtd-symloop-" + Guid.NewGuid().ToString("N"));
         try
@@ -257,8 +318,9 @@ public sealed class CatalogJailedDtdResolverTests
             if (created)
             {
                 CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromCatalogFile(tempRoot, "catalog.xml", redactFilePaths: true);
-                var ex = Assert.Throws<XmlProcessingException>(() =>
+                var ex = Assert.Throws<XmlCatalogException>(() =>
                     resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:loop")));
+                Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, ex.FailureKind);
                 Assert.DoesNotContain(tempRoot, ex.Message, StringComparison.Ordinal);
             }
         }
@@ -285,7 +347,7 @@ public sealed class CatalogJailedDtdResolverTests
             </catalog>
             """u8.ToArray();
 
-        Assert.Throws<XmlProcessingException>(() =>
+        var cycleEx = Assert.Throws<XmlCatalogException>(() =>
             CatalogJailedDtdResolver.FromInMemoryCatalog(
                 catA,
                 new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -293,39 +355,43 @@ public sealed class CatalogJailedDtdResolverTests
                     ["a.xml"] = catA,
                     ["b.xml"] = catB,
                 }));
+        Assert.Equal(XmlCatalogFailureKind.CyclicReference, cycleEx.FailureKind);
 
         // Catalog containing <!DOCTYPE> is rejected because catalogs are parsed with AllowDtd = false.
         byte[] dtdCatalog = "<!DOCTYPE catalog><catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() =>
+        var dtdEx = Assert.Throws<XmlCatalogException>(() =>
             CatalogJailedDtdResolver.FromInMemoryCatalog(
                 dtdCatalog,
                 new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)));
+        Assert.Equal(XmlCatalogFailureKind.DtdProhibited, dtdEx.FailureKind);
 
         // MaxCatalogBytes enforced.
-        Assert.Throws<XmlProcessingException>(() =>
+        var bytesEx = Assert.Throws<XmlCatalogException>(() =>
             CatalogJailedDtdResolver.FromInMemoryCatalog(
                 catA,
                 new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal),
-                new DtdCatalogLimits { MaxCatalogBytes = 10 }));
+                new XmlCatalogOptions { MaxCatalogBytes = 10 }));
+        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, bytesEx.FailureKind);
 
-        // MaxCatalogEntries enforced.
+        // MaxEntries enforced.
         byte[] twoEntries = """
             <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
               <system systemId="urn:1" uri="a.dtd"/>
               <system systemId="urn:2" uri="b.dtd"/>
             </catalog>
             """u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() =>
+        var entriesEx = Assert.Throws<XmlCatalogException>(() =>
             CatalogJailedDtdResolver.FromInMemoryCatalog(
                 twoEntries,
                 new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal),
-                new DtdCatalogLimits { MaxCatalogEntries = 1 }));
+                new XmlCatalogOptions { MaxEntries = 1 }));
+        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, entriesEx.FailureKind);
 
-        // MaxCatalogDepth enforced.
+        // MaxNextCatalogDepth enforced.
         byte[] c0 = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><nextCatalog catalog=\"c1.xml\"/></catalog>"u8.ToArray();
         byte[] c1 = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><nextCatalog catalog=\"c2.xml\"/></catalog>"u8.ToArray();
         byte[] c2 = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() =>
+        var nextDepthEx = Assert.Throws<XmlCatalogException>(() =>
             CatalogJailedDtdResolver.FromInMemoryCatalog(
                 c0,
                 new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -333,22 +399,26 @@ public sealed class CatalogJailedDtdResolverTests
                     ["c1.xml"] = c1,
                     ["c2.xml"] = c2,
                 },
-                new DtdCatalogLimits { MaxCatalogDepth = 1 }));
+                new XmlCatalogOptions { MaxNextCatalogDepth = 1 }));
+        Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, nextDepthEx.FailureKind);
 
-        // MaxCatalogDocuments enforced.
-        Assert.Throws<XmlProcessingException>(() =>
+        // MaxDelegationDepth enforced.
+        byte[] d0 = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><delegateSystem systemIdStartString=\"urn:\" catalog=\"d1.xml\"/></catalog>"u8.ToArray();
+        byte[] d1 = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><delegateSystem systemIdStartString=\"urn:\" catalog=\"d2.xml\"/></catalog>"u8.ToArray();
+        var delDepthEx = Assert.Throws<XmlCatalogException>(() =>
             CatalogJailedDtdResolver.FromInMemoryCatalog(
-                c0,
+                d0,
                 new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
                 {
-                    ["c1.xml"] = c1,
-                    ["c2.xml"] = c2,
+                    ["d1.xml"] = d1,
+                    ["d2.xml"] = c2,
                 },
-                new DtdCatalogLimits { MaxCatalogDocuments = 2 }));
+                new XmlCatalogOptions { MaxDelegationDepth = 1 }));
+        Assert.Equal(XmlCatalogFailureKind.MaxDelegationDepthExceeded, delDepthEx.FailureKind);
     }
 
     [Fact]
-    public void FromDirectory_ExplicitMappingsDenyUnmapped_AndNullMappingsAllowSafeRelativeOnly()
+    public void FromDirectory_ExplicitMappingsDenyUnmapped_EscapeXmlChars_AndNullMappingsAllowSafeRelativeOnly()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "stx-dtd-dir-" + Guid.NewGuid().ToString("N"));
         try
@@ -359,14 +429,22 @@ public sealed class CatalogJailedDtdResolverTests
 
             CatalogJailedDtdResolver mapped = CatalogJailedDtdResolver.FromDirectory(
                 tempDir,
-                systemMappings: [new KeyValuePair<string, string>("urn:allowed", "allowed.dtd")]);
+                systemMappings:
+                [
+                    new KeyValuePair<string, string>("urn:allowed", "allowed.dtd"),
+                    new KeyValuePair<string, string>("http://example.invalid/a?x=1&y=2", "allowed.dtd"),
+                ]);
             Assert.Equal("ok", ResolveAttr(mapped, null, "urn:allowed"));
+            Assert.NotNull(mapped.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "http://example.invalid/a?x=1&y=2")));
             Assert.Null(mapped.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "other.dtd")));
 
             CatalogJailedDtdResolver direct = CatalogJailedDtdResolver.FromDirectory(tempDir);
             Assert.Equal("other", ResolveAttr(direct, null, "other.dtd"));
-            Assert.Throws<XmlProcessingException>(() =>
+            Assert.Null(direct.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "missing.dtd")));
+            Assert.Throws<XmlCatalogException>(() =>
                 direct.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "../other.dtd")));
+            Assert.Throws<XmlCatalogException>(() =>
+                direct.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, " http://example.invalid/evil.dtd")));
 
             // Duplicate keys throw ArgumentException, matching FromInMemoryCatalog.
             Assert.Throws<ArgumentException>(() => CatalogJailedDtdResolver.FromDirectory(
@@ -383,6 +461,13 @@ public sealed class CatalogJailedDtdResolverTests
                     new KeyValuePair<string, string>("-//A//B//EN", "allowed.dtd"),
                     new KeyValuePair<string, string>(" -//A//B//EN ", "other.dtd"),
                 ]));
+            Assert.Throws<ArgumentException>(() => CatalogJailedDtdResolver.FromInMemoryCatalog(
+                "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>"u8,
+                new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+                {
+                    ["a/b.dtd"] = "<!ATTLIST r v CDATA \"1\">"u8.ToArray(),
+                    ["a\\b.dtd"] = "<!ATTLIST r v CDATA \"2\">"u8.ToArray(),
+                }));
         }
         finally
         {
