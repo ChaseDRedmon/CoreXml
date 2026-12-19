@@ -71,13 +71,39 @@ public sealed class WsSecuritySoapMiddleware
         ValidatedSoapEnvelope validated;
         bool allowSoap11 = _options.Profile.AllowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap11);
         bool allowSoap12 = _options.Profile.AllowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap12);
-        bool requestIsSoap11 = allowSoap11 && IsTextXmlContentType(context.Request.ContentType);
+        bool soap11Only = allowSoap11 && !allowSoap12;
+        bool requestIsSoap11 = soap11Only || (allowSoap11 && IsTextXmlContentType(context.Request.ContentType));
 
         try
         {
-            string? httpAction = requestIsSoap11
-                ? ExtractSoap11ActionHeader(context.Request.Headers["SOAPAction"], _options.RequireHttpContentTypeActionMatch)
-                : ExtractSoap12ContentTypeAction(context.Request.ContentType, _options.RequireHttpContentTypeActionMatch);
+            string? httpAction = null;
+            string? soap11Action = null;
+            XmlSecurityException? soap11ActionError = null;
+
+            if (soap11Only)
+            {
+                soap11Action = ExtractSoap11ActionHeader(context.Request.Headers["SOAPAction"], _options.RequireHttpContentTypeActionMatch);
+            }
+            else if (allowSoap11)
+            {
+                // Dual-mode: extract both headers and bind SOAPAction whenever the detected envelope is SOAP 1.1,
+                // preventing SOAPAction bypass via non-text/xml Content-Type.
+                httpAction = ExtractSoap12ContentTypeAction(context.Request.ContentType, _options.RequireHttpContentTypeActionMatch);
+                try
+                {
+                    soap11Action = ExtractSoap11ActionHeader(context.Request.Headers["SOAPAction"], _options.RequireHttpContentTypeActionMatch);
+                }
+                catch (XmlSecurityException ex)
+                {
+                    soap11ActionError = ex;
+                }
+                if (requestIsSoap11 && soap11ActionError is not null)
+                    throw soap11ActionError;
+            }
+            else
+            {
+                httpAction = ExtractSoap12ContentTypeAction(context.Request.ContentType, _options.RequireHttpContentTypeActionMatch);
+            }
 
             if (!await bodyBuffer.TryReadFromAsync(context.Request.Body, context.RequestAborted).ConfigureAwait(false))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
@@ -87,7 +113,9 @@ public sealed class WsSecuritySoapMiddleware
                 _options,
                 httpAction,
                 context.RequestAborted,
-                context.Connection.ClientCertificate).ConfigureAwait(false);
+                context.Connection.ClientCertificate,
+                soap11Action,
+                soap11ActionError).ConfigureAwait(false);
         }
         catch (WsSecurityStageException stageEx)
         {
@@ -101,7 +129,8 @@ public sealed class WsSecuritySoapMiddleware
                 null,
                 startTs);
             bool isVersionMismatch = string.Equals(stageEx.InnerSecurityException.FailureCode, "STX_WSSEC_SOAP_VERSION_MISMATCH", StringComparison.Ordinal);
-            if (allowSoap11 && (requestIsSoap11 || (!allowSoap12 && isVersionMismatch)))
+            bool faultAsSoap11 = allowSoap11 && (soap11Only || requestIsSoap11 || stageEx.DetectedSoapVersion == SoapEnvelopeVersions.Soap11);
+            if (faultAsSoap11)
             {
                 await Soap11FaultWriter.WriteSecurityFaultAsync(
                     context.Response,
@@ -121,7 +150,7 @@ public sealed class WsSecuritySoapMiddleware
         catch (XmlSecurityException ex)
         {
             EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
-            if (allowSoap11 && requestIsSoap11)
+            if (allowSoap11 && (soap11Only || requestIsSoap11))
             {
                 await Soap11FaultWriter.WriteSecurityFaultAsync(
                     context.Response,

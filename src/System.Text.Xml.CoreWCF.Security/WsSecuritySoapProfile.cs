@@ -76,7 +76,8 @@ public enum Bsp11ComplianceChecks
     /// Because <see cref="XmlEncryption"/> emits <c>ds:X509Data</c>/<c>ds:KeyName</c> (not <c>wsse:SecurityTokenReference</c>)
     /// inside <c>xenc:EncryptedKey/ds:KeyInfo</c>, this flag is enabled on signed-only SOAP 1.1 presets and omitted by default
     /// on <see cref="WsSecurityProtectionMode.SignThenEncrypt"/> SOAP 1.1 presets so self-protected envelopes round-trip cleanly.
-    /// Enabling it on encrypted messages strictly enforces R5426 on inbound <c>xenc:EncryptedKey/ds:KeyInfo</c>.
+    /// Note that omitting this flag also omits R3063 <c>ValueType</c> checks on <c>ds:Signature/ds:KeyInfo/wsse:SecurityTokenReference</c>.
+    /// Enabling it on encrypted messages strictly enforces both R3063 and R5426 on inbound <c>xenc:EncryptedKey</c> elements.
     /// </remarks>
     SecurityTokenReferenceValueType = 8,
 

@@ -490,12 +490,15 @@ public static class WsSecuritySoapProtector
         WsSecuritySoapValidationOptions options,
         string? httpContentTypeAction,
         CancellationToken cancellationToken,
-        X509Certificate2? tlsClientCertificate = null)
+        X509Certificate2? tlsClientCertificate = null,
+        string? soap11HttpAction = null,
+        XmlSecurityException? soap11HttpActionError = null)
     {
         ValidateOptions(options);
 
         string stage = "preflight";
         string? replayKeyHash = null;
+        SoapEnvelopeVersions? detectedVersionForError = null;
 
         if (soap12EnvelopeUtf8.IsEmpty)
             throw new WsSecurityStageException(SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "STX_WSSEC_EMPTY_INPUT"), stage, replayKeyHash);
@@ -523,6 +526,12 @@ public static class WsSecuritySoapProtector
                 cancellationToken);
 
             SoapEnvelopeVersions detectedSoapVersion = wireLayout.DetectedSoapVersion;
+            detectedVersionForError = detectedSoapVersion;
+            if (detectedSoapVersion == SoapEnvelopeVersions.Soap11 && soap11HttpActionError is not null)
+                throw soap11HttpActionError;
+            string? effectiveHttpAction = detectedSoapVersion == SoapEnvelopeVersions.Soap11
+                ? soap11HttpAction ?? httpContentTypeAction
+                : httpContentTypeAction;
             SoapTargetSelectors selectors = detectedSoapVersion == SoapEnvelopeVersions.Soap11 ? s_soap11 : s_soap12;
 
             if (wireLayout.Security is null)
@@ -799,9 +808,9 @@ public static class WsSecuritySoapProtector
                     if (verifiedTo is null || !ContainsOrdinal(options.AllowedRecipients, verifiedTo))
                         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_RECIPIENT_NOT_ALLOWED");
                 }
-                if (options.RequireHttpContentTypeActionMatch && !string.IsNullOrEmpty(httpContentTypeAction))
+                if (options.RequireHttpContentTypeActionMatch && !string.IsNullOrEmpty(effectiveHttpAction))
                 {
-                    if (!string.Equals(httpContentTypeAction, verifiedAction, StringComparison.Ordinal))
+                    if (!string.Equals(effectiveHttpAction, verifiedAction, StringComparison.Ordinal))
                         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
                 }
 
@@ -910,7 +919,7 @@ public static class WsSecuritySoapProtector
         }
         catch (XmlSecurityException ex)
         {
-            throw new WsSecurityStageException(ex, stage, replayKeyHash);
+            throw new WsSecurityStageException(ex, stage, replayKeyHash, detectedVersionForError);
         }
         finally
         {
@@ -1393,6 +1402,8 @@ public static class WsSecuritySoapProtector
                     {
                         if (parentSlot == SlotKind.EncryptedKey && ns.SequenceEqual(XmlDsigNamespaceUtf8) && elemLocalSpan.SequenceEqual("KeyInfo"u8))
                         {
+                            if (stackDepth > 0)
+                                stack[stackDepth - 1] = stack[stackDepth - 1] with { HasKeyInfoChild = true };
                             slot = SlotKind.EncryptedKeyKeyInfo;
                         }
                         else if (ns.SequenceEqual(WsseNamespaceUtf8) && elemLocalSpan.SequenceEqual("SecurityTokenReference"u8))
@@ -1483,8 +1494,12 @@ public static class WsSecuritySoapProtector
 
                         if (frame.Slot != SlotKind.None)
                         {
-                            if (frame.Slot == SlotKind.EncryptedKeyKeyInfo && bspStrValueType && !frame.HasStrChild)
+                            if (bspStrValueType &&
+                                ((frame.Slot == SlotKind.EncryptedKeyKeyInfo && !frame.HasStrChild) ||
+                                 (frame.Slot == SlotKind.EncryptedKey && !frame.HasKeyInfoChild)))
+                            {
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED");
+                            }
 
                             int endOff = checked((int)reader.BytesConsumed);
                             bool isSelfClosing = endOff >= 2 && utf8[endOff - 2] == (byte)'/' && utf8[endOff - 1] == (byte)'>';
@@ -2056,7 +2071,8 @@ public static class WsSecuritySoapProtector
         SlotKind Slot,
         bool InsideAssertion,
         XmlExpandedName? ExpandedName = null,
-        bool HasStrChild = false);
+        bool HasStrChild = false,
+        bool HasKeyInfoChild = false);
 
     private readonly record struct ElementSpan(
         int StartOffset,
@@ -2101,10 +2117,15 @@ public static class WsSecuritySoapProtector
         string? BodyEncryptedDataType);
 }
 
-internal sealed class WsSecurityStageException(XmlSecurityException inner, string stage, string? replayKeyHash)
+internal sealed class WsSecurityStageException(
+    XmlSecurityException inner,
+    string stage,
+    string? replayKeyHash,
+    SoapEnvelopeVersions? detectedSoapVersion = null)
     : Exception(inner.Message, inner)
 {
     internal XmlSecurityException InnerSecurityException { get; } = inner;
     internal string Stage { get; } = stage;
     internal string? ReplayKeyHash { get; } = replayKeyHash;
+    internal SoapEnvelopeVersions? DetectedSoapVersion { get; } = detectedSoapVersion;
 }

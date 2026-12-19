@@ -463,6 +463,21 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 TimeProvider = _clock,
             }));
         Assert.Equal("STX_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED", r5426Ex.FailureCode);
+
+        // R5426: EncryptedKey omitting <ds:KeyInfo> completely also rejected when flag is enabled
+        XDocument noKeyInfoDoc = XDocument.Parse(Encoding.UTF8.GetString(encrypted), LoadOptions.PreserveWhitespace);
+        XElement encKeyElem = noKeyInfoDoc.Descendants(XName.Get("EncryptedKey", XmlEncNs)).Single();
+        encKeyElem.Elements(XName.Get("KeyInfo", XmlDsigNs)).Remove();
+        byte[] noKeyInfoEnc = Encoding.UTF8.GetBytes(noKeyInfoDoc.ToString(SaveOptions.DisableFormatting));
+        XmlSecurityException r5426MissingKeyInfoEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(noKeyInfoEnc, new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.WithBsp11Compliance(Bsp11ComplianceChecks.SecurityTokenReferenceValueType),
+                SignerTrustPolicy = _senderTrust,
+                DecryptionKeyResolver = _serverDecryptor,
+                TimeProvider = _clock,
+            }));
+        Assert.Equal("STX_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED", r5426MissingKeyInfoEx.FailureCode);
     }
 
     [Fact]
@@ -743,6 +758,129 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 Assert.Equal(0, recorder.Calls);
                 Assert.Contains(auditEvents, e => string.Equals(e.FailureCode, "STX_WSSEC_SOAP11_UNSUPPORTED", StringComparison.Ordinal));
             }
+
+            // 7. SOAP 1.1-only with non-text/xml Content-Type still enforces SOAPAction and emits SOAP 1.1 fault
+            recorder.Reset();
+            byte[] req7 = await WsSecuritySoapProtector.ProtectAsync(
+                BuildSoap11RequestEnvelope("urn:uuid:e2e-11-nontx-1", baseUrl + "/soap11-signed", bodyXml),
+                new WsSecuritySoapProtectionOptions { Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1, SigningCredentials = _senderCreds, TimeProvider = _clock });
+            using (HttpResponseMessage resp7 = await PostWithMediaTypeAsync(http, baseUrl + "/soap11-signed", req7, "application/soap+xml", ["\"urn:wrong:action\""]))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, resp7.StatusCode);
+                Assert.Equal("text/xml", resp7.Content.Headers.ContentType?.MediaType);
+                XDocument faultDoc = XDocument.Parse(await resp7.Content.ReadAsStringAsync());
+                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
+                Assert.Equal("wsse:FailedAuthentication", faultDoc.Descendants("faultcode").Single().Value);
+                Assert.Equal(0, recorder.Calls);
+            }
+
+            // 8. SOAP 1.1-only with application/xml Content-Type rejects duplicate SOAPAction with SOAP 1.1 fault
+            recorder.Reset();
+            using (HttpResponseMessage resp8 = await PostWithMediaTypeAsync(http, baseUrl + "/soap11-signed", req7, "application/xml", [$"\"{DefaultAction}\"", $"\"{DefaultAction}\""]))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, resp8.StatusCode);
+                Assert.Equal("text/xml", resp8.Content.Headers.ContentType?.MediaType);
+                XDocument faultDoc = XDocument.Parse(await resp8.Content.ReadAsStringAsync());
+                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
+                Assert.Equal(0, recorder.Calls);
+            }
+        }
+        finally
+        {
+            await app.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task CoreWcfMiddleware_DualMode_EnforcesSoapActionAndFaultVersionRegardlessOfContentType()
+    {
+        var recorder = new WsSecRecorder();
+        var replayCache = new BoundedMemoryReplayCache();
+        WsSecuritySoapProfile dualProfile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
+            .WithAllowedSoapVersions(SoapEnvelopeVersions.Soap11AndSoap12);
+
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton(recorder);
+        builder.Services.AddTransient<WsSecDispatchService>();
+        builder.Services.AddServiceModelServices();
+
+        await using WebApplication app = builder.Build();
+        app.UseSystemTextXmlWsSecurity(new WsSecuritySoapValidationOptions
+        {
+            Profile = dualProfile,
+            SignerTrustPolicy = _senderTrust,
+            ReplayCache = replayCache,
+            TimeProvider = _clock,
+        });
+
+        ((IApplicationBuilder)app).UseServiceModel(services =>
+        {
+            var soap11Binding = new CustomBinding(
+                new TextMessageEncodingBindingElement(MessageVersion.Soap11WSAddressing10, Encoding.UTF8),
+                new HttpTransportBindingElement());
+            var soap12Binding = new CustomBinding(
+                new TextMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8),
+                new HttpTransportBindingElement());
+            services.AddService<WsSecDispatchService>();
+            services.AddServiceEndpoint<WsSecDispatchService, IWsSecGeneratedService>(soap11Binding, "/dual-11");
+            services.AddServiceEndpoint<WsSecDispatchService, IWsSecGeneratedService>(soap12Binding, "/dual-12");
+        });
+
+        await app.StartAsync();
+        try
+        {
+            string baseUrl = app.Urls.Single();
+            using var http = new HttpClient();
+            string bodyXml = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
+
+            // SOAP 1.1 envelope disguised with application/soap+xml (no action=) + mismatched SOAPAction -> SOAP 1.1 fault
+            byte[] s11 = await WsSecuritySoapProtector.ProtectAsync(
+                BuildSoap11RequestEnvelope("urn:uuid:dual-mw-11-bad", baseUrl + "/dual-11", bodyXml),
+                new WsSecuritySoapProtectionOptions { Profile = dualProfile, SigningCredentials = _senderCreds, TimeProvider = _clock });
+            using (HttpResponseMessage r1 = await PostWithMediaTypeAsync(http, baseUrl + "/dual-11", s11, "application/soap+xml", ["\"urn:wrong:action\""]))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, r1.StatusCode);
+                Assert.Equal("text/xml", r1.Content.Headers.ContentType?.MediaType);
+                XDocument faultDoc = XDocument.Parse(await r1.Content.ReadAsStringAsync());
+                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
+                Assert.Equal("wsse:FailedAuthentication", faultDoc.Descendants("faultcode").Single().Value);
+                Assert.Equal(0, recorder.Calls);
+            }
+
+            // SOAP 1.1 envelope disguised with application/xml + duplicate SOAPAction -> SOAP 1.1 fault
+            using (HttpResponseMessage r2 = await PostWithMediaTypeAsync(http, baseUrl + "/dual-11", s11, "application/xml", [$"\"{DefaultAction}\"", $"\"{DefaultAction}\""]))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, r2.StatusCode);
+                Assert.Equal("text/xml", r2.Content.Headers.ContentType?.MediaType);
+                XDocument faultDoc = XDocument.Parse(await r2.Content.ReadAsStringAsync());
+                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
+                Assert.Equal(0, recorder.Calls);
+            }
+
+            // SOAP 1.2 envelope with mismatched Content-Type action -> SOAP 1.2 fault
+            byte[] s12 = await WsSecuritySoapProtector.ProtectAsync(
+                BuildSoap12RequestEnvelope("urn:uuid:dual-mw-12-bad", baseUrl + "/dual-12", bodyXml),
+                new WsSecuritySoapProtectionOptions { Profile = dualProfile, SigningCredentials = _senderCreds, TimeProvider = _clock });
+            using (var req = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/dual-12") { Content = new ByteArrayContent(s12) })
+            {
+                var ct = new MediaTypeHeaderValue("application/soap+xml") { CharSet = "utf-8" };
+                ct.Parameters.Add(new NameValueHeaderValue("action", "\"urn:wrong:action\""));
+                req.Content.Headers.ContentType = ct;
+                using HttpResponseMessage r3 = await http.SendAsync(req);
+                Assert.Equal(HttpStatusCode.Unauthorized, r3.StatusCode);
+                Assert.Equal("application/soap+xml", r3.Content.Headers.ContentType?.MediaType);
+                Assert.Equal(0, recorder.Calls);
+            }
+
+            // Legitimate SOAP 1.1 envelope succeeds
+            using (HttpResponseMessage r4 = await PostSoap11Async(http, baseUrl + "/dual-11", s11, $"\"{DefaultAction}\""))
+            {
+                Assert.Equal(HttpStatusCode.OK, r4.StatusCode);
+                Assert.Equal(1, recorder.Calls);
+            }
         }
         finally
         {
@@ -841,6 +979,23 @@ public sealed class Soap11Bsp11Tests : IDisposable
         };
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-8" };
         req.Headers.TryAddWithoutValidation("SOAPAction", soapActionHeader);
+        return await http.SendAsync(req);
+    }
+
+    private static async Task<HttpResponseMessage> PostWithMediaTypeAsync(
+        HttpClient http,
+        string url,
+        byte[] body,
+        string mediaType,
+        string[] soapActionHeaders)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new ByteArrayContent(body),
+        };
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue(mediaType) { CharSet = "utf-8" };
+        foreach (string action in soapActionHeaders)
+            req.Headers.TryAddWithoutValidation("SOAPAction", action);
         return await http.SendAsync(req);
     }
 
