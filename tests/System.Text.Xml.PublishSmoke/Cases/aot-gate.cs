@@ -87,6 +87,8 @@ internal static class AotGateProgram
             Require(args.Length == 1 && args[0] is "jit" or "aot", "Expected: jit|aot");
 #if NET11_0_OR_GREATER
             Require(Environment.Version == new Version(11, 0, 1), "Expected runtime 11.0.1");
+#elif STX_AOT_GATE_NET10_16
+            Require(Environment.Version == new Version(10, 0, 16), "Expected runtime 10.0.16");
 #else
             Require(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
 #endif
