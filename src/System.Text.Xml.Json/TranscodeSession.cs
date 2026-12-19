@@ -118,7 +118,7 @@ internal sealed class BoundedWriter(IBufferWriter<byte> output, long limit) : IB
 }
 
 /// <summary>One reusable byte region. The logical limit is independent of array pool bucket size.</summary>
-internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
+internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) : IBufferWriter<byte>, IDisposable
 {
     private byte[]? _bytes;
     internal int Length { get; private set; }
@@ -129,7 +129,7 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
         if (value.Length > limit - Length) throw new InvalidDataException("Buffered value exceeds its byte limit.");
         if (value.IsEmpty) return;
         value.CopyTo(EnsureCapacity(value.Length).AsSpan(Length));
-        Length += value.Length;
+        SetLength(Length + value.Length);
     }
 
     internal void SetLengthPrefix(int offset, int length) =>
@@ -140,20 +140,32 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
         if (consumed <= 0) return;
         if (consumed >= Length)
         {
-            Length = 0;
+            SetLength(0);
             return;
         }
 
         Written[consumed..].CopyTo(_bytes);
-        Length -= consumed;
+        SetLength(Length - consumed);
     }
 
-    internal void Reset() => Length = 0;
+    internal void Reset()
+    {
+        SetLength(0);
+        if (_bytes is not null && _bytes.Length > 4096) Return();
+    }
 
     public void Advance(int count)
     {
         if (count < 0 || count > limit - Length) throw new InvalidDataException("Buffered value exceeds its byte limit.");
-        Length += count;
+        SetLength(Length + count);
+    }
+
+    private void SetLength(int newLength)
+    {
+        int delta = newLength - Length;
+        if (delta == 0) return;
+        onLengthChanged?.Invoke(delta);
+        Length = newLength;
     }
 
     private byte[] EnsureCapacity(int sizeHint)
@@ -192,7 +204,7 @@ internal sealed class ByteStore(int limit) : IBufferWriter<byte>, IDisposable
 
     public void Dispose()
     {
+        SetLength(0);
         Return();
-        Reset();
     }
 }
