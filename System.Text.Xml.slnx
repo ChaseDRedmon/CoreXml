@@ -79,6 +79,7 @@
     <Project Path="benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Trivia.Benchmarks/System.Text.Xml.Trivia.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.XPath2.Benchmarks/System.Text.Xml.XPath2.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/XmlConformance/XmlConformance.csproj" />

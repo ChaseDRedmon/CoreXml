@@ -985,10 +985,6 @@ internal static class XPath2Functions
                 string.Create(CultureInfo.InvariantCulture, $"Regex pattern length ({pattern.Length}) exceeded MaxRegexPatternLength ({options.MaxRegexPatternLength})."));
         }
 
-        // Reject backreferences, lookarounds, atomic groups, and conditional constructs explicitly
-        // before passing to RegexOptions.NonBacktracking (fail closed, never fall back to backtracking).
-        ValidatePatternNoBackreferencesOrLookarounds(pattern);
-
         RegexOptions rxOpts = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant;
         for (int i = 0; i < flags.Length; i++)
         {
@@ -1009,6 +1005,10 @@ internal static class XPath2Functions
         var key = (pattern, rxOpts, options.RegexMatchTimeout);
         if (s_regexCache.TryGetValue(key, out Regex? cached))
             return cached;
+
+        // Reject backreferences, lookarounds, atomic groups, and conditional constructs explicitly
+        // before passing to RegexOptions.NonBacktracking (fail closed, never fall back to backtracking).
+        ValidatePatternNoBackreferencesOrLookarounds(pattern);
 
         Regex compiled;
         try
@@ -1235,7 +1235,71 @@ internal static class XPath2Functions
             return zero;
 
         XdmItem acc = NormalizeNumericOrDuration(seq[0].Atomize());
-        for (int i = 1; i < seq.Count; i++)
+        XdmAtomicType accType = acc.AtomicType!.Value;
+        int i = 1;
+
+        if (accType == XdmAtomicType.Integer && i < seq.Count)
+        {
+            long intAcc = acc.AsInteger();
+            bool overflowed = false;
+            for (; i < seq.Count; i++)
+            {
+                XdmItem cur = seq[i];
+                if (cur.IsNode || cur.AtomicType != XdmAtomicType.Integer)
+                    break;
+                state.ChargeSteps();
+                long next = cur.AsInteger();
+                try
+                {
+                    intAcc = checked(intAcc + next);
+                }
+                catch (OverflowException)
+                {
+                    acc = XdmItem.FromDecimal((decimal)intAcc + next);
+                    accType = XdmAtomicType.Decimal;
+                    i++;
+                    overflowed = true;
+                    break;
+                }
+            }
+            if (!overflowed)
+            {
+                acc = XdmItem.FromInteger(intAcc);
+                if (i < seq.Count && !seq[i].IsNode && seq[i].AtomicType == XdmAtomicType.Decimal)
+                    accType = XdmAtomicType.Decimal;
+            }
+        }
+
+        if (accType == XdmAtomicType.Decimal && i < seq.Count)
+        {
+            decimal decAcc = acc.AsDecimal();
+            for (; i < seq.Count; i++)
+            {
+                XdmItem cur = seq[i];
+                if (cur.IsNode)
+                    break;
+                XdmAtomicType ct = cur.AtomicType!.Value;
+                if (ct == XdmAtomicType.Decimal)
+                {
+                    state.ChargeSteps();
+                    try { decAcc += cur.AsDecimal(); }
+                    catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex); }
+                }
+                else if (ct == XdmAtomicType.Integer)
+                {
+                    state.ChargeSteps();
+                    try { decAcc += cur.AsInteger(); }
+                    catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex); }
+                }
+                else
+                {
+                    break;
+                }
+            }
+            acc = XdmItem.FromDecimal(decAcc);
+        }
+
+        for (; i < seq.Count; i++)
         {
             state.ChargeSteps();
             XdmItem next = NormalizeNumericOrDuration(seq[i].Atomize());

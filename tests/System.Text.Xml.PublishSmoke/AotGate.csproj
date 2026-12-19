@@ -76,6 +76,7 @@
     <Compile Include="Cases/aot-gate-saml2.cs" />
     <Compile Include="Cases/aot-gate-as4.cs" />
     <Compile Include="Cases/aot-gate-iso20022.cs" />
+    <Compile Include="Cases/aot-gate-xpath2.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />

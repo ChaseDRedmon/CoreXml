@@ -395,9 +395,16 @@ public sealed class XmlXPath2Expression
     public XdmSequence Evaluate(XmlXPathNode contextNode, XmlXPath2Context? context = null)
     {
         XmlXPath2Context effective = context ?? XmlXPath2Context.Default;
-        var state = new XPath2ExecutionState(effective, _namespaces, contextNode);
-        var evaluator = new XPath2Evaluator(state);
-        return evaluator.EvaluateRoot(_root, contextNode);
+        XPath2ExecutionState state = XPath2ExecutionState.Rent(effective, _namespaces, contextNode);
+        try
+        {
+            var evaluator = new XPath2Evaluator(state);
+            return evaluator.EvaluateRoot(_root, contextNode);
+        }
+        finally
+        {
+            state.Return();
+        }
     }
 
     /// <summary>Evaluates this expression relative to the document root (<c>/</c>) of <paramref name="document"/>.</summary>

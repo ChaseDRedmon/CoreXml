@@ -254,6 +254,97 @@ public sealed class AdversarialBudgetTests
         }
     }
 
+    [Fact]
+    public void FastPathEdgeCases_ShadowingStreamingAttributesPathsPredicatesSumAndReentrancy()
+    {
+        // 1. Nested & multi-binding variable shadowing in quantified and for expressions
+        using XmlDocument doc = XmlDocument.Parse(
+            "<root xmlns:p='urn:p'>" +
+            "<!-- comment --><group><item a='1' p:a='ns1' b='10'>t1</item><item a='2' b='20' opt='x'>t2</item><item a='3' b='30'>t3</item></group>" +
+            "<empty/></root>");
+        var ns = new XmlNamespaceContext().AddNamespace("p", "urn:p");
+
+        Assert.True(XmlXPath2Expression.Compile(
+            "every $x in (1, 2) satisfies (some $x in ($x, 10) satisfies $x eq 10) and $x le 2").EvaluateBoolean(doc));
+        Assert.Equal(
+            [1L, 10L, 2L, 20L],
+            XmlXPath2Expression.Compile("for $x in (1, 2), $x in ($x, $x * 10) return $x").Evaluate(doc).Select(i => i.AsInteger()).ToArray());
+        Assert.True(XmlXPath2Expression.Compile("every $x in () satisfies false()").EvaluateBoolean(doc));
+        Assert.False(XmlXPath2Expression.Compile("some $x in () satisfies true()").EvaluateBoolean(doc));
+        Assert.Empty(XmlXPath2Expression.Compile("for $x in () return $x").Evaluate(doc));
+        Assert.Equal(43L, XmlXPath2Expression.Compile("for $x in (42) return $x + 1").Evaluate(doc)[0].AsInteger());
+
+        // Streaming child-axis quantified expressions (mixed trivia, nested shadowing, short-circuit, sequence limit)
+        XmlXPathNode rootElem = XmlXPath2Expression.Compile("/root").EvaluateNodes(doc)[0];
+        XmlXPathNode groupElem = XmlXPath2Expression.Compile("/root/group").EvaluateNodes(doc)[0];
+        Assert.True(XmlXPath2Expression.Compile(
+            "every $g in group satisfies some $i in $g/item satisfies $i/@a eq '2'", ns).EvaluateBoolean(rootElem));
+        Assert.True(XmlXPath2Expression.Compile(
+            "every $g in group satisfies every $g in $g/item satisfies exists($g/@a)").EvaluateBoolean(rootElem));
+        Assert.True(XmlXPath2Expression.Compile(
+            "every $x in item satisfies (every $x in ('z') satisfies $x eq 'z') and ($x/@a = ('1', '2', '3'))").EvaluateBoolean(groupElem));
+        Assert.True(XmlXPath2Expression.Compile("every $g in missing satisfies false()").EvaluateBoolean(rootElem));
+
+        var tightSeq = new XmlXPath2Context { Options = new XmlXPath2Options { MaxSequenceLength = 2 } };
+        XmlXPathException seqEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("every $i in item satisfies true()").EvaluateBoolean(groupElem, tightSeq));
+        Assert.Equal("STX_XPATH2_LIMIT_SEQUENCE_LENGTH", seqEx.FailureCode);
+        Assert.False(XmlXPath2Expression.Compile("every $i in item satisfies $i/@a eq '999'").EvaluateBoolean(groupElem, tightSeq));
+
+        // 2. Single named attribute fast path vs wildcard namespace / predicate / non-element / atomic
+        Assert.Equal("1", XmlXPath2Expression.Compile("string(/root/group/item[1]/@a)", ns).EvaluateString(doc));
+        Assert.Equal("ns1", XmlXPath2Expression.Compile("string(/root/group/item[1]/@p:a)", ns).EvaluateString(doc));
+        Assert.Empty(XmlXPath2Expression.Compile("/root/group/item[1]/@missing", ns).Evaluate(doc));
+        Assert.Equal(2L, XmlXPath2Expression.Compile("count(/root/group/item[1]/@*:a)", ns).Evaluate(doc)[0].AsInteger());
+        Assert.Equal("2", XmlXPath2Expression.Compile("string(/root/group/item[2]/@a[. eq '2'])", ns).EvaluateString(doc));
+        Assert.Empty(XmlXPath2Expression.Compile("/root/group/item[1]/text()/@a", ns).Evaluate(doc));
+        Assert.Equal("XPTY0019", Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("(1)/@a").Evaluate(doc)).FailureCode);
+
+        // 3. EvalPath atomicArr trim/spill/error and singleton fast paths
+        Assert.Equal("x", XmlXPath2Expression.Compile("string(/root/group/item/@opt)").EvaluateString(doc));
+        Assert.Equal(
+            [1L, 10L, 2L, 20L, 3L, 30L],
+            XmlXPath2Expression.Compile("/root/group/item/(xs:integer(@a), xs:integer(@b))").Evaluate(doc).Select(i => i.AsInteger()).ToArray());
+        Assert.Equal("XPTY0018", Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("/root/group/item/(if (@a eq '1') then . else xs:integer(@a))").Evaluate(doc)).FailureCode);
+        Assert.Equal("XPTY0019", Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("/root/group/item/xs:integer(@a)/child").Evaluate(doc)).FailureCode);
+        Assert.Equal("XPTY0019", Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("(1)/child").Evaluate(doc)).FailureCode);
+        Assert.Empty(XmlXPath2Expression.Compile("()/child").Evaluate(doc));
+
+        // 4. In-place node predicates (forward + reverse axes, chained, empty survivor)
+        Assert.Equal("3", XmlXPath2Expression.Compile("string(/root/group/item[position() > 1][last()]/@a)").EvaluateString(doc));
+        Assert.Equal("2", XmlXPath2Expression.Compile("string(/root/group/item[3]/preceding-sibling::item[1]/@a)").EvaluateString(doc));
+        Assert.Empty(XmlXPath2Expression.Compile("/root/group/item[@a eq 'nope'][1]").Evaluate(doc));
+
+        // 5. EvalSum primitive fast path (integer, integer overflow -> decimal, mixed int+decimal, decimal overflow, double fallback)
+        Assert.Equal(6L, XmlXPath2Expression.Compile("sum((1, 2, 3))").Evaluate(doc)[0].AsInteger());
+        Assert.Equal(XdmAtomicType.Decimal, XmlXPath2Expression.Compile("sum((9223372036854775807, 1))").Evaluate(doc)[0].AtomicType);
+        Assert.Equal(9223372036854775808m, XmlXPath2Expression.Compile("sum((9223372036854775807, 1))").EvaluateDecimal(doc));
+        Assert.Equal(6.5m, XmlXPath2Expression.Compile("sum((1, xs:decimal('2.5'), 3))").EvaluateDecimal(doc));
+        Assert.Equal("FOAR0002", Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("sum((xs:decimal('79228162514264337593543950335'), xs:decimal('1')))").Evaluate(doc)).FailureCode);
+        Assert.Equal(3.5, XmlXPath2Expression.Compile("sum((xs:decimal('1.5'), xs:double('2.0')))").EvaluateDouble(doc));
+        Assert.Equal(99L, XmlXPath2Expression.Compile("sum((), 99)").Evaluate(doc)[0].AsInteger());
+
+        // 6. Pooled XPath2ExecutionState reentrancy + strict regex length check on cached pattern
+        var extNs = new XmlNamespaceContext().AddNamespace("ext", "urn:ext");
+        XmlXPath2Expression innerExpr = XmlXPath2Expression.Compile("string(current()/@a)");
+        var reentrantCtx = new XmlXPath2Context();
+        XmlXPathNode item1 = XmlXPath2Expression.Compile("/root/group/item[1]").EvaluateNodes(doc)[0];
+        XmlXPathNode item2 = XmlXPath2Expression.Compile("/root/group/item[2]").EvaluateNodes(doc)[0];
+        reentrantCtx.SetFunction("reenter", (_, _) =>
+            XdmSequence.Singleton(XdmItem.FromString(innerExpr.EvaluateString(item1, new XmlXPath2Context { CurrentNode = item1 }))), "urn:ext");
+        Assert.Equal("1|2", XmlXPath2Expression.Compile("concat(ext:reenter(), '|', string(current()/@a))", extNs).EvaluateString(item2, reentrantCtx));
+
+        Assert.True(XmlXPath2Expression.Compile("matches('abc', 'a+b+c+')").EvaluateBoolean(doc));
+        var strictRx = new XmlXPath2Context { Options = new XmlXPath2Options { MaxRegexPatternLength = 3 } };
+        Assert.Equal("STX_XPATH2_LIMIT_REGEX_PATTERN", Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("matches('abc', 'a+b+c+')").EvaluateBoolean(doc, strictRx)).FailureCode);
+    }
+
     private sealed class ThrowingResolver : IXmlXPath2DocumentResolver
     {
         public XmlXPathDocument? ResolveDocument(string uri, string? baseUri) =>

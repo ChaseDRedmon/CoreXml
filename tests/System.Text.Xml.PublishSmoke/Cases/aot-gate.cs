@@ -28,7 +28,6 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.Svg.Sanitizer;
 using System.Text.Xml.Trivia;
 using System.Text.Xml.XPath;
-using System.Text.Xml.XPath2;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -76,27 +75,13 @@ internal static partial class AotGateProgram
         </schema>
         """;
 
-    private const string CatalogSchematronXPath2 = """
-        <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
-          <ns prefix="d" uri="urn:stx:cat"/>
-          <pattern id="p-total">
-            <rule context="d:catalog">
-              <let name="tot" value="round-half-to-even(sum(d:item/xs:decimal(@price)), 2)"/>
-              <assert id="a-total-ok" test="$tot gt 0 and matches(string($tot), '^[0-9]+(\.[0-9]+)?$')">Total must be positive decimal.</assert>
-            </rule>
-          </pattern>
-        </schema>
-        """;
-
     private static readonly PrefixTagConverter s_prefixTagConverter = new();
     private static readonly XmlSerializerOptions s_converterOptions = new() { Converters = { s_prefixTagConverter } };
     private static readonly XmlNamespaceContext s_catalogNs = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
     private static readonly XmlXPathExpression s_xpathFilterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", s_catalogNs);
     private static readonly XmlXPathExpression s_xpathSumExpr = XmlXPathExpression.Compile("sum(//d:item/@price)", s_catalogNs);
-    private static readonly XmlXPath2Expression s_xpath2SumExpr = XmlXPath2Expression.Compile("round-half-to-even(sum(//d:item/xs:decimal(@price)), 2)", s_catalogNs);
     private static readonly XmlCompiledSchema s_compiledSchema = XmlCompiledSchema.Compile(CatalogXsd);
     private static readonly SchematronSchema s_compiledSchematron = SchematronSchema.Compile(CatalogSchematron);
-    private static readonly SchematronSchema s_compiledSchematronXPath2 = SchematronSchema.Compile(CatalogSchematronXPath2, new SchematronCompilationOptions().UseXPath2());
     private static readonly XmlJsonTranscoder s_lineTranscoder = XmlJsonTranscoder.FromContext<GateLine>(GateContext.Default);
     private static readonly FhirDirectoryBridge s_fhirBridge = new();
 
@@ -119,6 +104,7 @@ internal static partial class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifyXPath2AndSchematron();
             VerifyLinkingAndXPointer();
             VerifyCatalogsOfflineSchema();
             VerifySvgSanitizer();
@@ -448,14 +434,7 @@ internal static partial class AotGateProgram
         SchematronReport badSch = s_compiledSchematron.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
-        // 4. System.Text.Xml.XPath2 + Schematron xpath2
-        decimal x2Sum = s_xpath2SumExpr.EvaluateDecimal(xdoc.RootNode);
-        Require(x2Sum == 40m, $"XPath2 decimal sum mismatch: {x2Sum}");
-        Require(s_compiledSchematronXPath2.Validate(doc).IsValid, "Schematron xpath2 valid document rejected");
-        SchematronReport badSch2 = s_compiledSchematronXPath2.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
-        Require(!badSch2.IsValid && badSch2.Findings.Count == 1 && string.Equals(badSch2.Findings[0].AssertionId, "a-total-ok", StringComparison.Ordinal), "Schematron xpath2 failed assert mismatch");
-
-        Console.WriteLine("  OK System.Text.Xml.XPath + XPath2 + Schema + Schematron");
+        Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
     }
 
     private static void VerifyLinkingAndXPointer()

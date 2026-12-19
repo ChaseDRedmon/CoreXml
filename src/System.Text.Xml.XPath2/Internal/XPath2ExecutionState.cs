@@ -10,7 +10,9 @@ internal sealed class XPath2ScopeFrame(XPath2ScopeFrame? parent, string namespac
     private readonly XPath2ScopeFrame? _parent = parent;
     private readonly string _namespaceUri = namespaceUri;
     private readonly string _localName = localName;
-    private readonly XdmSequence _value = value;
+    private XdmSequence _value = value;
+
+    internal void SetValue(XdmSequence value) => _value = value;
 
     internal bool TryLookup(string namespaceUri, string localName, out XdmSequence value)
     {
@@ -55,21 +57,28 @@ internal sealed class XPath2StringBudget
 
 internal sealed class XPath2ExecutionState
 {
+    private const int MaxPooledNodeListCapacity = 1024;
     private static readonly ConditionalWeakTable<XmlXPathDocument, Dictionary<string, List<int>>> s_idIndexes = new();
 
-    private readonly XmlXPathExecutionBudget _budget;
-    private readonly XPath2StringBudget? _sharedStringBudget;
+    [ThreadStatic]
+    private static XPath2ExecutionState? t_reusableState;
+
+    private XmlXPathExecutionBudget _budget;
+    private XPath2StringBudget? _sharedStringBudget;
     private long _stringCharsAllocated;
     private int _evalDepth;
     private DateTimeOffset? _currentDateTime;
+    private List<XmlXPathNode>? _scratchList0;
+    private List<XmlXPathNode>? _scratchList1;
+    private List<XmlXPathNode>? _scratchList2;
 
-    internal XmlXPath2Context Context { get; }
-    internal XmlXPath2Options Options { get; }
-    internal FrozenDictionary<string, string> StaticNamespaces { get; }
-    internal XmlXPathNode CurrentNode { get; }
-    internal CancellationToken CancellationToken { get; }
+    internal XmlXPath2Context Context { get; private set; }
+    internal XmlXPath2Options Options { get; private set; }
+    internal FrozenDictionary<string, string> StaticNamespaces { get; private set; }
+    internal XmlXPathNode CurrentNode { get; private set; }
+    internal CancellationToken CancellationToken { get; private set; }
 
-    internal XPath2ExecutionState(
+    private XPath2ExecutionState(
         XmlXPath2Context context,
         FrozenDictionary<string, string> staticNamespaces,
         XmlXPathNode initialContextNode)
@@ -79,9 +88,73 @@ internal sealed class XPath2ExecutionState
         StaticNamespaces = staticNamespaces;
         CurrentNode = context.CurrentNode ?? initialContextNode;
         CancellationToken = context.CancellationToken;
-        CancellationToken.ThrowIfCancellationRequested();
         _budget = context.Budget ?? new XmlXPathExecutionBudget(Options.MaxEvaluationSteps);
         _sharedStringBudget = context.SharedStringBudget;
+    }
+
+    internal static XPath2ExecutionState Rent(
+        XmlXPath2Context context,
+        FrozenDictionary<string, string> staticNamespaces,
+        XmlXPathNode initialContextNode)
+    {
+        context.CancellationToken.ThrowIfCancellationRequested();
+        XPath2ExecutionState? state = t_reusableState;
+        if (state is null)
+            return new XPath2ExecutionState(context, staticNamespaces, initialContextNode);
+
+        t_reusableState = null;
+        state.Initialize(context, staticNamespaces, initialContextNode);
+        return state;
+    }
+
+    private void Initialize(
+        XmlXPath2Context context,
+        FrozenDictionary<string, string> staticNamespaces,
+        XmlXPathNode initialContextNode)
+    {
+        Context = context;
+        Options = context.Options ?? XmlXPath2Options.Default;
+        StaticNamespaces = staticNamespaces;
+        CurrentNode = context.CurrentNode ?? initialContextNode;
+        CancellationToken = context.CancellationToken;
+        _budget = context.Budget ?? new XmlXPathExecutionBudget(Options.MaxEvaluationSteps);
+        _sharedStringBudget = context.SharedStringBudget;
+        _stringCharsAllocated = 0;
+        _evalDepth = 0;
+        _currentDateTime = null;
+    }
+
+    internal void Return()
+    {
+        Context = null!;
+        Options = null!;
+        StaticNamespaces = null!;
+        CurrentNode = default;
+        CancellationToken = default;
+        _budget = null!;
+        _sharedStringBudget = null;
+        _stringCharsAllocated = 0;
+        _evalDepth = 0;
+        _currentDateTime = null;
+        t_reusableState = this;
+    }
+
+    internal List<XmlXPathNode> RentNodeList()
+    {
+        if (_scratchList0 is { } l0) { _scratchList0 = null; return l0; }
+        if (_scratchList1 is { } l1) { _scratchList1 = null; return l1; }
+        if (_scratchList2 is { } l2) { _scratchList2 = null; return l2; }
+        return new List<XmlXPathNode>(8);
+    }
+
+    internal void ReturnNodeList(List<XmlXPathNode> list)
+    {
+        list.Clear();
+        if (list.Capacity > MaxPooledNodeListCapacity)
+            return;
+        if (_scratchList0 is null) { _scratchList0 = list; return; }
+        if (_scratchList1 is null) { _scratchList1 = list; return; }
+        if (_scratchList2 is null) { _scratchList2 = list; }
     }
 
     internal DateTimeOffset CurrentDateTime => _currentDateTime ??= DateTimeOffset.UtcNow;
