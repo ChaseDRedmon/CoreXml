@@ -23,24 +23,32 @@ internal sealed class XsdSchemaCompiler
     private readonly Dictionary<XsdQName, (bool ElemQual, bool AttrQual, XsdDerivationFlags BlockDef)> _nsDefaults = [];
 
     private readonly Dictionary<XsdQName, CompiledType> _compiledTypes = [];
+    private readonly Dictionary<XsdQName, int> _compiledTypeDepths = [];
     private readonly Dictionary<XsdQName, CompiledElementDecl> _compiledElements = [];
     private readonly Dictionary<XsdQName, CompiledAttributeUse> _compiledAttributes = [];
+    private readonly Dictionary<XsdQName, int> _compiledAttributeDepths = [];
     private readonly Dictionary<(XsdQName GroupRef, bool AttrQual), CompiledAttributeGroup> _compiledAttrGroups = [];
+    private readonly Dictionary<(XsdQName GroupRef, bool ElemQual), CompiledParticle> _compiledGroups = [];
+    private readonly Dictionary<XsdQName, int> _compiledGroupDepths = [];
     private readonly HashSet<XsdQName> _compilingTypes = [];
     private readonly HashSet<XsdQName> _compilingGroups = [];
     private readonly HashSet<XsdQName> _compilingAttrGroups = [];
     private readonly HashSet<XsdQName> _compilingAttributes = [];
     private readonly Dictionary<XsdBuiltInType, CompiledSimpleType> _builtInSimpleTypes = [];
+    private HashSet<CompiledParticle>? _upaCheckedParticles;
 
     private int _componentCount;
     private int _particleCount;
     private int _compilationDepth;
+    private int[] _frameMaxDepths = new int[32];
+    private int _lastExitedSubtreeDepth;
     private long _attributeExpansionCount;
 
     private sealed class CompiledAttributeGroup
     {
         internal Dictionary<XsdQName, CompiledAttributeUse> Attributes { get; } = [];
         internal CompiledWildcard? Wildcard { get; set; }
+        internal int MaxNestingDepth { get; set; }
     }
 
     private XsdSchemaCompiler(XmlSchemaCompilationOptions options)
@@ -372,6 +380,7 @@ internal sealed class XsdSchemaCompiler
             {
                 compiled = CompileAttribute(kv.Value, kv.Key.NamespaceUri, defaultAttrQualified: true);
                 _compiledAttributes[kv.Key] = compiled;
+                _compiledAttributeDepths[kv.Key] = _lastExitedSubtreeDepth;
                 index.GlobalAttributes[kv.Key] = compiled;
             }
             finally
@@ -380,11 +389,24 @@ internal sealed class XsdSchemaCompiler
             }
         }
 
+        // 3b. Compile all global attributeGroups so reverse-declared or unreferenced chains obey MaxCompilationDepth
+        foreach (KeyValuePair<XsdQName, XsdAttributeGroupAst> kv in _astAttributeGroups)
+        {
+            (_, bool agAttrQual, _) = _nsDefaults.TryGetValue(new XsdQName(kv.Value.TargetNamespace, string.Empty), out var agd)
+                ? agd
+                : (false, false, XsdDerivationFlags.None);
+            _ = ResolveAttributeGroup(kv.Key, agAttrQual);
+        }
+
         // 4. Compile all global types
         foreach (XsdQName qn in _astSimpleTypes.Keys)
             _ = ResolveType(qn);
         foreach (XsdQName qn in _astComplexTypes.Keys)
             _ = ResolveType(qn);
+
+        // 4b. Compile all global model groups so reverse-declared or unreferenced chains obey MaxCompilationDepth
+        foreach (XsdQName qn in _astGroups.Keys)
+            _ = ResolveNamedGroup(qn, defaultElemQual: false);
 
         foreach (KeyValuePair<XsdQName, CompiledType> kv in _compiledTypes)
             index.GlobalTypes[kv.Key] = kv.Value;
@@ -413,6 +435,14 @@ internal sealed class XsdSchemaCompiler
 
     private CompiledType ResolveElementType(XsdElementAst ast)
     {
+        if (_compilationDepth == 0 &&
+            ast.InlineSimpleType is null &&
+            ast.InlineComplexType is null &&
+            ast.Type is { } topTypeQName)
+        {
+            return ResolveType(topTypeQName);
+        }
+
         EnterCompilationDepth();
         try
         {
@@ -435,7 +465,11 @@ internal sealed class XsdSchemaCompiler
     private CompiledType ResolveType(XsdQName qname)
     {
         if (_compiledTypes.TryGetValue(qname, out CompiledType? existing))
+        {
+            if (!_compilingTypes.Contains(qname) && _compiledTypeDepths.TryGetValue(qname, out int cachedDepth))
+                AccountCachedSubtreeDepth(cachedDepth);
             return existing;
+        }
 
         if (_astSimpleTypes.TryGetValue(qname, out XsdSimpleTypeAst? stAst))
         {
@@ -445,6 +479,7 @@ internal sealed class XsdSchemaCompiler
             {
                 CompiledSimpleType compiled = CompileSimpleType(stAst, qname);
                 _compiledTypes[qname] = compiled;
+                _compiledTypeDepths[qname] = _lastExitedSubtreeDepth;
                 return compiled;
             }
             finally { _compilingTypes.Remove(qname); }
@@ -458,6 +493,7 @@ internal sealed class XsdSchemaCompiler
             {
                 CompiledComplexType compiled = CompileComplexType(ctAst, qname);
                 _compiledTypes[qname] = compiled;
+                _compiledTypeDepths[qname] = _lastExitedSubtreeDepth;
                 return compiled;
             }
             finally { _compilingTypes.Remove(qname); }
@@ -806,13 +842,16 @@ internal sealed class XsdSchemaCompiler
 
     private CompiledAttributeGroup ResolveAttributeGroup(XsdQName groupRef, bool attrQual)
     {
+        var key = (groupRef, attrQual);
+        if (_compiledAttrGroups.TryGetValue(key, out CompiledAttributeGroup? cached))
+        {
+            AccountCachedSubtreeDepth(cached.MaxNestingDepth);
+            return cached;
+        }
+
         EnterCompilationDepth();
         try
         {
-            var key = (groupRef, attrQual);
-            if (_compiledAttrGroups.TryGetValue(key, out CompiledAttributeGroup? cached))
-                return cached;
-
             if (!_astAttributeGroups.TryGetValue(groupRef, out XsdAttributeGroupAst? ag))
                 throw new XmlSchemaException($"Unresolved xs:attributeGroup reference '{groupRef}'.");
             if (!_compilingAttrGroups.Add(groupRef))
@@ -841,6 +880,7 @@ internal sealed class XsdSchemaCompiler
                 if (ag.AnyAttribute is not null)
                     compiled.Wildcard = new CompiledWildcard(ag.AnyAttribute.NamespaceSpec, ag.AnyAttribute.TargetNamespace, ag.AnyAttribute.ProcessContents);
 
+                compiled.MaxNestingDepth = _frameMaxDepths[_compilationDepth - 1];
                 _compiledAttrGroups[key] = compiled;
                 return compiled;
             }
@@ -872,11 +912,16 @@ internal sealed class XsdSchemaCompiler
                     {
                         globalAttr = CompileAttribute(globalAst, attrRef.NamespaceUri, defaultAttrQualified: true);
                         _compiledAttributes[attrRef] = globalAttr;
+                        _compiledAttributeDepths[attrRef] = _lastExitedSubtreeDepth;
                     }
                     finally
                     {
                         _compilingAttributes.Remove(attrRef);
                     }
+                }
+                else if (_compiledAttributeDepths.TryGetValue(attrRef, out int cachedAttrDepth))
+                {
+                    AccountCachedSubtreeDepth(cachedAttrDepth);
                 }
                 string? fixedVal = ast.FixedValue ?? globalAttr.FixedValue;
                 XsdTypedValue? fixedTyped = globalAttr.FixedTypedValue;
@@ -1008,31 +1053,18 @@ internal sealed class XsdSchemaCompiler
                 case XsdParticleKind.GroupRef:
                 {
                     XsdQName grpRef = ast.GroupRef!.Value;
-                    if (!_astGroups.TryGetValue(grpRef, out XsdGroupAst? grp))
-                        throw new XmlSchemaException($"Unresolved xs:group reference '{grpRef}'.");
-                    if (!_compilingGroups.Add(grpRef))
-                        throw new XmlSchemaException($"Circular xs:group reference '{grpRef}'.");
-                    try
+                    CompiledParticle inner = ResolveNamedGroup(grpRef, elemQual);
+                    if (ast.MinOccurs == 1 && ast.MaxOccurs == 1)
+                        return inner;
+                    return new CompiledParticle
                     {
-                        if (grp.Particle is null)
-                            return new CompiledParticle { Kind = XsdParticleKind.Empty, MinOccurs = 1, MaxOccurs = 1 };
-                        (bool gElemQual, _, _) = _nsDefaults.TryGetValue(new XsdQName(grp.TargetNamespace, string.Empty), out var gd)
-                            ? gd
-                            : (elemQual, false, XsdDerivationFlags.None);
-                        CompiledParticle inner = CompileParticle(grp.Particle, grp.TargetNamespace, gElemQual);
-                        if (ast.MinOccurs == 1 && ast.MaxOccurs == 1)
-                            return inner;
-                        return new CompiledParticle
-                        {
-                            Kind = inner.Kind,
-                            MinOccurs = ast.MinOccurs,
-                            MaxOccurs = ast.MaxOccurs,
-                            Element = inner.Element,
-                            Wildcard = inner.Wildcard,
-                            Children = inner.Children,
-                        };
-                    }
-                    finally { _compilingGroups.Remove(grpRef); }
+                        Kind = inner.Kind,
+                        MinOccurs = ast.MinOccurs,
+                        MaxOccurs = ast.MaxOccurs,
+                        Element = inner.Element,
+                        Wildcard = inner.Wildcard,
+                        Children = inner.Children,
+                    };
                 }
 
                 case XsdParticleKind.Sequence or XsdParticleKind.Choice or XsdParticleKind.All:
@@ -1056,6 +1088,50 @@ internal sealed class XsdSchemaCompiler
         finally
         {
             ExitCompilationDepth();
+        }
+    }
+
+    private CompiledParticle ResolveNamedGroup(XsdQName grpRef, bool defaultElemQual)
+    {
+        if (!_astGroups.TryGetValue(grpRef, out XsdGroupAst? grp))
+            throw new XmlSchemaException($"Unresolved xs:group reference '{grpRef}'.");
+
+        (bool gElemQual, _, _) = _nsDefaults.TryGetValue(new XsdQName(grp.TargetNamespace, string.Empty), out var gd)
+            ? gd
+            : (defaultElemQual, false, XsdDerivationFlags.None);
+
+        var key = (grpRef, gElemQual);
+        if (_compiledGroups.TryGetValue(key, out CompiledParticle? cached) &&
+            _compiledGroupDepths.TryGetValue(grpRef, out int cachedDepth))
+        {
+            AccountCachedSubtreeDepth(cachedDepth);
+            return cached;
+        }
+
+        if (!_compilingGroups.Add(grpRef))
+            throw new XmlSchemaException($"Circular xs:group reference '{grpRef}'.");
+        try
+        {
+            CompiledParticle inner;
+            int innerDepth;
+            if (grp.Particle is null)
+            {
+                inner = new CompiledParticle { Kind = XsdParticleKind.Empty, MinOccurs = 1, MaxOccurs = 1 };
+                innerDepth = 0;
+            }
+            else
+            {
+                inner = CompileParticle(grp.Particle, grp.TargetNamespace, gElemQual);
+                innerDepth = _lastExitedSubtreeDepth;
+            }
+
+            _compiledGroups[key] = inner;
+            _compiledGroupDepths[grpRef] = innerDepth;
+            return inner;
+        }
+        finally
+        {
+            _compilingGroups.Remove(grpRef);
         }
     }
 
@@ -1210,9 +1286,13 @@ internal sealed class XsdSchemaCompiler
         }
     }
 
-    private static void CheckUpa(CompiledParticle root)
+    private void CheckUpa(CompiledParticle root)
     {
         if (root.Children.Length == 0)
+            return;
+
+        _upaCheckedParticles ??= new HashSet<CompiledParticle>(ReferenceEqualityComparer.Instance);
+        if (_upaCheckedParticles.Contains(root))
             return;
 
         var stack = new Stack<(CompiledParticle Particle, bool ChildrenVisited)>();
@@ -1221,13 +1301,17 @@ internal sealed class XsdSchemaCompiler
         while (stack.Count > 0)
         {
             (CompiledParticle p, bool childrenVisited) = stack.Pop();
+            if (_upaCheckedParticles.Contains(p))
+                continue;
+
             if (!childrenVisited)
             {
                 stack.Push((p, true));
                 for (int i = p.Children.Length - 1; i >= 0; i--)
                 {
-                    if (p.Children[i].Children.Length > 0)
-                        stack.Push((p.Children[i], false));
+                    CompiledParticle child = p.Children[i];
+                    if (child.Children.Length > 0 && !_upaCheckedParticles.Contains(child))
+                        stack.Push((child, false));
                 }
                 continue;
             }
@@ -1270,6 +1354,8 @@ internal sealed class XsdSchemaCompiler
                     }
                 }
             }
+
+            _upaCheckedParticles.Add(p);
         }
     }
 
@@ -1277,9 +1363,11 @@ internal sealed class XsdSchemaCompiler
     {
         if (a.FirstElements is not null && b.FirstElements is not null)
         {
-            foreach (XsdQName qn in a.FirstElements)
+            HashSet<XsdQName> smaller = a.FirstElements.Count <= b.FirstElements.Count ? a.FirstElements : b.FirstElements;
+            HashSet<XsdQName> larger = ReferenceEquals(smaller, a.FirstElements) ? b.FirstElements : a.FirstElements;
+            foreach (XsdQName qn in smaller)
             {
-                if (b.FirstElements.Contains(qn))
+                if (larger.Contains(qn))
                     return true;
             }
         }
@@ -1487,8 +1575,42 @@ internal sealed class XsdSchemaCompiler
                 string.Create(CultureInfo.InvariantCulture, $"Schema compilation depth exceeded MaxCompilationDepth ({_options.MaxCompilationDepth})."),
                 XmlSchemaErrorCode.LimitExceeded);
         }
+        if (_compilationDepth >= _frameMaxDepths.Length)
+            Array.Resize(ref _frameMaxDepths, _frameMaxDepths.Length * 2);
+        _frameMaxDepths[_compilationDepth] = 1;
         _compilationDepth++;
     }
 
-    private void ExitCompilationDepth() => _compilationDepth--;
+    private void ExitCompilationDepth()
+    {
+        _compilationDepth--;
+        int completedDepth = _frameMaxDepths[_compilationDepth];
+        _lastExitedSubtreeDepth = completedDepth;
+        if (_compilationDepth > 0)
+        {
+            int parentCandidate = 1 + completedDepth;
+            if (parentCandidate > _frameMaxDepths[_compilationDepth - 1])
+                _frameMaxDepths[_compilationDepth - 1] = parentCandidate;
+        }
+    }
+
+    private void AccountCachedSubtreeDepth(int cachedDepth)
+    {
+        if (cachedDepth <= 0)
+            return;
+
+        if (_compilationDepth + cachedDepth > _options.MaxCompilationDepth)
+        {
+            throw new XmlSchemaException(
+                string.Create(CultureInfo.InvariantCulture, $"Schema compilation depth exceeded MaxCompilationDepth ({_options.MaxCompilationDepth})."),
+                XmlSchemaErrorCode.LimitExceeded);
+        }
+
+        if (_compilationDepth > 0)
+        {
+            int candidate = 1 + cachedDepth;
+            if (candidate > _frameMaxDepths[_compilationDepth - 1])
+                _frameMaxDepths[_compilationDepth - 1] = candidate;
+        }
+    }
 }

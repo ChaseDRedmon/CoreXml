@@ -517,6 +517,245 @@ public sealed class P30SchemaSecurityTests
         Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, upaEx.ErrorCode);
     }
 
+    [Fact]
+    public void H09_ReverseDeclared_5000DeepChains_ThrowLimitExceeded_FastWithoutCubicOrOomBlowup()
+    {
+        // 1. Reverse-declared 5,000-deep xs:complexType extension chain with minOccurs="0" elements (cubic O(N^3) UPA repro)
+        string revCtMinOccurs0 = BuildReverseComplexTypeChainWithOptionalElementsXsd(5_000);
+        var swCt = Stopwatch.StartNew();
+        XmlSchemaException ctEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(revCtMinOccurs0));
+        swCt.Stop();
+        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ctEx.ErrorCode);
+        Assert.True(swCt.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 complexType took {swCt.Elapsed}");
+
+        // 2. Reverse-declared 5,000-deep xs:simpleType restriction chain with <xs:pattern value="a+"/>
+        string revStPattern = BuildReverseSimpleTypePatternChainXsd(5_000);
+        var swSt = Stopwatch.StartNew();
+        long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
+        XmlSchemaException stEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(revStPattern));
+        long allocBytes = GC.GetAllocatedBytesForCurrentThread() - beforeAlloc;
+        swSt.Stop();
+        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, stEx.ErrorCode);
+        Assert.True(swSt.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 simpleType took {swSt.Elapsed}");
+        Assert.True(allocBytes < 64L * 1024 * 1024, $"Reverse 5,000 simpleType allocated {allocBytes:N0} bytes");
+
+        // 3. Reverse-declared 5,000-deep xs:attributeGroup chains (both referenced and unreferenced)
+        foreach (bool includeRootRef in new[] { true, false })
+        {
+            var swAg = Stopwatch.StartNew();
+            XmlSchemaException agEx = Assert.Throws<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseAttributeGroupChainXsd(5_000, includeRootRef)));
+            swAg.Stop();
+            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, agEx.ErrorCode);
+            Assert.True(swAg.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 attributeGroup (ref={includeRootRef}) took {swAg.Elapsed}");
+        }
+
+        // 4. Reverse-declared 5,000-deep xs:group chains (both referenced and unreferenced)
+        foreach (bool includeRootRef in new[] { true, false })
+        {
+            var swG = Stopwatch.StartNew();
+            XmlSchemaException gEx = Assert.Throws<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseGroupChainXsd(5_000, includeRootRef)));
+            swG.Stop();
+            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, gEx.ErrorCode);
+            Assert.True(swG.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 group (ref={includeRootRef}) took {swG.Elapsed}");
+        }
+    }
+
+    [Fact]
+    public void H09_ReverseDeclared_MaxCompilationDepth4Boundary_AcceptsDepth4AndRejectsDepth5()
+    {
+        var depth4Options = new XmlSchemaCompilationOptions { MaxCompilationDepth = 4 };
+
+        // Reverse complexType chain: T0..T3 (depth 4) accepted, T0..T4 (depth 5) rejected
+        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseComplexTypeChainXsd(4), depth4Options));
+        Assert.Equal(
+            XmlSchemaErrorCode.LimitExceeded,
+            Assert.Throws<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseComplexTypeChainXsd(5), depth4Options)).ErrorCode);
+
+        // Reverse simpleType chain: S0..S3 (depth 4) accepted, S0..S4 (depth 5) rejected
+        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseSimpleTypePatternChainXsd(4), depth4Options));
+        Assert.Equal(
+            XmlSchemaErrorCode.LimitExceeded,
+            Assert.Throws<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseSimpleTypePatternChainXsd(5), depth4Options)).ErrorCode);
+
+        // Reverse unreferenced empty attributeGroup chain: AG0..AG3 (depth 4) accepted, AG0..AG4 (depth 5) rejected
+        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseEmptyAttributeGroupChainXsd(4), depth4Options));
+        Assert.Equal(
+            XmlSchemaErrorCode.LimitExceeded,
+            Assert.Throws<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseEmptyAttributeGroupChainXsd(5), depth4Options)).ErrorCode);
+
+        // Reverse unreferenced group chain: G0 (<sequence/>, depth 1), G1 (seq->groupRef->G0, depth 3) accepted; G2 (depth 5) rejected
+        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseEmptyGroupChainXsd(2), depth4Options));
+        Assert.Equal(
+            XmlSchemaErrorCode.LimitExceeded,
+            Assert.Throws<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseEmptyGroupChainXsd(3), depth4Options)).ErrorCode);
+    }
+
+    [Fact]
+    public void H09_UpaMemoization_400DeepOptionalReverseChain_And_RecursiveElementCycles_CompileAndValidateCleanly()
+    {
+        // 1. Raised MaxCompilationDepth = 500 on 400-deep reverse-declared complexType chain with minOccurs="0":
+        //    proves O(N^3) UPA blowup is eliminated via memoization / iterative UPA.
+        string chain400Xsd = BuildReverseComplexTypeChainWithOptionalElementsXsd(400);
+        var sw = Stopwatch.StartNew();
+        XmlCompiledSchema compiled400 = XmlCompiledSchema.Compile(chain400Xsd, new XmlSchemaCompilationOptions { MaxCompilationDepth = 500 });
+        sw.Stop();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"400-deep minOccurs=0 reverse complexType compile took {sw.Elapsed}");
+        Assert.True(compiled400.Validate("<Root xmlns=\"urn:p30:rct\"><e0>1</e0><e399>2</e399></Root>").IsValid);
+        Assert.False(compiled400.Validate("<Root xmlns=\"urn:p30:rct\"><e399>1</e399><e0>2</e0></Root>").IsValid);
+
+        // 2. Self-recursive complexType (<xs:complexType name="Node"> referencing type="t:Node")
+        const string selfRecursiveXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:rec" xmlns:t="urn:p30:rec" elementFormDefault="qualified">
+              <xs:complexType name="Node">
+                <xs:sequence>
+                  <xs:element name="Val" type="xs:int"/>
+                  <xs:element name="Next" type="t:Node" minOccurs="0"/>
+                </xs:sequence>
+              </xs:complexType>
+              <xs:element name="Root" type="t:Node"/>
+            </xs:schema>
+            """;
+        XmlCompiledSchema selfRecSchema = XmlCompiledSchema.Compile(selfRecursiveXsd);
+        Assert.True(selfRecSchema.Validate("<Root xmlns=\"urn:p30:rec\"><Val>1</Val><Next><Val>2</Val><Next><Val>3</Val></Next></Next></Root>").IsValid);
+        Assert.False(selfRecSchema.Validate("<Root xmlns=\"urn:p30:rec\"><Val>1</Val><Next><Val>bad</Val></Next></Root>").IsValid);
+
+        // 3. Mutual element-type recursion (A <-> B)
+        const string mutualRecursiveXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:mrec" xmlns:t="urn:p30:mrec" elementFormDefault="qualified">
+              <xs:complexType name="A">
+                <xs:sequence>
+                  <xs:element name="BChild" type="t:B" minOccurs="0"/>
+                </xs:sequence>
+                <xs:attribute name="id" type="xs:int" use="required"/>
+              </xs:complexType>
+              <xs:complexType name="B">
+                <xs:sequence>
+                  <xs:element name="AChild" type="t:A" minOccurs="0"/>
+                </xs:sequence>
+                <xs:attribute name="tag" type="xs:token" use="required"/>
+              </xs:complexType>
+              <xs:element name="Root" type="t:A"/>
+            </xs:schema>
+            """;
+        XmlCompiledSchema mutualSchema = XmlCompiledSchema.Compile(mutualRecursiveXsd);
+        Assert.True(mutualSchema.Validate("<Root xmlns=\"urn:p30:mrec\" id=\"1\"><BChild tag=\"x\"><AChild id=\"2\"/></BChild></Root>").IsValid);
+        Assert.False(mutualSchema.Validate("<Root xmlns=\"urn:p30:mrec\" id=\"1\"><BChild tag=\"x\"><AChild id=\"bad\"/></BChild></Root>").IsValid);
+    }
+
+    private static string BuildReverseComplexTypeChainXsd(int count)
+    {
+        var sb = new StringBuilder(count * 120 + 256);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:rct0" xmlns:t="urn:p30:rct0">""");
+        sb.Append("""<xs:complexType name="T0"/>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:complexType name=\"T{i}\"><xs:complexContent><xs:extension base=\"t:T{i - 1}\"/></xs:complexContent></xs:complexType>");
+        }
+        sb.Append(CultureInfo.InvariantCulture, $"<xs:element name=\"Root\" type=\"t:T{count - 1}\"/></xs:schema>");
+        return sb.ToString();
+    }
+
+    private static string BuildReverseComplexTypeChainWithOptionalElementsXsd(int count)
+    {
+        var sb = new StringBuilder(count * 160 + 256);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:rct" xmlns:t="urn:p30:rct" elementFormDefault="qualified">""");
+        sb.Append("""<xs:complexType name="T0"><xs:sequence><xs:element name="e0" type="xs:int" minOccurs="0"/></xs:sequence></xs:complexType>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:complexType name=\"T{i}\"><xs:complexContent><xs:extension base=\"t:T{i - 1}\"><xs:sequence><xs:element name=\"e{i}\" type=\"xs:int\" minOccurs=\"0\"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>");
+        }
+        sb.Append(CultureInfo.InvariantCulture, $"<xs:element name=\"Root\" type=\"t:T{count - 1}\"/></xs:schema>");
+        return sb.ToString();
+    }
+
+    private static string BuildReverseSimpleTypePatternChainXsd(int count)
+    {
+        var sb = new StringBuilder(count * 110 + 256);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:rst" xmlns:t="urn:p30:rst">""");
+        sb.Append("""<xs:simpleType name="S0"><xs:restriction base="xs:string"><xs:pattern value="a+"/></xs:restriction></xs:simpleType>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:simpleType name=\"S{i}\"><xs:restriction base=\"t:S{i - 1}\"><xs:pattern value=\"a+\"/></xs:restriction></xs:simpleType>");
+        }
+        sb.Append(CultureInfo.InvariantCulture, $"<xs:element name=\"Root\" type=\"t:S{count - 1}\"/></xs:schema>");
+        return sb.ToString();
+    }
+
+    private static string BuildReverseAttributeGroupChainXsd(int count, bool includeRootRef)
+    {
+        var sb = new StringBuilder(count * 100 + 256);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:rag" xmlns:t="urn:p30:rag">""");
+        sb.Append("""<xs:attributeGroup name="AG0"><xs:attribute name="leaf" type="xs:string"/></xs:attributeGroup>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:attributeGroup name=\"AG{i}\"><xs:attributeGroup ref=\"t:AG{i - 1}\"/></xs:attributeGroup>");
+        }
+        if (includeRootRef)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:element name=\"Root\"><xs:complexType><xs:attributeGroup ref=\"t:AG{count - 1}\"/></xs:complexType></xs:element>");
+        }
+        sb.Append("</xs:schema>");
+        return sb.ToString();
+    }
+
+    private static string BuildReverseGroupChainXsd(int count, bool includeRootRef)
+    {
+        var sb = new StringBuilder(count * 100 + 256);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:rg" xmlns:t="urn:p30:rg">""");
+        sb.Append("""<xs:group name="G0"><xs:sequence><xs:element name="Leaf" type="xs:string"/></xs:sequence></xs:group>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:group name=\"G{i}\"><xs:sequence><xs:group ref=\"t:G{i - 1}\"/></xs:sequence></xs:group>");
+        }
+        if (includeRootRef)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:element name=\"Root\"><xs:complexType><xs:sequence><xs:group ref=\"t:G{count - 1}\"/></xs:sequence></xs:complexType></xs:element>");
+        }
+        sb.Append("</xs:schema>");
+        return sb.ToString();
+    }
+
+    private static string BuildReverseEmptyAttributeGroupChainXsd(int count)
+    {
+        var sb = new StringBuilder(count * 90 + 128);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:reag" xmlns:t="urn:p30:reag">""");
+        sb.Append("""<xs:attributeGroup name="AG0"/>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:attributeGroup name=\"AG{i}\"><xs:attributeGroup ref=\"t:AG{i - 1}\"/></xs:attributeGroup>");
+        }
+        sb.Append("</xs:schema>");
+        return sb.ToString();
+    }
+
+    private static string BuildReverseEmptyGroupChainXsd(int count)
+    {
+        var sb = new StringBuilder(count * 90 + 128);
+        sb.Append("""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:reg" xmlns:t="urn:p30:reg">""");
+        sb.Append("""<xs:group name="G0"><xs:sequence/></xs:group>""");
+        for (int i = 1; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture,
+                $"<xs:group name=\"G{i}\"><xs:sequence><xs:group ref=\"t:G{i - 1}\"/></xs:sequence></xs:group>");
+        }
+        sb.Append("</xs:schema>");
+        return sb.ToString();
+    }
+
     private static string BuildComplexTypeChainXsd(int count)
     {
         var sb = new StringBuilder();
