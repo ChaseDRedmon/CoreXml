@@ -61,7 +61,7 @@ public static partial class Program
             wire.Replace("tea &amp; coffee 😀", "&e;"), dtd), "External XML entities and DTDs are not permitted.");
         // The failed external read above may leave its before-read callback; start a new phase.
         Record.Events.Clear();
-        Check(Environment.Version.ToString() == "10.0.8", "application runtime");
+        Check(Environment.Version.ToString() == "10.0.16", "application runtime");
         var generated = PackageContext.Default;
         Check(generated.Options.PropertyNameCaseInsensitive && generated.Options.IsReadOnly &&
               ReferenceEquals(generated.Options, generated.Options) && ReferenceEquals(generated, generated.Options.TypeInfoResolver),

@@ -37,7 +37,7 @@ BUNDLED_ANALYZER_DLLS = (
 PACKAGES = (*ALL_TFM_RUNTIME, *NET11_ONLY_RUNTIME, GENERATOR, ANALYZERS)
 DOTNET_LICENSE_PACKAGES = frozenset({"System.Text.Xml", "System.Text.Xml.CoreWCF"})
 VERSION = "0.1.0-localverify"
-HOSTS = (("net10.0", "10.0.300", "10.0.8"), ("net11.0", "11.0.101", "11.0.1"))
+HOSTS = (("net10.0", "10.0.405", "10.0.16"), ("net11.0", "11.0.101", "11.0.1"))
 MARKDOWN_LINK_RE = re.compile(r"\]\(([^)]+)\)")
 
 

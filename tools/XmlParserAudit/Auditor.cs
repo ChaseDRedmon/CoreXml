@@ -26,7 +26,7 @@ public static class Auditor
         ReadPins<ReferencePackPins>(Environment.GetEnvironmentVariable("STX_XML_AUDIT_REFERENCE_PROFILE") switch
         {
             null or "local" => "reference-pins.json",
-            "official-sdk-10.0.300-linux-x64" => "reference-pins-official-sdk-10.0.300-linux-x64.json",
+            "official-sdk-10.0.405-linux-x64" => "reference-pins-official-sdk-10.0.405-linux-x64.json",
             var profile => throw new InvalidDataException($"Unknown STX_XML_AUDIT_REFERENCE_PROFILE: '{profile}'.")
         }));
     public static ReferencePackPins ReferencePack => SelectedReferencePack.Value;
@@ -95,7 +95,7 @@ public static class Auditor
         // FrameworkList includes facades without ReferenceAssemblyAttribute. Pin the complete approved pack instead.
         var actual = Directory.GetFiles(referenceDirectory, "*.dll").Select(Path.GetFileName).Order(StringComparer.Ordinal);
         if (!actual.SequenceEqual(ReferencePack.Files.Select(p => p.Path), StringComparer.Ordinal))
-            throw new InvalidDataException("Reference DLL inventory differs from the pinned .NET 10.0.8 pack.");
+            throw new InvalidDataException("Reference DLL inventory differs from the pinned .NET 10.0.16 pack.");
         string manifest = Path.Combine(referenceDirectory, "..", "..", "data", "FrameworkList.xml");
         if (!string.Equals(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(manifest))), ReferencePack.ManifestSha256.ToUpperInvariant(), StringComparison.Ordinal))
             throw new InvalidDataException("Reference pack manifest hash differs from the approved pack.");

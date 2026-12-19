@@ -22,6 +22,6 @@ body:
     attributes:
       label: Environment
       description: .NET SDK/runtime version, OS, and package version / commit SHA.
-      placeholder: ".NET 10.0.8, Linux x64, 0.1.0-preview.1"
+      placeholder: ".NET 10.0.16, Linux x64, 0.1.0-preview.1"
     validations:
       required: true
