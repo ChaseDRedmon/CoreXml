@@ -25,13 +25,23 @@ internal sealed class XsdSchemaCompiler
     private readonly Dictionary<XsdQName, CompiledType> _compiledTypes = [];
     private readonly Dictionary<XsdQName, CompiledElementDecl> _compiledElements = [];
     private readonly Dictionary<XsdQName, CompiledAttributeUse> _compiledAttributes = [];
+    private readonly Dictionary<(XsdQName GroupRef, bool AttrQual), CompiledAttributeGroup> _compiledAttrGroups = [];
     private readonly HashSet<XsdQName> _compilingTypes = [];
     private readonly HashSet<XsdQName> _compilingGroups = [];
     private readonly HashSet<XsdQName> _compilingAttrGroups = [];
+    private readonly HashSet<XsdQName> _compilingAttributes = [];
     private readonly Dictionary<XsdBuiltInType, CompiledSimpleType> _builtInSimpleTypes = [];
 
     private int _componentCount;
     private int _particleCount;
+    private int _compilationDepth;
+    private long _attributeExpansionCount;
+
+    private sealed class CompiledAttributeGroup
+    {
+        internal Dictionary<XsdQName, CompiledAttributeUse> Attributes { get; } = [];
+        internal CompiledWildcard? Wildcard { get; set; }
+    }
 
     private XsdSchemaCompiler(XmlSchemaCompilationOptions options)
     {
@@ -158,7 +168,7 @@ internal sealed class XsdSchemaCompiler
         }
     }
 
-    private static void RetargetChameleon(XsdSchemaDocumentAst doc, string ns)
+    private void RetargetChameleon(XsdSchemaDocumentAst doc, string ns)
     {
         foreach (var e in doc.GlobalElements) RetargetElement(e, ns);
         foreach (var a in doc.GlobalAttributes) RetargetAttribute(a, ns);
@@ -180,7 +190,7 @@ internal sealed class XsdSchemaCompiler
     private static XsdQName? RetargetQName(XsdQName? qn, string ns) =>
         qn is { } v ? RetargetQName(v, ns) : null;
 
-    private static void RetargetElement(XsdElementAst e, string ns)
+    private void RetargetElement(XsdElementAst e, string ns)
     {
         e.TargetNamespace = ns;
         e.Ref = RetargetQName(e.Ref, ns);
@@ -209,7 +219,7 @@ internal sealed class XsdSchemaCompiler
         foreach (var u in s.InlineUnionMemberTypes) RetargetSimpleType(u, ns);
     }
 
-    private static void RetargetComplexType(XsdComplexTypeAst c, string ns)
+    private void RetargetComplexType(XsdComplexTypeAst c, string ns)
     {
         c.TargetNamespace = ns;
         c.BaseType = RetargetQName(c.BaseType, ns);
@@ -220,12 +230,20 @@ internal sealed class XsdSchemaCompiler
         if (c.AnyAttribute is not null) c.AnyAttribute.TargetNamespace = ns;
     }
 
-    private static void RetargetParticle(XsdParticleAst p, string ns)
+    private void RetargetParticle(XsdParticleAst p, string ns)
     {
-        p.GroupRef = RetargetQName(p.GroupRef, ns);
-        if (p.Element is not null) RetargetElement(p.Element, ns);
-        if (p.Wildcard is not null) p.Wildcard.TargetNamespace = ns;
-        foreach (var child in p.Children) RetargetParticle(child, ns);
+        EnterCompilationDepth();
+        try
+        {
+            p.GroupRef = RetargetQName(p.GroupRef, ns);
+            if (p.Element is not null) RetargetElement(p.Element, ns);
+            if (p.Wildcard is not null) p.Wildcard.TargetNamespace = ns;
+            foreach (var child in p.Children) RetargetParticle(child, ns);
+        }
+        finally
+        {
+            ExitCompilationDepth();
+        }
     }
 
     private void IndexAstDocuments(List<XsdSchemaDocumentAst> docs)
@@ -303,17 +321,33 @@ internal sealed class XsdSchemaCompiler
         }
 
         // 2. Build transitive substitution group member lists
+        HashSet<XsdQName>? subVisited = null;
         foreach (KeyValuePair<XsdQName, CompiledElementDecl> kv in _compiledElements)
         {
             CompiledElementDecl member = kv.Value;
             XsdQName? headName = member.SubstitutionGroupHead;
-            int guard = 0;
+            if (headName is null)
+                continue;
+
+            int depth = 0;
+            subVisited?.Clear();
             while (headName is { } hn)
             {
-                if (++guard > 64)
-                    throw new XmlSchemaException($"Circular substitutionGroup detected involving '{member.Name}'.");
+                if (hn == member.Name || (subVisited is not null && !subVisited.Add(hn)))
+                    throw new XmlSchemaException($"Circular substitutionGroup detected involving '{member.Name}'.", XmlSchemaErrorCode.SchemaCompileError);
+                if (++depth > _options.MaxCompilationDepth)
+                {
+                    throw new XmlSchemaException(
+                        string.Create(CultureInfo.InvariantCulture, $"Schema compilation depth exceeded MaxCompilationDepth ({_options.MaxCompilationDepth})."),
+                        XmlSchemaErrorCode.LimitExceeded);
+                }
                 if (!_compiledElements.TryGetValue(hn, out CompiledElementDecl? head))
                     throw new XmlSchemaException($"Unresolved substitutionGroup head '{hn}' on element '{member.Name}'.");
+                if (head.SubstitutionGroupHead is not null)
+                {
+                    subVisited ??= [];
+                    subVisited.Add(hn);
+                }
                 if (!head.Block.HasFlag(XsdDerivationFlags.Substitution))
                 {
                     head.SubstitutionMembers ??= [];
@@ -327,9 +361,23 @@ internal sealed class XsdSchemaCompiler
         // 3. Compile all global attributes
         foreach (KeyValuePair<XsdQName, XsdAttributeAst> kv in _astAttributes)
         {
-            CompiledAttributeUse compiled = CompileAttribute(kv.Value, kv.Key.NamespaceUri, defaultAttrQualified: true);
-            _compiledAttributes[kv.Key] = compiled;
-            index.GlobalAttributes[kv.Key] = compiled;
+            if (_compiledAttributes.TryGetValue(kv.Key, out CompiledAttributeUse? compiled))
+            {
+                index.GlobalAttributes[kv.Key] = compiled;
+                continue;
+            }
+            if (!_compilingAttributes.Add(kv.Key))
+                throw new XmlSchemaException($"Circular xs:attribute reference '{kv.Key}'.", XmlSchemaErrorCode.SchemaCompileError);
+            try
+            {
+                compiled = CompileAttribute(kv.Value, kv.Key.NamespaceUri, defaultAttrQualified: true);
+                _compiledAttributes[kv.Key] = compiled;
+                index.GlobalAttributes[kv.Key] = compiled;
+            }
+            finally
+            {
+                _compilingAttributes.Remove(kv.Key);
+            }
         }
 
         // 4. Compile all global types
@@ -365,15 +413,23 @@ internal sealed class XsdSchemaCompiler
 
     private CompiledType ResolveElementType(XsdElementAst ast)
     {
-        if (ast.InlineSimpleType is not null)
-            return CompileSimpleType(ast.InlineSimpleType, new XsdQName(ast.TargetNamespace, string.Empty));
-        if (ast.InlineComplexType is not null)
-            return CompileComplexType(ast.InlineComplexType, new XsdQName(ast.TargetNamespace, string.Empty));
-        if (ast.Type is { } typeQName)
-            return ResolveType(typeQName);
-        if (ast.SubstitutionGroup is { } head && _astElements.TryGetValue(head, out XsdElementAst? headAst))
-            return ResolveElementType(headAst);
-        return CompiledComplexType.AnyType;
+        EnterCompilationDepth();
+        try
+        {
+            if (ast.InlineSimpleType is not null)
+                return CompileSimpleType(ast.InlineSimpleType, new XsdQName(ast.TargetNamespace, string.Empty));
+            if (ast.InlineComplexType is not null)
+                return CompileComplexType(ast.InlineComplexType, new XsdQName(ast.TargetNamespace, string.Empty));
+            if (ast.Type is { } typeQName)
+                return ResolveType(typeQName);
+            if (ast.SubstitutionGroup is { } head && _astElements.TryGetValue(head, out XsdElementAst? headAst))
+                return ResolveElementType(headAst);
+            return CompiledComplexType.AnyType;
+        }
+        finally
+        {
+            ExitCompilationDepth();
+        }
     }
 
     private CompiledType ResolveType(XsdQName qname)
@@ -412,49 +468,57 @@ internal sealed class XsdSchemaCompiler
 
     private CompiledSimpleType CompileSimpleType(XsdSimpleTypeAst ast, XsdQName qname)
     {
-        if (ast.IsList)
+        EnterCompilationDepth();
+        try
         {
-            CompiledSimpleType itemType = ast.InlineListItemType is not null
-                ? CompileSimpleType(ast.InlineListItemType, new XsdQName(ast.TargetNamespace, string.Empty))
-                : ast.ListItemType is { } itemQName
-                    ? ResolveSimpleType(itemQName)
-                    : throw new XmlSchemaException($"xs:list in '{qname}' missing itemType.");
-
-            return new CompiledSimpleType
+            if (ast.IsList)
             {
-                Name = qname,
-                Variety = CompiledSimpleVariety.List,
-                BuiltInType = XsdBuiltInType.AnySimpleType,
-                WhiteSpace = XsdWhiteSpaceHandling.Collapse,
-                ItemType = itemType,
-            };
-        }
+                CompiledSimpleType itemType = ast.InlineListItemType is not null
+                    ? CompileSimpleType(ast.InlineListItemType, new XsdQName(ast.TargetNamespace, string.Empty))
+                    : ast.ListItemType is { } itemQName
+                        ? ResolveSimpleType(itemQName)
+                        : throw new XmlSchemaException($"xs:list in '{qname}' missing itemType.");
 
-        if (ast.IsUnion)
+                return new CompiledSimpleType
+                {
+                    Name = qname,
+                    Variety = CompiledSimpleVariety.List,
+                    BuiltInType = XsdBuiltInType.AnySimpleType,
+                    WhiteSpace = XsdWhiteSpaceHandling.Collapse,
+                    ItemType = itemType,
+                };
+            }
+
+            if (ast.IsUnion)
+            {
+                var members = new List<CompiledSimpleType>();
+                for (int i = 0; i < ast.UnionMemberTypes.Count; i++)
+                    members.Add(ResolveSimpleType(ast.UnionMemberTypes[i]));
+                for (int i = 0; i < ast.InlineUnionMemberTypes.Count; i++)
+                    members.Add(CompileSimpleType(ast.InlineUnionMemberTypes[i], new XsdQName(ast.TargetNamespace, string.Empty)));
+
+                return new CompiledSimpleType
+                {
+                    Name = qname,
+                    Variety = CompiledSimpleVariety.Union,
+                    BuiltInType = XsdBuiltInType.AnySimpleType,
+                    WhiteSpace = XsdWhiteSpaceHandling.Preserve,
+                    MemberTypes = [.. members],
+                };
+            }
+
+            CompiledSimpleType baseType = ast.InlineBaseType is not null
+                ? CompileSimpleType(ast.InlineBaseType, new XsdQName(ast.TargetNamespace, string.Empty))
+                : ast.RestrictionBase is { } baseQName
+                    ? ResolveSimpleType(baseQName)
+                    : CompiledSimpleType.AnySimpleType;
+
+            return DeriveRestrictedSimpleType(qname, baseType, ast.Facets);
+        }
+        finally
         {
-            var members = new List<CompiledSimpleType>();
-            for (int i = 0; i < ast.UnionMemberTypes.Count; i++)
-                members.Add(ResolveSimpleType(ast.UnionMemberTypes[i]));
-            for (int i = 0; i < ast.InlineUnionMemberTypes.Count; i++)
-                members.Add(CompileSimpleType(ast.InlineUnionMemberTypes[i], new XsdQName(ast.TargetNamespace, string.Empty)));
-
-            return new CompiledSimpleType
-            {
-                Name = qname,
-                Variety = CompiledSimpleVariety.Union,
-                BuiltInType = XsdBuiltInType.AnySimpleType,
-                WhiteSpace = XsdWhiteSpaceHandling.Preserve,
-                MemberTypes = [.. members],
-            };
+            ExitCompilationDepth();
         }
-
-        CompiledSimpleType baseType = ast.InlineBaseType is not null
-            ? CompileSimpleType(ast.InlineBaseType, new XsdQName(ast.TargetNamespace, string.Empty))
-            : ast.RestrictionBase is { } baseQName
-                ? ResolveSimpleType(baseQName)
-                : CompiledSimpleType.AnySimpleType;
-
-        return DeriveRestrictedSimpleType(qname, baseType, ast.Facets);
     }
 
     private CompiledSimpleType DeriveRestrictedSimpleType(XsdQName qname, CompiledSimpleType baseType, List<XsdFacetAst> facets)
@@ -578,120 +642,131 @@ internal sealed class XsdSchemaCompiler
 
     private CompiledComplexType CompileComplexType(XsdComplexTypeAst ast, XsdQName qname)
     {
-        var ct = new CompiledComplexType
+        EnterCompilationDepth();
+        try
         {
-            Name = qname,
-            IsAbstract = ast.IsAbstract,
-            Block = ast.Block,
-            Final = ast.Final,
-        };
-
-        // Resolve inheritance BaseType BEFORE registering ct so circular base-type chains (A -> B -> A) fail cleanly!
-        CompiledType? resolvedBaseType = null;
-        if ((ast.HasSimpleContent || ast.HasComplexContent) && ast.BaseType is { } baseQName)
-        {
-            if (_compilingTypes.Contains(baseQName))
-                throw new XmlSchemaException($"Circular complexType inheritance detected involving '{baseQName}'.");
-            resolvedBaseType = ResolveType(baseQName);
-        }
-
-        // Now register named complex types before compiling child particles so recursive element graphs work!
-        if (!qname.IsEmpty)
-            _compiledTypes[qname] = ct;
-
-        (bool elemQual, bool attrQual, _) = _nsDefaults.TryGetValue(new XsdQName(ast.TargetNamespace, string.Empty), out var d)
-            ? d
-            : (false, false, XsdDerivationFlags.None);
-
-        if (ast.HasSimpleContent)
-        {
-            ct.ContentKind = CompiledContentKind.Simple;
-            ct.DerivationMethod = ast.IsExtension ? XsdDerivationFlags.Extension : XsdDerivationFlags.Restriction;
-            CompiledType baseType = resolvedBaseType ?? CompiledSimpleType.AnySimpleType;
-            ct.BaseType = baseType;
-
-            CompiledSimpleType baseSimple = baseType switch
+            var ct = new CompiledComplexType
             {
-                CompiledSimpleType st => st,
-                CompiledComplexType baseCt when baseCt.SimpleContentType is not null => baseCt.SimpleContentType,
-                _ => CompiledSimpleType.AnySimpleType,
+                Name = qname,
+                IsAbstract = ast.IsAbstract,
+                Block = ast.Block,
+                Final = ast.Final,
             };
 
-            if (baseType is CompiledComplexType baseCtAttrs)
-                InheritAttributes(ct, baseCtAttrs);
-
-            if (ast.IsRestriction)
+            // Resolve inheritance BaseType BEFORE registering ct so circular base-type chains (A -> B -> A) fail cleanly!
+            CompiledType? resolvedBaseType = null;
+            if ((ast.HasSimpleContent || ast.HasComplexContent) && ast.BaseType is { } baseQName)
             {
-                CompiledSimpleType restrictFrom = ast.InlineSimpleRestrictionBase is not null
-                    ? CompileSimpleType(ast.InlineSimpleRestrictionBase, new XsdQName(ast.TargetNamespace, string.Empty))
-                    : baseSimple;
-                ct.SimpleContentType = ast.SimpleContentFacets.Count > 0
-                    ? DeriveRestrictedSimpleType(new XsdQName(ast.TargetNamespace, string.Empty), restrictFrom, ast.SimpleContentFacets)
-                    : restrictFrom;
-            }
-            else
-            {
-                ct.SimpleContentType = baseSimple;
+                if (_compilingTypes.Contains(baseQName))
+                    throw new XmlSchemaException($"Circular complexType inheritance detected involving '{baseQName}'.");
+                resolvedBaseType = ResolveType(baseQName);
             }
 
-            ApplyLocalAttributes(ct, ast.Attributes, ast.AttributeGroupRefs, ast.AnyAttribute, ast.TargetNamespace, attrQual);
-            return ct;
-        }
+            // Now register named complex types before compiling child particles so recursive element graphs work!
+            if (!qname.IsEmpty)
+                _compiledTypes[qname] = ct;
 
-        if (ast.HasComplexContent)
-        {
-            ct.DerivationMethod = ast.IsExtension ? XsdDerivationFlags.Extension : XsdDerivationFlags.Restriction;
-            CompiledType baseType = resolvedBaseType ?? CompiledComplexType.AnyType;
-            ct.BaseType = baseType;
+            (bool elemQual, bool attrQual, _) = _nsDefaults.TryGetValue(new XsdQName(ast.TargetNamespace, string.Empty), out var d)
+                ? d
+                : (false, false, XsdDerivationFlags.None);
 
-            if (baseType is CompiledComplexType baseCt)
+            if (ast.HasSimpleContent)
             {
-                InheritAttributes(ct, baseCt);
-                if (ast.IsExtension)
+                ct.ContentKind = CompiledContentKind.Simple;
+                ct.DerivationMethod = ast.IsExtension ? XsdDerivationFlags.Extension : XsdDerivationFlags.Restriction;
+                CompiledType baseType = resolvedBaseType ?? CompiledSimpleType.AnySimpleType;
+                ct.BaseType = baseType;
+
+                CompiledSimpleType baseSimple = baseType switch
                 {
-                    CompiledParticle? derivedParticle = ast.Particle is not null
-                        ? CompileParticle(ast.Particle, ast.TargetNamespace, elemQual)
-                        : null;
-                    ct.ContentModel = CombineExtensionParticles(baseCt.ContentModel, derivedParticle);
-                    bool mixed = ast.HasExplicitMixed ? ast.Mixed : baseCt.ContentKind == CompiledContentKind.Mixed;
-                    ct.ContentKind = ct.ContentModel is null
-                        ? (mixed ? CompiledContentKind.Mixed : CompiledContentKind.Empty)
-                        : (mixed ? CompiledContentKind.Mixed : CompiledContentKind.ElementOnly);
+                    CompiledSimpleType st => st,
+                    CompiledComplexType baseCt when baseCt.SimpleContentType is not null => baseCt.SimpleContentType,
+                    _ => CompiledSimpleType.AnySimpleType,
+                };
+
+                if (baseType is CompiledComplexType baseCtAttrs)
+                    InheritAttributes(ct, baseCtAttrs);
+
+                if (ast.IsRestriction)
+                {
+                    CompiledSimpleType restrictFrom = ast.InlineSimpleRestrictionBase is not null
+                        ? CompileSimpleType(ast.InlineSimpleRestrictionBase, new XsdQName(ast.TargetNamespace, string.Empty))
+                        : baseSimple;
+                    ct.SimpleContentType = ast.SimpleContentFacets.Count > 0
+                        ? DeriveRestrictedSimpleType(new XsdQName(ast.TargetNamespace, string.Empty), restrictFrom, ast.SimpleContentFacets)
+                        : restrictFrom;
                 }
                 else
                 {
-                    ct.ContentModel = ast.Particle is not null
-                        ? CompileParticle(ast.Particle, ast.TargetNamespace, elemQual)
-                        : null;
-                    ct.ContentKind = ct.ContentModel is null
-                        ? (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.Empty)
-                        : (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.ElementOnly);
+                    ct.SimpleContentType = baseSimple;
                 }
+
+                ApplyLocalAttributes(ct, ast.Attributes, ast.AttributeGroupRefs, ast.AnyAttribute, ast.TargetNamespace, attrQual);
+                return ct;
             }
 
+            if (ast.HasComplexContent)
+            {
+                ct.DerivationMethod = ast.IsExtension ? XsdDerivationFlags.Extension : XsdDerivationFlags.Restriction;
+                CompiledType baseType = resolvedBaseType ?? CompiledComplexType.AnyType;
+                ct.BaseType = baseType;
+
+                if (baseType is CompiledComplexType baseCt)
+                {
+                    InheritAttributes(ct, baseCt);
+                    if (ast.IsExtension)
+                    {
+                        CompiledParticle? derivedParticle = ast.Particle is not null
+                            ? CompileParticle(ast.Particle, ast.TargetNamespace, elemQual)
+                            : null;
+                        ct.ContentModel = CombineExtensionParticles(baseCt.ContentModel, derivedParticle);
+                        bool mixed = ast.HasExplicitMixed ? ast.Mixed : baseCt.ContentKind == CompiledContentKind.Mixed;
+                        ct.ContentKind = ct.ContentModel is null
+                            ? (mixed ? CompiledContentKind.Mixed : CompiledContentKind.Empty)
+                            : (mixed ? CompiledContentKind.Mixed : CompiledContentKind.ElementOnly);
+                    }
+                    else
+                    {
+                        ct.ContentModel = ast.Particle is not null
+                            ? CompileParticle(ast.Particle, ast.TargetNamespace, elemQual)
+                            : null;
+                        ct.ContentKind = ct.ContentModel is null
+                            ? (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.Empty)
+                            : (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.ElementOnly);
+                    }
+                }
+
+                ApplyLocalAttributes(ct, ast.Attributes, ast.AttributeGroupRefs, ast.AnyAttribute, ast.TargetNamespace, attrQual);
+                if (ct.ContentModel is not null)
+                    FinalizeAndCheckUpa(ct.ContentModel);
+                return ct;
+            }
+
+            // Direct shorthand complexType (implicit restriction of xs:anyType)
+            ct.BaseType = CompiledComplexType.AnyType;
+            ct.DerivationMethod = XsdDerivationFlags.Restriction;
+            ct.ContentModel = ast.Particle is not null ? CompileParticle(ast.Particle, ast.TargetNamespace, elemQual) : null;
+            ct.ContentKind = ct.ContentModel is null
+                ? (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.Empty)
+                : (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.ElementOnly);
             ApplyLocalAttributes(ct, ast.Attributes, ast.AttributeGroupRefs, ast.AnyAttribute, ast.TargetNamespace, attrQual);
             if (ct.ContentModel is not null)
                 FinalizeAndCheckUpa(ct.ContentModel);
             return ct;
         }
-
-        // Direct shorthand complexType (implicit restriction of xs:anyType)
-        ct.BaseType = CompiledComplexType.AnyType;
-        ct.DerivationMethod = XsdDerivationFlags.Restriction;
-        ct.ContentModel = ast.Particle is not null ? CompileParticle(ast.Particle, ast.TargetNamespace, elemQual) : null;
-        ct.ContentKind = ct.ContentModel is null
-            ? (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.Empty)
-            : (ast.Mixed ? CompiledContentKind.Mixed : CompiledContentKind.ElementOnly);
-        ApplyLocalAttributes(ct, ast.Attributes, ast.AttributeGroupRefs, ast.AnyAttribute, ast.TargetNamespace, attrQual);
-        if (ct.ContentModel is not null)
-            FinalizeAndCheckUpa(ct.ContentModel);
-        return ct;
+        finally
+        {
+            ExitCompilationDepth();
+        }
     }
 
-    private static void InheritAttributes(CompiledComplexType target, CompiledComplexType source)
+    private void InheritAttributes(CompiledComplexType target, CompiledComplexType source)
     {
         foreach (KeyValuePair<XsdQName, CompiledAttributeUse> kv in source.Attributes)
+        {
+            CountAttributeExpansion();
             target.Attributes[kv.Key] = kv.Value;
+        }
         target.AttributeWildcard = source.AttributeWildcard;
     }
 
@@ -709,6 +784,7 @@ internal sealed class XsdSchemaCompiler
         for (int i = 0; i < attrs.Count; i++)
         {
             CompiledAttributeUse compiled = CompileAttribute(attrs[i], targetNamespace, attrQual);
+            CountAttributeExpansion();
             ct.Attributes[compiled.Name] = compiled;
         }
 
@@ -718,72 +794,133 @@ internal sealed class XsdSchemaCompiler
 
     private void ExpandAttributeGroup(CompiledComplexType ct, XsdQName groupRef, bool attrQual)
     {
-        if (!_astAttributeGroups.TryGetValue(groupRef, out XsdAttributeGroupAst? ag))
-            throw new XmlSchemaException($"Unresolved xs:attributeGroup reference '{groupRef}'.");
-        if (!_compilingAttrGroups.Add(groupRef))
-            throw new XmlSchemaException($"Circular xs:attributeGroup reference '{groupRef}'.");
+        CompiledAttributeGroup group = ResolveAttributeGroup(groupRef, attrQual);
+        foreach (KeyValuePair<XsdQName, CompiledAttributeUse> kv in group.Attributes)
+        {
+            CountAttributeExpansion();
+            ct.Attributes[kv.Key] = kv.Value;
+        }
+        if (group.Wildcard is not null)
+            ct.AttributeWildcard = group.Wildcard;
+    }
+
+    private CompiledAttributeGroup ResolveAttributeGroup(XsdQName groupRef, bool attrQual)
+    {
+        EnterCompilationDepth();
         try
         {
-            for (int i = 0; i < ag.AttributeGroupRefs.Count; i++)
-                ExpandAttributeGroup(ct, ag.AttributeGroupRefs[i], attrQual);
-            for (int i = 0; i < ag.Attributes.Count; i++)
+            var key = (groupRef, attrQual);
+            if (_compiledAttrGroups.TryGetValue(key, out CompiledAttributeGroup? cached))
+                return cached;
+
+            if (!_astAttributeGroups.TryGetValue(groupRef, out XsdAttributeGroupAst? ag))
+                throw new XmlSchemaException($"Unresolved xs:attributeGroup reference '{groupRef}'.");
+            if (!_compilingAttrGroups.Add(groupRef))
+                throw new XmlSchemaException($"Circular xs:attributeGroup reference '{groupRef}'.");
+
+            try
             {
-                CompiledAttributeUse compiled = CompileAttribute(ag.Attributes[i], ag.TargetNamespace, attrQual);
-                ct.Attributes[compiled.Name] = compiled;
+                var compiled = new CompiledAttributeGroup();
+                for (int i = 0; i < ag.AttributeGroupRefs.Count; i++)
+                {
+                    CompiledAttributeGroup sub = ResolveAttributeGroup(ag.AttributeGroupRefs[i], attrQual);
+                    foreach (KeyValuePair<XsdQName, CompiledAttributeUse> kv in sub.Attributes)
+                    {
+                        CountAttributeExpansion();
+                        compiled.Attributes[kv.Key] = kv.Value;
+                    }
+                    if (sub.Wildcard is not null)
+                        compiled.Wildcard = sub.Wildcard;
+                }
+                for (int i = 0; i < ag.Attributes.Count; i++)
+                {
+                    CompiledAttributeUse attr = CompileAttribute(ag.Attributes[i], ag.TargetNamespace, attrQual);
+                    CountAttributeExpansion();
+                    compiled.Attributes[attr.Name] = attr;
+                }
+                if (ag.AnyAttribute is not null)
+                    compiled.Wildcard = new CompiledWildcard(ag.AnyAttribute.NamespaceSpec, ag.AnyAttribute.TargetNamespace, ag.AnyAttribute.ProcessContents);
+
+                _compiledAttrGroups[key] = compiled;
+                return compiled;
             }
-            if (ag.AnyAttribute is not null)
-                ct.AttributeWildcard = new CompiledWildcard(ag.AnyAttribute.NamespaceSpec, ag.AnyAttribute.TargetNamespace, ag.AnyAttribute.ProcessContents);
+            finally
+            {
+                _compilingAttrGroups.Remove(groupRef);
+            }
         }
-        finally { _compilingAttrGroups.Remove(groupRef); }
+        finally
+        {
+            ExitCompilationDepth();
+        }
     }
 
     private CompiledAttributeUse CompileAttribute(XsdAttributeAst ast, string targetNamespace, bool defaultAttrQualified)
     {
-        if (ast.Ref is { } attrRef)
+        EnterCompilationDepth();
+        try
         {
-            if (!_astAttributes.TryGetValue(attrRef, out XsdAttributeAst? globalAst))
-                throw new XmlSchemaException($"Unresolved global attribute reference '{attrRef}'.");
-            CompiledAttributeUse globalAttr = _compiledAttributes.TryGetValue(attrRef, out CompiledAttributeUse? existing)
-                ? existing
-                : CompileAttribute(globalAst, attrRef.NamespaceUri, defaultAttrQualified: true);
-            string? fixedVal = ast.FixedValue ?? globalAttr.FixedValue;
-            XsdTypedValue? fixedTyped = globalAttr.FixedTypedValue;
-            if (ast.FixedValue is not null && globalAttr.Type.TryValidate(ast.FixedValue, MakePrefixLookup(ast.PrefixMap), out XsdTypedValue ft, out _, out _))
-                fixedTyped = ft;
+            if (ast.Ref is { } attrRef)
+            {
+                if (!_astAttributes.TryGetValue(attrRef, out XsdAttributeAst? globalAst))
+                    throw new XmlSchemaException($"Unresolved global attribute reference '{attrRef}'.");
+                if (!_compiledAttributes.TryGetValue(attrRef, out CompiledAttributeUse? globalAttr))
+                {
+                    if (!_compilingAttributes.Add(attrRef))
+                        throw new XmlSchemaException($"Circular xs:attribute reference '{attrRef}'.", XmlSchemaErrorCode.SchemaCompileError);
+                    try
+                    {
+                        globalAttr = CompileAttribute(globalAst, attrRef.NamespaceUri, defaultAttrQualified: true);
+                        _compiledAttributes[attrRef] = globalAttr;
+                    }
+                    finally
+                    {
+                        _compilingAttributes.Remove(attrRef);
+                    }
+                }
+                string? fixedVal = ast.FixedValue ?? globalAttr.FixedValue;
+                XsdTypedValue? fixedTyped = globalAttr.FixedTypedValue;
+                if (ast.FixedValue is not null && globalAttr.Type.TryValidate(ast.FixedValue, MakePrefixLookup(ast.PrefixMap), out XsdTypedValue ft, out _, out _))
+                    fixedTyped = ft;
+                return new CompiledAttributeUse
+                {
+                    Name = globalAttr.Name,
+                    Type = globalAttr.Type,
+                    Use = ast.Use,
+                    DefaultValue = ast.DefaultValue ?? globalAttr.DefaultValue,
+                    FixedValue = fixedVal,
+                    FixedTypedValue = fixedTyped,
+                };
+            }
+
+            string localName = ast.Name ?? throw new XmlSchemaException("xs:attribute missing 'name' or 'ref'.");
+            bool qualified = ast.IsGlobal || (ast.FormQualified ?? defaultAttrQualified);
+            var qname = new XsdQName(qualified ? targetNamespace : string.Empty, localName);
+
+            CompiledSimpleType st = ast.InlineSimpleType is not null
+                ? CompileSimpleType(ast.InlineSimpleType, new XsdQName(targetNamespace, string.Empty))
+                : ast.Type is { } tq
+                    ? ResolveSimpleType(tq)
+                    : CompiledSimpleType.AnySimpleType;
+
+            XsdTypedValue? fixedTypedVal = null;
+            if (ast.FixedValue is not null && st.TryValidate(ast.FixedValue, MakePrefixLookup(ast.PrefixMap), out XsdTypedValue parsedFixed, out _, out _))
+                fixedTypedVal = parsedFixed;
+
             return new CompiledAttributeUse
             {
-                Name = globalAttr.Name,
-                Type = globalAttr.Type,
+                Name = qname,
+                Type = st,
                 Use = ast.Use,
-                DefaultValue = ast.DefaultValue ?? globalAttr.DefaultValue,
-                FixedValue = fixedVal,
-                FixedTypedValue = fixedTyped,
+                DefaultValue = ast.DefaultValue,
+                FixedValue = ast.FixedValue,
+                FixedTypedValue = fixedTypedVal,
             };
         }
-
-        string localName = ast.Name ?? throw new XmlSchemaException("xs:attribute missing 'name' or 'ref'.");
-        bool qualified = ast.IsGlobal || (ast.FormQualified ?? defaultAttrQualified);
-        var qname = new XsdQName(qualified ? targetNamespace : string.Empty, localName);
-
-        CompiledSimpleType st = ast.InlineSimpleType is not null
-            ? CompileSimpleType(ast.InlineSimpleType, new XsdQName(targetNamespace, string.Empty))
-            : ast.Type is { } tq
-                ? ResolveSimpleType(tq)
-                : CompiledSimpleType.AnySimpleType;
-
-        XsdTypedValue? fixedTypedVal = null;
-        if (ast.FixedValue is not null && st.TryValidate(ast.FixedValue, MakePrefixLookup(ast.PrefixMap), out XsdTypedValue parsedFixed, out _, out _))
-            fixedTypedVal = parsedFixed;
-
-        return new CompiledAttributeUse
+        finally
         {
-            Name = qname,
-            Type = st,
-            Use = ast.Use,
-            DefaultValue = ast.DefaultValue,
-            FixedValue = ast.FixedValue,
-            FixedTypedValue = fixedTypedVal,
-        };
+            ExitCompilationDepth();
+        }
     }
 
     private CompiledParticle? CombineExtensionParticles(CompiledParticle? baseParticle, CompiledParticle? derivedParticle)
@@ -802,115 +939,123 @@ internal sealed class XsdSchemaCompiler
 
     private CompiledParticle CompileParticle(XsdParticleAst ast, string targetNamespace, bool elemQual)
     {
-        CountParticle();
-        switch (ast.Kind)
+        EnterCompilationDepth();
+        try
         {
-            case XsdParticleKind.Element:
+            CountParticle();
+            switch (ast.Kind)
             {
-                XsdElementAst elAst = ast.Element!;
-                CompiledElementDecl decl;
-                if (elAst.Ref is { } elRef)
+                case XsdParticleKind.Element:
                 {
-                    if (!_compiledElements.TryGetValue(elRef, out CompiledElementDecl? globalDecl))
-                        throw new XmlSchemaException($"Unresolved global element reference '{elRef}'.");
-                    decl = globalDecl;
-                }
-                else
-                {
-                    string localName = elAst.Name ?? throw new XmlSchemaException("xs:element missing 'name' or 'ref'.");
-                    bool qualified = elAst.FormQualified ?? elemQual;
-                    var qname = new XsdQName(qualified ? targetNamespace : string.Empty, localName);
-                    CompiledType elType = ResolveElementType(elAst);
-                    decl = new CompiledElementDecl
+                    XsdElementAst elAst = ast.Element!;
+                    CompiledElementDecl decl;
+                    if (elAst.Ref is { } elRef)
                     {
-                        Name = qname,
-                        Type = elType,
-                        Nillable = elAst.Nillable,
-                        IsAbstract = elAst.IsAbstract,
-                        DefaultValue = elAst.DefaultValue,
-                        FixedValue = elAst.FixedValue,
-                        Block = elAst.Block,
-                    };
-                    CompiledSimpleType? localFixedSimple = elType switch
-                    {
-                        CompiledSimpleType st => st,
-                        CompiledComplexType { SimpleContentType: { } sct } => sct,
-                        _ => null,
-                    };
-                    if (decl.FixedValue is not null && localFixedSimple is not null &&
-                        localFixedSimple.TryValidate(decl.FixedValue, MakePrefixLookup(elAst.PrefixMap), out XsdTypedValue fv, out _, out _))
-                    {
-                        decl.FixedTypedValue = fv;
+                        if (!_compiledElements.TryGetValue(elRef, out CompiledElementDecl? globalDecl))
+                            throw new XmlSchemaException($"Unresolved global element reference '{elRef}'.");
+                        decl = globalDecl;
                     }
-                    CompileIdentityConstraints(elAst, decl);
-                }
-                return new CompiledParticle
-                {
-                    Kind = XsdParticleKind.Element,
-                    MinOccurs = ast.MinOccurs,
-                    MaxOccurs = ast.MaxOccurs,
-                    Element = decl,
-                };
-            }
-
-            case XsdParticleKind.Wildcard:
-            {
-                XsdWildcardAst wc = ast.Wildcard!;
-                return new CompiledParticle
-                {
-                    Kind = XsdParticleKind.Wildcard,
-                    MinOccurs = ast.MinOccurs,
-                    MaxOccurs = ast.MaxOccurs,
-                    Wildcard = new CompiledWildcard(wc.NamespaceSpec, wc.TargetNamespace, wc.ProcessContents),
-                };
-            }
-
-            case XsdParticleKind.GroupRef:
-            {
-                XsdQName grpRef = ast.GroupRef!.Value;
-                if (!_astGroups.TryGetValue(grpRef, out XsdGroupAst? grp))
-                    throw new XmlSchemaException($"Unresolved xs:group reference '{grpRef}'.");
-                if (!_compilingGroups.Add(grpRef))
-                    throw new XmlSchemaException($"Circular xs:group reference '{grpRef}'.");
-                try
-                {
-                    if (grp.Particle is null)
-                        return new CompiledParticle { Kind = XsdParticleKind.Empty, MinOccurs = 1, MaxOccurs = 1 };
-                    (bool gElemQual, _, _) = _nsDefaults.TryGetValue(new XsdQName(grp.TargetNamespace, string.Empty), out var gd)
-                        ? gd
-                        : (elemQual, false, XsdDerivationFlags.None);
-                    CompiledParticle inner = CompileParticle(grp.Particle, grp.TargetNamespace, gElemQual);
-                    if (ast.MinOccurs == 1 && ast.MaxOccurs == 1)
-                        return inner;
+                    else
+                    {
+                        string localName = elAst.Name ?? throw new XmlSchemaException("xs:element missing 'name' or 'ref'.");
+                        bool qualified = elAst.FormQualified ?? elemQual;
+                        var qname = new XsdQName(qualified ? targetNamespace : string.Empty, localName);
+                        CompiledType elType = ResolveElementType(elAst);
+                        decl = new CompiledElementDecl
+                        {
+                            Name = qname,
+                            Type = elType,
+                            Nillable = elAst.Nillable,
+                            IsAbstract = elAst.IsAbstract,
+                            DefaultValue = elAst.DefaultValue,
+                            FixedValue = elAst.FixedValue,
+                            Block = elAst.Block,
+                        };
+                        CompiledSimpleType? localFixedSimple = elType switch
+                        {
+                            CompiledSimpleType st => st,
+                            CompiledComplexType { SimpleContentType: { } sct } => sct,
+                            _ => null,
+                        };
+                        if (decl.FixedValue is not null && localFixedSimple is not null &&
+                            localFixedSimple.TryValidate(decl.FixedValue, MakePrefixLookup(elAst.PrefixMap), out XsdTypedValue fv, out _, out _))
+                        {
+                            decl.FixedTypedValue = fv;
+                        }
+                        CompileIdentityConstraints(elAst, decl);
+                    }
                     return new CompiledParticle
                     {
-                        Kind = inner.Kind,
+                        Kind = XsdParticleKind.Element,
                         MinOccurs = ast.MinOccurs,
                         MaxOccurs = ast.MaxOccurs,
-                        Element = inner.Element,
-                        Wildcard = inner.Wildcard,
-                        Children = inner.Children,
+                        Element = decl,
                     };
                 }
-                finally { _compilingGroups.Remove(grpRef); }
-            }
 
-            case XsdParticleKind.Sequence or XsdParticleKind.Choice or XsdParticleKind.All:
-            {
-                var compiledChildren = new CompiledParticle[ast.Children.Count];
-                for (int i = 0; i < ast.Children.Count; i++)
-                    compiledChildren[i] = CompileParticle(ast.Children[i], targetNamespace, elemQual);
-                return new CompiledParticle
+                case XsdParticleKind.Wildcard:
                 {
-                    Kind = ast.Kind,
-                    MinOccurs = ast.MinOccurs,
-                    MaxOccurs = ast.MaxOccurs,
-                    Children = compiledChildren,
-                };
-            }
+                    XsdWildcardAst wc = ast.Wildcard!;
+                    return new CompiledParticle
+                    {
+                        Kind = XsdParticleKind.Wildcard,
+                        MinOccurs = ast.MinOccurs,
+                        MaxOccurs = ast.MaxOccurs,
+                        Wildcard = new CompiledWildcard(wc.NamespaceSpec, wc.TargetNamespace, wc.ProcessContents),
+                    };
+                }
 
-            default:
-                return new CompiledParticle { Kind = XsdParticleKind.Empty, MinOccurs = 1, MaxOccurs = 1 };
+                case XsdParticleKind.GroupRef:
+                {
+                    XsdQName grpRef = ast.GroupRef!.Value;
+                    if (!_astGroups.TryGetValue(grpRef, out XsdGroupAst? grp))
+                        throw new XmlSchemaException($"Unresolved xs:group reference '{grpRef}'.");
+                    if (!_compilingGroups.Add(grpRef))
+                        throw new XmlSchemaException($"Circular xs:group reference '{grpRef}'.");
+                    try
+                    {
+                        if (grp.Particle is null)
+                            return new CompiledParticle { Kind = XsdParticleKind.Empty, MinOccurs = 1, MaxOccurs = 1 };
+                        (bool gElemQual, _, _) = _nsDefaults.TryGetValue(new XsdQName(grp.TargetNamespace, string.Empty), out var gd)
+                            ? gd
+                            : (elemQual, false, XsdDerivationFlags.None);
+                        CompiledParticle inner = CompileParticle(grp.Particle, grp.TargetNamespace, gElemQual);
+                        if (ast.MinOccurs == 1 && ast.MaxOccurs == 1)
+                            return inner;
+                        return new CompiledParticle
+                        {
+                            Kind = inner.Kind,
+                            MinOccurs = ast.MinOccurs,
+                            MaxOccurs = ast.MaxOccurs,
+                            Element = inner.Element,
+                            Wildcard = inner.Wildcard,
+                            Children = inner.Children,
+                        };
+                    }
+                    finally { _compilingGroups.Remove(grpRef); }
+                }
+
+                case XsdParticleKind.Sequence or XsdParticleKind.Choice or XsdParticleKind.All:
+                {
+                    var compiledChildren = new CompiledParticle[ast.Children.Count];
+                    for (int i = 0; i < ast.Children.Count; i++)
+                        compiledChildren[i] = CompileParticle(ast.Children[i], targetNamespace, elemQual);
+                    return new CompiledParticle
+                    {
+                        Kind = ast.Kind,
+                        MinOccurs = ast.MinOccurs,
+                        MaxOccurs = ast.MaxOccurs,
+                        Children = compiledChildren,
+                    };
+                }
+
+                default:
+                    return new CompiledParticle { Kind = XsdParticleKind.Empty, MinOccurs = 1, MaxOccurs = 1 };
+            }
+        }
+        finally
+        {
+            ExitCompilationDepth();
         }
     }
 
@@ -921,17 +1066,109 @@ internal sealed class XsdSchemaCompiler
             CheckUpa(particle);
     }
 
-    private static void ComputeFirstAndNullable(CompiledParticle p)
+    private static void ComputeFirstAndNullable(CompiledParticle root)
     {
-        if (p.FirstElements is not null)
+        if (root.FirstElements is not null)
             return;
 
+        if (root.Children.Length == 0)
+        {
+            ComputeLeafFirstAndNullable(root);
+            return;
+        }
+
+        var stack = new Stack<(CompiledParticle Particle, bool ChildrenProcessed)>();
+        stack.Push((root, false));
+
+        while (stack.Count > 0)
+        {
+            (CompiledParticle p, bool childrenProcessed) = stack.Pop();
+            if (p.FirstElements is not null)
+                continue;
+
+            if (!childrenProcessed && p.Children.Length > 0)
+            {
+                stack.Push((p, true));
+                for (int i = p.Children.Length - 1; i >= 0; i--)
+                {
+                    CompiledParticle child = p.Children[i];
+                    if (child.FirstElements is null)
+                        stack.Push((child, false));
+                }
+                continue;
+            }
+
+            if (p.Children.Length == 0)
+            {
+                ComputeLeafFirstAndNullable(p);
+                continue;
+            }
+
+            var firstElems = new HashSet<XsdQName>();
+            List<CompiledWildcard>? firstWildcards = null;
+
+            switch (p.Kind)
+            {
+                case XsdParticleKind.Sequence:
+                {
+                    bool allNullable = true;
+                    for (int i = 0; i < p.Children.Length; i++)
+                    {
+                        CompiledParticle c = p.Children[i];
+                        if (allNullable)
+                            MergeFirstSets(firstElems, ref firstWildcards, c);
+                        if (!c.IsNullable)
+                            allNullable = false;
+                    }
+                    p.IsNullable = p.MinOccurs == 0 || allNullable;
+                    break;
+                }
+
+                case XsdParticleKind.Choice:
+                {
+                    bool anyNullable = false;
+                    for (int i = 0; i < p.Children.Length; i++)
+                    {
+                        CompiledParticle c = p.Children[i];
+                        MergeFirstSets(firstElems, ref firstWildcards, c);
+                        if (c.IsNullable)
+                            anyNullable = true;
+                    }
+                    p.IsNullable = p.MinOccurs == 0 || anyNullable;
+                    break;
+                }
+
+                case XsdParticleKind.All:
+                {
+                    bool allNullable = true;
+                    for (int i = 0; i < p.Children.Length; i++)
+                    {
+                        CompiledParticle c = p.Children[i];
+                        MergeFirstSets(firstElems, ref firstWildcards, c);
+                        if (!c.IsNullable)
+                            allNullable = false;
+                    }
+                    p.IsNullable = p.MinOccurs == 0 || allNullable;
+                    break;
+                }
+            }
+
+            p.FirstElements = firstElems;
+            p.FirstWildcards = firstWildcards;
+        }
+    }
+
+    private static void ComputeLeafFirstAndNullable(CompiledParticle p)
+    {
         var firstElems = new HashSet<XsdQName>();
         List<CompiledWildcard>? firstWildcards = null;
 
         switch (p.Kind)
         {
             case XsdParticleKind.Empty:
+            case XsdParticleKind.Sequence:
+            case XsdParticleKind.Choice:
+            case XsdParticleKind.All:
                 p.IsNullable = true;
                 break;
 
@@ -953,50 +1190,6 @@ internal sealed class XsdSchemaCompiler
                 if (p.Wildcard is { } wc)
                     firstWildcards = [wc];
                 break;
-
-            case XsdParticleKind.Sequence:
-            {
-                bool allNullable = true;
-                for (int i = 0; i < p.Children.Length; i++)
-                {
-                    CompiledParticle c = p.Children[i];
-                    ComputeFirstAndNullable(c);
-                    if (allNullable)
-                        MergeFirstSets(firstElems, ref firstWildcards, c);
-                    if (!c.IsNullable)
-                        allNullable = false;
-                }
-                p.IsNullable = p.MinOccurs == 0 || allNullable;
-                break;
-            }
-
-            case XsdParticleKind.Choice:
-            {
-                bool anyNullable = p.Children.Length == 0;
-                for (int i = 0; i < p.Children.Length; i++)
-                {
-                    CompiledParticle c = p.Children[i];
-                    ComputeFirstAndNullable(c);
-                    MergeFirstSets(firstElems, ref firstWildcards, c);
-                    if (c.IsNullable) anyNullable = true;
-                }
-                p.IsNullable = p.MinOccurs == 0 || anyNullable;
-                break;
-            }
-
-            case XsdParticleKind.All:
-            {
-                bool allNullable = true;
-                for (int i = 0; i < p.Children.Length; i++)
-                {
-                    CompiledParticle c = p.Children[i];
-                    ComputeFirstAndNullable(c);
-                    MergeFirstSets(firstElems, ref firstWildcards, c);
-                    if (!c.IsNullable) allNullable = false;
-                }
-                p.IsNullable = p.MinOccurs == 0 || allNullable;
-                break;
-            }
         }
 
         p.FirstElements = firstElems;
@@ -1017,46 +1210,64 @@ internal sealed class XsdSchemaCompiler
         }
     }
 
-    private static void CheckUpa(CompiledParticle p)
+    private static void CheckUpa(CompiledParticle root)
     {
-        for (int i = 0; i < p.Children.Length; i++)
-            CheckUpa(p.Children[i]);
+        if (root.Children.Length == 0)
+            return;
 
-        if (p.Kind is XsdParticleKind.Choice or XsdParticleKind.All)
+        var stack = new Stack<(CompiledParticle Particle, bool ChildrenVisited)>();
+        stack.Push((root, false));
+
+        while (stack.Count > 0)
         {
-            for (int i = 0; i < p.Children.Length; i++)
+            (CompiledParticle p, bool childrenVisited) = stack.Pop();
+            if (!childrenVisited)
             {
-                for (int j = i + 1; j < p.Children.Length; j++)
+                stack.Push((p, true));
+                for (int i = p.Children.Length - 1; i >= 0; i--)
                 {
-                    if (FirstSetsOverlap(p.Children[i], p.Children[j]))
+                    if (p.Children[i].Children.Length > 0)
+                        stack.Push((p.Children[i], false));
+                }
+                continue;
+            }
+
+            if (p.Kind is XsdParticleKind.Choice or XsdParticleKind.All)
+            {
+                for (int i = 0; i < p.Children.Length; i++)
+                {
+                    for (int j = i + 1; j < p.Children.Length; j++)
                     {
-                        throw new XmlSchemaException(
-                            $"Unique Particle Attribution (UPA) violation: competing particles in xs:{p.Kind.ToString().ToLowerInvariant()} can match the same element.",
-                            XmlSchemaErrorCode.SchemaCompileError);
+                        if (FirstSetsOverlap(p.Children[i], p.Children[j]))
+                        {
+                            throw new XmlSchemaException(
+                                $"Unique Particle Attribution (UPA) violation: competing particles in xs:{p.Kind.ToString().ToLowerInvariant()} can match the same element.",
+                                XmlSchemaErrorCode.SchemaCompileError);
+                        }
                     }
                 }
             }
-        }
-        else if (p.Kind == XsdParticleKind.Sequence)
-        {
-            // Check each optional/repeatable prefix particle against subsequent reachable particles
-            for (int i = 0; i < p.Children.Length; i++)
+            else if (p.Kind == XsdParticleKind.Sequence)
             {
-                CompiledParticle left = p.Children[i];
-                bool canSkipOrRepeat = left.IsNullable || left.MaxOccurs > left.MinOccurs;
-                if (!canSkipOrRepeat) continue;
-
-                for (int j = i + 1; j < p.Children.Length; j++)
+                // Check each optional/repeatable prefix particle against subsequent reachable particles
+                for (int i = 0; i < p.Children.Length; i++)
                 {
-                    CompiledParticle right = p.Children[j];
-                    if (FirstSetsOverlap(left, right))
+                    CompiledParticle left = p.Children[i];
+                    bool canSkipOrRepeat = left.IsNullable || left.MaxOccurs > left.MinOccurs;
+                    if (!canSkipOrRepeat) continue;
+
+                    for (int j = i + 1; j < p.Children.Length; j++)
                     {
-                        throw new XmlSchemaException(
-                            "Unique Particle Attribution (UPA) violation: ambiguous sequence between consecutive particles.",
-                            XmlSchemaErrorCode.SchemaCompileError);
+                        CompiledParticle right = p.Children[j];
+                        if (FirstSetsOverlap(left, right))
+                        {
+                            throw new XmlSchemaException(
+                                "Unique Particle Attribution (UPA) violation: ambiguous sequence between consecutive particles.",
+                                XmlSchemaErrorCode.SchemaCompileError);
+                        }
+                        if (!right.IsNullable)
+                            break;
                     }
-                    if (!right.IsNullable)
-                        break;
                 }
             }
         }
@@ -1256,4 +1467,28 @@ internal sealed class XsdSchemaCompiler
                 XmlSchemaErrorCode.LimitExceeded);
         }
     }
+
+    private void CountAttributeExpansion()
+    {
+        long limit = Math.Max((long)_options.MaxParticles, (long)_options.MaxComponents * 4L);
+        if (++_attributeExpansionCount > limit)
+        {
+            throw new XmlSchemaException(
+                string.Create(CultureInfo.InvariantCulture, $"Compiled schema attribute expansion count exceeded limit ({limit})."),
+                XmlSchemaErrorCode.LimitExceeded);
+        }
+    }
+
+    private void EnterCompilationDepth()
+    {
+        if (_compilationDepth >= _options.MaxCompilationDepth)
+        {
+            throw new XmlSchemaException(
+                string.Create(CultureInfo.InvariantCulture, $"Schema compilation depth exceeded MaxCompilationDepth ({_options.MaxCompilationDepth})."),
+                XmlSchemaErrorCode.LimitExceeded);
+        }
+        _compilationDepth++;
+    }
+
+    private void ExitCompilationDepth() => _compilationDepth--;
 }

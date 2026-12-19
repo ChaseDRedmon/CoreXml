@@ -23,6 +23,8 @@ System.Text.Xml.Schema.XmlSchemaCompilationOptions.EnforceUniqueParticleAttribut
 System.Text.Xml.Schema.XmlSchemaCompilationOptions.EnforceUniqueParticleAttribution.set -> void
 System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxComponents.get -> int
 System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxComponents.set -> void
+System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxCompilationDepth.get -> int
+System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxCompilationDepth.set -> void
 System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxIncludeDepth.get -> int
 System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxIncludeDepth.set -> void
 System.Text.Xml.Schema.XmlSchemaCompilationOptions.MaxParticles.get -> int
