@@ -1,0 +1,174 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text.Xml.Cryptography;
+using System.Text.Xml.Cryptography.XAdES;
+using System.Text.Xml.Packaging.Zip;
+
+namespace System.Text.Xml.Packaging.Asic;
+
+/// <summary>
+/// Writes offline-first ETSI EN 319 162-1 V1.1.1 ASiC-S and ASiC-E signed containers
+/// over <see cref="XmlZipPackageWriter"/> and <see cref="XadesSigner"/>.
+/// </summary>
+public static class AsicContainerWriter
+{
+    /// <summary>
+    /// Creates and signs an ASiC-S or ASiC-E ZIP container writing directly to <paramref name="destination"/>.
+    /// </summary>
+    public static async ValueTask CreateAndSignAsync(
+        Stream destination,
+        IReadOnlyList<AsicEntryInput> entries,
+        XmlSigningCredentials credentials,
+        AsicSigningOptions? options = null,
+        bool leaveOpen = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (!destination.CanWrite)
+            throw new ArgumentException("Destination stream must be writable.", nameof(destination));
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        AsicSigningOptions effective = options ?? new AsicSigningOptions();
+        AsicLimits limits = effective.Limits;
+
+        if (!Enum.IsDefined(effective.Kind))
+            throw new ArgumentOutOfRangeException(nameof(options), "Invalid ASiC container kind.");
+
+        if (entries.Count == 0)
+            throw new AsicException(AsicFailureKind.InvalidContainer, "STX_ASIC_NO_ENTRIES", "At least one payload entry is required.");
+
+        if (effective.Kind == AsicContainerKind.AsicS && entries.Count != 1)
+            throw new AsicException(AsicFailureKind.InvalidContainer, "STX_ASIC_ASICS_ENTRY_COUNT", "ASiC-S requires exactly one root-level payload entry.");
+
+        if (entries.Count > limits.MaxEntries)
+            throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_ENTRIES", "Payload entry count exceeds MaxEntries.");
+
+        int requiredRefs = effective.Kind == AsicContainerKind.AsicE ? entries.Count + 2 : 2;
+        if (requiredRefs > limits.MaxReferencesPerSignature)
+            throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_REFERENCES", "Entry count exceeds MaxReferencesPerSignature.");
+
+        string sigEntryPath = effective.SignaturesEntryPath;
+        if (string.IsNullOrEmpty(sigEntryPath) || !AsicUriCodec.IsAllowedSignatureEntryPath(sigEntryPath, effective.Kind))
+            throw new AsicException(AsicFailureKind.InvalidPath, "STX_ASIC_INVALID_SIG_PATH", $"Signature entry path '{sigEntryPath}' is not allowed for {effective.Kind}.", sigEntryPath);
+
+        // Validate all payload entries up front before emitting bytes.
+        var caseSeen = new HashSet<string>(entries.Count, StringComparer.OrdinalIgnoreCase);
+        long totalPayloadBytes = 0;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            AsicEntryInput? entry = entries[i];
+            if (entry is null)
+                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Entry at index {i} is null."), nameof(entries));
+
+            _ = AsicUriCodec.ValidateEntryPath(entry.Path, limits.MaxPathLength, allowSubdirectories: effective.Kind == AsicContainerKind.AsicE);
+            if (AsicUriCodec.IsMetaInfPath(entry.Path))
+                throw new AsicException(AsicFailureKind.InvalidPath, "STX_ASIC_PAYLOAD_METAINF_FORBIDDEN", "Payload entries cannot reside under META-INF/.", entry.Path);
+            if (string.Equals(entry.Path, AsicConstants.MimetypeEntryPath, StringComparison.OrdinalIgnoreCase))
+                throw new AsicException(AsicFailureKind.InvalidPath, "STX_ASIC_PAYLOAD_MIMETYPE_FORBIDDEN", "Payload entries cannot be named 'mimetype'.", entry.Path);
+            if (!caseSeen.Add(entry.Path))
+                throw new AsicException(AsicFailureKind.InvalidPath, "STX_ASIC_DUPLICATE_ENTRY", $"Duplicate or case-colliding payload entry '{entry.Path}'.", entry.Path);
+
+            if (effective.Kind == AsicContainerKind.AsicE)
+                AsicUriCodec.ValidateMediaType(entry.MediaType, entry.Path);
+
+            if (entry.Content.Length > limits.MaxEntryBytes)
+                throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_ENTRY_BYTES", $"Entry '{entry.Path}' exceeds MaxEntryBytes.", entry.Path);
+
+            totalPayloadBytes += entry.Content.Length;
+            if (totalPayloadBytes > limits.MaxTotalBytes)
+                throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_TOTAL_BYTES", "Aggregate payload bytes exceed MaxTotalBytes.", entry.Path);
+        }
+
+        string mediaType = effective.Kind == AsicContainerKind.AsicS
+            ? AsicConstants.AsicSMediaType
+            : AsicConstants.AsicEMediaType;
+
+        // Build manifest XML for ASiC-E and detached resource list in deterministic order.
+        byte[]? manifestBytes = null;
+        var resources = new List<XmlDetachedResource>(effective.Kind == AsicContainerKind.AsicE ? entries.Count + 1 : 1);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            AsicEntryInput entry = entries[i];
+            string uri = AsicUriCodec.EncodeEntryPathToReferenceUri(entry.Path, limits.MaxPathLength);
+            resources.Add(XmlDetachedResource.FromBinary(uri, entry.Content));
+        }
+
+        if (effective.Kind == AsicContainerKind.AsicE)
+        {
+            manifestBytes = AsicManifestCodec.WriteManifest(entries, mediaType, limits);
+            string manifestUri = AsicUriCodec.EncodeEntryPathToReferenceUri(AsicConstants.ManifestEntryPath, limits.MaxPathLength);
+            resources.Add(XmlDetachedResource.FromBinary(manifestUri, manifestBytes));
+        }
+
+        // Compute XAdES detached signature covering all payload entries (and META-INF/manifest.xml for ASiC-E).
+        var xadesOptions = new XadesSigningOptions
+        {
+            Level = effective.XadesLevel,
+            Packaging = XadesPackaging.Detached,
+            SignatureAlgorithm = effective.SignatureAlgorithm,
+            DigestAlgorithm = effective.DigestAlgorithm,
+            CanonicalizationAlgorithm = effective.CanonicalizationAlgorithm,
+            SigningTimeUtc = effective.SigningTimeUtc,
+            IncludeKeyInfoCertificate = effective.IncludeKeyInfoCertificate,
+            TimestampClient = effective.TimestampClient,
+            TimestampDigestAlgorithm = effective.TimestampDigestAlgorithm,
+            ArchiveTimestampDigestAlgorithm = effective.ArchiveTimestampDigestAlgorithm,
+            RevocationProvider = effective.RevocationProvider,
+            MinimumRsaKeySizeBits = effective.MinimumRsaKeySizeBits,
+            Limits = limits.ToXadesLimits(),
+        };
+
+        byte[] signatureXml;
+        try
+        {
+            signatureXml = await XadesSigner.SignDetachedWithSeparatePayloadLimitAsync(resources, limits.MaxEntryBytes, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
+        }
+        catch (XmlSecurityException ex)
+        {
+            AsicFailureKind kind = ex.FailureKind == XmlSecurityFailureKind.LimitExceeded
+                ? AsicFailureKind.LimitExceeded
+                : AsicFailureKind.SignatureVerificationFailed;
+            throw new AsicException(kind, ex.FailureCode, ex.Message, sigEntryPath, ex);
+        }
+
+        byte[] wrappedSignaturesXml = AsicSignaturesXmlCodec.WrapSignatures([signatureXml], limits);
+
+        // Emit container via System.Text.Xml.Packaging.Zip.
+        try
+        {
+            XmlZipPackageLimits zipLimits = limits.ToZipLimits();
+            using XmlZipPackageWriter zipWriter = XmlZipPackageWriter.Create(destination, zipLimits, leaveOpen);
+            zipWriter.WriteStoredFirstEntry(mediaType, AsicConstants.MimetypeEntryPath);
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                AsicEntryInput entry = entries[i];
+                CompressionLevel level = entry.CompressionLevel ?? effective.CompressionLevel;
+                zipWriter.AddEntry(entry.Path, entry.Content.Span, level);
+            }
+
+            if (manifestBytes is not null)
+                zipWriter.AddEntry(AsicConstants.ManifestEntryPath, manifestBytes, effective.CompressionLevel);
+
+            zipWriter.AddEntry(sigEntryPath, wrappedSignaturesXml, effective.CompressionLevel);
+            zipWriter.Finish();
+        }
+        catch (XmlZipPackageException ex)
+        {
+            AsicFailureKind kind = ex.FailureKind switch
+            {
+                XmlZipPackageFailureKind.MaxEntriesExceeded
+                    or XmlZipPackageFailureKind.MaxEntryBytesExceeded
+                    or XmlZipPackageFailureKind.MaxTotalBytesExceeded
+                    or XmlZipPackageFailureKind.CompressionRatioExceeded => AsicFailureKind.LimitExceeded,
+                XmlZipPackageFailureKind.InvalidPath => AsicFailureKind.InvalidPath,
+                XmlZipPackageFailureKind.InvalidStoredFirstEntry => AsicFailureKind.InvalidMimetype,
+                _ => AsicFailureKind.ZipPackageError,
+            };
+            throw new AsicException(kind, $"STX_ASIC_ZIP_{ex.FailureKind}", ex.Message, ex.EntryPath, ex);
+        }
+    }
+}
