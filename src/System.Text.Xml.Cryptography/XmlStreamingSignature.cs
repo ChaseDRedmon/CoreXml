@@ -571,6 +571,7 @@ public static class XmlStreamingSignature
 
         XmlSigningOptions effective = options ?? new XmlSigningOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
         ValidateMultiSigningOptions(effective);
+        ValidateAllowedNestedSignatureParent(effective.AllowedNestedSignatureParent, signaturePlacementParent, nameof(options));
 
         int totalRefs = xmlTargets.Count + (detachedResources?.Count ?? 0);
         if (totalRefs == 0)
@@ -600,6 +601,7 @@ public static class XmlStreamingSignature
             Mode = PreflightMode.MultiSignatureSign,
             RejectExistingSignature = true,
             ExtraTargets = xmlTargets,
+            AllowedNestedSignatureParent = effective.AllowedNestedSignatureParent,
         };
         _ = XmlSecurityPreflight.AnalyzeCore(
             utf8XmlDocument.Span,
@@ -747,12 +749,7 @@ public static class XmlStreamingSignature
         XmlSignatureProfile profile = effective.Profile;
         XmlSecurityLimits limits = effective.Limits;
 
-        if (expectedReferences.Count == 0)
-            throw new ArgumentException("At least one expected reference is required.", nameof(expectedReferences));
-        if (expectedReferences.Count > limits.MaxReferences)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_REFERENCES");
-        if (expectedReferences.Count > 1 && !profile.AllowMultipleReferences)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MULTIPLE_REFERENCES_DISALLOWED");
+        ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
 
         using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
 
@@ -768,6 +765,7 @@ public static class XmlStreamingSignature
             xmlInput.Span,
             expectedReferences,
             expectedSignatureParent,
+            effective.AllowedNestedSignatureParent,
             trustPolicy,
             profile,
             limits,
@@ -875,6 +873,7 @@ public static class XmlStreamingSignature
         ReadOnlySpan<byte> xmlSpan,
         IReadOnlyList<XmlExpectedReference> expectedReferences,
         XmlTargetSelector? expectedSignatureParent,
+        XmlTargetSelector? allowedNestedSignatureParent,
         IXmlSignerTrustPolicy trustPolicy,
         XmlSignatureProfile profile,
         XmlSecurityLimits limits,
@@ -905,6 +904,7 @@ public static class XmlStreamingSignature
             Mode = PreflightMode.MultiSignatureVerify,
             HasSignatureParentSelector = expectedSignatureParent is not null,
             ExtraTargets = sameDocTargets,
+            AllowedNestedSignatureParent = allowedNestedSignatureParent,
         };
         XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
             xmlSpan,
@@ -1180,7 +1180,7 @@ public static class XmlStreamingSignature
         ArgumentNullException.ThrowIfNull(expectedReferences);
         ArgumentNullException.ThrowIfNull(trustPolicy);
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
-        ValidateMultiVerifyPreconditions(expectedReferences, effective);
+        ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
         using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedPipeAsync(xmlPipeReader, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
         return await VerifyMultiReferenceAsync(staged.WrittenMemory, expectedReferences, expectedSignatureParent, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
     }
@@ -1200,7 +1200,7 @@ public static class XmlStreamingSignature
         if (!xmlStream.CanRead)
             throw new ArgumentException("Source stream must be readable.", nameof(xmlStream));
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
-        ValidateMultiVerifyPreconditions(expectedReferences, effective);
+        ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
         using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(xmlStream, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
         return await VerifyMultiReferenceAsync(staged.WrittenMemory, expectedReferences, expectedSignatureParent, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
     }
@@ -1650,7 +1650,10 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_TRANSFORM_MISMATCH");
     }
 
-    private static void ValidateMultiVerifyPreconditions(IReadOnlyList<XmlExpectedReference> expectedReferences, XmlVerificationOptions effective)
+    private static void ValidateMultiVerifyPreconditions(
+        IReadOnlyList<XmlExpectedReference> expectedReferences,
+        XmlTargetSelector? expectedSignatureParent,
+        XmlVerificationOptions effective)
     {
         if (expectedReferences.Count == 0)
             throw new ArgumentException("At least one expected reference is required.", nameof(expectedReferences));
@@ -1658,6 +1661,43 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_REFERENCES");
         if (expectedReferences.Count > 1 && !effective.Profile.AllowMultipleReferences)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MULTIPLE_REFERENCES_DISALLOWED");
+        ValidateAllowedNestedSignatureParent(effective.AllowedNestedSignatureParent, expectedSignatureParent, "options");
+    }
+
+    private static void ValidateAllowedNestedSignatureParent(
+        XmlTargetSelector? allowedNestedSignatureParent,
+        XmlTargetSelector? outerSignatureParent,
+        string paramName)
+    {
+        if (allowedNestedSignatureParent is null)
+            return;
+        if (allowedNestedSignatureParent.IsWholeDocument)
+            throw new ArgumentException("AllowedNestedSignatureParent cannot select the whole document.", paramName);
+        if (allowedNestedSignatureParent.IdAttributeRule is not null)
+            throw new ArgumentException("AllowedNestedSignatureParent cannot specify an IdAttributeRule; use XmlTargetSelector.ForElement.", paramName);
+        if (allowedNestedSignatureParent.ElementName is null)
+            throw new ArgumentException("AllowedNestedSignatureParent must specify an element name.", paramName);
+        if (outerSignatureParent is not null &&
+            !outerSignatureParent.IsWholeDocument &&
+            SelectorPathEquals(allowedNestedSignatureParent, outerSignatureParent))
+        {
+            throw new ArgumentException("AllowedNestedSignatureParent cannot match the outer signature parent selector.", paramName);
+        }
+    }
+
+    private static bool SelectorPathEquals(XmlTargetSelector left, XmlTargetSelector right)
+    {
+        if (!Equals(left.ElementName, right.ElementName) ||
+            left.ExpectedAncestorPath.Count != right.ExpectedAncestorPath.Count)
+        {
+            return false;
+        }
+        for (int i = 0; i < left.ExpectedAncestorPath.Count; i++)
+        {
+            if (!Equals(left.ExpectedAncestorPath[i], right.ExpectedAncestorPath[i]))
+                return false;
+        }
+        return true;
     }
 
     private static byte[] WrapInDsObjectElement(string objectId, ReadOnlySpan<byte> innerUtf8)

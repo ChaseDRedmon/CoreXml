@@ -160,6 +160,9 @@ public static class WsSecuritySoapProtector
     private static readonly XmlTargetSelector AssertionTargetSelector =
         XmlTargetSelector.ForIdentifiedElement(AssertionName, XmlIdAttributeRule.SamlId, [EnvelopeName, HeaderName, SecurityName]);
 
+    private static readonly XmlTargetSelector AssertionParentSelector =
+        XmlTargetSelector.ForElement(AssertionName, [EnvelopeName, HeaderName, SecurityName]);
+
     /// <summary>
     /// Protects an outbound SOAP 1.2 UTF-8 envelope according to <paramref name="options"/>:
     /// ensures <c>wsu:Id</c> on <c>s:Body</c> and covered WS-Addressing headers, adds <c>wsu:Timestamp</c> inside
@@ -225,7 +228,9 @@ public static class WsSecuritySoapProtector
         bool coverFrom = options.Profile.SignFromWhenPresent && layout.From is not null;
         int refParamCount = layout.ReferenceParameters?.Count ?? 0;
         bool coverRefParams = options.Profile.SignReferenceParametersWhenPresent && refParamCount > 0;
-        bool coverSamlAssertion = options.Profile.SignSamlAssertionWhenPresent && layout.DirectAssertion is not null && !layout.DirectAssertionHasNestedSignature;
+        bool coverSamlAssertion = options.Profile.SignSamlAssertionWhenPresent && layout.DirectAssertion is not null;
+        if (coverSamlAssertion && string.IsNullOrEmpty(layout.DirectAssertionSamlId))
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_ASSERTION_ID");
 
         string wsuPrefix = layout.EnvelopeWsuPrefix ?? ChooseUnusedPrefix("wsu", layout.EnvelopeBoundPrefixes);
         bool declareWsuOnEnvelope = layout.EnvelopeWsuPrefix is null;
@@ -373,6 +378,9 @@ public static class WsSecuritySoapProtector
                 Limits = options.Limits,
                 IncludeKeyInfoCertificate = options.IncludeKeyInfoCertificate,
                 KeyName = options.KeyName,
+                AllowedNestedSignatureParent = coverSamlAssertion && layout.DirectAssertionHasNestedSignature
+                    ? AssertionParentSelector
+                    : null,
             };
 
             // If an enveloped-signed <saml:Assertion> already sits inside <wsse:Security> (and we are not signing it directly),
@@ -597,8 +605,7 @@ public static class WsSecuritySoapProtector
             int plainRefParamCount = plainLayout.ReferenceParameters?.Count ?? 0;
             bool expectRefParams = options.Profile.SignReferenceParametersWhenPresent && plainRefParamCount > 0;
             bool expectSignedAssertion = options.Profile.SignSamlAssertionWhenPresent &&
-                plainLayout.DirectAssertion is not null &&
-                !plainLayout.DirectAssertionHasNestedSignature;
+                plainLayout.DirectAssertion is not null;
 
             int expectedRefCount = 2
                 + (expectAction ? 1 : 0)
@@ -683,6 +690,9 @@ public static class WsSecuritySoapProtector
             {
                 Profile = options.Profile.SignatureProfile,
                 Limits = options.Limits,
+                AllowedNestedSignatureParent = expectSignedAssertion && plainLayout.DirectAssertionHasNestedSignature
+                    ? AssertionParentSelector
+                    : null,
             };
 
             VerifiedXmlSignatureBundle bundle;
@@ -774,7 +784,34 @@ public static class WsSecuritySoapProtector
                         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
                 }
 
-                // Stage 5: Optional combined IHE XUA SAML 2.0 assertion validation (if present).
+                // Stage 5: Atomic bounded replay protection (must precede XUA validation so replayed envelopes cannot burn assertion replay entries).
+                stage = "replay";
+                string replayDiscriminator = !string.IsNullOrEmpty(verifiedMessageId)
+                    ? verifiedMessageId
+                    : string.Concat(
+                        createdUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+                        "\0",
+                        Convert.ToHexString(bodyRef.DigestBytes.Span));
+                string keyHash = BoundedMemoryReplayCache.ComputeHashedKey(bundle.Signer.ThumbprintSha256, replayDiscriminator);
+                replayKeyHash = keyHash;
+
+                DateTimeOffset replayExpiryUtc = WsSecurityXmlHelpers.AddSkewClamped(expiresUtc, options.ClockSkew);
+                XmlReplayCheckResult replayResult;
+                try
+                {
+                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "STX_WSSEC_REPLAY_CACHE_UNAVAILABLE", ex);
+                }
+
+                if (replayResult == XmlReplayCheckResult.Replayed)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_REPLAY_DETECTED");
+                if (replayResult != XmlReplayCheckResult.Accepted)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "STX_WSSEC_REPLAY_CACHE_UNAVAILABLE");
+
+                // Stage 6: Optional combined IHE XUA SAML 2.0 assertion validation (if present).
                 AuthenticatedXuaContext? xuaContext = null;
                 if (plainLayout.DirectAssertion is not null)
                 {
@@ -807,33 +844,6 @@ public static class WsSecuritySoapProtector
                         ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig);
                     }
                 }
-
-                // Stage 6: Atomic bounded replay protection.
-                stage = "replay";
-                string replayDiscriminator = !string.IsNullOrEmpty(verifiedMessageId)
-                    ? verifiedMessageId
-                    : string.Concat(
-                        createdUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
-                        "\0",
-                        Convert.ToHexString(bodyRef.DigestBytes.Span));
-                string keyHash = BoundedMemoryReplayCache.ComputeHashedKey(bundle.Signer.ThumbprintSha256, replayDiscriminator);
-                replayKeyHash = keyHash;
-
-                DateTimeOffset replayExpiryUtc = WsSecurityXmlHelpers.AddSkewClamped(expiresUtc, options.ClockSkew);
-                XmlReplayCheckResult replayResult;
-                try
-                {
-                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "STX_WSSEC_REPLAY_CACHE_UNAVAILABLE", ex);
-                }
-
-                if (replayResult == XmlReplayCheckResult.Replayed)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_REPLAY_DETECTED");
-                if (replayResult != XmlReplayCheckResult.Accepted)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "STX_WSSEC_REPLAY_CACHE_UNAVAILABLE");
 
                 ClaimsPrincipal principal = xuaContext?.Principal ?? CreateSignerPrincipal(bundle.Signer, options.AuthenticationType);
                 byte[] verifiedBodyBytes = bodyRef.XmlSelection!.ToUtf8Bytes();

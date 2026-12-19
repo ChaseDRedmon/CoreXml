@@ -265,6 +265,8 @@ System.Text.Xml.Cryptography.XmlSigningCredentials
 System.Text.Xml.Cryptography.XmlSigningCredentials.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
 System.Text.Xml.Cryptography.XmlSigningCredentials.RsaPrivateKey.get -> System.Security.Cryptography.RSA?
 System.Text.Xml.Cryptography.XmlSigningOptions
+System.Text.Xml.Cryptography.XmlSigningOptions.AllowedNestedSignatureParent.get -> System.Text.Xml.Cryptography.XmlTargetSelector?
+System.Text.Xml.Cryptography.XmlSigningOptions.AllowedNestedSignatureParent.init -> void
 System.Text.Xml.Cryptography.XmlSigningOptions.CanonicalizationAlgorithm.get -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm
 System.Text.Xml.Cryptography.XmlSigningOptions.CanonicalizationAlgorithm.init -> void
 System.Text.Xml.Cryptography.XmlSigningOptions.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
@@ -285,6 +287,8 @@ System.Text.Xml.Cryptography.XmlSigningOptions.XmlSigningOptions() -> void
 System.Text.Xml.Cryptography.XmlVerificationOptions
 System.Text.Xml.Cryptography.XmlVerificationOptions.AdmissionGate.get -> System.Text.Xml.Cryptography.XmlSecurityAdmissionGate?
 System.Text.Xml.Cryptography.XmlVerificationOptions.AdmissionGate.init -> void
+System.Text.Xml.Cryptography.XmlVerificationOptions.AllowedNestedSignatureParent.get -> System.Text.Xml.Cryptography.XmlTargetSelector?
+System.Text.Xml.Cryptography.XmlVerificationOptions.AllowedNestedSignatureParent.init -> void
 System.Text.Xml.Cryptography.XmlVerificationOptions.Limits.get -> System.Text.Xml.Cryptography.XmlSecurityLimits!
 System.Text.Xml.Cryptography.XmlVerificationOptions.Limits.init -> void
 System.Text.Xml.Cryptography.XmlVerificationOptions.Profile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
