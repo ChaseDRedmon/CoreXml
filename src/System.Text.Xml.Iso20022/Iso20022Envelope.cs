@@ -250,7 +250,7 @@ public static class Iso20022EnvelopeReader
         if (preambleError is not null)
             return new Iso20022EnvelopeValidationResult(null, null, 0, 0, [preambleError]);
 
-        var state = new EnvelopeScanState(opts, onTransaction);
+        using var state = new EnvelopeScanState(opts, onTransaction);
         var readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = opts.MaxDepth,
@@ -362,7 +362,7 @@ public static class Iso20022EnvelopeReader
 
         long startPos = opts.CompiledSchema is not null ? utf8Stream.Position : -1;
 
-        var state = new EnvelopeScanState(opts, onTransaction);
+        using var state = new EnvelopeScanState(opts, onTransaction);
         var readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = opts.MaxDepth,
@@ -467,7 +467,7 @@ public static class Iso20022EnvelopeReader
         Action<Iso20022TransactionSummary>? onTransaction,
         out bool hasFatalError)
     {
-        var state = new EnvelopeScanState(opts, onTransaction);
+        using var state = new EnvelopeScanState(opts, onTransaction);
         var readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = opts.MaxDepth,
@@ -583,7 +583,7 @@ public static class Iso20022EnvelopeReader
         Iso20022EnvelopeValidationOptions options)
     {
         Iso20022Utf8Guard.EnsureValidPreamble(utf8Xml);
-        var state = new EnvelopeScanState(options, onTransaction: null, trackStructureOnly: true);
+        using var state = new EnvelopeScanState(options, onTransaction: null, trackStructureOnly: true);
         var readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = options.MaxDepth,
@@ -619,18 +619,19 @@ public static class Iso20022EnvelopeReader
             state.SignatureCount > 0);
     }
 
-    private sealed class EnvelopeScanState
+    private sealed class EnvelopeScanState : IDisposable
     {
         private readonly Iso20022EnvelopeValidationOptions _options;
         private readonly Action<Iso20022TransactionSummary>? _onTransaction;
         private readonly bool _trackStructureOnly;
 
-        private readonly List<NsBinding> _nsBindings = new(16);
+        private readonly Utf8XmlNamespaceResolver _nsResolver = new();
         private readonly List<ElementFrame> _stack = new(16);
-        private readonly List<PendingAttr> _pendingAttrs = new(8);
+        private readonly ArrayBufferWriter<byte> _pendingPrefixBytes = new(32);
         private bool _inStartTag;
-        private string _pendingPrefix = string.Empty;
         private string _pendingLocalName = string.Empty;
+        private string? _pendingIdValue;
+        private string? _pendingCcyValue;
 
         // Current text accumulator (bounded to prevent memory exhaustion on oversized elements)
         private const int MaxElementTextChars = 256 * 1024;
@@ -708,16 +709,28 @@ public static class Iso20022EnvelopeReader
             {
                 case XmlTokenType.StartElement:
                     _inStartTag = true;
-                    _pendingAttrs.Clear();
-                    _pendingPrefix = DecodeUtf8(reader.PrefixSpan);
+                    _nsResolver.PushScope();
+                    _pendingPrefixBytes.ResetWrittenCount();
+                    ReadOnlySpan<byte> pfx = reader.PrefixSpan;
+                    if (!pfx.IsEmpty)
+                    {
+                        pfx.CopyTo(_pendingPrefixBytes.GetSpan(pfx.Length));
+                        _pendingPrefixBytes.Advance(pfx.Length);
+                    }
                     _pendingLocalName = DecodeUtf8(reader.LocalNameSpan);
+                    _pendingIdValue = null;
+                    _pendingCcyValue = null;
                     break;
 
                 case XmlTokenType.Attribute:
-                    _pendingAttrs.Add(new PendingAttr(
-                        DecodeUtf8(reader.PrefixSpan),
-                        DecodeUtf8(reader.LocalNameSpan),
-                        reader.GetString()));
+                    ReadOnlySpan<byte> ap = reader.PrefixSpan;
+                    ReadOnlySpan<byte> al = reader.LocalNameSpan;
+                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> declaredPrefix))
+                        _nsResolver.DeclareAttributeValue(declaredPrefix, ref reader);
+                    else if (ap.IsEmpty && al.SequenceEqual("Id"u8))
+                        _pendingIdValue = reader.GetString();
+                    else if (ap.IsEmpty && al.SequenceEqual("Ccy"u8))
+                        _pendingCcyValue = reader.GetString();
                     break;
 
                 case XmlTokenType.EndElement:
@@ -755,33 +768,15 @@ public static class Iso20022EnvelopeReader
         private void CommitStartTag()
         {
             _inStartTag = false;
-            int nsStart = _nsBindings.Count;
-            string? idValue = null;
-            string? ccyValue = null;
+            string? idValue = _pendingIdValue;
+            string? ccyValue = _pendingCcyValue;
+            _pendingIdValue = null;
+            _pendingCcyValue = null;
 
-            for (int i = 0; i < _pendingAttrs.Count; i++)
-            {
-                PendingAttr a = _pendingAttrs[i];
-                if (a.Prefix.Length == 0 && string.Equals(a.LocalName, "xmlns", StringComparison.Ordinal))
-                {
-                    _nsBindings.Add(new NsBinding(string.Empty, a.Value));
-                }
-                else if (string.Equals(a.Prefix, "xmlns", StringComparison.Ordinal))
-                {
-                    _nsBindings.Add(new NsBinding(a.LocalName, a.Value));
-                }
-                else if (a.Prefix.Length == 0 && string.Equals(a.LocalName, "Id", StringComparison.Ordinal))
-                {
-                    idValue = a.Value;
-                }
-                else if (a.Prefix.Length == 0 && string.Equals(a.LocalName, "Ccy", StringComparison.Ordinal))
-                {
-                    ccyValue = a.Value;
-                }
-            }
-
-            string nsUri = ResolveNamespace(_pendingPrefix);
             int depth = _stack.Count;
+            string nsUri = depth <= 1
+                ? DecodeUtf8(_nsResolver.LookupNamespaceOrEmpty(_pendingPrefixBytes.WrittenSpan, isAttribute: false))
+                : string.Empty;
             if (depth > 0)
             {
                 ElementFrame parent = _stack[depth - 1];
@@ -790,7 +785,7 @@ public static class Iso20022EnvelopeReader
             }
 
             bool isCritical = _options.IsCriticalElement(_pendingLocalName);
-            var frame = new ElementFrame(_pendingLocalName, nsUri, nsStart, ccyValue, isCritical, HasChildElements: false);
+            var frame = new ElementFrame(_pendingLocalName, ccyValue, isCritical, HasChildElements: false);
             _stack.Add(frame);
             _textBuffer.Clear();
 
@@ -911,10 +906,9 @@ public static class Iso20022EnvelopeReader
                 _inSignature = false;
             }
 
-            // Pop frame and its namespace bindings
-            int nsStart = frame.NsStart;
-            if (nsStart < _nsBindings.Count)
-                _nsBindings.RemoveRange(nsStart, _nsBindings.Count - nsStart);
+            // Pop frame and its namespace scope
+            if (_nsResolver.CurrentDepth > 0)
+                _nsResolver.PopScope();
 
             _stack.RemoveAt(topIdx);
             _textBuffer.Clear();
@@ -1121,15 +1115,7 @@ public static class Iso20022EnvelopeReader
             return false;
         }
 
-        private string ResolveNamespace(string prefix)
-        {
-            for (int i = _nsBindings.Count - 1; i >= 0; i--)
-            {
-                if (string.Equals(_nsBindings[i].Prefix, prefix, StringComparison.Ordinal))
-                    return _nsBindings[i].Uri;
-            }
-            return string.Empty;
-        }
+        public void Dispose() => _nsResolver.Dispose();
 
         public void MarkFatal() => _fatal = true;
 
@@ -1241,9 +1227,7 @@ public static class Iso20022EnvelopeReader
         private static string DecodeUtf8(ReadOnlySpan<byte> utf8) =>
             utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
 
-        private readonly record struct NsBinding(string Prefix, string Uri);
-        private readonly record struct PendingAttr(string Prefix, string LocalName, string Value);
-        private readonly record struct ElementFrame(string LocalName, string NamespaceUri, int NsStart, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
+        private readonly record struct ElementFrame(string LocalName, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
     }
 }
 

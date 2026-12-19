@@ -217,4 +217,46 @@ public sealed class EbMs3HeaderSerializerTests
         As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
         Assert.Equal(As4FailureKind.AlgorithmNotAllowed, ex.FailureKind);
     }
+
+    [Theory]
+    [InlineData("undeclared-elem", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"><x:Bad/></eb:Messaging>""", "AS4_UNDECLARED_NAMESPACE")]
+    [InlineData("undeclared-attr", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" x:bad="1"/>""", "AS4_UNDECLARED_NAMESPACE")]
+    [InlineData("bad-xml-prefix", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:xml="http://wrong.invalid"/>""", "AS4_MALFORMED_XML")]
+    [InlineData("reserved-xmlns", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""", "AS4_MALFORMED_XML")]
+    [InlineData("prefix-undeclare-xml10", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:p="urn:p"><eb:SignalMessage xmlns:p=""/></eb:Messaging>""", "AS4_MALFORMED_XML")]
+    public void Parse_Enforces_Namespaces10_Rules(string _, string xml, string expectedCode)
+    {
+        As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
+        Assert.Equal(As4FailureKind.InvalidMessage, ex.FailureKind);
+        Assert.Equal(expectedCode, ex.FailureCode);
+    }
+
+    [Fact]
+    public void Parse_Handles_DefaultNamespace_UnprefixedAttr_XmlPrefix_And_DuplicateExpandedAttr()
+    {
+        const string validXml = """
+            <Messaging xmlns="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
+              <SignalMessage>
+                <MessageInfo><Timestamp>2026-12-19T04:00:00Z</Timestamp><MessageId>s-ns-1</MessageId></MessageInfo>
+                <PullRequest mpc="urn:mpc"/>
+                <Error errorCode="EBMS:0001" severity="warning">
+                  <Description xml:lang="en">ok</Description>
+                </Error>
+              </SignalMessage>
+            </Messaging>
+            """;
+        EbMs3Messaging parsed = EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(validXml));
+        Assert.Equal("urn:mpc", parsed.SignalMessage!.PullRequest!.Mpc);
+        Assert.Equal("en", parsed.SignalMessage.Errors![0].DescriptionLanguage);
+
+        const string dupExpandedXml = """
+            <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"
+                          xmlns:a="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+                          xmlns:b="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+                          a:Id="id1" b:Id="id2"/>
+            """;
+        As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(dupExpandedXml)));
+        Assert.Equal(As4FailureKind.DuplicateElement, ex.FailureKind);
+        Assert.Equal("AS4_DUPLICATE_ATTRIBUTE", ex.FailureCode);
+    }
 }
