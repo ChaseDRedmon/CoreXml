@@ -76,7 +76,7 @@ public sealed class XmlDocument : IDisposable
     {
         public int PrefixOffset;
         public int PrefixLength;
-        public int NamespaceId;
+        public int PrevNamespaceId;
         public int Depth;
     }
 
@@ -97,6 +97,7 @@ public sealed class XmlDocument : IDisposable
     private byte[]? _data;
     private Row[]? _rows;
     private string[] _namespaces = s_builtinNamespaces;
+    private Dictionary<string, int>? _namespaceIndex;
     private int _namespaceCount = 3;
     private int _count;
     private int _rootElementIndex = -1;
@@ -693,6 +694,7 @@ public sealed class XmlDocument : IDisposable
         Row[]? rows = Interlocked.Exchange(ref _rows, null);
         byte[]? data = Interlocked.Exchange(ref _data, null);
         _nameCache = null;
+        _namespaceIndex = null;
         Interlocked.Exchange(ref _idState, null);
         if (rows is not null)
             ArrayPool<Row>.Shared.Return(rows, clearArray: false);
@@ -741,13 +743,12 @@ public sealed class XmlDocument : IDisposable
         if (string.Equals(uri, s_builtinNamespaces[XmlNamespaceId], StringComparison.Ordinal)) return XmlNamespaceId;
         if (string.Equals(uri, s_builtinNamespaces[XmlnsNamespaceId], StringComparison.Ordinal)) return XmlnsNamespaceId;
 
+        Dictionary<string, int>? index = _namespaceIndex;
+        if (index is not null && index.TryGetValue(uri, out int existingId))
+            return existingId;
+
         string[] namespaces = _namespaces;
         int count = _namespaceCount;
-        for (int i = 3; i < count; i++)
-        {
-            if (string.Equals(namespaces[i], uri, StringComparison.Ordinal))
-                return i;
-        }
         if (ReferenceEquals(namespaces, s_builtinNamespaces))
         {
             namespaces = new string[8];
@@ -761,6 +762,7 @@ public sealed class XmlDocument : IDisposable
         }
         namespaces[count] = uri;
         _namespaceCount = count + 1;
+        (_namespaceIndex ??= new Dictionary<string, int>(8, StringComparer.Ordinal)).Add(uri, count);
         return count;
     }
 
@@ -797,9 +799,12 @@ public sealed class XmlDocument : IDisposable
         _xml11 = options.Version == XmlVersion.Xml11;
         var reader = new Utf8XmlReader(data, state: new Utf8XmlReaderState(options));
 
+        const int MaxActiveNamespaceBindings = 65_536;
         NsBinding[]? pooledBindings = null;
         Span<NsBinding> bindings = stackalloc NsBinding[16];
         int bindingCount = 0;
+        int defaultNsId = 0;
+        Dictionary<string, int>? prefixMap = null;
 
         int parent = -1;
         int depth = 0;
@@ -880,6 +885,8 @@ public sealed class XmlDocument : IDisposable
                             }
 
                             int nsId = InternNamespace(uri);
+                            if (bindingCount >= MaxActiveNamespaceBindings)
+                                ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
                             if (bindingCount == bindings.Length)
                             {
                                 NsBinding[] next = ArrayPool<NsBinding>.Shared.Rent(bindings.Length * 2);
@@ -888,11 +895,16 @@ public sealed class XmlDocument : IDisposable
                                 pooledBindings = next;
                                 bindings = next;
                             }
+                            int prevNsId = isPrefixDecl
+                                ? PushPrefixBinding(prefixMap ??= new Dictionary<string, int>(8, StringComparer.Ordinal), attrName.Slice(6), nsId)
+                                : defaultNsId;
+                            if (!isPrefixDecl)
+                                defaultNsId = nsId;
                             bindings[bindingCount++] = new NsBinding
                             {
                                 PrefixOffset = prefixOff,
                                 PrefixLength = prefixLen,
-                                NamespaceId = nsId,
+                                PrevNamespaceId = prevNsId,
                                 Depth = depth
                             };
 
@@ -925,8 +937,8 @@ public sealed class XmlDocument : IDisposable
                     }
 
                     // Resolve element namespace (later declarations in the same tag apply).
-                    int elemNsId = ResolveNamespaceId(data, elemPrefixLen == 0 ? ReadOnlySpan<byte>.Empty : elemName.Slice(0, elemPrefixLen),
-                        isElement: true, bindings.Slice(0, bindingCount), _xml11);
+                    int elemNsId = ResolveNamespaceId(elemPrefixLen == 0 ? ReadOnlySpan<byte>.Empty : elemName.Slice(0, elemPrefixLen),
+                        isElement: true, defaultNsId, prefixMap, _xml11);
                     Row[] rows = _rows!;
                     rows[elementIndex].NamespaceId = elemNsId;
                     if (hasOrdinaryAttrs)
@@ -942,7 +954,7 @@ public sealed class XmlDocument : IDisposable
                             int pLen = ar.PrefixByteLength;
                             if (pLen > 0)
                             {
-                                ar.NamespaceId = ResolveNamespaceId(data, data.Slice(ar.Offset, pLen), isElement: false, bindings.Slice(0, bindingCount), _xml11);
+                                ar.NamespaceId = ResolveNamespaceId(data.Slice(ar.Offset, pLen), isElement: false, defaultNsId, prefixMap, _xml11);
                                 prefixedCount++;
                             }
                         }
@@ -968,7 +980,13 @@ public sealed class XmlDocument : IDisposable
                     rows[parent].Next = _count;
                     parent = openParent;
                     while (bindingCount > 0 && bindings[bindingCount - 1].Depth == depth)
-                        bindingCount--;
+                    {
+                        ref readonly NsBinding popped = ref bindings[--bindingCount];
+                        if (popped.PrefixLength == 0)
+                            defaultNsId = popped.PrevNamespaceId;
+                        else
+                            RestorePrefixBinding(prefixMap!, data.Slice(popped.PrefixOffset, popped.PrefixLength), popped.PrevNamespaceId);
+                    }
                     depth--;
                 }
                 else if (parent >= 0 || reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
@@ -1013,31 +1031,74 @@ public sealed class XmlDocument : IDisposable
         }
     }
 
+    private static int PushPrefixBinding(Dictionary<string, int> prefixMap, ReadOnlySpan<byte> prefixUtf8, int nsId)
+    {
+        char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
+        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        try
+        {
+            int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
+            var lookup = prefixMap.GetAlternateLookup<ReadOnlySpan<char>>();
+            ReadOnlySpan<char> key = chars[..written];
+            int prevNsId = lookup.TryGetValue(key, out int existing) ? existing : -1;
+            lookup[key] = nsId;
+            return prevNsId;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    private static void RestorePrefixBinding(Dictionary<string, int> prefixMap, ReadOnlySpan<byte> prefixUtf8, int prevNsId)
+    {
+        char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
+        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        try
+        {
+            int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
+            var lookup = prefixMap.GetAlternateLookup<ReadOnlySpan<char>>();
+            ReadOnlySpan<char> key = chars[..written];
+            if (prevNsId < 0) lookup.Remove(key);
+            else lookup[key] = prevNsId;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    private static bool TryLookupPrefixBinding(Dictionary<string, int> prefixMap, ReadOnlySpan<byte> prefixUtf8, out int nsId)
+    {
+        char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
+        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        try
+        {
+            int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
+            return prefixMap.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(chars[..written], out nsId);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int ResolveNamespaceId(ReadOnlySpan<byte> data, ReadOnlySpan<byte> prefix, bool isElement, ReadOnlySpan<NsBinding> bindings, bool xml11)
+    private static int ResolveNamespaceId(ReadOnlySpan<byte> prefix, bool isElement, int defaultNsId, Dictionary<string, int>? prefixMap, bool xml11)
     {
         if (prefix.IsEmpty)
-        {
-            if (!isElement) return 0;
-            for (int i = bindings.Length - 1; i >= 0; i--)
-            {
-                if (bindings[i].PrefixLength == 0)
-                    return bindings[i].NamespaceId;
-            }
-            return 0;
-        }
-        for (int i = bindings.Length - 1; i >= 0; i--)
-        {
-            ref readonly NsBinding b = ref bindings[i];
-            if (b.PrefixLength == prefix.Length && data.Slice(b.PrefixOffset, b.PrefixLength).SequenceEqual(prefix))
-            {
-                if (xml11 && b.NamespaceId == 0)
-                    ThrowHelper.ThrowFormatException("Undeclared namespace prefix.");
-                return b.NamespaceId;
-            }
-        }
+            return isElement ? defaultNsId : 0;
         if (prefix.SequenceEqual("xml"u8))
             return XmlNamespaceId;
+        if (prefixMap is not null && TryLookupPrefixBinding(prefixMap, prefix, out int nsId))
+        {
+            if (xml11 && nsId == 0)
+                ThrowHelper.ThrowFormatException("Undeclared namespace prefix.");
+            return nsId;
+        }
         ThrowHelper.ThrowFormatException("Undeclared namespace prefix.");
         return 0;
     }
@@ -1634,13 +1695,10 @@ public sealed class XmlDocument : IDisposable
     private int FindNamespaceId(string namespaceUri)
     {
         if (namespaceUri.Length == 0) return 0;
-        string[] namespaces = _namespaces;
-        int count = _namespaceCount;
-        for (int i = 1; i < count; i++)
-        {
-            if (string.Equals(namespaces[i], namespaceUri, StringComparison.Ordinal))
-                return i;
-        }
+        if (string.Equals(namespaceUri, s_builtinNamespaces[XmlNamespaceId], StringComparison.Ordinal)) return XmlNamespaceId;
+        if (string.Equals(namespaceUri, s_builtinNamespaces[XmlnsNamespaceId], StringComparison.Ordinal)) return XmlnsNamespaceId;
+        if (_namespaceIndex is { } index && index.TryGetValue(namespaceUri, out int id))
+            return id;
         return -1;
     }
 

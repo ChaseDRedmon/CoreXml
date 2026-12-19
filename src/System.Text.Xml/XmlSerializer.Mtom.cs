@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Mtom;
 
@@ -252,6 +253,19 @@ public static partial class XmlSerializer
 
         using (stream!)
         {
+            if (stream.CanSeek)
+            {
+                long remaining = stream.Length - stream.Position;
+                if (remaining < 0) remaining = 0;
+                if (remaining > Array.MaxLength)
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"XOP attachment '{contentId}' exceeds maximum single array length ({Array.MaxLength} bytes)."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                byte[] exact = remaining == 0 ? [] : new byte[(int)remaining];
+                if (exact.Length > 0)
+                    stream.ReadExactly(exact);
+                return WrapBinaryResult(exact, actualType);
+            }
             using var ms = new MemoryStream();
             stream.CopyTo(ms);
             return WrapBinaryResult(ms.ToArray(), actualType);
