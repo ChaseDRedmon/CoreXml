@@ -1,6 +1,6 @@
 # Local engineering workflow
 
-Current repository baseline: SDK **`11.0.101`** (`latestPatch` roll-forward in `global.json`) + `.NET 10.0.300` reference pack, targeting **`net10.0;net11.0`** across **15 `src/*` projects** (**14 packable NuGet packages**: 13 on `net10.0`, all 14 including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`), `System.Text.Xml.slnx` (**33** evaluated MSBuild projects / 32 explicit entries), and `System.Text.Xml.CoreWCF.slnx` (**22** evaluated MSBuild projects / 18 explicit entries). Zero `#if NET*` preprocessor blocks are permitted in `src/` (enforced via `.net10.cs`/`.net11.cs` suffix routing in `Directory.Build.targets`).
+Current repository baseline: SDK **`11.0.101`** (`latestPatch` roll-forward in `global.json`) + `.NET 10.0.405` (`10.0.16`) reference pack, targeting **`net10.0;net11.0`** across **15 `src/*` projects** (**14 packable NuGet packages**: 13 on `net10.0`, all 14 including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`), `System.Text.Xml.slnx` (**33** evaluated MSBuild projects / 32 explicit entries), and `System.Text.Xml.CoreWCF.slnx` (**22** evaluated MSBuild projects / 18 explicit entries). Zero `#if NET*` preprocessor blocks are permitted in `src/` (enforced via `.net10.cs`/`.net11.cs` suffix routing in `Directory.Build.targets`).
 
 *(Historical note: the `Supported harness` table below preserves the Nov 2026 (`2026-11-25`, `a8c860d3`) initial Pi trial setup record.)* This is a tooling/compatibility record, not a second backlog or a product acceptance result. GitHub Issues and Milestones own task status and milestone dependencies; [CONFORMANCE.md](CONFORMANCE.md) and [PERFORMANCE.md](PERFORMANCE.md) record conformance and performance evidence. [Project instructions](../AGENTS.md) apply to isolated worktrees as well as the original checkout.
 
@@ -125,10 +125,10 @@ bytes. No successful hosted rerun or .NET verification is established here.
 ### Additive official hosted audit profile
 
 The blocker above is retained historical evidence, not permission to replace the
-local pins. The manual hosted workflow now explicitly sets
-`STX_XML_AUDIT_REFERENCE_PROFILE=official-sdk-10.0.300-linux-x64` at job scope.
-Absent that variable, or with the exact value `local`, the unchanged
-`reference-pins.json` remains selected. Every other value (including empty,
+local pins. The hosted workflow now explicitly sets
+`STX_XML_AUDIT_REFERENCE_PROFILE=official-sdk-10.0.405-linux-x64` at job scope.
+Absent that variable, or with the exact value `local`, the pinned
+`reference-pins.json` (`10.0.16`) remains selected. Every other value (including empty,
 whitespace or different casing) rejects; there is no auto-detection or fallback.
 Set the variable before the process first uses `Auditor.ReferencePack`; selection
 is latched once per process. Loader validation, parser/API reports, both test
@@ -136,10 +136,10 @@ reference-directory helpers and temporary-pack copy/delete helpers all use that
 same selected record. No test-helper override or path-based profile inference is
 introduced.
 
-The additive resource
-`tools/XmlParserAudit/reference-pins-official-sdk-10.0.300-linux-x64.json`
+The official profile resource
+`tools/XmlParserAudit/reference-pins-official-sdk-10.0.405-linux-x64.json`
 records exactly 167 sorted DLL names/SHA-256 hashes and the SHA-256 of the **raw**
-`packs/Microsoft.NETCore.App.Ref/10.0.8/data/FrameworkList.xml` bytes. Provenance:
+`packs/Microsoft.NETCore.App.Ref/10.0.16/data/FrameworkList.xml` bytes (matching the local `10.0.16` NuGet cache byte-for-byte; it replaces the historical `official-sdk-10.0.300-linux-x64` / `10.0.8` resource). Historical `10.0.300` provenance:
 
 - SDK URL: <https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.300/dotnet-sdk-10.0.300-linux-x64.tar.gz>.
 - Release metadata URL: <https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json>;
@@ -180,10 +180,10 @@ Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-work
 ### Target framework policy, `.NET 11` Runtime Async, PublicApiAnalyzers, and packaging hygiene
 
 - **Target Framework Policy & `.NET 11` Runtime Async:**
-  - `global.json` pins `.NET 11.0.101` SDK (`rollForward: latestPatch`, Roslyn `5.12.0-1.26569.104`) while preserving full `net10.0` runtime (`10.0.8`) and `.NET 10.0.300` SDK consumer compatibility.
+  - `global.json` pins `.NET 11.0.101` SDK (`rollForward: latestPatch`, Roslyn `5.12.0-1.26569.104`) while preserving full `net10.0` runtime (`10.0.16`) and `.NET 10.0.405` SDK consumer compatibility.
   - All **12** shipping runtime packages (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`, `System.Text.Xml.Cryptography`, `System.Text.Xml.CoreWCF.Security`, `System.Text.Xml.XPath`, `System.Text.Xml.Schema`, `System.Text.Xml.Schematron`, `System.Text.Xml.Compression`, `System.Text.Xml.Json`, `System.Text.Xml.Json.AspNetCore`) multi-target **`net10.0;net11.0`** in the same versioned `.nupkg` (except `System.Text.Xml.Compression`, which targets **`net11.0`** only). Together with `System.Text.Xml.SourceGeneration` (`net10.0` analyzer) and `System.Text.Xml.CodeFixes` (`netstandard2.0`, packed under `PackageId=System.Text.Xml.Analyzers`; `System.Text.Xml.Analyzers.csproj` has `IsPackable=false`), the 15 `src/*` projects produce **14 packable NuGet packages** (13 apply on `net10.0`, all 14 on `net11.0`).
   - The `net11.0` asset appends `runtime-async=on` to `<Features>` (guarded by `'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'`, with no `<EnablePreviewFeatures>` or removed `DOTNET_RuntimeAsync` env switches). In the runtime-async measurement of `System.Text.Xml.dll` (`net11.0`), `117` eligible async methods emit `MethodImplAttributes.Async` (`0x2000`) with `0` compiler `AsyncStateMachineAttribute` structs; `async IAsyncEnumerable<T>` iterators in `System.Net.Http.Xml` remain compiler-lowered by design.
-  - `System.Text.Xml.SourceGeneration` remains `net10.0` (analyzer-only under `analyzers/dotnet/cs/`) and references `Microsoft.CodeAnalysis.CSharp` `5.3.0` (`PrivateAssets="all"`, `EnforceExtendedAnalyzerRules=true`, `AnalyzerReleases.*.md`) so the packed generator loads cleanly into both `.NET 10.0.300` (Roslyn `5.6.0`) and `.NET 11.0.101` (Roslyn `5.12.0`) compiler hosts.
+  - `System.Text.Xml.SourceGeneration` remains `net10.0` (analyzer-only under `analyzers/dotnet/cs/`) and references `Microsoft.CodeAnalysis.CSharp` `5.3.0` (`PrivateAssets="all"`, `EnforceExtendedAnalyzerRules=true`, `AnalyzerReleases.*.md`) so the packed generator loads cleanly into both `.NET 10.0.405` (Roslyn `5.9.0`) and `.NET 11.0.101` (Roslyn `5.12.0`) compiler hosts.
   - `.NET 8` and `.NET 9` remain intentionally unsupported because the runtime relies directly on `.NET 9`/`.NET 10` APIs (`System.Threading.Lock`, `Dictionary<K, V>.GetAlternateLookup<ReadOnlySpan<byte>>`, C# 14).
   - Note two `.NET 11` platform changes verified in the test suite: `Convert.FromBase64String` now delegates to `Base64.DecodeFromChars` (rejecting non-zero unused Base64 pad bits per RFC 4648 §3.5), and `ConcurrentDictionary<,>` moved into `System.Private.CoreLib.dll`.
 - **Public API Freeze (`Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.6.0):** All **12** runtime libraries carry `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt` with `RS0016`/`RS0017`/`RS0022`/`RS0024`/`RS0025`/`RS0036`/`RS0037` enforced as errors under `TreatWarningsAsErrors=true` (`RS0026`/`RS0027` are disabled in `.editorconfig` to preserve `System.Text.Json`-parity optional-parameter overloads). Currently **4,228** API symbol lines (`4,255` raw lines, including **2,577** in `src/System.Text.Xml/PublicAPI.Unshipped.txt`) remain in `PublicAPI.Unshipped.txt` (`0` in `PublicAPI.Shipped.txt`), and **117** analyzer/generator rules (`106 STX*` + `11 STXG*`) remain in `AnalyzerReleases.Unshipped.md`. Before cutting a `1.0` or subsequent stable release, promote entries from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` (and `AnalyzerReleases.Shipped.md`) so breaking removals (`RS0017`) fail compilation.

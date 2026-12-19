@@ -4,7 +4,7 @@ using System.Text.Xml.Serialization.Metadata;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 Check(args.Length == 2 && string.Equals(args[1], "manual", StringComparison.Ordinal) && args[0] is ("jit" or "aot"), "Expected: jit|aot manual");
-Check(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.16");
+Check(Environment.Version == new Version(10, 0, 16), "Expected runtime 10.0.16");
 Check(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
 Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
 

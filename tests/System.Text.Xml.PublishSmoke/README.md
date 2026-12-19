@@ -77,7 +77,7 @@ excludes `Cases/**/*.cs` and remains otherwise unchanged. These fixtures are
 not called by the existing workflow, solution, or unit suite.
 
 Each isolated executable requires exactly `jit|aot CASE`, checks
-`Environment.Version == new Version(10, 0, 8)` and dynamic-code support against the requested
+`Environment.Version == new Version(10, 0, 16)` and dynamic-code support against the requested
 mode, validates its case arguments, and prints the runtime marker before contract/value assertions. Only completed assertions
 print `PASS CASE`; an exception is a nonzero failure, never a substitute pass.
 

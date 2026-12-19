@@ -1691,7 +1691,7 @@ public sealed class GeneratorTests
             {
                 public static void Main()
                 {
-                    if (Environment.Version != new Version(10, 0, 8) || !RuntimeFeature.IsDynamicCodeSupported) throw new Exception("runtime");
+                    if (Environment.Version != new Version(10, 0, 16) || !RuntimeFeature.IsDynamicCodeSupported) throw new Exception("runtime");
                     Console.WriteLine(Consumer.Run());
                     Console.WriteLine("PASS namespace");
                 }
