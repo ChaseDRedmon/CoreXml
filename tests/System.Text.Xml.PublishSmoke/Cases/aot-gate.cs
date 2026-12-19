@@ -11,6 +11,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.AspNetCore;
+using System.Text.Xml.Catalogs;
 #if NET11_0_OR_GREATER
 using System.Text.Xml.Compression;
 #endif
@@ -104,6 +105,7 @@ internal static class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifyCatalogsOfflineSchema();
             VerifySvgSanitizer();
             VerifyTriviaRoundTripAndPatch();
             VerifyCryptographyRoundTrips();
@@ -428,6 +430,49 @@ internal static class AotGateProgram
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifyCatalogsOfflineSchema()
+    {
+        const string oasisCatalog = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <uri name="http://example.invalid/aot/types.xsd" uri="schemas/types.xsd"/>
+              <public publicId="-//STX//AOT Catalog//EN" uri="schemas/types.xsd"/>
+            </catalog>
+            """;
+
+        const string typesXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:aot:types" elementFormDefault="qualified">
+              <xs:simpleType name="NonEmptyToken">
+                <xs:restriction base="xs:string">
+                  <xs:minLength value="1"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:schema>
+            """;
+
+        const string rootXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:stx:aot:types" targetNamespace="urn:stx:aot:root" elementFormDefault="qualified">
+              <xs:import namespace="urn:stx:aot:types" schemaLocation="http://example.invalid/aot/types.xsd"/>
+              <xs:element name="doc" type="t:NonEmptyToken"/>
+            </xs:schema>
+            """;
+
+        XmlCatalog catalog = XmlCatalog.Parse(oasisCatalog);
+        Require(catalog.TryResolveUri("http://example.invalid/aot/types.xsd", out string? mapped) && string.Equals(mapped, "schemas/types.xsd", StringComparison.Ordinal),
+            "Catalog URI lookup failed");
+        Require(catalog.TryResolvePublic("  -//STX//AOT\tCatalog//EN  ", out string? pubMapped) && string.Equals(pubMapped, "schemas/types.xsd", StringComparison.Ordinal),
+            "Catalog public ID normalized lookup failed");
+
+        byte[] typesBytes = Encoding.UTF8.GetBytes(typesXsd);
+        var resolver = new CatalogSchemaResolver(catalog, key => string.Equals(key, "schemas/types.xsd", StringComparison.Ordinal) ? typesBytes : null);
+        var schemaSet = new XmlSchemaSet();
+        schemaSet.Add("urn:stx:aot:root", rootXsd);
+        XmlCompiledSchema compiled = schemaSet.Compile(new XmlSchemaCompilationOptions { Resolver = resolver });
+        Require(compiled.Validate("<doc xmlns=\"urn:stx:aot:root\">ok</doc>").IsValid, "Catalog-backed offline XSD rejected valid doc");
+        Require(!compiled.Validate("<doc xmlns=\"urn:stx:aot:root\"></doc>").IsValid, "Catalog-backed offline XSD accepted invalid doc");
+
+        Console.WriteLine("  OK System.Text.Xml.Catalogs (offline OASIS lookup + XSD 1.0 compile)");
     }
 
     private static void VerifySvgSanitizer()
