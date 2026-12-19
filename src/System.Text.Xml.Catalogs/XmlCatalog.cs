@@ -345,7 +345,14 @@ public sealed class XmlCatalog
             out resolvedUri);
     }
 
-    internal bool TryResolvePublicWithLoader(string publicId, Func<string, XmlCatalog?>? externalLoader, [NotNullWhen(true)] out string? resolvedUri)
+    internal delegate XmlCatalog? ExternalCatalogLoader(
+        string catalogUri,
+        string? parentCatalogUri,
+        bool isDelegation,
+        int delegationDepth,
+        int nextCatalogDepth);
+
+    internal bool TryResolvePublicWithLoader(string publicId, ExternalCatalogLoader? externalLoader, [NotNullWhen(true)] out string? resolvedUri)
     {
         if (string.IsNullOrEmpty(publicId))
         {
@@ -356,7 +363,7 @@ public sealed class XmlCatalog
         return TryResolvePublicCore(publicId.AsSpan(), publicId, requirePreferPublic: false, externalLoader, delegationDepth: 0, nextCatalogDepth: 0, out resolvedUri);
     }
 
-    internal bool TryResolveSystemWithLoader(string systemId, Func<string, XmlCatalog?>? externalLoader, [NotNullWhen(true)] out string? resolvedUri)
+    internal bool TryResolveSystemWithLoader(string systemId, ExternalCatalogLoader? externalLoader, [NotNullWhen(true)] out string? resolvedUri)
     {
         if (string.IsNullOrEmpty(systemId))
         {
@@ -367,7 +374,7 @@ public sealed class XmlCatalog
         return TryResolveSystemCore(systemId.AsSpan(), systemId, externalLoader, delegationDepth: 0, nextCatalogDepth: 0, out resolvedUri);
     }
 
-    internal bool TryResolveUriWithLoader(string uri, Func<string, XmlCatalog?>? externalLoader, [NotNullWhen(true)] out string? resolvedUri)
+    internal bool TryResolveUriWithLoader(string uri, ExternalCatalogLoader? externalLoader, [NotNullWhen(true)] out string? resolvedUri)
     {
         if (string.IsNullOrEmpty(uri))
         {
@@ -381,7 +388,7 @@ public sealed class XmlCatalog
     internal bool TryResolveExternalWithLoader(
         string? publicId,
         string? systemId,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         [NotNullWhen(true)] out string? resolvedUri)
     {
         if (string.IsNullOrEmpty(publicId) && string.IsNullOrEmpty(systemId))
@@ -405,7 +412,7 @@ public sealed class XmlCatalog
         ReadOnlySpan<char> publicId,
         string? originalString,
         bool requirePreferPublic,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         int nextCatalogDepth,
         [NotNullWhen(true)] out string? resolvedUri)
@@ -445,7 +452,7 @@ public sealed class XmlCatalog
         ReadOnlySpan<char> normalizedPublicId,
         string? normalizedString,
         bool requirePreferPublic,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         int nextCatalogDepth,
         [NotNullWhen(true)] out string? resolvedUri)
@@ -493,7 +500,7 @@ public sealed class XmlCatalog
             {
                 for (int i = 0; i < _nextCatalogs.Length; i++)
                 {
-                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, externalLoader);
+                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, BaseUri, isDelegation: false, delegationDepth, nextCatalogDepth + 1, externalLoader);
                     if (next is null)
                         continue;
 
@@ -521,7 +528,7 @@ public sealed class XmlCatalog
     private bool TryResolveSystemCore(
         ReadOnlySpan<char> systemId,
         string? originalString,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         int nextCatalogDepth,
         [NotNullWhen(true)] out string? resolvedUri)
@@ -553,7 +560,7 @@ public sealed class XmlCatalog
             {
                 for (int i = 0; i < _nextCatalogs.Length; i++)
                 {
-                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, externalLoader);
+                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, BaseUri, isDelegation: false, delegationDepth, nextCatalogDepth + 1, externalLoader);
                     if (next is null)
                         continue;
 
@@ -581,7 +588,7 @@ public sealed class XmlCatalog
     private bool TryResolveSystemLocal(
         ReadOnlySpan<char> systemId,
         string? originalString,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         [NotNullWhen(true)] out string? resolvedUri,
         out bool delegated)
@@ -624,7 +631,7 @@ public sealed class XmlCatalog
     private bool TryResolveUriCore(
         ReadOnlySpan<char> uri,
         string? originalString,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         int nextCatalogDepth,
         [NotNullWhen(true)] out string? resolvedUri)
@@ -682,7 +689,7 @@ public sealed class XmlCatalog
             {
                 for (int i = 0; i < _nextCatalogs.Length; i++)
                 {
-                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, externalLoader);
+                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, BaseUri, isDelegation: false, delegationDepth, nextCatalogDepth + 1, externalLoader);
                     if (next is null)
                         continue;
 
@@ -712,7 +719,7 @@ public sealed class XmlCatalog
         string? publicIdString,
         ReadOnlySpan<char> systemId,
         string? systemIdString,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         int nextCatalogDepth,
         [NotNullWhen(true)] out string? resolvedUri)
@@ -776,7 +783,7 @@ public sealed class XmlCatalog
             {
                 for (int i = 0; i < _nextCatalogs.Length; i++)
                 {
-                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, externalLoader);
+                    XmlCatalog? next = ResolveChildCatalog(_nextCatalogs[i].CompiledCatalog, _nextCatalogs[i].CatalogUri, BaseUri, isDelegation: false, delegationDepth, nextCatalogDepth + 1, externalLoader);
                     if (next is null)
                         continue;
 
@@ -805,7 +812,7 @@ public sealed class XmlCatalog
         ReadOnlySpan<char> publicId,
         string? publicIdString,
         bool requirePreferPublic,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         [NotNullWhen(true)] out string? resolvedUri,
         out bool delegated)
@@ -844,7 +851,7 @@ public sealed class XmlCatalog
         ReadOnlySpan<char> normalizedPublicId,
         string? normalizedString,
         bool requirePreferPublic,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         [NotNullWhen(true)] out string? resolvedUri,
         out bool delegated)
@@ -877,7 +884,7 @@ public sealed class XmlCatalog
         ReadOnlySpan<char> normalizedPublicId,
         string? normalizedString,
         bool requirePreferPublic,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         [NotNullWhen(true)] out string? resolvedUri,
         out bool matchedAny)
@@ -901,7 +908,7 @@ public sealed class XmlCatalog
                     return false;
                 }
 
-                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, externalLoader);
+                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
                 if (child is null)
                     continue;
 
@@ -929,7 +936,7 @@ public sealed class XmlCatalog
         DelegateEntry[] delegates,
         ReadOnlySpan<char> systemId,
         string? systemIdString,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         [NotNullWhen(true)] out string? resolvedUri,
         out bool matchedAny)
@@ -953,7 +960,7 @@ public sealed class XmlCatalog
                     return false;
                 }
 
-                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, externalLoader);
+                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
                 if (child is null)
                     continue;
 
@@ -981,7 +988,7 @@ public sealed class XmlCatalog
         DelegateEntry[] delegates,
         ReadOnlySpan<char> uri,
         string? uriString,
-        Func<string, XmlCatalog?>? externalLoader,
+        ExternalCatalogLoader? externalLoader,
         int delegationDepth,
         [NotNullWhen(true)] out string? resolvedUri,
         out bool matchedAny)
@@ -1005,7 +1012,7 @@ public sealed class XmlCatalog
                     return false;
                 }
 
-                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, externalLoader);
+                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
                 if (child is null)
                     continue;
 
@@ -1073,8 +1080,12 @@ public sealed class XmlCatalog
     private static XmlCatalog? ResolveChildCatalog(
         XmlCatalog? precompiled,
         string catalogUri,
-        Func<string, XmlCatalog?>? externalLoader) =>
-        precompiled ?? externalLoader?.Invoke(catalogUri);
+        string? parentCatalogUri,
+        bool isDelegation,
+        int delegationDepth,
+        int nextCatalogDepth,
+        ExternalCatalogLoader? externalLoader) =>
+        precompiled ?? externalLoader?.Invoke(catalogUri, parentCatalogUri, isDelegation, delegationDepth, nextCatalogDepth);
 
     private static List<XmlCatalog> PushActive(XmlCatalog catalog)
     {

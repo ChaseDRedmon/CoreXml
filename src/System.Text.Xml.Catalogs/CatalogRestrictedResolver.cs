@@ -14,7 +14,9 @@ public sealed class CatalogRestrictedResolver
     private readonly string? _canonicalRootWithSep;
     private readonly Func<string, ReadOnlyMemory<byte>?>? _virtualProvider;
     private readonly ConcurrentDictionary<string, XmlCatalog>? _lazyCatalogCache;
-    private readonly Func<string, XmlCatalog?>? _lazyCatalogLoader;
+    private readonly XmlCatalog.ExternalCatalogLoader? _lazyCatalogLoader;
+    private readonly Lock? _lazyLoadGate;
+    private int _lazyTotalEntryCount;
 
     /// <summary>
     /// Initializes a filesystem-restricted <see cref="CatalogRestrictedResolver"/> strictly confined
@@ -38,6 +40,8 @@ public sealed class CatalogRestrictedResolver
         {
             _lazyCatalogCache = new ConcurrentDictionary<string, XmlCatalog>(
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            _lazyLoadGate = new Lock();
+            _lazyTotalEntryCount = catalog.EntryCount;
             _lazyCatalogLoader = LoadUnlinkedCatalog;
         }
     }
@@ -63,6 +67,8 @@ public sealed class CatalogRestrictedResolver
         if (catalog.HasUnlinkedReferences)
         {
             _lazyCatalogCache = new ConcurrentDictionary<string, XmlCatalog>(StringComparer.Ordinal);
+            _lazyLoadGate = new Lock();
+            _lazyTotalEntryCount = catalog.EntryCount;
             _lazyCatalogLoader = LoadUnlinkedCatalog;
         }
     }
@@ -266,33 +272,116 @@ public sealed class CatalogRestrictedResolver
         return true;
     }
 
-    private XmlCatalog? LoadUnlinkedCatalog(string catalogUri)
+    private XmlCatalog? LoadUnlinkedCatalog(
+        string catalogUri,
+        string? parentCatalogUri,
+        bool isDelegation,
+        int delegationDepth,
+        int nextCatalogDepth)
     {
-        if (_virtualProvider is not null)
+        lock (_lazyLoadGate!)
         {
-            string virtualKey = XmlCatalogPathGuard.NormalizeVirtualPath(catalogUri, _options);
-            if (_lazyCatalogCache!.TryGetValue(virtualKey, out XmlCatalog? cached))
-                return cached;
+            if (isDelegation)
+            {
+                if (delegationDepth > _options.MaxDelegationDepth)
+                {
+                    throw XmlCatalogPathGuard.CreateException(
+                        _options,
+                        XmlCatalogFailureKind.MaxDelegationDepthExceeded,
+                        $"Catalog delegation depth exceeds MaxDelegationDepth ({XmlCatalogIdentifier.FormatInt(_options.MaxDelegationDepth)}).",
+                        $"Catalog delegation from '{parentCatalogUri}' to '{catalogUri}' exceeds MaxDelegationDepth ({XmlCatalogIdentifier.FormatInt(_options.MaxDelegationDepth)}).",
+                        parentCatalogUri);
+                }
+            }
+            else if (nextCatalogDepth > _options.MaxNextCatalogDepth)
+            {
+                throw XmlCatalogPathGuard.CreateException(
+                    _options,
+                    XmlCatalogFailureKind.MaxNextCatalogDepthExceeded,
+                    $"Catalog nextCatalog depth exceeds MaxNextCatalogDepth ({XmlCatalogIdentifier.FormatInt(_options.MaxNextCatalogDepth)}).",
+                    $"Catalog nextCatalog from '{parentCatalogUri}' to '{catalogUri}' exceeds MaxNextCatalogDepth ({XmlCatalogIdentifier.FormatInt(_options.MaxNextCatalogDepth)}).",
+                    parentCatalogUri);
+            }
 
-            ReadOnlyMemory<byte>? bytes = _virtualProvider(virtualKey);
-            if (bytes is null)
+            if (_virtualProvider is not null)
+            {
+                string virtualKey = XmlCatalogPathGuard.NormalizeVirtualPath(catalogUri, _options);
+                if (!string.IsNullOrEmpty(parentCatalogUri) && string.Equals(virtualKey, parentCatalogUri, StringComparison.Ordinal))
+                {
+                    throw XmlCatalogPathGuard.CreateException(
+                        _options,
+                        XmlCatalogFailureKind.CyclicReference,
+                        "Cyclic catalog reference detected.",
+                        $"Cyclic catalog reference detected involving '{virtualKey}'.",
+                        parentCatalogUri);
+                }
+
+                if (_lazyCatalogCache!.TryGetValue(virtualKey, out XmlCatalog? cached))
+                    return cached;
+
+                ReadOnlyMemory<byte>? bytes = _virtualProvider(virtualKey);
+                if (bytes is null)
+                    return null;
+
+                if (bytes.Value.Length > _options.MaxCatalogBytes)
+                {
+                    throw XmlCatalogPathGuard.CreateException(
+                        _options,
+                        XmlCatalogFailureKind.LimitExceeded,
+                        $"Referenced catalog exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(_options.MaxCatalogBytes)}).",
+                        $"Referenced catalog '{virtualKey}' exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(_options.MaxCatalogBytes)}).",
+                        virtualKey);
+                }
+
+                var vState = new XmlCatalogParser.CompileState(_options, _virtualProvider, rootDirectory: null, canonicalRootWithSep: null)
+                {
+                    TotalEntryCount = _lazyTotalEntryCount,
+                };
+                if (!string.IsNullOrEmpty(parentCatalogUri))
+                    vState.ActiveUris.Add(parentCatalogUri);
+                if (!string.IsNullOrEmpty(Catalog.BaseUri))
+                    vState.ActiveUris.Add(Catalog.BaseUri);
+                vState.ActiveUris.Add(virtualKey);
+
+                XmlCatalog parsed = XmlCatalogParser.ParseDocument(bytes.Value.Span, virtualKey, vState, delegationDepth, nextCatalogDepth);
+                _lazyTotalEntryCount = vState.TotalEntryCount;
+                _lazyCatalogCache[virtualKey] = parsed;
+                return parsed;
+            }
+
+            string verifiedPath = XmlCatalogPathGuard.ResolveAndVerifyFilePath(_canonicalRootWithSep!, catalogUri, _options);
+            StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!string.IsNullOrEmpty(parentCatalogUri) && string.Equals(verifiedPath, parentCatalogUri, cmp))
+            {
+                throw XmlCatalogPathGuard.CreateException(
+                    _options,
+                    XmlCatalogFailureKind.CyclicReference,
+                    "Cyclic catalog reference detected.",
+                    $"Cyclic catalog reference detected involving '{verifiedPath}'.",
+                    parentCatalogUri);
+            }
+
+            if (_lazyCatalogCache!.TryGetValue(verifiedPath, out XmlCatalog? cachedFs))
+                return cachedFs;
+
+            if (!File.Exists(verifiedPath))
                 return null;
 
-            XmlCatalog parsed = XmlCatalog.Parse(bytes.Value.Span, _options, virtualKey, _virtualProvider);
-            return _lazyCatalogCache.GetOrAdd(virtualKey, parsed);
+            byte[] data = XmlCatalogPathGuard.ReadBoundedFile(verifiedPath, _options.MaxCatalogBytes, _options);
+            var state = new XmlCatalogParser.CompileState(_options, externalCatalogLoader: null, rootDirectory: _canonicalRootWithSep, canonicalRootWithSep: _canonicalRootWithSep)
+            {
+                TotalEntryCount = _lazyTotalEntryCount,
+            };
+            if (!string.IsNullOrEmpty(parentCatalogUri))
+                state.ActiveUris.Add(parentCatalogUri);
+            if (!string.IsNullOrEmpty(Catalog.BaseUri))
+                state.ActiveUris.Add(Catalog.BaseUri);
+            state.ActiveUris.Add(verifiedPath);
+
+            XmlCatalog compiled = XmlCatalogParser.ParseDocument(data, verifiedPath, state, delegationDepth, nextCatalogDepth);
+            _lazyTotalEntryCount = state.TotalEntryCount;
+            _lazyCatalogCache[verifiedPath] = compiled;
+            return compiled;
         }
-
-        string verifiedPath = XmlCatalogPathGuard.ResolveAndVerifyFilePath(_canonicalRootWithSep!, catalogUri, _options);
-        if (_lazyCatalogCache!.TryGetValue(verifiedPath, out XmlCatalog? cachedFs))
-            return cachedFs;
-
-        if (!File.Exists(verifiedPath))
-            return null;
-
-        byte[] data = XmlCatalogPathGuard.ReadBoundedFile(verifiedPath, _options.MaxCatalogBytes, _options);
-        var state = new XmlCatalogParser.CompileState(_options, externalCatalogLoader: null, rootDirectory: _canonicalRootWithSep, canonicalRootWithSep: _canonicalRootWithSep);
-        state.ActiveUris.Add(verifiedPath);
-        XmlCatalog compiled = XmlCatalogParser.ParseDocument(data, verifiedPath, state, delegationDepth: 0, nextCatalogDepth: 0);
-        return _lazyCatalogCache.GetOrAdd(verifiedPath, compiled);
     }
 }

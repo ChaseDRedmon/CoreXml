@@ -243,6 +243,60 @@ public sealed class CatalogSecurityTests
 
         var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:v:escape", out _, out _));
         Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+
+        var exNull = Assert.Throws<XmlCatalogException>(() => resolver.ResolveResource("file:///schemas/item%00.xsd"));
+        Assert.Equal(XmlCatalogFailureKind.InvalidUri, exNull.FailureKind);
+    }
+
+    [Fact]
+    public void LazyUnlinkedCatalog_EnforcesSharedMaxEntries_AndParentDepth()
+    {
+        var store = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["child.xml"] = Encoding.UTF8.GetBytes("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:c1" uri="c1.xsd"/>
+                  <uri name="urn:c2" uri="c2.xsd"/>
+                </catalog>
+                """),
+            ["d1.xml"] = Encoding.UTF8.GetBytes("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <nextCatalog catalog="d2.xml"/>
+                </catalog>
+                """),
+            ["d2.xml"] = Encoding.UTF8.GetBytes("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:deep" uri="deep.xsd"/>
+                </catalog>
+                """),
+        };
+
+        // Root has 2 entries; lazy child adds 2 more (total 4 > MaxEntries 3).
+        XmlCatalog entryRoot = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="urn:r1" uri="r1.xsd"/>
+              <nextCatalog catalog="child.xml"/>
+            </catalog>
+            """, baseUri: "root.xml");
+        var entryResolver = new CatalogRestrictedResolver(
+            entryRoot,
+            key => store.TryGetValue(key, out var b) ? b : null,
+            new XmlCatalogOptions { MaxEntries = 3 });
+        var exEntries = Assert.Throws<XmlCatalogException>(() => entryResolver.TryResolveUriBytes("urn:c1", out _, out _));
+        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exEntries.FailureKind);
+
+        // Root -> d1.xml (depth 1) -> d2.xml (depth 2 > MaxNextCatalogDepth 1).
+        XmlCatalog depthRoot = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <nextCatalog catalog="d1.xml"/>
+            </catalog>
+            """, new XmlCatalogOptions { MaxNextCatalogDepth = 1 }, baseUri: "depth-root.xml");
+        var depthResolver = new CatalogRestrictedResolver(
+            depthRoot,
+            key => store.TryGetValue(key, out var b) ? b : null,
+            new XmlCatalogOptions { MaxNextCatalogDepth = 1 });
+        var exDepth = Assert.Throws<XmlCatalogException>(() => depthResolver.TryResolveUriBytes("urn:deep", out _, out _));
+        Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);
     }
 
     private static string CreateTempDir()

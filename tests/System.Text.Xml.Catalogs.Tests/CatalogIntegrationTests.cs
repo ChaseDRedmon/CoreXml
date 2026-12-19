@@ -176,6 +176,35 @@ public sealed class CatalogIntegrationTests
         Assert.Equal("Hello from catalog DTD", sb.ToString());
     }
 
+    [Fact]
+    public void CatalogExternalResourceResolver_EmptySystemId_DoesNotSuppressPreferSystemPublicEntry()
+    {
+        const string catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="system">
+              <public publicId="-//Test//SysPref DTD//EN" uri="dtd/syspref.dtd"/>
+            </catalog>
+            """;
+
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["dtd/syspref.dtd"] = Encoding.UTF8.GetBytes("<!ENTITY ok 'yes'>"),
+        };
+
+        XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
+        var dtdResolver = new CatalogExternalResourceResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+
+        var request = new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: "-//Test//SysPref DTD//EN",
+            systemId: string.Empty,
+            baseUri: "http://example.invalid/doc.xml");
+
+        using XmlExternalResource? resolved = dtdResolver.Resolve(request);
+        Assert.NotNull(resolved);
+        Assert.Equal("dtd/syspref.dtd", resolved.ResolvedUri);
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-{Guid.NewGuid():N}");

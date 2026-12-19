@@ -43,7 +43,7 @@ public sealed class CatalogExternalResourceResolver : IXmlExternalResourceResolv
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        string systemId = string.IsNullOrEmpty(request.BaseUri)
+        string systemId = string.IsNullOrEmpty(request.SystemId) || string.IsNullOrEmpty(request.BaseUri)
             ? request.SystemId
             : XmlCatalogIdentifier.ResolveBaseUri(request.BaseUri, request.SystemId);
 

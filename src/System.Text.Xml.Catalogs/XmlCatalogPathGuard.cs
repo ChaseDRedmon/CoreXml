@@ -112,6 +112,9 @@ internal static class XmlCatalogPathGuard
             throw CreateException(options, XmlCatalogFailureKind.UncPathProhibited, "UNC paths are prohibited.", $"UNC path prohibited: '{targetUri}'.");
 
         string pathPart = UnwrapLocalUriOrRejectScheme(targetUri, options);
+        if (pathPart.Contains('\0', StringComparison.Ordinal))
+            throw CreateException(options, XmlCatalogFailureKind.InvalidUri, "Catalog target path contains invalid characters.", $"Catalog target path contains a null character: '{targetUri}'.");
+
         if (IsUncPath(pathPart.AsSpan()))
             throw CreateException(options, XmlCatalogFailureKind.UncPathProhibited, "UNC paths are prohibited.", $"UNC path prohibited: '{pathPart}'.");
 
