@@ -22,6 +22,7 @@ using System.Text.Xml.Schema;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.Svg.Sanitizer;
 using System.Text.Xml.XPath;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
@@ -99,6 +100,7 @@ internal static class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifySvgSanitizer();
             VerifyCryptographyRoundTrips();
             await VerifyJsonAndAspNetCoreBridgeAsync();
 #if NET11_0_OR_GREATER
@@ -420,6 +422,17 @@ internal static class AotGateProgram
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifySvgSanitizer()
+    {
+        var sanitizer = new SvgSanitizer();
+        const string input = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><defs><circle id=\"c\" r=\"2\"/></defs><script>alert(1)</script><use xlink:href=\"#c\" onclick=\"evil()\"/></svg>";
+        string clean = sanitizer.Sanitize(input, out SvgSanitizationReport report);
+        Require(!clean.Contains("script", StringComparison.OrdinalIgnoreCase) && !clean.Contains("onclick", StringComparison.OrdinalIgnoreCase)
+            && clean.Contains("xlink:href=\"#c\"", StringComparison.Ordinal) && report.StrippedElementCount == 1 && report.StrippedAttributeCount == 1,
+            "SvgSanitizer AOT round-trip mismatch: " + clean);
+        Console.WriteLine("  OK System.Text.Xml.Svg.Sanitizer");
     }
 
     private static void VerifyCryptographyRoundTrips()
