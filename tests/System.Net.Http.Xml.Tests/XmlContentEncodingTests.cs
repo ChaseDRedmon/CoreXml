@@ -239,11 +239,21 @@ public sealed partial class XmlContentEncodingTests
         Assert.Equal(0x4C, ebcdic[0]);
 
         var additionalOpts = new System.Text.Xml.XmlSerializerOptions { AllowAdditionalEncodings = true };
-        var providerOpts = new System.Text.Xml.XmlSerializerOptions { EncodingProvider = CodePagesEncodingProvider.Instance };
+        var providerAdditionalOpts = new System.Text.Xml.XmlSerializerOptions
+        {
+            EncodingProvider = CodePagesEncodingProvider.Instance,
+            AllowAdditionalEncodings = true,
+        };
+        var providerLatin1Opts = new System.Text.Xml.XmlSerializerOptions
+        {
+            EncodingProvider = CodePagesEncodingProvider.Instance,
+            AllowLatin1AndWindows1252 = true,
+        };
         var defaultOpts = new System.Text.Xml.XmlSerializerOptions();
 
         await AssertMatchesFixedAndChunkedRejectionAsync(iso88592, additionalOpts);
-        await AssertMatchesFixedAndChunkedRejectionAsync(iso88591, providerOpts);
+        await AssertMatchesFixedAndChunkedRejectionAsync(iso88591, providerAdditionalOpts);
+        await AssertMatchesFixedAndChunkedRejectionAsync(iso88591, providerLatin1Opts);
         await AssertMatchesFixedAndChunkedRejectionAsync(ebcdic, defaultOpts);
         await AssertMatchesFixedAndChunkedRejectionAsync(ebcdic, additionalOpts);
 

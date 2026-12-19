@@ -210,6 +210,36 @@ public sealed class P30MediumCoreSecurityTests
         Assert.True(threw, "Expected cumulative raw-validation work budget to reject repeated distinct-scope WriteRawUtf8 calls.");
     }
 
+    [Fact]
+    public void M09_WriteRawUtf8_ResetBetweenXml11AndXml10_InvalidatesCachedScope()
+    {
+        var buf = new ArrayBufferWriter<byte>();
+        using var writer = new Utf8XmlWriter(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml11, NamespaceMode = true, LexicalMode = true });
+        writer.XmlDeclaration(includeEncoding: false, standalone: null);
+        writer.StartElement("root");
+        writer.WriteRawUtf8("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8);
+        writer.EndElement();
+        writer.Complete();
+
+        buf.Clear();
+        writer.Reset(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml10, NamespaceMode = true });
+        writer.StartElement("root");
+        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("&#x1;"u8));
+
+        buf.Clear();
+        writer.Reset(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml10, NamespaceMode = true });
+        writer.StartElement("root");
+        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8));
+
+        buf.Clear();
+        writer.Reset(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml11, NamespaceMode = true });
+        writer.StartElement("root");
+        writer.WriteRawUtf8("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8);
+        writer.EndElement();
+        writer.Complete();
+        Assert.Contains("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>", Encoding.UTF8.GetString(buf.WrittenSpan), StringComparison.Ordinal);
+    }
+
     // --- M-11 (#927): DataContract source generator validates TypeInfoPropertyName and emits STXG003 ---
 
     [Theory]

@@ -931,6 +931,7 @@ public sealed class P30SchemaSecurityTests
 
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
         string huge = new('Z', 100_000);
+        string surrogateBoundary = new string('A', 127) + "🚀" + "tail";
         string xml = $"<r fa=\"{huge}\" qa=\"badprefix:{huge}\"><p>{huge}</p><u>{huge}</u><f>{huge}</f><i>{huge}</i></r>";
 
         XmlSchemaValidationResult result = schema.Validate(xml);
@@ -941,5 +942,44 @@ public sealed class P30SchemaSecurityTests
             Assert.True(diag.Message.Length <= 256, $"Diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
             Assert.Contains("...", diag.Message, StringComparison.Ordinal);
         }
+
+        // Surrogate pair straddling index 127/128 must not split into a lone high surrogate
+        string surrogateXml = $"<r><p>{surrogateBoundary}</p><u>ok</u><f>expected</f><i>1</i></r>";
+        XmlSchemaValidationResult surrogateRes = schema.Validate(surrogateXml);
+        XmlSchemaValidationDiagnostic surrogateDiag = Assert.Single(surrogateRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.PatternMismatch);
+        Assert.Contains("'" + new string('A', 127) + "...'", surrogateDiag.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(surrogateDiag.Message, static c => char.IsSurrogate(c));
+
+        // Oversized xsi:nil, xsi:type (unbound prefix & unknown type) must also be truncated
+        const string xsiXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="r">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="a" type="xs:string" nillable="true"/>
+                    <xs:element name="b" type="xs:string"/>
+                    <xs:element name="c" type="xs:string"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """;
+        XmlCompiledSchema xsiSchema = XmlCompiledSchema.Compile(xsiXsd);
+        string xsiXml = $"<r xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><a xsi:nil=\"{huge}\"/><b xsi:type=\"{huge}:Type\"/><c xsi:type=\"{huge}\"/></r>";
+        XmlSchemaValidationResult xsiRes = xsiSchema.Validate(xsiXml);
+        Assert.False(xsiRes.IsValid);
+        Assert.True(xsiRes.Diagnostics.Count >= 3);
+        foreach (XmlSchemaValidationDiagnostic diag in xsiRes.Diagnostics)
+        {
+            Assert.True(diag.Message.Length <= 384, $"XSI diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
+            Assert.Contains("...", diag.Message, StringComparison.Ordinal);
+        }
+
+        // Remaining quota == 0 with an escaped non-empty token rejects cleanly before copying/decoding
+        XmlSchemaValidationResult zeroRemRes = xsiSchema.Validate(
+            "<r><a>0123456789<![CDATA[x]]>&amp;</a><b/><c/></r>",
+            new XmlSchemaValidationOptions { MaxElementTextChars = 10 });
+        Assert.False(zeroRemRes.IsValid);
+        Assert.Contains(zeroRemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
     }
 }

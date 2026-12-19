@@ -330,7 +330,7 @@ internal sealed class StreamingValidationState : IDisposable
     {
         if (rawLenLong == 0)
             return true;
-        if (remainingChars < 0)
+        if (remainingChars <= 0)
             return false;
         if (!reader.ValueIsEscaped)
         {
@@ -348,8 +348,10 @@ internal sealed class StreamingValidationState : IDisposable
             return true;
         }
 
-        // Guard escaped raw byte length before renting scratch storage.
-        long maxEscapedRawBytes = remainingChars >= long.MaxValue / 6 ? long.MaxValue : Math.Max(remainingChars * 6L, 64L);
+        // Guard escaped raw byte length before renting scratch storage (fail-closed DoS cap:
+        // standard XML entities and non-padded numeric char refs fit in <= 6 bytes per UTF-16 char;
+        // excessively zero-padded char refs exceeding 6x remainingChars are rejected early).
+        long maxEscapedRawBytes = remainingChars >= long.MaxValue / 6 ? long.MaxValue : remainingChars * 6L;
         return rawLenLong <= maxEscapedRawBytes;
     }
 
@@ -568,7 +570,7 @@ internal sealed class StreamingValidationState : IDisposable
             }
             else
             {
-                string rawNil = Encoding.UTF8.GetString(nilUtf8);
+                string rawNil = FormatDiagnosticUtf8(nilUtf8);
                 EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Invalid xsi:nil value '{rawNil}'.", BuildCurrentPath(), _pendingElemOffset, "cvc-elt.3.1", currentChunk);
             }
         }
@@ -595,14 +597,14 @@ internal sealed class StreamingValidationState : IDisposable
         string local = colon < 0 ? trimmed : trimmed[(colon + 1)..];
         if (!TryResolveNamespace(prefix, isAttribute: false, out string nsUri))
         {
-            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{rawQName}' uses unbound namespace prefix '{prefix}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
+            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{XsdValueParser.FormatDiagnosticValue(rawQName)}' uses unbound namespace prefix '{XsdValueParser.FormatDiagnosticValue(prefix)}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
             return declaredType;
         }
         var qn = new XsdQName(nsUri, local);
 
         if (!_schema.GlobalTypes.TryGetValue(qn, out CompiledType? targetType))
         {
-            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{rawQName}' resolves to unknown type '{qn}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
+            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{XsdValueParser.FormatDiagnosticValue(rawQName)}' resolves to unknown type '{XsdValueParser.FormatDiagnosticValue(qn.ToString())}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
             return declaredType;
         }
 
@@ -1201,6 +1203,22 @@ internal sealed class StreamingValidationState : IDisposable
             return (baseLine, baseCol);
         }
         return _lineTracker.CurrentPosition;
+    }
+
+    private static string FormatDiagnosticUtf8(ReadOnlySpan<byte> utf8)
+    {
+        const int maxBytes = (XsdValueParser.MaxDiagnosticValueChars + 1) * 4;
+        int sliceLen = utf8.Length;
+        if (sliceLen > maxBytes)
+        {
+            sliceLen = maxBytes;
+            while (sliceLen > 0 && (utf8[sliceLen] & 0xC0) == 0x80)
+                sliceLen--;
+        }
+
+        Span<char> chars = stackalloc char[Encoding.UTF8.GetMaxCharCount(maxBytes)];
+        int written = Encoding.UTF8.GetChars(utf8[..sliceLen], chars);
+        return XsdValueParser.FormatDiagnosticValue(chars[..written]);
     }
 
     private static bool TryParseXmlBooleanUtf8(ReadOnlySpan<byte> utf8, out bool value)
