@@ -21,6 +21,7 @@
     <StxXadesAssembly Condition="'$(StxXadesAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography.XAdES/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.XAdES.dll</StxXadesAssembly>
     <StxSaml2Assembly Condition="'$(StxSaml2Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Saml2/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Saml2.dll</StxSaml2Assembly>
     <StxAs4Assembly Condition="'$(StxAs4Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.As4/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.As4.dll</StxAs4Assembly>
+    <StxDtdInfosetAssembly Condition="'$(StxDtdInfosetAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.DtdInfoset/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.DtdInfoset.dll</StxDtdInfosetAssembly>
     <StxSchemaAssembly Condition="'$(StxSchemaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schema/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schema.dll</StxSchemaAssembly>
     <StxCatalogsAssembly Condition="'$(StxCatalogsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Catalogs/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Catalogs.dll</StxCatalogsAssembly>
     <StxIso20022Assembly Condition="'$(StxIso20022Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Iso20022/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Iso20022.dll</StxIso20022Assembly>
@@ -59,6 +60,7 @@
     <Reference Include="System.Text.Xml.Cryptography.XAdES" HintPath="$(StxXadesAssembly)" />
     <Reference Include="System.Text.Xml.Saml2" HintPath="$(StxSaml2Assembly)" />
     <Reference Include="System.Text.Xml.As4" HintPath="$(StxAs4Assembly)" />
+    <Reference Include="System.Text.Xml.DtdInfoset" HintPath="$(StxDtdInfosetAssembly)" />
     <Reference Include="System.Text.Xml.Schema" HintPath="$(StxSchemaAssembly)" />
     <Reference Include="System.Text.Xml.Catalogs" HintPath="$(StxCatalogsAssembly)" />
     <Reference Include="System.Text.Xml.Iso20022" HintPath="$(StxIso20022Assembly)" />
@@ -80,6 +82,7 @@
     <Compile Include="Cases/aot-gate-iso20022.cs" />
     <Compile Include="Cases/aot-gate-xpath2.cs" />
     <Compile Include="Cases/aot-gate-relaxng.cs" />
+    <Compile Include="Cases/aot-gate-dtd-infoset.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -94,6 +97,7 @@
     <Error Condition="!Exists('$(StxXadesAssembly)')" Text="Selected System.Text.Xml.Cryptography.XAdES DLL is missing." />
     <Error Condition="!Exists('$(StxSaml2Assembly)')" Text="Selected System.Text.Xml.Saml2 DLL is missing." />
     <Error Condition="!Exists('$(StxAs4Assembly)')" Text="Selected System.Text.Xml.As4 DLL is missing." />
+    <Error Condition="!Exists('$(StxDtdInfosetAssembly)')" Text="Selected System.Text.Xml.DtdInfoset DLL is missing." />
     <Error Condition="!Exists('$(StxSchemaAssembly)')" Text="Selected System.Text.Xml.Schema DLL is missing." />
     <Error Condition="!Exists('$(StxCatalogsAssembly)')" Text="Selected System.Text.Xml.Catalogs DLL is missing." />
     <Error Condition="!Exists('$(StxIso20022Assembly)')" Text="Selected System.Text.Xml.Iso20022 DLL is missing." />

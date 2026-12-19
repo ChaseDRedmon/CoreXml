@@ -110,6 +110,7 @@ internal static partial class AotGateProgram
             VerifyCatalogsOfflineSchema();
             VerifySvgSanitizer();
             VerifyTriviaRoundTripAndPatch();
+            VerifyDtdInfoset();
             VerifyCryptographyRoundTrips();
             VerifyPackagingZipRoundTrips();
             await AotGateXades.VerifyXadesRoundTripsAsync();
