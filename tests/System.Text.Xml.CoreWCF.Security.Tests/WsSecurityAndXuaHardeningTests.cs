@@ -774,6 +774,314 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         Assert.Equal("STX_ATT_UNSUPPORTED_TRANSFER_ENCODING", qpEx.FailureCode);
     }
 
+    // =========================================================================
+    // 4. Combined WS-Security + XUA Assertion Binding & Replay Ordering Hardening
+    // =========================================================================
+
+    private static byte[] BuildUnsignedSoap12WithWsa(string securityInnerXml = "", string? messageId = null)
+    {
+        string mid = messageId ?? "urn:uuid:" + Guid.NewGuid().ToString("D");
+        return Encoding.UTF8.GetBytes(
+            $"<s:Envelope xmlns:s=\"{Soap12Ns}\" xmlns:a=\"{WsaNs}\" xmlns:wsse=\"{WsseNs}\">" +
+            $"<s:Header>" +
+            $"<a:Action s:mustUnderstand=\"1\">{EchoAction}</a:Action>" +
+            $"<a:To s:mustUnderstand=\"1\">{EndpointTo}</a:To>" +
+            $"<a:MessageID>{mid}</a:MessageID>" +
+            $"<wsse:Security s:mustUnderstand=\"1\">{securityInnerXml}</wsse:Security>" +
+            $"</s:Header>" +
+            "<s:Body><Ping xmlns=\"urn:example:ping\">ok</Ping></s:Body>" +
+            "</s:Envelope>");
+    }
+
+    private string BuildSignedBearerAssertionXml(string id, string subjectNameId)
+    {
+        string validCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
+        string subjectXml =
+            $"<saml:Subject><saml:NameID>{subjectNameId}</saml:NameID>" +
+            "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"/></saml:Subject>";
+        return Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml(id, validCond, subjectXml)));
+    }
+
+    private string BuildSignedHokAssertionXml(string id, string subjectNameId, X509Certificate2 holderCert)
+    {
+        string validCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
+        string subjectXml =
+            $"<saml:Subject><saml:NameID>{subjectNameId}</saml:NameID>" +
+            "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:holder-of-key\">" +
+            $"<saml:SubjectConfirmationData NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\">" +
+            "<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data>" +
+            $"<ds:X509Certificate>{Convert.ToBase64String(holderCert.RawData)}</ds:X509Certificate>" +
+            "</ds:X509Data></ds:KeyInfo></saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>";
+        return Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml(id, validCond, subjectXml)));
+    }
+
+    [Theory]
+    [InlineData(Saml2SubjectConfirmationMethods.Bearer)]
+    [InlineData(Saml2SubjectConfirmationMethods.HolderOfKey)]
+    public async Task CombinedWsSecurityAndXua_SignSamlAssertionWhenPresent_RoundTripsAndSeparatesSoapVsIdpSigners(
+        Saml2SubjectConfirmationMethods confirmationMethod)
+    {
+        WsSecuritySoapProfile profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
+            .WithExtendedHeaderProtection(signSamlAssertionWhenPresent: true);
+
+        string assertionId = confirmationMethod == Saml2SubjectConfirmationMethods.Bearer ? "_comb_bearer_1" : "_comb_hok_1";
+        string assertionXml = confirmationMethod == Saml2SubjectConfirmationMethods.Bearer
+            ? BuildSignedBearerAssertionXml(assertionId, "dr.alice@hospital.invalid")
+            : BuildSignedHokAssertionXml(assertionId, "dr.alice@hospital.invalid", _clientCertA);
+
+        byte[] protectedEnvelope = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(assertionXml),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+
+        var recordingSoapPolicy = new RecordingSignerTrustPolicy([_clientCertA], FixedNow);
+        XuaSamlAssertionValidator xuaValidator = CreateXuaValidator(methods: confirmationMethod);
+
+        using ValidatedSoapEnvelope validated = await WsSecuritySoapProtector.ValidateAsync(
+            protectedEnvelope,
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = profile,
+                SignerTrustPolicy = recordingSoapPolicy,
+                ReplayCache = new AlwaysAcceptReplayCache(),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+                XuaValidator = xuaValidator,
+                RequireXuaAssertion = true,
+            });
+
+        // Verify UntrustedSignerHint and SOAP signer identity came from the SOAP signature (_clientCertA), NOT the preceding IdP assertion signature (_idpCert).
+        Assert.NotEmpty(recordingSoapPolicy.Hints);
+        Assert.True(CryptographicOperations.FixedTimeEquals(recordingSoapPolicy.Hints[0].RawCertificateDer.Span, _clientCertA.RawData));
+        Assert.All(recordingSoapPolicy.Hints, hint =>
+            Assert.False(CryptographicOperations.FixedTimeEquals(hint.RawCertificateDer.Span, _idpCert.RawData)));
+
+        Assert.Equal(_clientCertA.GetCertHashString(HashAlgorithmName.SHA256), validated.Context.Signer.ThumbprintSha256);
+        Assert.NotNull(validated.Context.XuaContext);
+        Assert.Equal(assertionId, validated.Context.XuaContext!.AssertionId);
+        Assert.Equal(confirmationMethod, validated.Context.XuaContext.ConfirmationMethod);
+        Assert.Equal(_idpCert.GetCertHashString(HashAlgorithmName.SHA256), validated.Context.XuaContext.Signer.ThumbprintSha256);
+        Assert.Equal("dr.alice@hospital.invalid", validated.Context.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
+    }
+
+    [Theory]
+    [InlineData(Saml2SubjectConfirmationMethods.Bearer)]
+    [InlineData(Saml2SubjectConfirmationMethods.HolderOfKey)]
+    public async Task CombinedWsSecurityAndXua_PrincipalSwapAttack_RejectedFailClosed(
+        Saml2SubjectConfirmationMethods confirmationMethod)
+    {
+        WsSecuritySoapProfile profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
+            .WithExtendedHeaderProtection(signSamlAssertionWhenPresent: true);
+
+        string assertionA = confirmationMethod == Saml2SubjectConfirmationMethods.Bearer
+            ? BuildSignedBearerAssertionXml("_swap_user_a", "dr.alice@hospital.invalid")
+            : BuildSignedHokAssertionXml("_swap_user_a", "dr.alice@hospital.invalid", _clientCertA);
+
+        // Second valid IdP-signed assertion (User B), even bound to the exact same shared gateway cert (_clientCertA) in HoK mode!
+        string assertionB = confirmationMethod == Saml2SubjectConfirmationMethods.Bearer
+            ? BuildSignedBearerAssertionXml("_swap_user_b", "dr.mallory@hospital.invalid")
+            : BuildSignedHokAssertionXml("_swap_user_b", "dr.mallory@hospital.invalid", _clientCertA);
+
+        // Same-ID swap (validly IdP-signed assertion with identical ID "_swap_user_a" but different principal)
+        string assertionBSameId = confirmationMethod == Saml2SubjectConfirmationMethods.Bearer
+            ? BuildSignedBearerAssertionXml("_swap_user_a", "dr.mallory@hospital.invalid")
+            : BuildSignedHokAssertionXml("_swap_user_a", "dr.mallory@hospital.invalid", _clientCertA);
+
+        byte[] signedA = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(assertionA),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+
+        string signedAXml = Encoding.UTF8.GetString(signedA);
+        Assert.Contains(assertionA, signedAXml, StringComparison.Ordinal);
+
+        WsSecuritySoapValidationOptions MakeValidationOptions() => new()
+        {
+            Profile = profile,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ReplayCache = new AlwaysAcceptReplayCache(),
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            XuaValidator = CreateXuaValidator(methods: confirmationMethod),
+            RequireXuaAssertion = true,
+        };
+
+        // 1. Different-ID swap -> rejected with STX_SEC_UNEXPECTED_REFERENCE_URI
+        byte[] swappedDiffId = Encoding.UTF8.GetBytes(signedAXml.Replace(assertionA, assertionB, StringComparison.Ordinal));
+        XmlSecurityException diffIdEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(swappedDiffId, MakeValidationOptions()));
+        Assert.Equal("STX_SEC_UNEXPECTED_REFERENCE_URI", diffIdEx.FailureCode);
+
+        // 2. Same-ID swap -> rejected with STX_SEC_REFERENCE_DIGEST_MISMATCH
+        byte[] swappedSameId = Encoding.UTF8.GetBytes(signedAXml.Replace(assertionA, assertionBSameId, StringComparison.Ordinal));
+        XmlSecurityException sameIdEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(swappedSameId, MakeValidationOptions()));
+        Assert.Equal("STX_SEC_REFERENCE_DIGEST_MISMATCH", sameIdEx.FailureCode);
+    }
+
+    [Fact]
+    public async Task CombinedWsSecurityAndXua_OptionalAssertionWithSignSamlAssertionWhenPresent_RejectsStrippingAndInjection()
+    {
+        WsSecuritySoapProfile profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
+            .WithExtendedHeaderProtection(signSamlAssertionWhenPresent: true);
+
+        string bearerAssertion = BuildSignedBearerAssertionXml("_opt_bearer_1", "dr.alice@hospital.invalid");
+
+        WsSecuritySoapValidationOptions MakeOptions() => new()
+        {
+            Profile = profile,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ReplayCache = new AlwaysAcceptReplayCache(),
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            XuaValidator = CreateXuaValidator(methods: Saml2SubjectConfirmationMethods.Bearer),
+            RequireXuaAssertion = false,
+        };
+
+        // 1. Strip <saml:Assertion> from a request that originally signed it -> rejected (STX_SEC_REFERENCE_COUNT_MISMATCH)
+        byte[] signedWithAssertion = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(bearerAssertion),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+        string withAssertionXml = Encoding.UTF8.GetString(signedWithAssertion);
+        byte[] strippedEnvelope = Encoding.UTF8.GetBytes(withAssertionXml.Replace(bearerAssertion, string.Empty, StringComparison.Ordinal));
+
+        XmlSecurityException stripEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(strippedEnvelope, MakeOptions()));
+        Assert.Equal("STX_SEC_REFERENCE_COUNT_MISMATCH", stripEx.FailureCode);
+
+        // 2. Inject stolen Bearer assertion into an assertionless signed request -> rejected (STX_SEC_REFERENCE_COUNT_MISMATCH)
+        byte[] signedWithoutAssertion = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(securityInnerXml: string.Empty),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+        string withoutAssertionXml = Encoding.UTF8.GetString(signedWithoutAssertion);
+        byte[] injectedEnvelope = Encoding.UTF8.GetBytes(withoutAssertionXml.Replace("</wsse:Security>", bearerAssertion + "</wsse:Security>", StringComparison.Ordinal));
+
+        XmlSecurityException injectEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(injectedEnvelope, MakeOptions()));
+        Assert.Equal("STX_SEC_REFERENCE_COUNT_MISMATCH", injectEx.FailureCode);
+    }
+
+    [Fact]
+    public async Task CombinedWsSecurityAndXua_PreEmptiveAssertionBurnAttack_FailsWsSecReplayBeforeTouchingXuaReplayCache()
+    {
+        var soapReplayCache = new BoundedMemoryReplayCache();
+        var xuaReplayCache = new BoundedMemoryReplayCache();
+
+        var xuaValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_idpCert], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ValidIssuers = [Issuer],
+            ValidAudiences = [Audience],
+            ReplayCache = xuaReplayCache,
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            AllowedSubjectConfirmationMethods = Saml2SubjectConfirmationMethods.Bearer,
+        });
+
+        // Default profile where assertion is not covered by the SOAP signature, allowing an attacker
+        // to splice a victim's fresh assertion into an already-replayed SOAP envelope without invalidating SOAP XMLDSig.
+        WsSecuritySoapProfile profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1;
+
+        WsSecuritySoapValidationOptions MakeValidationOptions() => new()
+        {
+            Profile = profile,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ReplayCache = soapReplayCache,
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            XuaValidator = xuaValidator,
+            RequireXuaAssertion = true,
+        };
+
+        string attackerAssertion = BuildSignedBearerAssertionXml("_burn_initial", "dr.attacker@hospital.invalid");
+        string victimFreshAssertion = BuildSignedBearerAssertionXml("_burn_victim_fresh", "dr.victim@hospital.invalid");
+
+        // Step 1: Legitimate request #1 establishes the replayed WS-Security envelope in soapReplayCache.
+        byte[] replayedEnvelope = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(attackerAssertion, messageId: "urn:uuid:burn-msg-1"),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+
+        using (ValidatedSoapEnvelope initialOk = await WsSecuritySoapProtector.ValidateAsync(replayedEnvelope, MakeValidationOptions()))
+        {
+            Assert.Equal("_burn_initial", initialOk.Context.XuaContext!.AssertionId);
+        }
+        Assert.Equal(1, xuaReplayCache.Count);
+
+        // Step 2: Attacker splices victim's fresh assertion into the already-replayed SOAP envelope.
+        // Must fail at Stage 5 (STX_WSSEC_REPLAY_DETECTED) and MUST NOT record "_burn_victim_fresh" in xuaReplayCache!
+        byte[] splicedReplay = Encoding.UTF8.GetBytes(
+            Encoding.UTF8.GetString(replayedEnvelope).Replace(attackerAssertion, victimFreshAssertion, StringComparison.Ordinal));
+
+        XmlSecurityException replayEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(splicedReplay, MakeValidationOptions()));
+        Assert.Equal("STX_WSSEC_REPLAY_DETECTED", replayEx.FailureCode);
+        Assert.Equal(1, xuaReplayCache.Count);
+
+        // Step 3: Victim sends their fresh assertion in a legitimate non-replayed WS-Security envelope -> MUST SUCCEED!
+        byte[] victimLegitEnvelope = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(victimFreshAssertion, messageId: "urn:uuid:burn-msg-2"),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+
+        using (ValidatedSoapEnvelope victimOk = await WsSecuritySoapProtector.ValidateAsync(victimLegitEnvelope, MakeValidationOptions()))
+        {
+            Assert.Equal("_burn_victim_fresh", victimOk.Context.XuaContext!.AssertionId);
+            Assert.Equal("dr.victim@hospital.invalid", victimOk.Context.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
+        }
+        Assert.Equal(2, xuaReplayCache.Count);
+
+        // Step 4: Reusing victim's assertion in a third distinct SOAP envelope now fails with XUA replay detection.
+        byte[] victimReplayEnvelope = await WsSecuritySoapProtector.ProtectAsync(
+            BuildUnsignedSoap12WithWsa(victimFreshAssertion, messageId: "urn:uuid:burn-msg-3"),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = profile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            });
+
+        XmlSecurityException xuaReplayEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await WsSecuritySoapProtector.ValidateAsync(victimReplayEnvelope, MakeValidationOptions()));
+        Assert.Equal("STX_XUA_REPLAY_DETECTED", xuaReplayEx.FailureCode);
+    }
+
+    private sealed class RecordingSignerTrustPolicy(IEnumerable<X509Certificate2> trustedCerts, DateTimeOffset nowUtc) : IXmlSignerTrustPolicy
+    {
+        private readonly PinnedCertificateTrustPolicy _inner = new(trustedCerts, enforceValidityWindow: true, timeProvider: new FixedTimeProvider(nowUtc));
+        public List<XmlSignerHint> Hints { get; } = [];
+
+        public IReadOnlyList<X509Certificate2> ResolveCandidateCertificates(XmlSignerHint signerHint)
+        {
+            Hints.Add(signerHint);
+            return _inner.ResolveCandidateCertificates(signerHint);
+        }
+
+        public XmlTrustDecision EvaluateSigner(X509Certificate2 certificate, XmlSignatureAlgorithm signatureAlgorithm, int minimumRsaKeySizeBits) =>
+            _inner.EvaluateSigner(certificate, signatureAlgorithm, minimumRsaKeySizeBits);
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
