@@ -18,6 +18,7 @@ using System.Text.Xml.Cryptography;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Json;
 using System.Text.Xml.Json.AspNetCore;
+using System.Text.Xml.Linking;
 using System.Text.Xml.Schema;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
@@ -99,6 +100,7 @@ internal static class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifyLinkingAndXPointer();
             VerifyCryptographyRoundTrips();
             await VerifyJsonAndAspNetCoreBridgeAsync();
 #if NET11_0_OR_GREATER
@@ -420,6 +422,43 @@ internal static class AotGateProgram
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifyLinkingAndXPointer()
+    {
+        const string gmlNs = "http://www.opengis.net/gml/3.2";
+        const string linkXml = """
+            <features xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:gml="http://www.opengis.net/gml/3.2">
+              <feature gml:id="f-1">
+                <meta>ok</meta>
+                <geom><pt>P1</pt><pt>P2</pt></geom>
+              </feature>
+              <ref xlink:type="simple" xlink:href="#f-1" xlink:show="embed" xlink:actuate="onLoad"/>
+              <graph xlink:type="extended">
+                <arc xlink:type="arc" xlink:from="A" xlink:to="B" priority="1"/>
+                <arc xlink:type="arc" xlink:from="A" xlink:to="B" priority="2" use="prohibited"/>
+                <arc xlink:type="arc" xlink:from="A" xlink:to="C" priority="1"/>
+              </graph>
+            </features>
+            """;
+
+        using XmlDocument doc = XmlDocument.Parse(linkXml);
+        var linkOptions = new XmlLinkOptions { CustomIdAttributes = [XmlExpandedName.Get("id", gmlNs)] };
+        XLinkGraph graph = XLinkGraph.Parse(doc, linkOptions);
+        Require(graph.SimpleLinks.Count == 1 && graph.ExtendedLinks.Count == 1, "Linking graph counts mismatch");
+        XLinkTraversalResult traversal = graph.Traverse("A", linkOptions, applyArcOverrides: true);
+        Require(traversal.Steps.Count == 1 && string.Equals(traversal.Steps[0].ToLabel, "C", StringComparison.Ordinal), "Linking arc override mismatch");
+
+        XmlFragmentResolver resolver = XmlFragmentResolver.BuildIdIndex(doc, linkOptions);
+        Require(string.Equals(resolver.Resolve("#f-1").LocalName, "feature", StringComparison.Ordinal), "Linking gml:id shorthand mismatch");
+        Require(string.Equals(resolver.Resolve("element(f-1/2/2)").GetInnerText(), "P2", StringComparison.Ordinal), "Linking XPointer element() mismatch");
+
+        using var policy = new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"]);
+        Require(policy.EvaluateUri(new Uri("https://docs.example.com/a.xml")).IsAllowed, "SSRF policy rejected allowed host");
+        Require(!policy.EvaluateUri(new Uri("https://169.254.169.254/latest/meta-data/")).IsAllowed, "SSRF policy allowed link-local metadata IP");
+        Require(!policy.EvaluateUri(new Uri("https://[::ffff:127.0.0.1]/a.xml")).IsAllowed, "SSRF policy allowed IPv4-mapped loopback IP");
+
+        Console.WriteLine("  OK System.Text.Xml.Linking (XLink + XPointer element() + gml:id + SSRF policy)");
     }
 
     private static void VerifyCryptographyRoundTrips()

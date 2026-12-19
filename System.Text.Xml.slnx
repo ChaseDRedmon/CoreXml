@@ -16,6 +16,7 @@
   <Folder Name="/src/">
     <Project Path="src/System.Text.Xml.Json/System.Text.Xml.Json.csproj" />
     <Project Path="src/System.Text.Xml.Json.AspNetCore/System.Text.Xml.Json.AspNetCore.csproj" />
+    <Project Path="src/System.Text.Xml.Linking/System.Text.Xml.Linking.csproj" />
     <Project Path="src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
     <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
     <Project Path="src/System.Text.Xml.Analyzers/System.Text.Xml.Analyzers.csproj" />
@@ -39,6 +40,7 @@
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Linking.Tests/System.Text.Xml.Linking.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
@@ -48,6 +50,7 @@
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.Linking.Benchmarks/System.Text.Xml.Linking.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/XmlConformance/XmlConformance.csproj" />
