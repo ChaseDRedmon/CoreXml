@@ -4,8 +4,25 @@ System.Text.Xml.Schematron.DictionarySchematronIncludeResolver.Add(string! href,
 System.Text.Xml.Schematron.DictionarySchematronIncludeResolver.Add(string! href, string! xml) -> System.Text.Xml.Schematron.DictionarySchematronIncludeResolver!
 System.Text.Xml.Schematron.DictionarySchematronIncludeResolver.DictionarySchematronIncludeResolver() -> void
 System.Text.Xml.Schematron.DictionarySchematronIncludeResolver.ResolveInclude(string! href) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.Schematron.ISchematronCompiledExpression
+System.Text.Xml.Schematron.ISchematronCompiledExpression.EvaluateBoolean(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.Schematron.ISchematronQueryScope! scope) -> bool
+System.Text.Xml.Schematron.ISchematronCompiledExpression.EvaluateNodeSet(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.Schematron.ISchematronQueryScope! scope) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
+System.Text.Xml.Schematron.ISchematronCompiledExpression.EvaluateString(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.Schematron.ISchematronQueryScope! scope) -> string!
+System.Text.Xml.Schematron.ISchematronCompiledExpression.EvaluateVariable(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.Schematron.ISchematronQueryScope! scope) -> object?
 System.Text.Xml.Schematron.ISchematronIncludeResolver
 System.Text.Xml.Schematron.ISchematronIncludeResolver.ResolveInclude(string! href) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.Schematron.ISchematronQueryBinding
+System.Text.Xml.Schematron.ISchematronQueryBinding.Compile(string! expression, System.Text.Xml.XPath.XmlNamespaceContext! namespaces, System.Text.Xml.XPath.XmlXPathOptions! options, string! site) -> System.Text.Xml.Schematron.ISchematronCompiledExpression!
+System.Text.Xml.Schematron.ISchematronQueryBinding.CompileContextPattern(string! contextPattern, System.Text.Xml.XPath.XmlNamespaceContext! namespaces, System.Text.Xml.XPath.XmlXPathOptions! options) -> System.Text.Xml.Schematron.ISchematronCompiledExpression!
+System.Text.Xml.Schematron.ISchematronQueryBinding.CreateRootScope(System.Text.Xml.XPath.XmlXPathDocument! document, System.Text.Xml.Schematron.SchematronValidationOptions! options, System.Text.Xml.XPath.XmlXPathExecutionBudget! budget) -> System.Text.Xml.Schematron.ISchematronQueryScope!
+System.Text.Xml.Schematron.ISchematronQueryBinding.SupportsQueryBinding(string! queryBinding) -> bool
+System.Text.Xml.Schematron.ISchematronQueryScope
+System.Text.Xml.Schematron.ISchematronQueryScope.Budget.get -> System.Text.Xml.XPath.XmlXPathExecutionBudget?
+System.Text.Xml.Schematron.ISchematronQueryScope.CancellationToken.get -> System.Threading.CancellationToken
+System.Text.Xml.Schematron.ISchematronQueryScope.CreateChildScope(System.Text.Xml.XPath.XmlXPathNode? currentNode = null) -> System.Text.Xml.Schematron.ISchematronQueryScope!
+System.Text.Xml.Schematron.ISchematronQueryScope.CurrentNode.get -> System.Text.Xml.XPath.XmlXPathNode?
+System.Text.Xml.Schematron.ISchematronQueryScope.SetVariable(string! localName, object? value, string! namespaceUri = "") -> void
+System.Text.Xml.Schematron.ISchematronQueryScope.TryGetVariable(string! namespaceUri, string! localName, out object? value) -> bool
 System.Text.Xml.Schematron.SchematronCompilationOptions
 System.Text.Xml.Schematron.SchematronCompilationOptions.IncludeResolver.get -> System.Text.Xml.Schematron.ISchematronIncludeResolver?
 System.Text.Xml.Schematron.SchematronCompilationOptions.IncludeResolver.set -> void
@@ -19,6 +36,8 @@ System.Text.Xml.Schematron.SchematronCompilationOptions.MaxPatterns.get -> int
 System.Text.Xml.Schematron.SchematronCompilationOptions.MaxPatterns.set -> void
 System.Text.Xml.Schematron.SchematronCompilationOptions.MaxRules.get -> int
 System.Text.Xml.Schematron.SchematronCompilationOptions.MaxRules.set -> void
+System.Text.Xml.Schematron.SchematronCompilationOptions.QueryBinding.get -> System.Text.Xml.Schematron.ISchematronQueryBinding?
+System.Text.Xml.Schematron.SchematronCompilationOptions.QueryBinding.set -> void
 System.Text.Xml.Schematron.SchematronCompilationOptions.SchematronCompilationOptions() -> void
 System.Text.Xml.Schematron.SchematronCompilationOptions.XPathOptions.get -> System.Text.Xml.XPath.XmlXPathOptions!
 System.Text.Xml.Schematron.SchematronCompilationOptions.XPathOptions.set -> void

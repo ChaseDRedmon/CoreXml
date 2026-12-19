@@ -26,6 +26,9 @@ internal static class SchematronEvaluator
                 throw new SchematronException("STX_SCH_UNKNOWN_PHASE", $"Schematron phase '{requestedPhase}' is not defined in this schema.");
         }
 
+        if (schema.QueryBinding is { } binding)
+            return EvaluateWithQueryBinding(schema, binding, document, requestedPhase, activePhase, options);
+
         XmlXPathDocument xpathDoc = XmlXPathDocument.Create(document);
         XmlXPathNode rootNode = xpathDoc.RootNode;
         var budget = new XmlXPathExecutionBudget(options.MaxXPathSteps);
@@ -179,6 +182,288 @@ internal static class SchematronEvaluator
             assertionsEvaluated,
             budget.StepsEvaluated,
             truncated);
+    }
+
+    private static SchematronReport EvaluateWithQueryBinding(
+        CompiledSchematronSchema schema,
+        ISchematronQueryBinding binding,
+        XmlDocument document,
+        string requestedPhase,
+        CompiledPhase? activePhase,
+        SchematronValidationOptions options)
+    {
+        XmlXPathDocument xpathDoc = XmlXPathDocument.Create(document);
+        XmlXPathNode rootNode = xpathDoc.RootNode;
+        var budget = new XmlXPathExecutionBudget(options.MaxXPathSteps);
+        ISchematronQueryScope schemaScope = binding.CreateRootScope(xpathDoc, options, budget);
+
+        EvaluateBoundLetsIntoScope(schema.SchemaLets, rootNode, schemaScope);
+
+        ISchematronQueryScope phaseScope = schemaScope;
+        if (activePhase is { Lets.Length: > 0 })
+        {
+            phaseScope = schemaScope.CreateChildScope();
+            EvaluateBoundLetsIntoScope(activePhase.Lets, rootNode, phaseScope);
+        }
+
+        var findings = new List<SchematronFinding>();
+        long rulesEvaluated = 0;
+        long assertionsEvaluated = 0;
+        long totalMessageChars = 0;
+        bool truncated = false;
+
+        int bitsetWords = Math.Max(1, (xpathDoc.NodeCount + 63) / 64);
+        ulong[] firedBits = ArrayPool<ulong>.Shared.Rent(bitsetWords);
+        HashSet<(int Order, string Prefix)>? firedNamespaces = null;
+        HashSet<XmlXPathNode>? firedForeignNodes = null;
+        try
+        {
+            for (int p = 0; p < schema.Patterns.Length && !truncated; p++)
+            {
+                options.CancellationToken.ThrowIfCancellationRequested();
+                CompiledPattern pattern = schema.Patterns[p];
+                if (activePhase is not null && (pattern.Id is null || !activePhase.ActivePatternIds.Contains(pattern.Id)))
+                    continue;
+
+                Array.Clear(firedBits, 0, bitsetWords);
+                firedNamespaces?.Clear();
+                firedForeignNodes?.Clear();
+
+                ISchematronQueryScope patternScope = pattern.Lets.Length > 0
+                    ? phaseScope.CreateChildScope()
+                    : phaseScope;
+                if (pattern.Lets.Length > 0)
+                    EvaluateBoundLetsIntoScope(pattern.Lets, rootNode, patternScope);
+
+                for (int r = 0; r < pattern.Rules.Length && !truncated; r++)
+                {
+                    options.CancellationToken.ThrowIfCancellationRequested();
+                    CompiledRule rule = pattern.Rules[r];
+                    if (rule.Assertions.Length == 0 && r == pattern.Rules.Length - 1)
+                        continue;
+
+                    IReadOnlyList<XmlXPathNode> matchedNodes = rule.BoundContextExpression!.EvaluateNodeSet(rootNode, patternScope);
+
+                    for (int n = 0; n < matchedNodes.Count && !truncated; n++)
+                    {
+                        options.CancellationToken.ThrowIfCancellationRequested();
+                        XmlXPathNode node = matchedNodes[n];
+
+                        if (!ReferenceEquals(node.OwnerDocument, xpathDoc))
+                        {
+                            firedForeignNodes ??= [];
+                            if (!firedForeignNodes.Add(node))
+                                continue;
+                        }
+                        else if (node.Kind == XmlXPathNodeKind.Namespace)
+                        {
+                            firedNamespaces ??= [];
+                            if (!firedNamespaces.Add((node.DocumentOrder, node.Name)))
+                                continue;
+                        }
+                        else
+                        {
+                            int docOrder = node.DocumentOrder;
+                            int wordIdx = docOrder >> 6;
+                            ulong mask = 1UL << (docOrder & 63);
+                            if ((firedBits[wordIdx] & mask) != 0)
+                                continue;
+                            firedBits[wordIdx] |= mask;
+                        }
+
+                        if (rulesEvaluated >= options.MaxEvaluatedRules)
+                        {
+                            truncated = true;
+                            break;
+                        }
+                        rulesEvaluated++;
+
+                        ISchematronQueryScope ruleScope = rule.Lets.Length > 0
+                            ? patternScope.CreateChildScope(node)
+                            : patternScope;
+                        if (rule.Lets.Length > 0)
+                            EvaluateBoundLetsIntoScope(rule.Lets, node, ruleScope);
+
+                        for (int a = 0; a < rule.Assertions.Length && !truncated; a++)
+                        {
+                            options.CancellationToken.ThrowIfCancellationRequested();
+                            if (assertionsEvaluated >= options.MaxEvaluatedAssertions)
+                            {
+                                truncated = true;
+                                break;
+                            }
+                            assertionsEvaluated++;
+
+                            CompiledAssertion assertion = rule.Assertions[a];
+                            bool passed = assertion.BoundTestExpression!.EvaluateBoolean(node, ruleScope);
+                            bool triggered = assertion.IsReport ? passed : !passed;
+                            if (!triggered)
+                                continue;
+
+                            if (findings.Count >= options.MaxFindings)
+                            {
+                                truncated = true;
+                                break;
+                            }
+
+                            string rendered = RenderBoundMessage(assertion, schema.Diagnostics, node, ruleScope, options.XPathOptions, ref totalMessageChars);
+                            string location = FormatSvrlLocation(node);
+                            findings.Add(new SchematronFinding(
+                                assertion.IsReport ? SchematronFindingKind.SuccessfulReport : SchematronFindingKind.FailedAssert,
+                                assertion.Severity,
+                                requestedPhase,
+                                pattern.Id,
+                                rule.Id,
+                                rule.ContextText,
+                                assertion.Id,
+                                assertion.Role,
+                                assertion.Flag,
+                                assertion.TestText,
+                                location,
+                                rendered,
+                                assertion.DiagnosticIds,
+                                node.RawUtf8StartOffset));
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: false);
+        }
+
+        return new SchematronReport(
+            requestedPhase,
+            schema.Title,
+            findings,
+            rulesEvaluated,
+            assertionsEvaluated,
+            budget.StepsEvaluated,
+            truncated);
+    }
+
+    private static void EvaluateBoundLetsIntoScope(CompiledLet[] lets, XmlXPathNode contextNode, ISchematronQueryScope scope)
+    {
+        for (int i = 0; i < lets.Length; i++)
+        {
+            object? val = lets[i].BoundExpression!.EvaluateVariable(contextNode, scope);
+            scope.SetVariable(lets[i].Name, val);
+        }
+    }
+
+    private static string RenderBoundMessage(
+        CompiledAssertion assertion,
+        Dictionary<string, CompiledDiagnostic> diagnostics,
+        XmlXPathNode contextNode,
+        ISchematronQueryScope scope,
+        XmlXPathOptions xpathOptions,
+        ref long totalMessageChars)
+    {
+        int maxLen = xpathOptions.MaxStringLength;
+        long maxTotal = xpathOptions.MaxTotalStringChars;
+
+        if (assertion.DiagnosticIds.Length == 0 &&
+            assertion.MessageParts.Length == 1 &&
+            assertion.MessageParts[0].Kind == MessagePartKind.Literal)
+        {
+            string collapsed = XmlWhitespace.Collapse(assertion.MessageParts[0].LiteralText ?? string.Empty);
+            if (collapsed.Length > maxLen)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron message exceeded maximum string length of {maxLen}."));
+            }
+            if (collapsed.Length > maxTotal - totalMessageChars)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+            }
+            totalMessageChars += collapsed.Length;
+            return collapsed;
+        }
+
+        var sb = new StringBuilder(128);
+        AppendBoundParts(sb, assertion.MessageParts, contextNode, scope, maxLen, maxTotal, ref totalMessageChars);
+
+        if (assertion.DiagnosticIds.Length > 0)
+        {
+            for (int i = 0; i < assertion.DiagnosticIds.Length; i++)
+            {
+                if (diagnostics.TryGetValue(assertion.DiagnosticIds[i], out CompiledDiagnostic? diag))
+                {
+                    if (sb.Length > 0)
+                    {
+                        if ((long)sb.Length + 3 > maxLen)
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.LimitExceeded,
+                                "STX_XPATH_LIMIT_STRING_LENGTH",
+                                string.Create(CultureInfo.InvariantCulture, $"Schematron message exceeded maximum string length of {maxLen}."));
+                        }
+                        if (3 > maxTotal - totalMessageChars)
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.LimitExceeded,
+                                "STX_XPATH_LIMIT_STRING_LENGTH",
+                                string.Create(CultureInfo.InvariantCulture, $"Schematron evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+                        }
+                        totalMessageChars += 3;
+                        sb.Append(" | ");
+                    }
+                    AppendBoundParts(sb, diag.Parts, contextNode, scope, maxLen, maxTotal, ref totalMessageChars);
+                }
+            }
+        }
+
+        return sb.Length == 0 ? string.Empty : XmlWhitespace.Collapse(sb.ToString());
+    }
+
+    private static void AppendBoundParts(
+        StringBuilder sb,
+        CompiledMessagePart[] parts,
+        XmlXPathNode node,
+        ISchematronQueryScope scope,
+        int maxLen,
+        long maxTotal,
+        ref long totalMessageChars)
+    {
+        for (int i = 0; i < parts.Length; i++)
+        {
+            ref readonly CompiledMessagePart part = ref parts[i];
+            string? text = part.Kind switch
+            {
+                MessagePartKind.Literal => part.LiteralText,
+                MessagePartKind.Name => part.BoundExpression is null ? node.Name : part.BoundExpression.EvaluateString(node, scope),
+                MessagePartKind.ValueOf => part.BoundExpression!.EvaluateString(node, scope),
+                _ => null,
+            };
+
+            if (string.IsNullOrEmpty(text))
+                continue;
+
+            if ((long)sb.Length + text.Length > maxLen)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron message exceeded maximum string length of {maxLen}."));
+            }
+
+            if (text.Length > maxTotal - totalMessageChars)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+            }
+
+            totalMessageChars += text.Length;
+            sb.Append(text);
+        }
     }
 
     private static void EvaluateLetsIntoScope(CompiledLet[] lets, XmlXPathNode contextNode, XmlXPathContext scope)

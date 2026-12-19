@@ -256,6 +256,9 @@ public sealed class SchematronCompilationOptions
     /// <summary>Gets or sets the XPath 1.0 compilation options applied to all Schematron expressions.</summary>
     public XmlXPathOptions XPathOptions { get; set; } = XmlXPathOptions.Default;
 
+    /// <summary>Gets or sets an optional query-binding provider for non-XPath-1.0 schemas (such as <c>xpath2</c> or <c>xpath3</c>). Defaults to <see langword="null"/>.</summary>
+    public ISchematronQueryBinding? QueryBinding { get; set; }
+
     internal SchematronCompilationOptions ValidateAndClone()
     {
         if (MaxIncludeDepth < 0) throw new InvalidOperationException("MaxIncludeDepth cannot be negative.");
@@ -273,6 +276,7 @@ public sealed class SchematronCompilationOptions
             MaxAssertions = MaxAssertions,
             MaxAbstractExpansionDepth = MaxAbstractExpansionDepth,
             XPathOptions = XPathOptions ?? XmlXPathOptions.Default,
+            QueryBinding = QueryBinding,
         };
     }
 }

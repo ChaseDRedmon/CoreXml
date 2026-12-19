@@ -16,12 +16,14 @@ internal readonly struct CompiledMessagePart
     internal MessagePartKind Kind { get; init; }
     internal string? LiteralText { get; init; }
     internal XmlXPathExpression? Expression { get; init; }
+    internal ISchematronCompiledExpression? BoundExpression { get; init; }
 }
 
 internal sealed class CompiledLet
 {
     internal string Name { get; init; } = string.Empty;
     internal XmlXPathExpression Expression { get; init; } = null!;
+    internal ISchematronCompiledExpression? BoundExpression { get; init; }
 }
 
 internal sealed class CompiledDiagnostic
@@ -39,6 +41,7 @@ internal sealed class CompiledAssertion
     internal SchematronSeverity Severity { get; init; }
     internal string TestText { get; init; } = string.Empty;
     internal XmlXPathExpression TestExpression { get; init; } = null!;
+    internal ISchematronCompiledExpression? BoundTestExpression { get; init; }
     internal CompiledMessagePart[] MessageParts { get; init; } = [];
     internal string[] DiagnosticIds { get; init; } = [];
 }
@@ -48,6 +51,7 @@ internal sealed class CompiledRule
     internal string? Id { get; init; }
     internal string ContextText { get; init; } = string.Empty;
     internal XmlXPathExpression ContextExpression { get; init; } = null!;
+    internal ISchematronCompiledExpression? BoundContextExpression { get; init; }
     internal CompiledLet[] Lets { get; init; } = [];
     internal CompiledAssertion[] Assertions { get; init; } = [];
 }
@@ -76,4 +80,5 @@ internal sealed class CompiledSchematronSchema
     internal string[] PhaseNames { get; init; } = [];
     internal CompiledPattern[] Patterns { get; init; } = [];
     internal Dictionary<string, CompiledDiagnostic> Diagnostics { get; init; } = new(StringComparer.Ordinal);
+    internal ISchematronQueryBinding? QueryBinding { get; init; }
 }

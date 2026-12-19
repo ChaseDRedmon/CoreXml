@@ -1,0 +1,319 @@
+#nullable enable
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, System.ReadOnlyMemory<byte> utf8Xml) -> System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver!
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, System.Text.Xml.Dom.XmlDocument! document) -> System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver!
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, System.Text.Xml.XPath.XmlXPathDocument! document) -> System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver!
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, string! xml) -> System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver!
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver.DictionaryXmlXPath2DocumentResolver() -> void
+System.Text.Xml.XPath2.DictionaryXmlXPath2DocumentResolver.ResolveDocument(string! uri, string? baseUri) -> System.Text.Xml.XPath.XmlXPathDocument?
+System.Text.Xml.XPath2.IXmlXPath2DocumentResolver
+System.Text.Xml.XPath2.IXmlXPath2DocumentResolver.ResolveDocument(string! uri, string? baseUri) -> System.Text.Xml.XPath.XmlXPathDocument?
+System.Text.Xml.XPath2.IXmlXPath2FunctionResolver
+System.Text.Xml.XPath2.IXmlXPath2FunctionResolver.TryInvokeFunction(string! namespaceUri, string! localName, System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath2.XdmSequence>! arguments, System.Text.Xml.XPath.XmlXPathNode contextNode, out System.Text.Xml.XPath2.XdmSequence result) -> bool
+System.Text.Xml.XPath2.IXmlXPath2VariableResolver
+System.Text.Xml.XPath2.IXmlXPath2VariableResolver.TryResolveVariable(string! namespaceUri, string! localName, out System.Text.Xml.XPath2.XdmSequence value) -> bool
+System.Text.Xml.XPath2.SchematronXPath2Extensions
+static System.Text.Xml.XPath2.SchematronXPath2Extensions.UseXPath2(this System.Text.Xml.Schematron.SchematronCompilationOptions! options, System.Text.Xml.XPath2.XmlXPath2Options? xpath2Options = null, System.Text.Xml.XPath2.IXmlXPath2DocumentResolver? documentResolver = null) -> System.Text.Xml.Schematron.SchematronCompilationOptions!
+System.Text.Xml.XPath2.XPath2SchematronQueryBinding
+System.Text.Xml.XPath2.XPath2SchematronQueryBinding.Compile(string! expression, System.Text.Xml.XPath.XmlNamespaceContext! namespaces, System.Text.Xml.XPath.XmlXPathOptions! options, string! site) -> System.Text.Xml.Schematron.ISchematronCompiledExpression!
+System.Text.Xml.XPath2.XPath2SchematronQueryBinding.CompileContextPattern(string! contextPattern, System.Text.Xml.XPath.XmlNamespaceContext! namespaces, System.Text.Xml.XPath.XmlXPathOptions! options) -> System.Text.Xml.Schematron.ISchematronCompiledExpression!
+System.Text.Xml.XPath2.XPath2SchematronQueryBinding.CreateRootScope(System.Text.Xml.XPath.XmlXPathDocument! document, System.Text.Xml.Schematron.SchematronValidationOptions! options, System.Text.Xml.XPath.XmlXPathExecutionBudget! budget) -> System.Text.Xml.Schematron.ISchematronQueryScope!
+System.Text.Xml.XPath2.XPath2SchematronQueryBinding.SupportsQueryBinding(string! queryBinding) -> bool
+System.Text.Xml.XPath2.XPath2SchematronQueryBinding.XPath2SchematronQueryBinding(System.Text.Xml.XPath2.XmlXPath2Options? options = null, System.Text.Xml.XPath2.IXmlXPath2DocumentResolver? documentResolver = null) -> void
+System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.AnyUri = 15 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Boolean = 3 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Date = 8 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.DateTime = 9 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.DayTimeDuration = 13 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Decimal = 4 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Double = 6 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Duration = 11 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Float = 7 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Integer = 5 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.QName = 14 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.String = 2 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.Time = 10 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.UntypedAtomic = 1 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmAtomicType.YearMonthDuration = 12 -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmDate
+System.Text.Xml.XPath2.XdmDate.Add(System.Text.Xml.XPath2.XdmDuration duration) -> System.Text.Xml.XPath2.XdmDate
+System.Text.Xml.XPath2.XdmDate.AdjustTimezone(System.TimeSpan? timezone) -> System.Text.Xml.XPath2.XdmDate
+System.Text.Xml.XPath2.XdmDate.CompareTo(System.Text.Xml.XPath2.XdmDate other) -> int
+System.Text.Xml.XPath2.XdmDate.CompareTo(System.Text.Xml.XPath2.XdmDate other, System.TimeSpan implicitTimezone) -> int
+System.Text.Xml.XPath2.XdmDate.Day.get -> int
+System.Text.Xml.XPath2.XdmDate.Equals(System.Text.Xml.XPath2.XdmDate other) -> bool
+System.Text.Xml.XPath2.XdmDate.Month.get -> int
+System.Text.Xml.XPath2.XdmDate.Subtract(System.Text.Xml.XPath2.XdmDate other, System.TimeSpan? implicitTimezone = null) -> System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmDate.Subtract(System.Text.Xml.XPath2.XdmDuration duration) -> System.Text.Xml.XPath2.XdmDate
+System.Text.Xml.XPath2.XdmDate.TimezoneOffset.get -> System.TimeSpan?
+System.Text.Xml.XPath2.XdmDate.ValueEquals(System.Text.Xml.XPath2.XdmDate other, System.TimeSpan implicitTimezone) -> bool
+System.Text.Xml.XPath2.XdmDate.XdmDate() -> void
+System.Text.Xml.XPath2.XdmDate.XdmDate(int year, int month, int day, System.TimeSpan? timezoneOffset = null) -> void
+System.Text.Xml.XPath2.XdmDate.Year.get -> int
+override System.Text.Xml.XPath2.XdmDate.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmDate.GetHashCode() -> int
+override System.Text.Xml.XPath2.XdmDate.ToString() -> string!
+static System.Text.Xml.XPath2.XdmDate.Parse(string! text) -> System.Text.Xml.XPath2.XdmDate
+static System.Text.Xml.XPath2.XdmDate.TryParse(System.ReadOnlySpan<char> text, out System.Text.Xml.XPath2.XdmDate result) -> bool
+static System.Text.Xml.XPath2.XdmDate.operator !=(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> bool
+static System.Text.Xml.XPath2.XdmDate.operator +(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmDate
+static System.Text.Xml.XPath2.XdmDate.operator -(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDate.operator -(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmDate
+static System.Text.Xml.XPath2.XdmDate.operator <(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> bool
+static System.Text.Xml.XPath2.XdmDate.operator <=(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> bool
+static System.Text.Xml.XPath2.XdmDate.operator ==(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> bool
+static System.Text.Xml.XPath2.XdmDate.operator >(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> bool
+static System.Text.Xml.XPath2.XdmDate.operator >=(System.Text.Xml.XPath2.XdmDate left, System.Text.Xml.XPath2.XdmDate right) -> bool
+System.Text.Xml.XPath2.XdmDateTime
+System.Text.Xml.XPath2.XdmDateTime.Add(System.Text.Xml.XPath2.XdmDuration duration) -> System.Text.Xml.XPath2.XdmDateTime
+System.Text.Xml.XPath2.XdmDateTime.AdjustTimezone(System.TimeSpan? timezone) -> System.Text.Xml.XPath2.XdmDateTime
+System.Text.Xml.XPath2.XdmDateTime.CompareTo(System.Text.Xml.XPath2.XdmDateTime other) -> int
+System.Text.Xml.XPath2.XdmDateTime.CompareTo(System.Text.Xml.XPath2.XdmDateTime other, System.TimeSpan implicitTimezone) -> int
+System.Text.Xml.XPath2.XdmDateTime.Date.get -> System.Text.Xml.XPath2.XdmDate
+System.Text.Xml.XPath2.XdmDateTime.Day.get -> int
+System.Text.Xml.XPath2.XdmDateTime.Equals(System.Text.Xml.XPath2.XdmDateTime other) -> bool
+System.Text.Xml.XPath2.XdmDateTime.Hour.get -> int
+System.Text.Xml.XPath2.XdmDateTime.Minute.get -> int
+System.Text.Xml.XPath2.XdmDateTime.Month.get -> int
+System.Text.Xml.XPath2.XdmDateTime.Second.get -> decimal
+System.Text.Xml.XPath2.XdmDateTime.Subtract(System.Text.Xml.XPath2.XdmDateTime other, System.TimeSpan? implicitTimezone = null) -> System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmDateTime.Subtract(System.Text.Xml.XPath2.XdmDuration duration) -> System.Text.Xml.XPath2.XdmDateTime
+System.Text.Xml.XPath2.XdmDateTime.Time.get -> System.Text.Xml.XPath2.XdmTime
+System.Text.Xml.XPath2.XdmDateTime.TimezoneOffset.get -> System.TimeSpan?
+System.Text.Xml.XPath2.XdmDateTime.ValueEquals(System.Text.Xml.XPath2.XdmDateTime other, System.TimeSpan implicitTimezone) -> bool
+System.Text.Xml.XPath2.XdmDateTime.XdmDateTime() -> void
+System.Text.Xml.XPath2.XdmDateTime.XdmDateTime(int year, int month, int day, int hour, int minute, decimal second, System.TimeSpan? timezoneOffset = null) -> void
+System.Text.Xml.XPath2.XdmDateTime.Year.get -> int
+override System.Text.Xml.XPath2.XdmDateTime.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmDateTime.GetHashCode() -> int
+override System.Text.Xml.XPath2.XdmDateTime.ToString() -> string!
+static System.Text.Xml.XPath2.XdmDateTime.FromDateTimeOffset(System.DateTimeOffset dto) -> System.Text.Xml.XPath2.XdmDateTime
+static System.Text.Xml.XPath2.XdmDateTime.Parse(string! text) -> System.Text.Xml.XPath2.XdmDateTime
+static System.Text.Xml.XPath2.XdmDateTime.TryParse(System.ReadOnlySpan<char> text, out System.Text.Xml.XPath2.XdmDateTime result) -> bool
+static System.Text.Xml.XPath2.XdmDateTime.operator !=(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> bool
+static System.Text.Xml.XPath2.XdmDateTime.operator +(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmDateTime
+static System.Text.Xml.XPath2.XdmDateTime.operator -(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDateTime.operator -(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmDateTime
+static System.Text.Xml.XPath2.XdmDateTime.operator <(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> bool
+static System.Text.Xml.XPath2.XdmDateTime.operator <=(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> bool
+static System.Text.Xml.XPath2.XdmDateTime.operator ==(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> bool
+static System.Text.Xml.XPath2.XdmDateTime.operator >(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> bool
+static System.Text.Xml.XPath2.XdmDateTime.operator >=(System.Text.Xml.XPath2.XdmDateTime left, System.Text.Xml.XPath2.XdmDateTime right) -> bool
+System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmDuration.CompareTo(System.Text.Xml.XPath2.XdmDuration other) -> int
+System.Text.Xml.XPath2.XdmDuration.Days.get -> long
+System.Text.Xml.XPath2.XdmDuration.Equals(System.Text.Xml.XPath2.XdmDuration other) -> bool
+System.Text.Xml.XPath2.XdmDuration.Hours.get -> int
+System.Text.Xml.XPath2.XdmDuration.Kind.get -> System.Text.Xml.XPath2.XdmAtomicType
+System.Text.Xml.XPath2.XdmDuration.Minutes.get -> int
+System.Text.Xml.XPath2.XdmDuration.Months.get -> int
+System.Text.Xml.XPath2.XdmDuration.Seconds.get -> decimal
+System.Text.Xml.XPath2.XdmDuration.ToDayTimeDuration() -> System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmDuration.ToYearMonthDuration() -> System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmDuration.TotalMonths.get -> long
+System.Text.Xml.XPath2.XdmDuration.TotalSeconds.get -> decimal
+System.Text.Xml.XPath2.XdmDuration.XdmDuration() -> void
+System.Text.Xml.XPath2.XdmDuration.XdmDuration(long totalMonths, decimal totalSeconds, System.Text.Xml.XPath2.XdmAtomicType kind = System.Text.Xml.XPath2.XdmAtomicType.Duration) -> void
+System.Text.Xml.XPath2.XdmDuration.Years.get -> long
+override System.Text.Xml.XPath2.XdmDuration.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmDuration.GetHashCode() -> int
+override System.Text.Xml.XPath2.XdmDuration.ToString() -> string!
+static System.Text.Xml.XPath2.XdmDuration.FromMonths(long totalMonths) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.FromSeconds(decimal totalSeconds) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.FromTimeSpan(System.TimeSpan span) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.Parse(string! text) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.TryParse(System.ReadOnlySpan<char> text, out System.Text.Xml.XPath2.XdmDuration result) -> bool
+static System.Text.Xml.XPath2.XdmDuration.operator -(System.Text.Xml.XPath2.XdmDuration value) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.operator !=(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> bool
+static System.Text.Xml.XPath2.XdmDuration.operator *(System.Text.Xml.XPath2.XdmDuration left, decimal right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.operator *(System.Text.Xml.XPath2.XdmDuration left, double right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.operator +(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.operator -(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.operator /(System.Text.Xml.XPath2.XdmDuration left, decimal right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmDuration.operator <(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> bool
+static System.Text.Xml.XPath2.XdmDuration.operator <=(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> bool
+static System.Text.Xml.XPath2.XdmDuration.operator ==(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> bool
+static System.Text.Xml.XPath2.XdmDuration.operator >(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> bool
+static System.Text.Xml.XPath2.XdmDuration.operator >=(System.Text.Xml.XPath2.XdmDuration left, System.Text.Xml.XPath2.XdmDuration right) -> bool
+System.Text.Xml.XPath2.XdmItem
+System.Text.Xml.XPath2.XdmItem.AsBoolean() -> bool
+System.Text.Xml.XPath2.XdmItem.AsDate() -> System.Text.Xml.XPath2.XdmDate
+System.Text.Xml.XPath2.XdmItem.AsDateTime() -> System.Text.Xml.XPath2.XdmDateTime
+System.Text.Xml.XPath2.XdmItem.AsDecimal() -> decimal
+System.Text.Xml.XPath2.XdmItem.AsDouble() -> double
+System.Text.Xml.XPath2.XdmItem.AsDuration() -> System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmItem.AsFloat() -> float
+System.Text.Xml.XPath2.XdmItem.AsInteger() -> long
+System.Text.Xml.XPath2.XdmItem.AsNode() -> System.Text.Xml.XPath.XmlXPathNode
+System.Text.Xml.XPath2.XdmItem.AsQName() -> System.Text.Xml.XPath2.XdmQName
+System.Text.Xml.XPath2.XdmItem.AsTime() -> System.Text.Xml.XPath2.XdmTime
+System.Text.Xml.XPath2.XdmItem.AtomicType.get -> System.Text.Xml.XPath2.XdmAtomicType?
+System.Text.Xml.XPath2.XdmItem.Atomize() -> System.Text.Xml.XPath2.XdmItem
+System.Text.Xml.XPath2.XdmItem.DeepEquals(System.Text.Xml.XPath2.XdmItem other) -> bool
+System.Text.Xml.XPath2.XdmItem.Equals(System.Text.Xml.XPath2.XdmItem other) -> bool
+System.Text.Xml.XPath2.XdmItem.IsAtomic.get -> bool
+System.Text.Xml.XPath2.XdmItem.IsNode.get -> bool
+System.Text.Xml.XPath2.XdmItem.RawValue.get -> object?
+System.Text.Xml.XPath2.XdmItem.StringValue.get -> string!
+System.Text.Xml.XPath2.XdmItem.XdmItem() -> void
+override System.Text.Xml.XPath2.XdmItem.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmItem.GetHashCode() -> int
+override System.Text.Xml.XPath2.XdmItem.ToString() -> string!
+static System.Text.Xml.XPath2.XdmItem.FromAnyUri(string! value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromBoolean(bool value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromDate(System.Text.Xml.XPath2.XdmDate value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromDateTime(System.Text.Xml.XPath2.XdmDateTime value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromDecimal(decimal value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromDouble(double value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromDuration(System.Text.Xml.XPath2.XdmDuration value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromFloat(float value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromInteger(long value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromNode(System.Text.Xml.XPath.XmlXPathNode node) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromQName(System.Text.Xml.XPath2.XdmQName value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromString(string! value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromTime(System.Text.Xml.XPath2.XdmTime value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.FromUntypedAtomic(string! value) -> System.Text.Xml.XPath2.XdmItem
+static System.Text.Xml.XPath2.XdmItem.operator !=(System.Text.Xml.XPath2.XdmItem left, System.Text.Xml.XPath2.XdmItem right) -> bool
+static System.Text.Xml.XPath2.XdmItem.operator ==(System.Text.Xml.XPath2.XdmItem left, System.Text.Xml.XPath2.XdmItem right) -> bool
+System.Text.Xml.XPath2.XdmQName
+System.Text.Xml.XPath2.XdmQName.Equals(System.Text.Xml.XPath2.XdmQName other) -> bool
+System.Text.Xml.XPath2.XdmQName.LocalName.get -> string!
+System.Text.Xml.XPath2.XdmQName.NamespaceUri.get -> string!
+System.Text.Xml.XPath2.XdmQName.Prefix.get -> string!
+System.Text.Xml.XPath2.XdmQName.XdmQName() -> void
+System.Text.Xml.XPath2.XdmQName.XdmQName(string! localName, string! namespaceUri = "", string! prefix = "") -> void
+override System.Text.Xml.XPath2.XdmQName.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmQName.GetHashCode() -> int
+override System.Text.Xml.XPath2.XdmQName.ToString() -> string!
+static System.Text.Xml.XPath2.XdmQName.operator !=(System.Text.Xml.XPath2.XdmQName left, System.Text.Xml.XPath2.XdmQName right) -> bool
+static System.Text.Xml.XPath2.XdmQName.operator ==(System.Text.Xml.XPath2.XdmQName left, System.Text.Xml.XPath2.XdmQName right) -> bool
+System.Text.Xml.XPath2.XdmSequence
+System.Text.Xml.XPath2.XdmSequence.AsNodes() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
+System.Text.Xml.XPath2.XdmSequence.Atomize() -> System.Text.Xml.XPath2.XdmSequence
+System.Text.Xml.XPath2.XdmSequence.Count.get -> int
+System.Text.Xml.XPath2.XdmSequence.EffectiveBooleanValue() -> bool
+static System.Text.Xml.XPath2.XdmSequence.Empty.get -> System.Text.Xml.XPath2.XdmSequence
+System.Text.Xml.XPath2.XdmSequence.Equals(System.Text.Xml.XPath2.XdmSequence other) -> bool
+System.Text.Xml.XPath2.XdmSequence.GetEnumerator() -> System.Text.Xml.XPath2.XdmSequence.Enumerator
+System.Text.Xml.XPath2.XdmSequence.IsEmpty.get -> bool
+System.Text.Xml.XPath2.XdmSequence.XdmSequence() -> void
+System.Text.Xml.XPath2.XdmSequence.this[int index].get -> System.Text.Xml.XPath2.XdmItem
+override System.Text.Xml.XPath2.XdmSequence.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmSequence.GetHashCode() -> int
+static System.Text.Xml.XPath2.XdmSequence.Create(System.Collections.Generic.IEnumerable<System.Text.Xml.XPath2.XdmItem>! items) -> System.Text.Xml.XPath2.XdmSequence
+static System.Text.Xml.XPath2.XdmSequence.Create(System.ReadOnlySpan<System.Text.Xml.XPath2.XdmItem> items) -> System.Text.Xml.XPath2.XdmSequence
+static System.Text.Xml.XPath2.XdmSequence.FromNodes(System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>! nodes) -> System.Text.Xml.XPath2.XdmSequence
+static System.Text.Xml.XPath2.XdmSequence.Singleton(System.Text.Xml.XPath2.XdmItem item) -> System.Text.Xml.XPath2.XdmSequence
+static System.Text.Xml.XPath2.XdmSequence.operator !=(System.Text.Xml.XPath2.XdmSequence left, System.Text.Xml.XPath2.XdmSequence right) -> bool
+static System.Text.Xml.XPath2.XdmSequence.operator ==(System.Text.Xml.XPath2.XdmSequence left, System.Text.Xml.XPath2.XdmSequence right) -> bool
+System.Text.Xml.XPath2.XdmSequence.Enumerator
+System.Text.Xml.XPath2.XdmSequence.Enumerator.Current.get -> System.Text.Xml.XPath2.XdmItem
+System.Text.Xml.XPath2.XdmSequence.Enumerator.Dispose() -> void
+System.Text.Xml.XPath2.XdmSequence.Enumerator.Enumerator() -> void
+System.Text.Xml.XPath2.XdmSequence.Enumerator.MoveNext() -> bool
+System.Text.Xml.XPath2.XdmSequence.Enumerator.Reset() -> void
+System.Text.Xml.XPath2.XdmTime
+System.Text.Xml.XPath2.XdmTime.Add(System.Text.Xml.XPath2.XdmDuration duration) -> System.Text.Xml.XPath2.XdmTime
+System.Text.Xml.XPath2.XdmTime.AdjustTimezone(System.TimeSpan? timezone) -> System.Text.Xml.XPath2.XdmTime
+System.Text.Xml.XPath2.XdmTime.CompareTo(System.Text.Xml.XPath2.XdmTime other) -> int
+System.Text.Xml.XPath2.XdmTime.CompareTo(System.Text.Xml.XPath2.XdmTime other, System.TimeSpan implicitTimezone) -> int
+System.Text.Xml.XPath2.XdmTime.Equals(System.Text.Xml.XPath2.XdmTime other) -> bool
+System.Text.Xml.XPath2.XdmTime.Hour.get -> int
+System.Text.Xml.XPath2.XdmTime.Minute.get -> int
+System.Text.Xml.XPath2.XdmTime.Second.get -> decimal
+System.Text.Xml.XPath2.XdmTime.Subtract(System.Text.Xml.XPath2.XdmDuration duration) -> System.Text.Xml.XPath2.XdmTime
+System.Text.Xml.XPath2.XdmTime.Subtract(System.Text.Xml.XPath2.XdmTime other, System.TimeSpan? implicitTimezone = null) -> System.Text.Xml.XPath2.XdmDuration
+System.Text.Xml.XPath2.XdmTime.TimezoneOffset.get -> System.TimeSpan?
+System.Text.Xml.XPath2.XdmTime.ValueEquals(System.Text.Xml.XPath2.XdmTime other, System.TimeSpan implicitTimezone) -> bool
+System.Text.Xml.XPath2.XdmTime.XdmTime() -> void
+System.Text.Xml.XPath2.XdmTime.XdmTime(int hour, int minute, decimal second, System.TimeSpan? timezoneOffset = null) -> void
+override System.Text.Xml.XPath2.XdmTime.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XdmTime.GetHashCode() -> int
+override System.Text.Xml.XPath2.XdmTime.ToString() -> string!
+static System.Text.Xml.XPath2.XdmTime.Parse(string! text) -> System.Text.Xml.XPath2.XdmTime
+static System.Text.Xml.XPath2.XdmTime.TryParse(System.ReadOnlySpan<char> text, out System.Text.Xml.XPath2.XdmTime result) -> bool
+static System.Text.Xml.XPath2.XdmTime.operator !=(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> bool
+static System.Text.Xml.XPath2.XdmTime.operator +(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmTime
+static System.Text.Xml.XPath2.XdmTime.operator -(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmDuration right) -> System.Text.Xml.XPath2.XdmTime
+static System.Text.Xml.XPath2.XdmTime.operator -(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> System.Text.Xml.XPath2.XdmDuration
+static System.Text.Xml.XPath2.XdmTime.operator <(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> bool
+static System.Text.Xml.XPath2.XdmTime.operator <=(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> bool
+static System.Text.Xml.XPath2.XdmTime.operator ==(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> bool
+static System.Text.Xml.XPath2.XdmTime.operator >(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> bool
+static System.Text.Xml.XPath2.XdmTime.operator >=(System.Text.Xml.XPath2.XdmTime left, System.Text.Xml.XPath2.XdmTime right) -> bool
+System.Text.Xml.XPath2.XmlDocumentXPath2Extensions
+static System.Text.Xml.XPath2.XmlDocumentXPath2Extensions.EvaluateXPath2(this System.Text.Xml.Dom.XmlDocument! document, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath2.XdmSequence
+static System.Text.Xml.XPath2.XmlDocumentXPath2Extensions.EvaluateXPath2(this System.Text.Xml.Dom.XmlElementView element, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath2.XdmSequence
+static System.Text.Xml.XPath2.XmlDocumentXPath2Extensions.SelectNodesXPath2(this System.Text.Xml.Dom.XmlDocument! document, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
+static System.Text.Xml.XPath2.XmlDocumentXPath2Extensions.SelectNodesXPath2(this System.Text.Xml.Dom.XmlElementView element, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
+static System.Text.Xml.XPath2.XmlDocumentXPath2Extensions.SelectSingleNodeXPath2(this System.Text.Xml.Dom.XmlDocument! document, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath.XmlXPathNode?
+static System.Text.Xml.XPath2.XmlDocumentXPath2Extensions.SelectSingleNodeXPath2(this System.Text.Xml.Dom.XmlElementView element, string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath.XmlXPathNode?
+System.Text.Xml.XPath2.XmlXPath2Context
+System.Text.Xml.XPath2.XmlXPath2Context.Budget.get -> System.Text.Xml.XPath.XmlXPathExecutionBudget?
+System.Text.Xml.XPath2.XmlXPath2Context.Budget.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.CancellationToken.get -> System.Threading.CancellationToken
+System.Text.Xml.XPath2.XmlXPath2Context.CancellationToken.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.CreateChildScope(System.Text.Xml.XPath.XmlXPathNode? currentNode = null) -> System.Text.Xml.XPath2.XmlXPath2Context!
+System.Text.Xml.XPath2.XmlXPath2Context.CurrentNode.get -> System.Text.Xml.XPath.XmlXPathNode?
+System.Text.Xml.XPath2.XmlXPath2Context.CurrentNode.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.DocumentResolver.get -> System.Text.Xml.XPath2.IXmlXPath2DocumentResolver?
+System.Text.Xml.XPath2.XmlXPath2Context.DocumentResolver.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.FunctionResolver.get -> System.Text.Xml.XPath2.IXmlXPath2FunctionResolver?
+System.Text.Xml.XPath2.XmlXPath2Context.FunctionResolver.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.ImplicitTimezone.get -> System.TimeSpan
+System.Text.Xml.XPath2.XmlXPath2Context.ImplicitTimezone.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.Options.get -> System.Text.Xml.XPath2.XmlXPath2Options!
+System.Text.Xml.XPath2.XmlXPath2Context.Options.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.SetFunction(string! localName, System.Func<System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath2.XdmSequence>!, System.Text.Xml.XPath.XmlXPathNode, System.Text.Xml.XPath2.XdmSequence>! handler, string! namespaceUri = "") -> System.Text.Xml.XPath2.XmlXPath2Context!
+System.Text.Xml.XPath2.XmlXPath2Context.SetVariable(string! localName, System.Text.Xml.XPath2.XdmSequence value, string! namespaceUri = "") -> System.Text.Xml.XPath2.XmlXPath2Context!
+System.Text.Xml.XPath2.XmlXPath2Context.VariableResolver.get -> System.Text.Xml.XPath2.IXmlXPath2VariableResolver?
+System.Text.Xml.XPath2.XmlXPath2Context.VariableResolver.init -> void
+System.Text.Xml.XPath2.XmlXPath2Context.XmlXPath2Context() -> void
+static System.Text.Xml.XPath2.XmlXPath2Context.Default.get -> System.Text.Xml.XPath2.XmlXPath2Context!
+System.Text.Xml.XPath2.XmlXPath2Expression
+System.Text.Xml.XPath2.XmlXPath2Expression.Evaluate(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath2.XdmSequence
+System.Text.Xml.XPath2.XmlXPath2Expression.Evaluate(System.Text.Xml.Dom.XmlElementView contextElement, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath2.XdmSequence
+System.Text.Xml.XPath2.XmlXPath2Expression.Evaluate(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Text.Xml.XPath2.XdmSequence
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateBoolean(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> bool
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateBoolean(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> bool
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateDecimal(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> decimal
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateDecimal(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> decimal
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateDouble(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> double
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateDouble(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> double
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateNodes(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateNodes(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XPath.XmlXPathNode>!
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateString(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> string!
+System.Text.Xml.XPath2.XmlXPath2Expression.EvaluateString(System.Text.Xml.XPath.XmlXPathNode contextNode, System.Text.Xml.XPath2.XmlXPath2Context? context = null) -> string!
+System.Text.Xml.XPath2.XmlXPath2Expression.Expression.get -> string!
+static System.Text.Xml.XPath2.XmlXPath2Expression.Compile(string! expression, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Options? options = null) -> System.Text.Xml.XPath2.XmlXPath2Expression!
+System.Text.Xml.XPath2.XmlXPath2Options
+System.Text.Xml.XPath2.XmlXPath2Options.<Clone>$() -> System.Text.Xml.XPath2.XmlXPath2Options!
+static System.Text.Xml.XPath2.XmlXPath2Options.Default.get -> System.Text.Xml.XPath2.XmlXPath2Options!
+System.Text.Xml.XPath2.XmlXPath2Options.EnableXPath3Subset.get -> bool
+System.Text.Xml.XPath2.XmlXPath2Options.EnableXPath3Subset.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.Equals(System.Text.Xml.XPath2.XmlXPath2Options? other) -> bool
+override System.Text.Xml.XPath2.XmlXPath2Options.Equals(object? obj) -> bool
+override System.Text.Xml.XPath2.XmlXPath2Options.GetHashCode() -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxAstDepth.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxAstDepth.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxExpressionLength.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxExpressionLength.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxRegexPatternLength.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxRegexPatternLength.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxSequenceLength.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxSequenceLength.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxStringLength.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxStringLength.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxEvaluationDepth.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxEvaluationDepth.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxEvaluationSteps.get -> int
+System.Text.Xml.XPath2.XmlXPath2Options.MaxEvaluationSteps.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.MaxTotalStringChars.get -> long
+System.Text.Xml.XPath2.XmlXPath2Options.MaxTotalStringChars.init -> void
+System.Text.Xml.XPath2.XmlXPath2Options.RegexMatchTimeout.get -> System.TimeSpan
+System.Text.Xml.XPath2.XmlXPath2Options.RegexMatchTimeout.init -> void
+override System.Text.Xml.XPath2.XmlXPath2Options.ToString() -> string!
+System.Text.Xml.XPath2.XmlXPath2Options.XmlXPath2Options() -> void
+static System.Text.Xml.XPath2.XmlXPath2Options.operator !=(System.Text.Xml.XPath2.XmlXPath2Options? left, System.Text.Xml.XPath2.XmlXPath2Options? right) -> bool
+static System.Text.Xml.XPath2.XmlXPath2Options.operator ==(System.Text.Xml.XPath2.XmlXPath2Options? left, System.Text.Xml.XPath2.XmlXPath2Options? right) -> bool
