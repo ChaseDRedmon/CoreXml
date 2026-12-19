@@ -26,6 +26,7 @@
     <StxIso20022Assembly Condition="'$(StxIso20022Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Iso20022/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Iso20022.dll</StxIso20022Assembly>
     <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schematron.dll</StxSchematronAssembly>
     <StxSvgSanitizerAssembly Condition="'$(StxSvgSanitizerAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Svg.Sanitizer/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Svg.Sanitizer.dll</StxSvgSanitizerAssembly>
+    <StxRelaxNgAssembly Condition="'$(StxRelaxNgAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.RelaxNg/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.RelaxNg.dll</StxRelaxNgAssembly>
     <StxJsonAssembly Condition="'$(StxJsonAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.dll</StxJsonAssembly>
     <StxJsonAspNetCoreAssembly Condition="'$(StxJsonAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.AspNetCore.dll</StxJsonAspNetCoreAssembly>
     <StxLinkingAssembly Condition="'$(StxLinkingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Linking/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Linking.dll</StxLinkingAssembly>
@@ -63,6 +64,7 @@
     <Reference Include="System.Text.Xml.Iso20022" HintPath="$(StxIso20022Assembly)" />
     <Reference Include="System.Text.Xml.Schematron" HintPath="$(StxSchematronAssembly)" />
     <Reference Include="System.Text.Xml.Svg.Sanitizer" HintPath="$(StxSvgSanitizerAssembly)" />
+    <Reference Include="System.Text.Xml.RelaxNg" HintPath="$(StxRelaxNgAssembly)" />
     <Reference Include="System.Text.Xml.Json" HintPath="$(StxJsonAssembly)" />
     <Reference Include="System.Text.Xml.Json.AspNetCore" HintPath="$(StxJsonAspNetCoreAssembly)" />
     <Reference Include="System.Text.Xml.Linking" HintPath="$(StxLinkingAssembly)" />
@@ -77,6 +79,7 @@
     <Compile Include="Cases/aot-gate-as4.cs" />
     <Compile Include="Cases/aot-gate-iso20022.cs" />
     <Compile Include="Cases/aot-gate-xpath2.cs" />
+    <Compile Include="Cases/aot-gate-relaxng.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -96,6 +99,7 @@
     <Error Condition="!Exists('$(StxIso20022Assembly)')" Text="Selected System.Text.Xml.Iso20022 DLL is missing." />
     <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected System.Text.Xml.Schematron DLL is missing." />
     <Error Condition="!Exists('$(StxSvgSanitizerAssembly)')" Text="Selected System.Text.Xml.Svg.Sanitizer DLL is missing." />
+    <Error Condition="!Exists('$(StxRelaxNgAssembly)')" Text="Selected System.Text.Xml.RelaxNg DLL is missing." />
     <Error Condition="!Exists('$(StxJsonAssembly)')" Text="Selected System.Text.Xml.Json DLL is missing." />
     <Error Condition="!Exists('$(StxJsonAspNetCoreAssembly)')" Text="Selected System.Text.Xml.Json.AspNetCore DLL is missing." />
     <Error Condition="!Exists('$(StxLinkingAssembly)')" Text="Selected System.Text.Xml.Linking DLL is missing." />

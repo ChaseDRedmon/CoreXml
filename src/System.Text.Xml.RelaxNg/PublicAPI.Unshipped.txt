@@ -1,0 +1,208 @@
+#nullable enable
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.CatalogRelaxNgResourceResolver(System.Text.Xml.Catalogs.CatalogRestrictedResolver! resolver) -> void
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.CatalogRelaxNgResourceResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.CatalogRelaxNgResourceResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.ResolveResource(string! href, string? baseUri) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
+System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver
+System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver.Add(string! href, System.ReadOnlyMemory<byte> utf8Content) -> System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver!
+System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver.Add(string! href, string! content) -> System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver!
+System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver.DictionaryRelaxNgResourceResolver() -> void
+System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver.ResolveResource(string! href, string? baseUri) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.RelaxNg.IRelaxNgResourceResolver
+System.Text.Xml.RelaxNg.IRelaxNgResourceResolver.ResolveResource(string! href, string? baseUri) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.BaseUri.get -> string?
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.BaseUri.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.MaxModes.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.MaxModes.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.MaxRules.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.MaxRules.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.MaxSchemaBytes.get -> long
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.MaxSchemaBytes.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.NvdlCompilationOptions() -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.RelaxNgOptions.get -> System.Text.Xml.RelaxNg.RelaxNgCompilationOptions!
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.RelaxNgOptions.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.ResourceResolver.get -> System.Text.Xml.RelaxNg.IRelaxNgResourceResolver?
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.ResourceResolver.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.SchematronOptions.get -> System.Text.Xml.Schematron.SchematronCompilationOptions!
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.SchematronOptions.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.XsdOptions.get -> System.Text.Xml.Schema.XmlSchemaCompilationOptions!
+System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions.XsdOptions.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.ByteOffset.get -> long
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.Code.get -> string!
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.Column.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.Line.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.Message.get -> string!
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.NamespaceUri.get -> string!
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.NvdlDiagnostic(System.Text.Xml.RelaxNg.RelaxNgSeverity severity, System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind validatorKind, string! namespaceUri, string! code, string! message, int line, int column, long byteOffset, string! path) -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.Path.get -> string!
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.Severity.get -> System.Text.Xml.RelaxNg.RelaxNgSeverity
+System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.ValidatorKind.get -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.Nvdl.NvdlDispatcher
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.ModeCount.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.StartMode.get -> string!
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.Validate(System.IO.Stream! utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.Validate(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.Validate(string! xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.ValidateAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!>
+System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.ValidateAsync(System.IO.Stream! utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!>
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.CancellationToken.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.CollectLineInfo.get -> bool
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.CollectLineInfo.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxDepth.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxDepth.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxDiagnostics.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxDiagnostics.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxDocumentBytes.get -> long
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxDocumentBytes.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxSections.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.MaxSections.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.NvdlValidationOptions() -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.ReaderOptions.get -> System.Text.Xml.Utf8XmlReaderOptions
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions.ReaderOptions.set -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic!>!
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult.IsValid.get -> bool
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult.NvdlValidationResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic!>! diagnostics, int sectionsValidated, bool truncated = false) -> void
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult.SectionsValidated.get -> int
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult.Truncated.get -> bool
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind.Builtin = 4 -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind.RelaxNgCompact = 1 -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind.RelaxNgXml = 0 -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind.Schematron = 3 -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind.XmlSchema = 2 -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidatorKind
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.BaseUri.get -> string?
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.BaseUri.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.DetectAmbiguity.get -> bool
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.DetectAmbiguity.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxIncludeDepth.get -> int
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxIncludeDepth.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxIncludeDocuments.get -> int
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxIncludeDocuments.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxPatternExpansionSteps.get -> int
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxPatternExpansionSteps.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxPatterns.get -> int
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxPatterns.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxRecursionDepth.get -> int
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxRecursionDepth.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxRegexPatternLength.get -> int
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxRegexPatternLength.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxSchemaBytes.get -> long
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.MaxSchemaBytes.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.RegexMatchTimeout.get -> System.TimeSpan
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.RegexMatchTimeout.set -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.RelaxNgCompilationOptions() -> void
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.ResourceResolver.get -> System.Text.Xml.RelaxNg.IRelaxNgResourceResolver?
+System.Text.Xml.RelaxNg.RelaxNgCompilationOptions.ResourceResolver.set -> void
+System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute
+System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute.LocalName.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute.NamespaceUri.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute.Path.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute.RelaxNgDefaultAttribute(string! path, string! namespaceUri, string! localName, string! value) -> void
+System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute.Value.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.ByteOffset.get -> long
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.Column.get -> int
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.ErrorCode.get -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.Line.get -> int
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.Message.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.Path.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.RelaxNgDiagnostic(System.Text.Xml.RelaxNg.RelaxNgSeverity severity, System.Text.Xml.RelaxNg.RelaxNgErrorCode errorCode, string! message, int line, int column, long byteOffset, string! path, string! rule) -> void
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.Rule.get -> string!
+System.Text.Xml.RelaxNg.RelaxNgDiagnostic.Severity.get -> System.Text.Xml.RelaxNg.RelaxNgSeverity
+System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.AmbiguousGrammar = 7 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.Cancelled = 17 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.CompactSyntaxError = 3 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.ContentNotAllowed = 15 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.CyclicReference = 5 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.InvalidAttributeValue = 13 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.InvalidDatatypeValue = 14 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.InvalidGrammarRestriction = 6 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.InvalidTextContent = 12 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.LimitExceeded = 16 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.MissingRequiredAttribute = 11 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.MissingRequiredElement = 9 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.None = 0 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.SchemaCompileError = 1 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.UnexpectedAttribute = 10 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.UnexpectedElement = 8 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.UnresolvedResource = 4 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgErrorCode.XmlSyntaxError = 2 -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgException
+System.Text.Xml.RelaxNg.RelaxNgException.Column.get -> int
+System.Text.Xml.RelaxNg.RelaxNgException.ErrorCode.get -> System.Text.Xml.RelaxNg.RelaxNgErrorCode
+System.Text.Xml.RelaxNg.RelaxNgException.Line.get -> int
+System.Text.Xml.RelaxNg.RelaxNgException.RelaxNgException(string! message, System.Text.Xml.RelaxNg.RelaxNgErrorCode errorCode = System.Text.Xml.RelaxNg.RelaxNgErrorCode.SchemaCompileError, string? schemaUri = null, int line = 0, int column = 0, System.Exception? innerException = null) -> void
+System.Text.Xml.RelaxNg.RelaxNgException.SchemaUri.get -> string?
+System.Text.Xml.RelaxNg.RelaxNgSchema
+System.Text.Xml.RelaxNg.RelaxNgSchema.CompileDiagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.RelaxNgDiagnostic!>!
+System.Text.Xml.RelaxNg.RelaxNgSchema.Validate(System.IO.Stream! utf8Xml, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgValidationResult!
+System.Text.Xml.RelaxNg.RelaxNgSchema.Validate(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgValidationResult!
+System.Text.Xml.RelaxNg.RelaxNgSchema.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgValidationResult!
+System.Text.Xml.RelaxNg.RelaxNgSchema.Validate(ref System.Text.Xml.Utf8XmlReader reader, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgValidationResult!
+System.Text.Xml.RelaxNg.RelaxNgSchema.Validate(string! xml, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgValidationResult!
+System.Text.Xml.RelaxNg.RelaxNgSchema.ValidateAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.RelaxNg.RelaxNgValidationResult!>
+System.Text.Xml.RelaxNg.RelaxNgSchema.ValidateAsync(System.IO.Stream! utf8Xml, System.Text.Xml.RelaxNg.RelaxNgValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.RelaxNg.RelaxNgValidationResult!>
+System.Text.Xml.RelaxNg.RelaxNgSeverity
+System.Text.Xml.RelaxNg.RelaxNgSeverity.Error = 0 -> System.Text.Xml.RelaxNg.RelaxNgSeverity
+System.Text.Xml.RelaxNg.RelaxNgSeverity.Warning = 1 -> System.Text.Xml.RelaxNg.RelaxNgSeverity
+System.Text.Xml.RelaxNg.RelaxNgSyntax
+System.Text.Xml.RelaxNg.RelaxNgSyntax.Auto = 0 -> System.Text.Xml.RelaxNg.RelaxNgSyntax
+System.Text.Xml.RelaxNg.RelaxNgSyntax.Compact = 2 -> System.Text.Xml.RelaxNg.RelaxNgSyntax
+System.Text.Xml.RelaxNg.RelaxNgSyntax.Xml = 1 -> System.Text.Xml.RelaxNg.RelaxNgSyntax
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.CancellationToken.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.CollectInfosetAnnotations.get -> bool
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.CollectInfosetAnnotations.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.CollectLineInfo.get -> bool
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.CollectLineInfo.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxActiveDerivativeStates.get -> int
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxActiveDerivativeStates.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDepth.get -> int
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDepth.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDerivativeSteps.get -> int
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDerivativeSteps.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDiagnostics.get -> int
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDiagnostics.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDocumentBytes.get -> long
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxDocumentBytes.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxElementTextChars.get -> int
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.MaxElementTextChars.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.ReaderOptions.get -> System.Text.Xml.Utf8XmlReaderOptions
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.ReaderOptions.set -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationOptions.RelaxNgValidationOptions() -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationResult
+System.Text.Xml.RelaxNg.RelaxNgValidationResult.DefaultedAttributes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute!>!
+System.Text.Xml.RelaxNg.RelaxNgValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.RelaxNgDiagnostic!>!
+System.Text.Xml.RelaxNg.RelaxNgValidationResult.IsValid.get -> bool
+System.Text.Xml.RelaxNg.RelaxNgValidationResult.RelaxNgValidationResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.RelaxNgDiagnostic!>! diagnostics, bool truncated = false, System.Collections.Generic.IReadOnlyList<System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute!>? defaultedAttributes = null) -> void
+System.Text.Xml.RelaxNg.RelaxNgValidationResult.Truncated.get -> bool
+override System.Text.Xml.RelaxNg.Nvdl.NvdlDiagnostic.ToString() -> string!
+override System.Text.Xml.RelaxNg.RelaxNgDefaultAttribute.ToString() -> string!
+override System.Text.Xml.RelaxNg.RelaxNgDiagnostic.ToString() -> string!
+static System.Text.Xml.RelaxNg.Nvdl.NvdlDispatcher.Validate(System.Text.Xml.RelaxNg.Nvdl.NvdlSchema! schema, System.IO.Stream! utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+static System.Text.Xml.RelaxNg.Nvdl.NvdlDispatcher.Validate(System.Text.Xml.RelaxNg.Nvdl.NvdlSchema! schema, System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+static System.Text.Xml.RelaxNg.Nvdl.NvdlDispatcher.Validate(System.Text.Xml.RelaxNg.Nvdl.NvdlSchema! schema, string! xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+static System.Text.Xml.RelaxNg.Nvdl.NvdlDispatcher.ValidateAsync(System.Text.Xml.RelaxNg.Nvdl.NvdlSchema! schema, System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!>
+static System.Text.Xml.RelaxNg.Nvdl.NvdlDispatcher.ValidateAsync(System.Text.Xml.RelaxNg.Nvdl.NvdlSchema! schema, System.IO.Stream! utf8Xml, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!>
+static System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.Compile(System.ReadOnlySpan<byte> utf8NvdlXml, System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlSchema!
+static System.Text.Xml.RelaxNg.Nvdl.NvdlSchema.Compile(string! nvdlXml, System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.Nvdl.NvdlSchema!
+static System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult.Valid.get -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult!
+static System.Text.Xml.RelaxNg.RelaxNgSchema.Compile(System.ReadOnlySpan<byte> utf8Schema, System.Text.Xml.RelaxNg.RelaxNgSyntax syntax = System.Text.Xml.RelaxNg.RelaxNgSyntax.Auto, System.Text.Xml.RelaxNg.RelaxNgCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.RelaxNg.RelaxNgSchema.Compile(string! schema, System.Text.Xml.RelaxNg.RelaxNgSyntax syntax = System.Text.Xml.RelaxNg.RelaxNgSyntax.Auto, System.Text.Xml.RelaxNg.RelaxNgCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.RelaxNg.RelaxNgSchema.CompileCompact(System.ReadOnlySpan<byte> utf8SchemaCompact, System.Text.Xml.RelaxNg.RelaxNgCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.RelaxNg.RelaxNgSchema.CompileCompact(string! schemaCompact, System.Text.Xml.RelaxNg.RelaxNgCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.RelaxNg.RelaxNgSchema.CompileXml(System.ReadOnlySpan<byte> utf8SchemaXml, System.Text.Xml.RelaxNg.RelaxNgCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.RelaxNg.RelaxNgSchema.CompileXml(string! schemaXml, System.Text.Xml.RelaxNg.RelaxNgCompilationOptions? options = null) -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.RelaxNg.RelaxNgValidationResult.Valid.get -> System.Text.Xml.RelaxNg.RelaxNgValidationResult!

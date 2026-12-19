@@ -31,6 +31,7 @@
     <Project Path="src/System.Text.Xml.Iso20022/System.Text.Xml.Iso20022.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
     <Project Path="src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
+    <Project Path="src/System.Text.Xml.RelaxNg/System.Text.Xml.RelaxNg.csproj" />
     <Project Path="src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <Project Path="src/System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
@@ -58,6 +59,7 @@
     <Project Path="tests/System.Text.Xml.Linking.Tests/System.Text.Xml.Linking.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.RelaxNg.Tests/System.Text.Xml.RelaxNg.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Svg.Sanitizer.Tests/System.Text.Xml.Svg.Sanitizer.Tests.csproj" />
@@ -77,6 +79,7 @@
     <Project Path="benchmarks/System.Text.Xml.Iso20022.Benchmarks/System.Text.Xml.Iso20022.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Linking.Benchmarks/System.Text.Xml.Linking.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.RelaxNg.Benchmarks/System.Text.Xml.RelaxNg.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Trivia.Benchmarks/System.Text.Xml.Trivia.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.XPath2.Benchmarks/System.Text.Xml.XPath2.Benchmarks.csproj" />
