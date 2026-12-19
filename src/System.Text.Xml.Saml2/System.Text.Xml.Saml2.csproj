@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Standalone, bounded, NativeAOT-compatible OASIS SAML 2.0 WebSSO, metadata, HTTP-Redirect/POST bindings, and EncryptedAssertion support for System.Text.Xml on .NET 10 and .NET 11 with zero Microsoft.IdentityModel dependencies.</Description>
+    <PackageTags>xml;saml;saml2;sso;websso;metadata;xmldsig;xmlenc;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="System.Text.Xml.Saml2.Tests" />
+  </ItemGroup>
+</Project>

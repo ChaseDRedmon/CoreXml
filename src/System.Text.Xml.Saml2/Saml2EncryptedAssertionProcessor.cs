@@ -1,0 +1,233 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text.Xml.Cryptography;
+
+namespace System.Text.Xml.Saml2;
+
+/// <summary>
+/// Encrypts and decrypt-then-verifies SAML 2.0 <c>saml:EncryptedAssertion</c> elements using
+/// authenticated XML Encryption 1.1 (<c>AES-128/256-GCM</c> + <c>RSA-OAEP-SHA256</c> or <c>ECDH-ES+HKDF+AES-KW</c>)
+/// and <see cref="VerifiedXmlSelection"/>.
+/// Never parses or exposes unverified bytes; rejects AES-CBC and unauthenticated ciphertexts fail-closed.
+/// </summary>
+public static class Saml2EncryptedAssertionProcessor
+{
+    private static readonly XmlTargetSelector EncryptedAssertionDataSelector =
+        XmlTargetSelector.ForElement(
+            Saml2Constants.EncryptedDataElement,
+            [Saml2Constants.ResponseElement, Saml2Constants.EncryptedAssertionElement]);
+
+    /// <summary>
+    /// Encrypts a signed <c>saml:Assertion</c> element into a <c>saml:EncryptedAssertion</c> XML element
+    /// using <see cref="XmlEncryption"/> (<c>AES-128/256-GCM</c>).
+    /// </summary>
+    public static byte[] EncryptAssertion(
+        ReadOnlySpan<byte> signedAssertionXml,
+        XmlEncryptionRecipient recipient,
+        XmlEncryptionOptions? options = null,
+        Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(recipient);
+        Saml2Limits effectiveLimits = limits ?? Saml2Limits.Default;
+        _ = Saml2XmlScanner.InspectWireSafety(signedAssertionXml, effectiveLimits);
+
+        XmlEncryptionOptions effectiveOptions = options ?? XmlEncryptionOptions.Default;
+        byte[] encryptedDataElement;
+        try
+        {
+            encryptedDataElement = XmlEncryption.Encrypt(
+                signedAssertionXml,
+                XmlTargetSelector.ForElement(Saml2Constants.AssertionElement),
+                XmlEncryptionMode.Element,
+                recipient,
+                effectiveOptions);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+
+        try
+        {
+            var buffer = new ArrayBufferWriter<byte>(encryptedDataElement.Length + 160);
+            using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effectiveLimits));
+            writer.StartElement("saml:EncryptedAssertion");
+            writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+            writer.WriteRawUtf8(encryptedDataElement);
+            writer.EndElement();
+            return buffer.WrittenSpan.ToArray();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(encryptedDataElement);
+        }
+    }
+
+    /// <summary>Wraps a <c>saml:EncryptedAssertion</c> inside a <c>samlp:Response</c> envelope.</summary>
+    public static byte[] WrapEncryptedAssertionInResponse(
+        string responseId,
+        DateTimeOffset issueInstant,
+        Saml2Issuer issuer,
+        Saml2Status status,
+        ReadOnlySpan<byte> encryptedAssertionXml,
+        string? destination = null,
+        string? inResponseTo = null,
+        Saml2Limits? limits = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(responseId);
+        ArgumentNullException.ThrowIfNull(issuer);
+        ArgumentNullException.ThrowIfNull(status);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+
+        var buffer = new ArrayBufferWriter<byte>(encryptedAssertionXml.Length + 512);
+        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        writer.StartElement("samlp:Response");
+        writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
+        writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+        writer.Attribute("ID", responseId);
+        writer.Attribute("Version", "2.0");
+        writer.Attribute("IssueInstant", Saml2ProtocolSerializer.FormatInstant(issueInstant));
+        if (destination is not null)
+            writer.Attribute("Destination", destination);
+        if (inResponseTo is not null)
+            writer.Attribute("InResponseTo", inResponseTo);
+
+        writer.StartElement("saml:Issuer");
+        if (issuer.Format is not null)
+            writer.Attribute("Format", issuer.Format);
+        writer.Text(issuer.Value);
+        writer.EndElement();
+
+        writer.StartElement("samlp:Status");
+        writer.StartElement("samlp:StatusCode");
+        writer.Attribute("Value", status.StatusCode.Value);
+        writer.EndElement();
+        if (status.StatusMessage is not null)
+        {
+            writer.StartElement("samlp:StatusMessage");
+            writer.Text(status.StatusMessage);
+            writer.EndElement();
+        }
+        writer.EndElement();
+
+        writer.WriteRawUtf8(encryptedAssertionXml);
+        writer.EndElement();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// Decrypts <c>samlp:Response/saml:EncryptedAssertion</c> using RSA-OAEP-SHA256 + AES-GCM,
+    /// then verifies the inner signed <c>saml:Assertion</c> strictly from the decrypted authenticated bytes.
+    /// </summary>
+    public static Saml2VerifiedAssertion DecryptAndVerifyAssertion(
+        ReadOnlySpan<byte> responseXml,
+        IXmlDecryptionKeyResolver decryptionKeyResolver,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlDecryptionOptions? decryptionOptions = null,
+        Saml2VerificationOptions? verificationOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(decryptionKeyResolver);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
+        XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
+        {
+            Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepSha256V1,
+            Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
+        };
+
+        ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
+
+        using DecryptedXmlResult decrypted = DecryptWithRsa(responseXml, decryptionKeyResolver, effectiveDecrypt);
+        return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
+    }
+
+    /// <summary>
+    /// Decrypts <c>samlp:Response/saml:EncryptedAssertion</c> using ECDH-ES + HKDF-SHA256 + AES-KW + AES-GCM,
+    /// then verifies the inner signed <c>saml:Assertion</c> strictly from the decrypted authenticated bytes.
+    /// </summary>
+    public static Saml2VerifiedAssertion DecryptAndVerifyAssertion(
+        ReadOnlySpan<byte> responseXml,
+        IXmlKeyAgreementDecryptionKeyResolver keyAgreementKeyResolver,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlDecryptionOptions? decryptionOptions = null,
+        Saml2VerificationOptions? verificationOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(keyAgreementKeyResolver);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
+        XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
+        {
+            Profile = Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfV1,
+            Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
+        };
+
+        ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
+
+        using DecryptedXmlResult decrypted = DecryptWithEcdh(responseXml, keyAgreementKeyResolver, effectiveDecrypt);
+        return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
+    }
+
+    private static void ValidateEncryptedResponseStructure(ReadOnlySpan<byte> responseXml, Saml2Limits limits)
+    {
+        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(responseXml, limits);
+        if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.ProtocolNamespace, StringComparison.Ordinal) ||
+            !string.Equals(wire.RootLocalName, "Response", StringComparison.Ordinal))
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_UNEXPECTED_ROOT");
+        }
+        if (wire.AnyCipherReference)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_CIPHER_REFERENCE_FORBIDDEN");
+        if (wire.TotalAssertionCount != 0 || wire.DirectEncryptedAssertionCount != 1 || wire.TotalEncryptedAssertionCount != 1)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_XSW_DETECTED");
+        if (!wire.DirectEncryptedAssertionHasSingleEncryptedData)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_INVALID_ENCRYPTED_ASSERTION");
+    }
+
+    private static DecryptedXmlResult DecryptWithRsa(
+        ReadOnlySpan<byte> responseXml,
+        IXmlDecryptionKeyResolver resolver,
+        XmlDecryptionOptions options)
+    {
+        try
+        {
+            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+
+    private static DecryptedXmlResult DecryptWithEcdh(
+        ReadOnlySpan<byte> responseXml,
+        IXmlKeyAgreementDecryptionKeyResolver resolver,
+        XmlDecryptionOptions options)
+    {
+        try
+        {
+            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+
+    private static Saml2VerifiedAssertion VerifyDecryptedAssertion(
+        DecryptedXmlResult decrypted,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions options)
+    {
+        byte[] decryptedBytes = decrypted.ToDecryptedUtf8Bytes();
+        try
+        {
+            return Saml2ProtocolVerifier.VerifyAssertion(decryptedBytes, trustPolicy, options);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(decryptedBytes);
+        }
+    }
+}
