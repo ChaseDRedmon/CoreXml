@@ -318,32 +318,39 @@ public sealed class ReviewRegressionTests
         Assert.False(manyExcepts.Validate("<r x5004=\"1\"/>").IsValid);
     }
 
-    [Fact]
-    public void Review2_UnwrapPlusValidateDispatchesForeignDescendants_AndSmallMaxDocumentBytesWorks()
+    [Theory]
+    [InlineData("<validate schema=\"wrap.rng\"/><unwrap/>")]
+    [InlineData("<unwrap/><validate schema=\"wrap.rng\"/>")]
+    public void Review2_UnwrapPlusValidateDispatchesForeignDescendants_AndSmallMaxDocumentBytesWorks(string wrapActions)
     {
-        const string nvdlXml = """
+        string nvdlXml = string.Create(
+            CultureInfo.InvariantCulture,
+            $"""
             <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
               <namespace ns="urn:h">
                 <validate schema="host.rng"/>
               </namespace>
               <namespace ns="urn:wrap">
-                <unwrap/>
-                <validate schema="wrap.rng"/>
+                {wrapActions}
               </namespace>
               <namespace ns="urn:rejected">
                 <reject/>
               </namespace>
+              <namespace ns="urn:badattr" match="attributes">
+                <reject/>
+              </namespace>
             </rules>
-            """;
+            """);
 
         var resolver = new DictionaryRelaxNgResourceResolver()
             .Add("host.rng", "<element xmlns=\"http://relaxng.org/ns/structure/1.0\" ns=\"urn:h\" name=\"div\"><element name=\"p\"><empty/></element></element>")
             .Add("wrap.rng", "<element xmlns=\"http://relaxng.org/ns/structure/1.0\" ns=\"urn:wrap\" name=\"w\"><empty/></element>");
 
         NvdlSchema nvdl = NvdlSchema.Compile(nvdlXml, new NvdlCompilationOptions { ResourceResolver = resolver });
-        NvdlValidationResult res = nvdl.Validate("<div xmlns=\"urn:h\"><w xmlns=\"urn:wrap\"><p xmlns=\"urn:h\"><bad xmlns=\"urn:rejected\"/></p></w></div>");
+        NvdlValidationResult res = nvdl.Validate("<div xmlns=\"urn:h\"><w xmlns=\"urn:wrap\"><p xmlns=\"urn:h\" xmlns:ba=\"urn:badattr\" ba:x=\"1\"><bad xmlns=\"urn:rejected\"/></p></w></div>");
         Assert.False(res.IsValid);
         Assert.Contains(res.Diagnostics, d => string.Equals(d.NamespaceUri, "urn:rejected", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject", StringComparison.Ordinal));
+        Assert.Contains(res.Diagnostics, d => string.Equals(d.NamespaceUri, "urn:badattr", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject-attribute", StringComparison.Ordinal));
 
         // MaxDocumentBytes < 256 must not fail spuriously on ProjectedBufferWriter's default sizeHint.
         NvdlSchema tiny = NvdlSchema.Compile("""
