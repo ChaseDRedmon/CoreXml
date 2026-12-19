@@ -37,7 +37,9 @@ public ref partial struct FastXmlReader
     private List<(int Start, int Length)>? _overflowNames;
 
     private List<(int Depth, string? Uri)>? _nsEntries;
-    private List<(int Depth, string Prefix, bool IsXsi)>? _xsiEntries;
+    private Dictionary<string, bool>? _xsiPrefixMap;
+    private List<(int Depth, string Prefix, bool HadPrev, bool PrevIsXsi)>? _xsiUndo;
+    private int _activeXsiCount;
     private List<(int Depth, string Prefix)>? _prefixEntries;
 
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";

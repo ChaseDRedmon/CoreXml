@@ -18,7 +18,7 @@ public static partial class XmlSerializer
                 scope = new Dictionary<string, string>(StringComparer.Ordinal);
                 for (int i = _nsBindings.Count - 1; i >= 0; i--)
                 {
-                    (byte[] name, byte[] uri) = _nsBindings[i];
+                    (byte[] name, byte[] uri, _) = _nsBindings[i];
                     string key = Encoding.UTF8.GetString(name);
                     if (string.Equals(key, "xml", StringComparison.Ordinal) || scope.ContainsKey(key)) continue;
                     if (uri.Length != 0)
@@ -58,7 +58,7 @@ public static partial class XmlSerializer
             Dictionary<string, string>? scope = null;
             for (int i = _nsBindings.Count - 1; i >= 0; i--)
             {
-                (byte[] name, byte[] uri) = _nsBindings[i];
+                (byte[] name, byte[] uri, _) = _nsBindings[i];
                 if (name.Length == 0) continue;
                 string key = Encoding.UTF8.GetString(name);
                 if (string.Equals(key, "xml", StringComparison.Ordinal)) continue;

@@ -553,8 +553,7 @@ public static partial class XmlSerializer
 
             if (_depth == 0)
             {
-                if (_nsBindings.Count > watermark)
-                    _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
+                PopNamespaceBindings(watermark);
                 ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
             }
 
@@ -580,8 +579,7 @@ public static partial class XmlSerializer
             }
             finally
             {
-                if (_nsBindings.Count > watermark)
-                    _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
+                PopNamespaceBindings(watermark);
             }
 
             if (_depth == 0)

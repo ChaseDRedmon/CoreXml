@@ -246,7 +246,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
     private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
-        var resolver = new PackageXopResolver();
+        var resolver = new PackageXopResolver(limits);
         try
         {
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
@@ -354,7 +354,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
-        var resolver = new PackageXopResolver();
+        var resolver = new PackageXopResolver(limits);
         try
         {
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
@@ -623,9 +623,12 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
     }
 
-    private sealed class PackageXopResolver : XmlXopResolver, IDisposable
+    private sealed class PackageXopResolver(XmlXopLimits limits) : XmlXopResolver, IDisposable
     {
         private readonly Dictionary<string, AttachmentEntry> _entries = new(StringComparer.Ordinal);
+        private readonly XmlXopLimits _limits = limits;
+        private long _resolvedBytes;
+        private long _resolvedReferences;
         private bool _disposed;
 
         public sealed class AttachmentEntry(byte[]? memory, FileStream? spilledFile, long length) : IDisposable
@@ -682,11 +685,21 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             {
                 if (entry.Memory is not null)
                 {
+                    ChargeResolved(entry.Length);
                     stream = new MemoryStream(entry.Memory, writable: false);
                     return true;
                 }
                 if (entry.TryAddRef())
                 {
+                    try
+                    {
+                        ChargeResolved(entry.Length);
+                    }
+                    catch
+                    {
+                        entry.Release();
+                        throw;
+                    }
                     stream = new SpilledAttachmentReadStream(entry);
                     return true;
                 }
@@ -700,11 +713,41 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_entries.TryGetValue(contentId, out AttachmentEntry? entry) && entry.Memory is not null)
             {
+                ChargeResolved(entry.Length);
                 bytes = entry.Memory;
                 return true;
             }
             bytes = default;
             return false;
+        }
+
+        private void ChargeResolved(long entryLength)
+        {
+            long maxReferences = Math.Max(65_536L, (long)_limits.MaxParts * 64L);
+            long refs = Interlocked.Increment(ref _resolvedReferences);
+            if (refs > maxReferences)
+            {
+                Interlocked.Decrement(ref _resolvedReferences);
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"XOP attachment reference count exceeds limit ({maxReferences})."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+
+            long maxBytes = _limits.MaxTotalResolvedBytes;
+            while (true)
+            {
+                long current = Volatile.Read(ref _resolvedBytes);
+                if (entryLength > maxBytes - current)
+                {
+                    Interlocked.Decrement(ref _resolvedReferences);
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"Total resolved XOP attachment bytes exceed MaxTotalResolvedBytes limit ({maxBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                long next = current + entryLength;
+                if (Interlocked.CompareExchange(ref _resolvedBytes, next, current) == current)
+                    return;
+            }
         }
 
         public void Dispose()

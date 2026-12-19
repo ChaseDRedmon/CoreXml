@@ -173,9 +173,12 @@ public static partial class XmlSerializer
             internal Pipe? DecodedInput;
             internal ReadFrame[] Frames = new ReadFrame[16];
             internal readonly List<(int PropIndex, CollectionShape Shape, object Builder)> Unwrapped = new(8);
-            internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> Bindings = new(8);
+            internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8, int PrevIndex)> Bindings = new(8);
             internal readonly List<int> Watermarks = new(16);
             internal readonly List<PendingAttrSlice> Attributes = new(8);
+            internal readonly Dictionary<string, int> PrefixIndex = new(8, StringComparer.Ordinal);
+            internal readonly List<(byte[] NsUri, int AttrIndex)> ResolvedAttrs = new(16);
+            internal HashSet<(string Ns, string Local)>? DuplicateAttributeSet;
 
             internal static ReadWorkspace Rent(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo,
                 XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, string? defaultElementNamespace = null,
@@ -209,7 +212,9 @@ public static partial class XmlSerializer
                 // Keep one small workspace per thread, never a graph, unfinished builder,
                 // namespace or a high-water allocation from a deep or very wide document.
                 if (t_spare is not null || Frames.Length > 32 || Unwrapped.Capacity > 64 ||
-                    Bindings.Capacity > 64 || Watermarks.Capacity > 64 || Attributes.Capacity > 64)
+                    Bindings.Capacity > 64 || Watermarks.Capacity > 64 || Attributes.Capacity > 64 ||
+                    PrefixIndex.Capacity > 64 || ResolvedAttrs.Capacity > 64 ||
+                    DuplicateAttributeSet is { Capacity: > 64 })
                     return;
 
                 Array.Clear(Frames);
@@ -217,6 +222,9 @@ public static partial class XmlSerializer
                 Bindings.Clear();
                 Watermarks.Clear();
                 Attributes.Clear();
+                PrefixIndex.Clear();
+                ResolvedAttrs.Clear();
+                DuplicateAttributeSet?.Clear();
                 t_spare = this;
             }
         }
@@ -225,9 +233,11 @@ public static partial class XmlSerializer
         private int _depth;
         private readonly ReadFrame[] _frames => _workspace.Frames;
         private readonly List<(int PropIndex, CollectionShape Shape, object Builder)> _unwrappedStack => _workspace.Unwrapped;
-        private readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings => _workspace.Bindings;
+        private readonly List<(byte[] PrefixUtf8, byte[] UriUtf8, int PrevIndex)> _nsBindings => _workspace.Bindings;
         private readonly List<int> _nsScopeWatermarks => _workspace.Watermarks;
         private readonly List<PendingAttrSlice> _pendingAttrs => _workspace.Attributes;
+        private readonly Dictionary<string, int> _nsPrefixIndex => _workspace.PrefixIndex;
+        private readonly List<(byte[] NsUri, int AttrIndex)> _resolvedAttrs => _workspace.ResolvedAttrs;
         private FrameTextBuffer _textBuffer;
         private byte[] _tagScratch;
         private int _tagScratchLen;
@@ -270,8 +280,11 @@ public static partial class XmlSerializer
             }
             _unwrappedStack.Clear();
             _nsBindings.Clear();
+            _nsPrefixIndex.Clear();
             _nsScopeWatermarks.Clear();
             _pendingAttrs.Clear();
+            _resolvedAttrs.Clear();
+            _workspace.DuplicateAttributeSet?.Clear();
             _textBuffer.Clear();
             _base64.Reset();
             _tagScratchLen = 0;
@@ -581,6 +594,8 @@ public static partial class XmlSerializer
 
             ReadOnlySpan<byte> scratch = _tagScratch;
 
+            const int MaxActiveNamespaceBindings = 65_536;
+
             // First pass: register xmlns declarations in this element's scope (skipped on 99.9% of elements).
             if (_hasPendingXmlns)
             {
@@ -588,12 +603,17 @@ public static partial class XmlSerializer
                 {
                     PendingAttrSlice attr = _pendingAttrs[i];
                     if (!attr.IsXmlns) continue;
+                    if (_nsBindings.Count >= MaxActiveNamespaceBindings)
+                        ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
                     ReadOnlySpan<byte> val = scratch.Slice(attr.ValOff, attr.ValLen);
                     if (attr.PrefixLen == 0)
                     {
                         if (val.SequenceEqual(s_xmlNamespaceUtf8) || val.SequenceEqual(s_xmlnsUtf8))
                             ThrowHelper.ThrowXmlProcessingException("Reserved namespace URI cannot be bound to the default namespace.");
-                        _nsBindings.Add(([], val.IsEmpty ? [] : val.ToArray()));
+                        int prevIndex = _nsPrefixIndex.TryGetValue(string.Empty, out int existingIdx) ? existingIdx : -1;
+                        int newIndex = _nsBindings.Count;
+                        _nsBindings.Add(([], val.IsEmpty ? [] : val.ToArray(), prevIndex));
+                        _nsPrefixIndex[string.Empty] = newIndex;
                     }
                     else
                     {
@@ -612,7 +632,7 @@ public static partial class XmlSerializer
                             if (!_options.IsXml11 && val.IsEmpty)
                                 ThrowHelper.ThrowXmlProcessingException("Prefix unbinding is not allowed in XML 1.0.");
                         }
-                        _nsBindings.Add((local.ToArray(), val.ToArray()));
+                        PushPrefixBinding(local, local.ToArray(), val.ToArray());
                     }
                 }
             }

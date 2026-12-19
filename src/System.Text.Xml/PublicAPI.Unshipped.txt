@@ -2142,6 +2142,8 @@ System.Text.Xml.Mtom.XmlXopLimits.MaxRootXmlBytes.get -> int
 System.Text.Xml.Mtom.XmlXopLimits.MaxRootXmlBytes.set -> void
 System.Text.Xml.Mtom.XmlXopLimits.MaxTotalAttachmentBytes.get -> long
 System.Text.Xml.Mtom.XmlXopLimits.MaxTotalAttachmentBytes.set -> void
+System.Text.Xml.Mtom.XmlXopLimits.MaxTotalResolvedBytes.get -> long
+System.Text.Xml.Mtom.XmlXopLimits.MaxTotalResolvedBytes.set -> void
 System.Text.Xml.Mtom.IXmlXopResolverProvider
 System.Text.Xml.Mtom.IXmlXopResolverProvider.MtomThresholdBytes.get -> int
 System.Text.Xml.Mtom.IXmlXopResolverProvider.XopResolver.get -> System.Text.Xml.Mtom.XmlXopResolver?
