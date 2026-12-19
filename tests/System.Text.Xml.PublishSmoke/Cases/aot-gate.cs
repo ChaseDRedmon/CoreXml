@@ -23,6 +23,8 @@ using System.Text.Xml.Schema;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.Svg.Sanitizer;
+using System.Text.Xml.Trivia;
 using System.Text.Xml.XPath;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
@@ -88,6 +90,8 @@ internal static class AotGateProgram
             Require(args.Length == 1 && args[0] is "jit" or "aot", "Expected: jit|aot");
 #if NET11_0_OR_GREATER
             Require(Environment.Version == new Version(11, 0, 1), "Expected runtime 11.0.1");
+#elif STX_AOT_GATE_NET10_16
+            Require(Environment.Version == new Version(10, 0, 16), "Expected runtime 10.0.16");
 #else
             Require(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
 #endif
@@ -100,6 +104,8 @@ internal static class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifySvgSanitizer();
+            VerifyTriviaRoundTripAndPatch();
             VerifyCryptographyRoundTrips();
             VerifyPackagingZipRoundTrips();
             await VerifyJsonAndAspNetCoreBridgeAsync();
@@ -422,6 +428,37 @@ internal static class AotGateProgram
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifySvgSanitizer()
+    {
+        var sanitizer = new SvgSanitizer();
+        const string input = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><defs><circle id=\"c\" r=\"2\"/></defs><script>alert(1)</script><use xlink:href=\"#c\" onclick=\"evil()\"/></svg>";
+        string clean = sanitizer.Sanitize(input, out SvgSanitizationReport report);
+        Require(!clean.Contains("script", StringComparison.OrdinalIgnoreCase) && !clean.Contains("onclick", StringComparison.OrdinalIgnoreCase)
+            && clean.Contains("xlink:href=\"#c\"", StringComparison.Ordinal) && report.StrippedElementCount == 1 && report.StrippedAttributeCount == 1,
+            "SvgSanitizer AOT round-trip mismatch: " + clean);
+        Console.WriteLine("  OK System.Text.Xml.Svg.Sanitizer");
+    }
+
+    private static void VerifyTriviaRoundTripAndPatch()
+    {
+        const string input = "<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep &amp; --><Project><ItemGroup><PackageReference Include=\"Foo\" Version='1.0.0'/></ItemGroup></Project>\r\n";
+        byte[] utf8 = Encoding.UTF8.GetBytes(input);
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
+        Require(doc.ToUtf8Bytes().AsSpan().SequenceEqual(utf8), "Trivia round-trip byte mismatch");
+
+        XmlTriviaElement pkg = doc.Root.Descendants("PackageReference").First();
+        XmlTriviaAttribute version = pkg.GetAttribute("Version")!;
+        byte[] patched = new XmlSpanPatcher(doc)
+            .ReplaceAttributeValue(version, "2.0.0")
+            .ToUtf8Bytes();
+        string patchedText = Encoding.UTF8.GetString(patched);
+        Require(patchedText.Contains("Version='2.0.0'", StringComparison.Ordinal)
+            && patchedText.Contains("<!-- keep &amp; -->", StringComparison.Ordinal),
+            "Trivia minimal-diff patch mismatch");
+
+        Console.WriteLine("  OK System.Text.Xml.Trivia (round-trip + minimal-diff patch)");
     }
 
     private static void VerifyCryptographyRoundTrips()
