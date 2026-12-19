@@ -28,6 +28,7 @@
     <Project Path="src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Asic/System.Text.Xml.Packaging.Asic.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
+    <Project Path="src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
     <Project Path="src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <Project Path="src/System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
@@ -44,6 +45,7 @@
     <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj" />
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj" />
@@ -61,6 +63,7 @@
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.XAdES.Benchmarks/System.Text.Xml.XAdES.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.Saml2.Benchmarks/System.Text.Xml.Saml2.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
