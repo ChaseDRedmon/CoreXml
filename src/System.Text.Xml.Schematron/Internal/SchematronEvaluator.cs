@@ -51,6 +51,7 @@ internal static class SchematronEvaluator
         var findings = new List<SchematronFinding>();
         long rulesEvaluated = 0;
         long assertionsEvaluated = 0;
+        long totalMessageChars = 0;
         bool truncated = false;
 
         int bitsetWords = Math.Max(1, (xpathDoc.NodeCount + 63) / 64);
@@ -143,7 +144,7 @@ internal static class SchematronEvaluator
                                 break;
                             }
 
-                            string rendered = RenderMessage(assertion, schema.Diagnostics, node, ruleContext);
+                            string rendered = RenderMessage(assertion, schema.Diagnostics, node, ruleContext, ref totalMessageChars);
                             string location = FormatSvrlLocation(node);
                             findings.Add(new SchematronFinding(
                                 assertion.IsReport ? SchematronFindingKind.SuccessfulReport : SchematronFindingKind.FailedAssert,
@@ -193,17 +194,37 @@ internal static class SchematronEvaluator
         CompiledAssertion assertion,
         Dictionary<string, CompiledDiagnostic> diagnostics,
         XmlXPathNode contextNode,
-        XmlXPathContext context)
+        XmlXPathContext context,
+        ref long totalMessageChars)
     {
+        int maxLen = context.Options.MaxStringLength;
+        long maxTotal = context.Options.MaxTotalStringChars;
+
         if (assertion.DiagnosticIds.Length == 0 &&
             assertion.MessageParts.Length == 1 &&
             assertion.MessageParts[0].Kind == MessagePartKind.Literal)
         {
-            return XmlWhitespace.Collapse(assertion.MessageParts[0].LiteralText ?? string.Empty);
+            string collapsed = XmlWhitespace.Collapse(assertion.MessageParts[0].LiteralText ?? string.Empty);
+            if (collapsed.Length > maxLen)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron message exceeded maximum string length of {maxLen}."));
+            }
+            if (collapsed.Length > maxTotal - totalMessageChars)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+            }
+            totalMessageChars += collapsed.Length;
+            return collapsed;
         }
 
         var sb = new StringBuilder(128);
-        AppendParts(sb, assertion.MessageParts, contextNode, context);
+        AppendParts(sb, assertion.MessageParts, contextNode, context, ref totalMessageChars);
 
         if (assertion.DiagnosticIds.Length > 0)
         {
@@ -212,8 +233,25 @@ internal static class SchematronEvaluator
                 if (diagnostics.TryGetValue(assertion.DiagnosticIds[i], out CompiledDiagnostic? diag))
                 {
                     if (sb.Length > 0)
+                    {
+                        if ((long)sb.Length + 3 > maxLen)
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.LimitExceeded,
+                                "STX_XPATH_LIMIT_STRING_LENGTH",
+                                string.Create(CultureInfo.InvariantCulture, $"Schematron message exceeded maximum string length of {maxLen}."));
+                        }
+                        if (3 > maxTotal - totalMessageChars)
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.LimitExceeded,
+                                "STX_XPATH_LIMIT_STRING_LENGTH",
+                                string.Create(CultureInfo.InvariantCulture, $"Schematron evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+                        }
+                        totalMessageChars += 3;
                         sb.Append(" | ");
-                    AppendParts(sb, diag.Parts, contextNode, context);
+                    }
+                    AppendParts(sb, diag.Parts, contextNode, context, ref totalMessageChars);
                 }
             }
         }
@@ -221,23 +259,43 @@ internal static class SchematronEvaluator
         return sb.Length == 0 ? string.Empty : XmlWhitespace.Collapse(sb.ToString());
     }
 
-    private static void AppendParts(StringBuilder sb, CompiledMessagePart[] parts, XmlXPathNode node, XmlXPathContext context)
+    private static void AppendParts(StringBuilder sb, CompiledMessagePart[] parts, XmlXPathNode node, XmlXPathContext context, ref long totalMessageChars)
     {
+        int maxLen = context.Options.MaxStringLength;
+        long maxTotal = context.Options.MaxTotalStringChars;
+
         for (int i = 0; i < parts.Length; i++)
         {
             ref readonly CompiledMessagePart part = ref parts[i];
-            switch (part.Kind)
+            string? text = part.Kind switch
             {
-                case MessagePartKind.Literal:
-                    sb.Append(part.LiteralText);
-                    break;
-                case MessagePartKind.Name:
-                    sb.Append(part.Expression is null ? node.Name : part.Expression.EvaluateString(node, context));
-                    break;
-                case MessagePartKind.ValueOf:
-                    sb.Append(part.Expression!.EvaluateString(node, context));
-                    break;
+                MessagePartKind.Literal => part.LiteralText,
+                MessagePartKind.Name => part.Expression is null ? node.Name : part.Expression.EvaluateString(node, context),
+                MessagePartKind.ValueOf => part.Expression!.EvaluateString(node, context),
+                _ => null,
+            };
+
+            if (string.IsNullOrEmpty(text))
+                continue;
+
+            if ((long)sb.Length + text.Length > maxLen)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron message exceeded maximum string length of {maxLen}."));
             }
+
+            if (text.Length > maxTotal - totalMessageChars)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+            }
+
+            totalMessageChars += text.Length;
+            sb.Append(text);
         }
     }
 
