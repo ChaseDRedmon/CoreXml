@@ -35,7 +35,7 @@ public static class XadesSigner
         if (effective.Packaging == XadesPackaging.Detached)
             throw new ArgumentException("Use SignDetachedAsync for detached XAdES signatures.", nameof(options));
 
-        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ public static class XadesSigner
             _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
         };
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -95,23 +95,7 @@ public static class XadesSigner
 
         ValidateDetachedResourceList(resources, effective.Limits);
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
-    }
-
-    internal static ValueTask<byte[]> SignDetachedWithSeparatePayloadLimitAsync(
-        IReadOnlyList<XmlDetachedResource> resources,
-        long maxDetachedPayloadBytes,
-        XmlSigningCredentials credentials,
-        XadesSigningOptions options,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(resources);
-        ArgumentNullException.ThrowIfNull(credentials);
-        if (options.Packaging != XadesPackaging.Detached)
-            throw new ArgumentException("Options.Packaging must be XadesPackaging.Detached.", nameof(options));
-
-        ValidateDetachedResourceList(resources, options.Limits);
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, maxDetachedPayloadBytes, credentials, options, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, credentials, effective, cancellationToken);
     }
 
     internal static void ValidateDetachedResourceList(IReadOnlyList<XmlDetachedResource> resources, XadesLimits limits)
@@ -146,7 +130,6 @@ public static class XadesSigner
     private static async ValueTask<byte[]> SignCoreAsync(
         ReadOnlyMemory<byte> xmlPayloadUtf8,
         IReadOnlyList<XmlDetachedResource>? detachedResources,
-        long? detachedPayloadMaxBytes,
         XmlSigningCredentials credentials,
         XadesSigningOptions options,
         CancellationToken cancellationToken)
@@ -317,7 +300,7 @@ public static class XadesSigner
                 case XadesPackaging.Detached:
                 {
                     XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
-                    if (detachedPayloadMaxBytes is { } payloadMax)
+                    if (limits.MaxDetachedPayloadBytes is { } payloadMax)
                     {
                         int capped = (int)Math.Min(payloadMax, int.MaxValue - 1024);
                         xmlLimits = xmlLimits with
@@ -332,14 +315,14 @@ public static class XadesSigner
                     {
                         XmlDetachedResource res = detachedResources[i];
                         XmlTransformAlgorithm[] transforms = GetDetachedTransforms(res.ContentKind, c14nTransform);
-                        (byte[] digest, _) = await res.ComputeDigestAndTeeAsync(
+                        XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(
                             digestAlg,
                             xmlLimits,
                             overrideInclusivePrefixes: null,
                             c14nAlg,
                             tee,
                             cancellationToken).ConfigureAwait(false);
-                        targetRefSpecs.Add((res.ReferenceUri, digest, transforms));
+                        targetRefSpecs.Add((res.ReferenceUri, digestResult.Digest, transforms));
                     }
                     break;
                 }

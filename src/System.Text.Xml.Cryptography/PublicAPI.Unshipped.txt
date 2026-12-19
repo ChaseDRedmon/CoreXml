@@ -357,7 +357,12 @@ System.Text.Xml.Cryptography.XmlDetachedContentKind
 System.Text.Xml.Cryptography.XmlDetachedContentKind.Base64Text = 2 -> System.Text.Xml.Cryptography.XmlDetachedContentKind
 System.Text.Xml.Cryptography.XmlDetachedContentKind.BinaryOctets = 1 -> System.Text.Xml.Cryptography.XmlDetachedContentKind
 System.Text.Xml.Cryptography.XmlDetachedContentKind.CanonicalizedXml = 3 -> System.Text.Xml.Cryptography.XmlDetachedContentKind
+System.Text.Xml.Cryptography.XmlDetachedDigestResult
+System.Text.Xml.Cryptography.XmlDetachedDigestResult.ConsumedBytes.get -> long
+System.Text.Xml.Cryptography.XmlDetachedDigestResult.Digest.get -> byte[]!
+System.Text.Xml.Cryptography.XmlDetachedDigestResult.XmlDetachedDigestResult(byte[]! digest, long consumedBytes) -> void
 System.Text.Xml.Cryptography.XmlDetachedResource
+System.Text.Xml.Cryptography.XmlDetachedResource.ComputeDigestAsync(System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Text.Xml.Cryptography.XmlSecurityLimits? limits = null, System.Collections.Generic.IReadOnlyList<string!>? overrideInclusivePrefixes = null, System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.XmlDetachedDigestResult!>
 System.Text.Xml.Cryptography.XmlDetachedResource.ContentKind.get -> System.Text.Xml.Cryptography.XmlDetachedContentKind
 System.Text.Xml.Cryptography.XmlDetachedResource.InclusiveNamespacePrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 System.Text.Xml.Cryptography.XmlDetachedResource.IsStreamingSource.get -> bool
