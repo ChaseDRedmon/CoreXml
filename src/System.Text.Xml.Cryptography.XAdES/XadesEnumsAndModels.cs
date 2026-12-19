@@ -38,8 +38,8 @@ public sealed record XadesLimits
     /// <summary>Gets the default conservative XAdES resource limits.</summary>
     public static XadesLimits Default { get; } = new();
 
-    private readonly int _maxInputBytes = 1 * 1024 * 1024;
-    private readonly int _maxDecodedCharacters = 1 * 1024 * 1024;
+    private readonly int _maxInputBytes = 2 * 1024 * 1024;
+    private readonly int _maxDecodedCharacters = 2 * 1024 * 1024;
     private readonly int _maxDepth = 64;
     private readonly int _maxAttributesPerElement = 64;
     private readonly int _maxNamespaceBindings = 64;
@@ -58,10 +58,10 @@ public sealed record XadesLimits
     private readonly int _maxExpandedCanonicalBytes = 4 * 1024 * 1024;
     private readonly long _maxAggregateWorkUnits = 2_000_000;
 
-    /// <summary>Gets the maximum permitted input XML byte length (default 1 MiB).</summary>
+    /// <summary>Gets the maximum permitted input XML byte length (default 2 MiB, sized to fit a Base64-encoded 1 MiB CRL).</summary>
     public int MaxInputBytes { get => _maxInputBytes; init => _maxInputBytes = RequirePositive(value, nameof(MaxInputBytes)); }
 
-    /// <summary>Gets the maximum permitted decoded XML character count (default 1,048,576).</summary>
+    /// <summary>Gets the maximum permitted decoded XML character count (default 2,097,152).</summary>
     public int MaxDecodedCharacters { get => _maxDecodedCharacters; init => _maxDecodedCharacters = RequirePositive(value, nameof(MaxDecodedCharacters)); }
 
     /// <summary>Gets the maximum permitted XML element nesting depth (default 64).</summary>
@@ -533,8 +533,8 @@ public sealed class XadesVerificationOptions
     /// <summary>Gets or initializes an optional trust policy for verifying embedded CRL and OCSP responder signatures.</summary>
     public IXmlSignerTrustPolicy? RevocationTrustPolicy { get; init; }
 
-    /// <summary>Gets or initializes whether embedded CRL/OCSP values must have verified issuer signatures via <see cref="RevocationTrustPolicy"/>.</summary>
-    public bool RequireRevocationSignatures { get; init; }
+    /// <summary>Gets or initializes whether embedded CRL/OCSP values must have verified issuer signatures via <see cref="RevocationTrustPolicy"/> (default <see langword="true"/>).</summary>
+    public bool RequireRevocationSignatures { get; init; } = true;
 
     /// <summary>Gets or initializes an optional explicit UTC evaluation time for certificate/timestamp lifetime checks.</summary>
     public DateTimeOffset? EvaluationTimeUtc { get; init; }

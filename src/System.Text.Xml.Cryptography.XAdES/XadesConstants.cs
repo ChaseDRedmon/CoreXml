@@ -31,6 +31,9 @@ public static class XadesConstants
     /// <summary>RFC 5280 <c>id-kp-timeStamping</c> extended key usage OID.</summary>
     public const string TimeStampingEkuOid = "1.3.6.1.5.5.7.3.8";
 
+    /// <summary>RFC 6960 <c>id-kp-OCSPSigning</c> extended key usage OID.</summary>
+    public const string OcspSigningEkuOid = "1.3.6.1.5.5.7.3.9";
+
     /// <summary>SHA-256 digest algorithm OID.</summary>
     public const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
 

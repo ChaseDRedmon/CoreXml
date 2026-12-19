@@ -246,7 +246,10 @@ internal static class Program
             CaCert = CreateSelfSigned("CN=bench-ca.example.invalid", CaRsa, notBefore, notAfter, isCa: true, tsa: false);
 
             SignerRsa = RSA.Create(2048);
-            SignerCert = CreateSelfSigned("CN=bench-signer.example.invalid", SignerRsa, notBefore, notAfter, isCa: false, tsa: false);
+            var req = new CertificateRequest("CN=bench-signer.example.invalid", SignerRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+            using (X509Certificate2 issued = req.Create(CaCert, notBefore, notAfter, [0x01, 0x01]))
+                SignerCert = issued.CopyWithPrivateKey(SignerRsa);
 
             TsaRsa = RSA.Create(2048);
             TsaCert = CreateSelfSigned("CN=bench-tsa.example.invalid", TsaRsa, notBefore, notAfter, isCa: false, tsa: true);

@@ -126,6 +126,10 @@ public static class XadesTimestampCodec
         if (!VerifyCmsSignature(parsed.TstInfoDer, parsed.SignatureBytes, parsed.SignerSignatureAlgorithm, parsed.SignerDigestAlgorithm, tsaCert, minimumRsaKeySizeBits))
             throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TST_SIGNATURE_INVALID", "Timestamp token signature verification failed.");
 
+        // Enforce RFC 3161 §2.3 critical id-kp-timeStamping EKU on the TSA certificate.
+        if (!HasCriticalTimeStampingEku(tsaCert))
+            throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "STX_XADES_TSA_MISSING_EKU", "TSA certificate must contain a critical id-kp-timeStamping extended key usage extension.");
+
         // Check TSA certificate lifetime at genTime (and evaluationTimeUtc if specified).
         DateTimeOffset notBeforeUtc = new(tsaCert.NotBefore.ToUniversalTime(), TimeSpan.Zero);
         DateTimeOffset notAfterUtc = new(tsaCert.NotAfter.ToUniversalTime(), TimeSpan.Zero);
@@ -291,34 +295,32 @@ public static class XadesTimestampCodec
             if (!XadesConstants.TryParseDigestOid(hashOid, out XmlDigestAlgorithm parsedHash))
                 return false;
 
-            // [1] EXPLICIT maskGenAlgorithm (must be MGF1 with matching hash)
-            if (pssParams.HasData && pssParams.PeekTag() == Context1Constructed)
-            {
-                AsnReader mgfCtx = pssParams.ReadSequence(Context1Constructed);
-                AsnReader mgfSeq = mgfCtx.ReadSequence();
-                string mgfOid = mgfSeq.ReadObjectIdentifier();
-                if (!string.Equals(mgfOid, XadesConstants.Mgf1Oid, StringComparison.Ordinal))
-                    return false;
-                AsnReader mgfHashSeq = mgfSeq.ReadSequence();
-                string mgfHashOid = mgfHashSeq.ReadObjectIdentifier();
-                if (mgfHashSeq.HasData)
-                    mgfHashSeq.ReadNull();
-                mgfHashSeq.ThrowIfNotEmpty();
-                mgfSeq.ThrowIfNotEmpty();
-                mgfCtx.ThrowIfNotEmpty();
-                if (!string.Equals(mgfHashOid, hashOid, StringComparison.Ordinal))
-                    return false;
-            }
+            // [1] EXPLICIT maskGenAlgorithm (required for SHA-256/384/512; must be MGF1 with matching hash — omitted MGF defaults to SHA-1 per RFC 8017)
+            if (!pssParams.HasData || pssParams.PeekTag() != Context1Constructed)
+                return false;
+            AsnReader mgfCtx = pssParams.ReadSequence(Context1Constructed);
+            AsnReader mgfSeq = mgfCtx.ReadSequence();
+            string mgfOid = mgfSeq.ReadObjectIdentifier();
+            if (!string.Equals(mgfOid, XadesConstants.Mgf1Oid, StringComparison.Ordinal))
+                return false;
+            AsnReader mgfHashSeq = mgfSeq.ReadSequence();
+            string mgfHashOid = mgfHashSeq.ReadObjectIdentifier();
+            if (mgfHashSeq.HasData)
+                mgfHashSeq.ReadNull();
+            mgfHashSeq.ThrowIfNotEmpty();
+            mgfSeq.ThrowIfNotEmpty();
+            mgfCtx.ThrowIfNotEmpty();
+            if (!string.Equals(mgfHashOid, hashOid, StringComparison.Ordinal))
+                return false;
 
-            // [2] EXPLICIT saltLength (optional; must be positive if present)
-            if (pssParams.HasData && pssParams.PeekTag() == Context2Constructed)
-            {
-                AsnReader saltCtx = pssParams.ReadSequence(Context2Constructed);
-                BigInteger saltLen = saltCtx.ReadInteger();
-                if (saltLen <= 0)
-                    return false;
-                saltCtx.ThrowIfNotEmpty();
-            }
+            // [2] EXPLICIT saltLength (required; must match digest length for strict RSASSA-PSS profile)
+            if (!pssParams.HasData || pssParams.PeekTag() != Context2Constructed)
+                return false;
+            AsnReader saltCtx = pssParams.ReadSequence(Context2Constructed);
+            BigInteger saltLen = saltCtx.ReadInteger();
+            if (saltLen != XadesConstants.GetDigestLength(parsedHash))
+                return false;
+            saltCtx.ThrowIfNotEmpty();
 
             if (pssParams.HasData)
                 return false;
@@ -788,24 +790,22 @@ public static class XadesTimestampCodec
             eContentWrapper.ThrowIfNotEmpty();
             encapInfo.ThrowIfNotEmpty();
 
-            // certificates [0] IMPLICIT CertificateSet (require embedded TSA cert)
+            // certificates [0] IMPLICIT CertificateSet (collect bounded list and match signer by IssuerAndSerialNumber below)
             if (!signedData.HasData || signedData.PeekTag() != Context0Constructed)
                 throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_MISSING_CERT", "Timestamp SignedData must embed the TSA certificate.");
             AsnReader certsSet = signedData.ReadSetOf(Context0Constructed);
-            ReadOnlyMemory<byte> tsaCertDer = certsSet.ReadEncodedValue();
-            if (tsaCertDer.Length > limits.MaxCertificateDerBytes)
-                throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_CERT_SIZE_INVALID", "Embedded TSA certificate exceeds configured limit.");
-            // Allow optional chain certs in the set up to MaxCertificateCount, skipping without discarding bounds
-            int certCount = 1;
+            var embeddedCerts = new List<ReadOnlyMemory<byte>>(4);
             while (certsSet.HasData)
             {
-                certCount++;
-                if (certCount > limits.MaxCertificateCount)
+                if (embeddedCerts.Count >= limits.MaxCertificateCount)
                     throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_CERTS", "Too many certificates embedded in timestamp token.");
-                ReadOnlyMemory<byte> extraCert = certsSet.ReadEncodedValue();
-                if (extraCert.Length > limits.MaxCertificateDerBytes)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_CERT_SIZE_INVALID", "Embedded timestamp chain certificate exceeds configured limit.");
+                ReadOnlyMemory<byte> certEntry = certsSet.ReadEncodedValue();
+                if (certEntry.Length > limits.MaxCertificateDerBytes)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_CERT_SIZE_INVALID", "Embedded TSA certificate exceeds configured limit.");
+                embeddedCerts.Add(certEntry);
             }
+            if (embeddedCerts.Count == 0)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_MISSING_CERT", "Timestamp SignedData CertificateSet is empty.");
 
             // Skip optional crls [1] IMPLICIT if present (bounded)
             if (signedData.HasData && signedData.PeekTag() == Context1Constructed)
@@ -825,8 +825,25 @@ public static class XadesTimestampCodec
             AsnReader iasn = signerInfo.ReadSequence();
             byte[] signerIssuerDer = iasn.ReadEncodedValue().ToArray();
             BigInteger signerSerial = iasn.ReadInteger();
+            if (signerSerial < 0)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_INVALID_SERIAL", "Timestamp SignerInfo serial number cannot be negative.");
             byte[] signerSerialBytes = signerSerial.ToByteArray(isUnsigned: true, isBigEndian: true);
             iasn.ThrowIfNotEmpty();
+
+            // Match the TSA certificate inside CertificateSet by IssuerAndSerialNumber (never assume index 0).
+            byte[]? matchedTsaCertDer = null;
+            for (int i = 0; i < embeddedCerts.Count; i++)
+            {
+                using X509Certificate2 candidateCert = LoadCertificateBounded(embeddedCerts[i].Span, limits.MaxCertificateDerBytes);
+                if (candidateCert.IssuerName.RawData.AsSpan().SequenceEqual(signerIssuerDer) &&
+                    SerialNumbersEqual(candidateCert.SerialNumberBytes.Span, signerSerialBytes))
+                {
+                    matchedTsaCertDer = embeddedCerts[i].ToArray();
+                    break;
+                }
+            }
+            if (matchedTsaCertDer is null)
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TST_SIGNER_ID_MISMATCH", "No embedded TSA certificate matches SignerInfo IssuerAndSerialNumber.");
 
             if (!TryParseAlgorithmIdentifier(signerInfo, out string siDigestOid, out _) ||
                 !XadesConstants.TryParseDigestOid(siDigestOid, out XmlDigestAlgorithm siDigestAlg))
@@ -845,9 +862,16 @@ public static class XadesTimestampCodec
             }
 
             byte[] signatureBytes = signerInfo.ReadOctetString();
-            // Ignore optional unsignedAttrs [1] if absent; reject trailing garbage
-            if (signerInfo.HasData && signerInfo.PeekTag() != Context1Constructed)
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_TRAILING_DATA", "Unexpected trailing data in timestamp SignerInfo.");
+            // Validate optional unsignedAttrs [1] framing if present, then require no trailing bytes.
+            if (signerInfo.HasData)
+            {
+                if (signerInfo.PeekTag() != Context1Constructed)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_TRAILING_DATA", "Unexpected trailing data in timestamp SignerInfo.");
+                AsnReader unsignedAttrs = signerInfo.ReadSetOf(Context1Constructed);
+                while (unsignedAttrs.HasData)
+                    _ = unsignedAttrs.ReadEncodedValue();
+            }
+            signerInfo.ThrowIfNotEmpty();
 
             // Parse TSTInfo strictly
             var tstReader = new AsnReader(tstInfoDer, AsnEncodingRules.DER);
@@ -872,8 +896,27 @@ public static class XadesTimestampCodec
                 throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_BAD_IMPRINT_LEN", "TSTInfo messageImprint length does not match its declared digest algorithm.");
 
             BigInteger tstSerial = tstSeq.ReadInteger();
+            if (tstSerial < 0)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_INVALID_SERIAL", "TSTInfo serial number cannot be negative.");
             byte[] tstSerialBytes = tstSerial.ToByteArray(isUnsigned: true, isBigEndian: true);
             DateTimeOffset genTimeUtc = tstSeq.ReadGeneralizedTime().ToUniversalTime();
+
+            // Consume optional RFC 3161 TSTInfo trailing fields strictly: accuracy, ordering, nonce, tsa [0], extensions [1].
+            if (tstSeq.HasData && tstSeq.PeekTag() == Asn1Tag.Sequence)
+                _ = tstSeq.ReadEncodedValue(); // accuracy
+            if (tstSeq.HasData && tstSeq.PeekTag() == Asn1Tag.Boolean)
+                _ = tstSeq.ReadBoolean(); // ordering
+            if (tstSeq.HasData && tstSeq.PeekTag() == Asn1Tag.Integer)
+            {
+                BigInteger nonce = tstSeq.ReadInteger();
+                if (nonce < 0)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_MALFORMED_DER", "TSTInfo nonce cannot be negative.");
+            }
+            if (tstSeq.HasData && tstSeq.PeekTag() == Context0Constructed)
+                _ = tstSeq.ReadEncodedValue(); // tsa [0] EXPLICIT GeneralName
+            if (tstSeq.HasData && tstSeq.PeekTag() == Context1Constructed)
+                _ = tstSeq.ReadEncodedValue(); // extensions [1] IMPLICIT Extensions
+            tstSeq.ThrowIfNotEmpty();
 
             return new ParsedCmsTimestamp(
                 sdDigestAlg,
@@ -884,7 +927,7 @@ public static class XadesTimestampCodec
                 genTimeUtc,
                 tstSerialBytes,
                 policyOid,
-                tsaCertDer.ToArray(),
+                matchedTsaCertDer,
                 tstInfoDer,
                 signerIssuerDer,
                 signerSerialBytes,
@@ -894,6 +937,22 @@ public static class XadesTimestampCodec
         {
             throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_TST_MALFORMED_DER", "Timestamp token is not valid ASN.1 DER.", ex);
         }
+    }
+
+    private static bool HasCriticalTimeStampingEku(X509Certificate2 cert)
+    {
+        foreach (X509Extension ext in cert.Extensions)
+        {
+            if (ext is X509EnhancedKeyUsageExtension eku && eku.Critical)
+            {
+                foreach (Oid oid in eku.EnhancedKeyUsages)
+                {
+                    if (string.Equals(oid.Value, XadesConstants.TimeStampingEkuOid, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     private sealed record ParsedCmsTimestamp(

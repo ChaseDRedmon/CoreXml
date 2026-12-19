@@ -187,7 +187,7 @@ internal static class XadesXmlHelpers
         {
             using (var w = new Utf8XmlWriter(buf, writerOpts))
             {
-                w.AddInheritedNamespaceUtf8("ds"u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+                w.AddInheritedNamespaceUtf8(""u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
                 w.AddInheritedNamespaceUtf8("xades"u8, Encoding.UTF8.GetBytes(XadesConstants.Xades132Namespace));
                 _ = writeNewElements(w, usp);
                 w.Complete();
@@ -209,7 +209,7 @@ internal static class XadesXmlHelpers
         {
             using (var w = new Utf8XmlWriter(buf, writerOpts))
             {
-                w.AddInheritedNamespaceUtf8("ds"u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+                w.AddInheritedNamespaceUtf8(""u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
                 w.AddInheritedNamespaceUtf8("xades"u8, Encoding.UTF8.GetBytes(XadesConstants.Xades132Namespace));
                 w.StartElement("xades:UnsignedSignatureProperties");
                 _ = writeNewElements(w, null);
@@ -233,7 +233,7 @@ internal static class XadesXmlHelpers
         {
             using (var w = new Utf8XmlWriter(buf, writerOpts))
             {
-                w.AddInheritedNamespaceUtf8("ds"u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+                w.AddInheritedNamespaceUtf8(""u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
                 w.AddInheritedNamespaceUtf8("xades"u8, Encoding.UTF8.GetBytes(XadesConstants.Xades132Namespace));
                 w.StartElement("xades:UnsignedProperties");
                 w.StartElement("xades:UnsignedSignatureProperties");
@@ -710,6 +710,33 @@ internal static class XadesXmlHelpers
                 extraNs.Append(" xmlns=\"").Append(EscapeXmlAttr(uri)).Append('"');
             else
                 extraNs.Append(" xmlns:").Append(prefix).Append("=\"").Append(EscapeXmlAttr(uri)).Append('"');
+        }
+
+        // Preserve inherited xml:* attributes (C14N 1.1 §2.4: xml:lang, xml:space, xml:base) from nearest ancestor if absent on element.
+        var xmlAttrs = new Dictionary<string, string>(StringComparer.Ordinal);
+        XmlElementView? cur = element;
+        while (cur is { } e)
+        {
+            foreach (XmlAttributeView attr in e.EnumerateAttributes())
+            {
+                if (attr.NamespaceUriEquals(XmlNamespace) &&
+                    (attr.LocalNameEquals("lang"u8) || attr.LocalNameEquals("space"u8) || attr.LocalNameEquals("base"u8)))
+                {
+                    xmlAttrs.TryAdd(attr.LocalName, attr.Value);
+                }
+            }
+            cur = e.Parent;
+        }
+        var ownXmlAttrs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XmlAttributeView attr in element.EnumerateAttributes())
+        {
+            if (attr.NamespaceUriEquals(XmlNamespace))
+                ownXmlAttrs.Add(attr.LocalName);
+        }
+        foreach ((string localName, string value) in xmlAttrs)
+        {
+            if (!ownXmlAttrs.Contains(localName))
+                extraNs.Append(" xml:").Append(localName).Append("=\"").Append(EscapeXmlAttr(value)).Append('"');
         }
 
         if (extraNs.Length == 0)

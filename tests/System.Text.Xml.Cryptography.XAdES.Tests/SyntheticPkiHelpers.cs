@@ -31,13 +31,13 @@ internal sealed class SyntheticPki : IDisposable
         CaCert = CreateSelfSignedRsa("CN=ca.example.invalid", CaRsa, notBefore, notAfter, isCa: true, keyUsage: X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign | X509KeyUsageFlags.DigitalSignature);
 
         SignerRsa = RSA.Create(2048);
-        SignerRsaCert = CreateSelfSignedRsa("CN=signer-rsa.example.invalid", SignerRsa, notBefore, notAfter, isCa: false, keyUsage: X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation);
+        SignerRsaCert = CreateIssuedRsa("CN=signer-rsa.example.invalid", SignerRsa, CaCert, CaRsa, [0x01, 0x01], notBefore, notAfter, X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation);
 
         OtherRsa = RSA.Create(2048);
-        OtherRsaCert = CreateSelfSignedRsa("CN=other-rsa.example.invalid", OtherRsa, notBefore, notAfter, isCa: false, keyUsage: X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation);
+        OtherRsaCert = CreateIssuedRsa("CN=other-rsa.example.invalid", OtherRsa, CaCert, CaRsa, [0x01, 0x02], notBefore, notAfter, X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation);
 
         SignerEcdsaP256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        SignerEcdsaP256Cert = CreateSelfSignedEcdsa("CN=signer-ecdsa.example.invalid", SignerEcdsaP256, notBefore, notAfter);
+        SignerEcdsaP256Cert = CreateIssuedEcdsa("CN=signer-ecdsa.example.invalid", SignerEcdsaP256, CaCert, CaRsa, [0x01, 0x03], notBefore, notAfter);
 
         TsaRsa = RSA.Create(2048);
         TsaCert = CreateSelfSignedRsa("CN=tsa.example.invalid", TsaRsa, notBefore, notAfter, isCa: false, keyUsage: X509KeyUsageFlags.DigitalSignature, tsaEku: true);
@@ -68,8 +68,11 @@ internal sealed class SyntheticPki : IDisposable
         X509Certificate2 caCert,
         DateTimeOffset thisUpdateUtc,
         DateTimeOffset nextUpdateUtc,
-        X509Certificate2? revokedCert = null)
+        X509Certificate2? revokedCert = null,
+        bool includeCriticalExtension = false,
+        bool includeNegativeSerial = false)
     {
+        var ctx0 = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
         var tbsWriter = new AsnWriter(AsnEncodingRules.DER);
         using (tbsWriter.PushSequence())
         {
@@ -78,15 +81,32 @@ internal sealed class SyntheticPki : IDisposable
             tbsWriter.WriteEncodedValue(caCert.SubjectName.RawData);
             tbsWriter.WriteGeneralizedTime(thisUpdateUtc.ToUniversalTime(), omitFractionalSeconds: true);
             tbsWriter.WriteGeneralizedTime(nextUpdateUtc.ToUniversalTime(), omitFractionalSeconds: true);
-            if (revokedCert is not null)
+            if (revokedCert is not null || includeNegativeSerial)
             {
                 using (tbsWriter.PushSequence())
                 {
                     using (tbsWriter.PushSequence())
                     {
-                        BigInteger serial = new(revokedCert.SerialNumberBytes.Span, isUnsigned: true, isBigEndian: true);
+                        BigInteger serial = includeNegativeSerial
+                            ? new BigInteger(-7)
+                            : new BigInteger(revokedCert!.SerialNumberBytes.Span, isUnsigned: true, isBigEndian: true);
                         tbsWriter.WriteInteger(serial);
                         tbsWriter.WriteGeneralizedTime(thisUpdateUtc.AddHours(-1).ToUniversalTime(), omitFractionalSeconds: true);
+                    }
+                }
+            }
+            if (includeCriticalExtension)
+            {
+                using (tbsWriter.PushSequence(ctx0))
+                {
+                    using (tbsWriter.PushSequence())
+                    {
+                        using (tbsWriter.PushSequence())
+                        {
+                            tbsWriter.WriteObjectIdentifier("2.5.29.28"); // issuingDistributionPoint
+                            tbsWriter.WriteBoolean(true);
+                            tbsWriter.WriteOctetString([0x30, 0x00]);
+                        }
                     }
                 }
             }
@@ -110,11 +130,14 @@ internal sealed class SyntheticPki : IDisposable
         X509Certificate2 responderCert,
         X509Certificate2 targetCert,
         DateTimeOffset producedAtUtc,
-        bool revoked = false)
+        bool revoked = false,
+        bool unknown = false,
+        DateTimeOffset? nextUpdateUtc = null)
     {
         var ctx0Constructed = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
         var ctx0Primitive = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: false);
         var ctx1Constructed = new Asn1Tag(TagClass.ContextSpecific, 1, isConstructed: true);
+        var ctx2Primitive = new Asn1Tag(TagClass.ContextSpecific, 2, isConstructed: false);
 
         byte[] issuerNameHash = SHA256.HashData(responderCert.SubjectName.RawData);
         byte[] issuerKeyHash = SHA256.HashData(responderCert.PublicKey.ExportSubjectPublicKeyInfo());
@@ -146,11 +169,22 @@ internal sealed class SyntheticPki : IDisposable
                             tbsWriter.WriteGeneralizedTime(producedAtUtc.AddHours(-1).ToUniversalTime(), omitFractionalSeconds: true);
                         }
                     }
+                    else if (unknown)
+                    {
+                        tbsWriter.WriteNull(ctx2Primitive);
+                    }
                     else
                     {
                         tbsWriter.WriteNull(ctx0Primitive); // good [0] IMPLICIT NULL
                     }
                     tbsWriter.WriteGeneralizedTime(producedAtUtc.ToUniversalTime(), omitFractionalSeconds: true);
+                    if (nextUpdateUtc is { } nu)
+                    {
+                        using (tbsWriter.PushSequence(ctx0Constructed))
+                        {
+                            tbsWriter.WriteGeneralizedTime(nu.ToUniversalTime(), omitFractionalSeconds: true);
+                        }
+                    }
                 }
             }
         }
@@ -276,14 +310,15 @@ internal sealed class SyntheticPki : IDisposable
         return writer.Encode();
     }
 
-    private static X509Certificate2 CreateSelfSignedRsa(
+    public static X509Certificate2 CreateSelfSignedRsa(
         string subject,
         RSA key,
         DateTimeOffset notBefore,
         DateTimeOffset notAfter,
         bool isCa,
         X509KeyUsageFlags keyUsage,
-        bool tsaEku = false)
+        bool tsaEku = false,
+        bool criticalEku = true)
     {
         var req = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         req.CertificateExtensions.Add(new X509BasicConstraintsExtension(isCa, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true));
@@ -291,16 +326,42 @@ internal sealed class SyntheticPki : IDisposable
         if (tsaEku)
         {
             var oids = new OidCollection { new(XadesConstants.TimeStampingEkuOid) };
-            req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(oids, critical: true));
+            req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(oids, critical: criticalEku));
         }
         return req.CreateSelfSigned(notBefore, notAfter);
     }
 
-    private static X509Certificate2 CreateSelfSignedEcdsa(string subject, ECDsa key, DateTimeOffset notBefore, DateTimeOffset notAfter)
+    private static X509Certificate2 CreateIssuedRsa(
+        string subject,
+        RSA key,
+        X509Certificate2 issuerCert,
+        RSA issuerKey,
+        byte[] serial,
+        DateTimeOffset notBefore,
+        DateTimeOffset notAfter,
+        X509KeyUsageFlags keyUsage)
+    {
+        _ = issuerKey;
+        var req = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        req.CertificateExtensions.Add(new X509KeyUsageExtension(keyUsage, critical: true));
+        using X509Certificate2 cert = req.Create(issuerCert, notBefore, notAfter, serial);
+        return cert.CopyWithPrivateKey(key);
+    }
+
+    private static X509Certificate2 CreateIssuedEcdsa(
+        string subject,
+        ECDsa key,
+        X509Certificate2 issuerCert,
+        RSA issuerKey,
+        byte[] serial,
+        DateTimeOffset notBefore,
+        DateTimeOffset notAfter)
     {
         var req = new CertificateRequest(subject, key, HashAlgorithmName.SHA256);
         req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation, critical: true));
-        return req.CreateSelfSigned(notBefore, notAfter);
+        X509SignatureGenerator gen = X509SignatureGenerator.CreateForRSA(issuerKey, RSASignaturePadding.Pkcs1);
+        using X509Certificate2 cert = req.Create(issuerCert.SubjectName, gen, notBefore, notAfter, serial);
+        return cert.CopyWithPrivateKey(key);
     }
 
     private sealed class OfflineMockTimestampClient(
