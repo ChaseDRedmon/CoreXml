@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(EnableNet11Benchmarks)' == 'true'">net11.0</TargetFramework>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591;CA1515;MA0004;MA0051;MA0048</NoWarn>
+    <DefaultItemExcludes>$(DefaultItemExcludes);.bdn/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="System.IO.Packaging" Version="10.0.2" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="MiniExcel" Version="2.0.1" />
+    <PackageReference Include="Sylvan.Data.Excel" Version="0.5.8" />
+    <!-- Opt-in only: EPPlus uses Polyform Noncommercial License (not MIT/Apache-2.0). -->
+    <PackageReference Include="EPPlus" Version="8.7.2" Condition="'$(IncludeEpplusBenchmark)' == 'true'" />
+    <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(IncludeEpplusBenchmark)' == 'true'">
+    <DefineConstants>$(DefineConstants);INCLUDE_EPPLUS</DefineConstants>
+  </PropertyGroup>
+</Project>
