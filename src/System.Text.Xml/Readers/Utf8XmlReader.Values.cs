@@ -278,6 +278,40 @@ public ref partial struct Utf8XmlReader
         out int bytesWritten) =>
         TryUnescapeUtf8Core(rawUtf8, tokenType, destination, xml11: false, out bytesWritten);
 
+    /// <summary>
+    /// Unescapes and normalizes a raw UTF-8 XML value span for <paramref name="tokenType"/> under
+    /// <paramref name="xmlVersion"/> into <paramref name="destination"/> without allocating when
+    /// <paramref name="destination"/> is at least as large as <paramref name="rawUtf8"/> and does
+    /// not forward-overlap <paramref name="rawUtf8"/>.
+    /// </summary>
+    /// <remarks>
+    /// Expands predefined XML entities (<c>&amp;lt;</c>, <c>&amp;gt;</c>, <c>&amp;amp;</c>, <c>&amp;quot;</c>,
+    /// <c>&amp;apos;</c>) and numeric character references for <see cref="XmlTokenType.Text"/> and
+    /// <see cref="XmlTokenType.Attribute"/> (permitting XML 1.1 <c>RestrictedChar</c> character references
+    /// such as <c>&amp;#x1;</c>–<c>&amp;#x1F;</c> when <paramref name="xmlVersion"/> is <see cref="XmlVersion.Xml11"/>,
+    /// while still rejecting <c>&amp;#x0;</c>, surrogates, and <c>U+FFFE</c>/<c>U+FFFF</c>), normalizes
+    /// line endings (CR/CRLF for XML 1.0; additionally CR+NEL, NEL, and LS for XML 1.1), and normalizes
+    /// attribute whitespace. Returns <see langword="false"/> without modifying <paramref name="destination"/>
+    /// if <paramref name="destination"/> is too small.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenType"/> is not a value-bearing XML token type or <paramref name="xmlVersion"/> is not a defined <see cref="XmlVersion"/> value.</exception>
+    /// <exception cref="FormatException"><paramref name="rawUtf8"/> contains an unterminated, unrecognized, or illegal entity or character reference for <paramref name="xmlVersion"/>.</exception>
+    public static bool TryUnescapeUtf8(
+        ReadOnlySpan<byte> rawUtf8,
+        XmlTokenType tokenType,
+        XmlVersion xmlVersion,
+        Span<byte> destination,
+        out int bytesWritten)
+    {
+        bool xml11 = xmlVersion switch
+        {
+            XmlVersion.Xml10 => false,
+            XmlVersion.Xml11 => true,
+            _ => throw new ArgumentOutOfRangeException(nameof(xmlVersion)),
+        };
+        return TryUnescapeUtf8Core(rawUtf8, tokenType, destination, xml11, out bytesWritten);
+    }
+
     private static bool TryUnescapeUtf8Core(
         ReadOnlySpan<byte> rawUtf8,
         XmlTokenType tokenType,
