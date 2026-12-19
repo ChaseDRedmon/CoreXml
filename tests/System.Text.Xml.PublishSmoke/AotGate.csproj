@@ -19,6 +19,7 @@
     <StxTriviaAssembly Condition="'$(StxTriviaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Trivia/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Trivia.dll</StxTriviaAssembly>
     <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.dll</StxCryptographyAssembly>
     <StxSchemaAssembly Condition="'$(StxSchemaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schema/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schema.dll</StxSchemaAssembly>
+    <StxCatalogsAssembly Condition="'$(StxCatalogsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Catalogs/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Catalogs.dll</StxCatalogsAssembly>
     <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schematron.dll</StxSchematronAssembly>
     <StxSvgSanitizerAssembly Condition="'$(StxSvgSanitizerAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Svg.Sanitizer/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Svg.Sanitizer.dll</StxSvgSanitizerAssembly>
     <StxJsonAssembly Condition="'$(StxJsonAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.dll</StxJsonAssembly>
@@ -48,6 +49,7 @@
     <Reference Include="System.Text.Xml.Trivia" HintPath="$(StxTriviaAssembly)" />
     <Reference Include="System.Text.Xml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
     <Reference Include="System.Text.Xml.Schema" HintPath="$(StxSchemaAssembly)" />
+    <Reference Include="System.Text.Xml.Catalogs" HintPath="$(StxCatalogsAssembly)" />
     <Reference Include="System.Text.Xml.Schematron" HintPath="$(StxSchematronAssembly)" />
     <Reference Include="System.Text.Xml.Svg.Sanitizer" HintPath="$(StxSvgSanitizerAssembly)" />
     <Reference Include="System.Text.Xml.Json" HintPath="$(StxJsonAssembly)" />
@@ -68,6 +70,7 @@
     <Error Condition="!Exists('$(StxTriviaAssembly)')" Text="Selected System.Text.Xml.Trivia DLL is missing." />
     <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected System.Text.Xml.Cryptography DLL is missing." />
     <Error Condition="!Exists('$(StxSchemaAssembly)')" Text="Selected System.Text.Xml.Schema DLL is missing." />
+    <Error Condition="!Exists('$(StxCatalogsAssembly)')" Text="Selected System.Text.Xml.Catalogs DLL is missing." />
     <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected System.Text.Xml.Schematron DLL is missing." />
     <Error Condition="!Exists('$(StxSvgSanitizerAssembly)')" Text="Selected System.Text.Xml.Svg.Sanitizer DLL is missing." />
     <Error Condition="!Exists('$(StxJsonAssembly)')" Text="Selected System.Text.Xml.Json DLL is missing." />

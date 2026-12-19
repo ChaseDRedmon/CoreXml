@@ -1,0 +1,89 @@
+#nullable enable
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver.CatalogExternalResourceResolver(System.Text.Xml.Catalogs.CatalogRestrictedResolver! resolver) -> void
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver.CatalogExternalResourceResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver.CatalogExternalResourceResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver.Resolve(System.Text.Xml.XmlExternalResourceRequest! request) -> System.Text.Xml.XmlExternalResource?
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver.ResolveAsync(System.Text.Xml.XmlExternalResourceRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.XmlExternalResource?>
+System.Text.Xml.Catalogs.CatalogExternalResourceResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
+System.Text.Xml.Catalogs.CatalogIncludeResolver
+System.Text.Xml.Catalogs.CatalogIncludeResolver.CatalogIncludeResolver(System.Text.Xml.Catalogs.CatalogRestrictedResolver! resolver) -> void
+System.Text.Xml.Catalogs.CatalogIncludeResolver.CatalogIncludeResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogIncludeResolver.CatalogIncludeResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogIncludeResolver.Resolve(System.Text.Xml.XInclude.XmlIncludeRequest! request) -> System.Text.Xml.XInclude.XmlIncludeResource?
+System.Text.Xml.Catalogs.CatalogIncludeResolver.ResolveAsync(System.Text.Xml.XInclude.XmlIncludeRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.XInclude.XmlIncludeResource?>
+System.Text.Xml.Catalogs.CatalogIncludeResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
+System.Text.Xml.Catalogs.CatalogRestrictedResolver
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.Catalog.get -> System.Text.Xml.Catalogs.XmlCatalog!
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.CatalogRestrictedResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.CatalogRestrictedResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.IsVirtual.get -> bool
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.Options.get -> System.Text.Xml.Catalogs.XmlCatalogOptions!
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveResource(string! targetUri) -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveExternalBytes(string? publicId, string? systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolvePublicBytes(string! publicId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveSystemBytes(string! systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveUriBytes(string! uri, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.CatalogSchemaResolver
+System.Text.Xml.Catalogs.CatalogSchemaResolver.CatalogSchemaResolver(System.Text.Xml.Catalogs.CatalogRestrictedResolver! resolver) -> void
+System.Text.Xml.Catalogs.CatalogSchemaResolver.CatalogSchemaResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogSchemaResolver.CatalogSchemaResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.Catalogs.CatalogSchemaResolver.ResolveSchema(string? targetNamespace, string? schemaLocation) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.Catalogs.CatalogSchemaResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
+System.Text.Xml.Catalogs.XmlCatalog
+const System.Text.Xml.Catalogs.XmlCatalog.CatalogNamespace = "urn:oasis:names:tc:entity:xmlns:xml:catalog" -> string!
+static System.Text.Xml.Catalogs.XmlCatalog.Empty.get -> System.Text.Xml.Catalogs.XmlCatalog!
+System.Text.Xml.Catalogs.XmlCatalog.BaseUri.get -> string!
+System.Text.Xml.Catalogs.XmlCatalog.DefaultPrefer.get -> System.Text.Xml.Catalogs.XmlCatalogPrefer
+System.Text.Xml.Catalogs.XmlCatalog.EntryCount.get -> int
+static System.Text.Xml.Catalogs.XmlCatalog.LoadFromDirectory(string! rootDirectory, string! catalogRelativePath = "catalog.xml", System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> System.Text.Xml.Catalogs.XmlCatalog!
+static System.Text.Xml.Catalogs.XmlCatalog.Parse(System.IO.Stream! utf8Xml, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null, string? baseUri = null) -> System.Text.Xml.Catalogs.XmlCatalog!
+static System.Text.Xml.Catalogs.XmlCatalog.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null, string? baseUri = null) -> System.Text.Xml.Catalogs.XmlCatalog!
+static System.Text.Xml.Catalogs.XmlCatalog.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Catalogs.XmlCatalogOptions? options, string? baseUri, System.Func<string!, System.ReadOnlyMemory<byte>?>? externalCatalogLoader) -> System.Text.Xml.Catalogs.XmlCatalog!
+static System.Text.Xml.Catalogs.XmlCatalog.Parse(string! xml, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null, string? baseUri = null) -> System.Text.Xml.Catalogs.XmlCatalog!
+System.Text.Xml.Catalogs.XmlCatalog.TryResolveExternal(System.ReadOnlySpan<char> publicId, System.ReadOnlySpan<char> systemId, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolveExternal(string? publicId, string? systemId, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolvePublic(System.ReadOnlySpan<char> publicId, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolvePublic(string! publicId, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolveSystem(System.ReadOnlySpan<char> systemId, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolveSystem(string! systemId, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolveUri(System.ReadOnlySpan<char> uri, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalog.TryResolveUri(string! uri, out string? resolvedUri) -> bool
+System.Text.Xml.Catalogs.XmlCatalogException
+System.Text.Xml.Catalogs.XmlCatalogException.CatalogUri.get -> string?
+System.Text.Xml.Catalogs.XmlCatalogException.FailureKind.get -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogException.XmlCatalogException(string! message, System.Text.Xml.Catalogs.XmlCatalogFailureKind failureKind = System.Text.Xml.Catalogs.XmlCatalogFailureKind.None, string? catalogUri = null, System.Exception? innerException = null) -> void
+System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.CyclicReference = 10 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.DtdProhibited = 2 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.InvalidEntry = 4 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.InvalidUri = 5 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.IoError = 14 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.LimitExceeded = 3 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.MaxDelegationDepthExceeded = 11 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.MaxNextCatalogDepthExceeded = 12 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.None = 0 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.NetworkSchemeProhibited = 9 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.PathTraversal = 6 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.ResourceNotFound = 13 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.SyntaxError = 1 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.SymlinkEscape = 7 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogFailureKind.UncPathProhibited = 8 -> System.Text.Xml.Catalogs.XmlCatalogFailureKind
+System.Text.Xml.Catalogs.XmlCatalogPrefer
+System.Text.Xml.Catalogs.XmlCatalogPrefer.Public = 0 -> System.Text.Xml.Catalogs.XmlCatalogPrefer
+System.Text.Xml.Catalogs.XmlCatalogPrefer.System = 1 -> System.Text.Xml.Catalogs.XmlCatalogPrefer
+System.Text.Xml.Catalogs.XmlCatalogOptions
+System.Text.Xml.Catalogs.XmlCatalogOptions.AllowDtd.get -> bool
+System.Text.Xml.Catalogs.XmlCatalogOptions.DefaultPrefer.get -> System.Text.Xml.Catalogs.XmlCatalogPrefer
+System.Text.Xml.Catalogs.XmlCatalogOptions.DefaultPrefer.set -> void
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxCatalogBytes.get -> long
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxCatalogBytes.set -> void
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxDelegationDepth.get -> int
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxDelegationDepth.set -> void
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxEntries.get -> int
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxEntries.set -> void
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxNextCatalogDepth.get -> int
+System.Text.Xml.Catalogs.XmlCatalogOptions.MaxNextCatalogDepth.set -> void
+System.Text.Xml.Catalogs.XmlCatalogOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.Catalogs.XmlCatalogOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.Catalogs.XmlCatalogOptions.XmlCatalogOptions() -> void
