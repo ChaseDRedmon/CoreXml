@@ -120,7 +120,7 @@ The maintained entry is `stx-workflow [--root REPO] verify-warning-consumers NEW
 --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH
 [--timeout-seconds 180]`. See the [complete invocation and provisioning rules](../../tools/stx-workflow/README.md#offline-warning-consumer-gate).
 All five input paths are absolute, supplied local inputs; no install/restore/build/download or fallback.
-Use SDK10.0.300/runtime10.0.8/refpack10.0.8/ILLink10.0.8, matching current Core/generator DLLs and
+Use SDK10.0.405/runtime10.0.16/refpack10.0.16/ILLink10.0.16, matching current Core/generator DLLs and
 sibling PDBs, and an installed jq. The selected generator actually compiles this fixture's
 GeneratedModel/GeneratedContext; no copied generated source or test-reference context is substituted.
 
@@ -149,9 +149,9 @@ remains a 47-site, 41-overload fixture; this current extension does not change i
 entire current public serializer surface once, plus three genuine constructors/Instance getters.
 `expected.json` independently fixes each expected diagnostic line, ID and severity.
 
-Use matching, freshly built Release runtime/generator DLLs. Compiler: SDK10.0.300 `csc.dll`,
-launched on runtime10.0.8 with roll-forward disabled. Reference every DLL in the installed
-10.0.8/net10.0 reference pack and the selected Core. Use cached ILLink10.0.8's
+Use matching, freshly built Release runtime/generator DLLs. Compiler: SDK10.0.405 `csc.dll`,
+launched on runtime10.0.16 with roll-forward disabled. Reference every DLL in the installed
+10.0.16/net10.0 reference pack and the selected Core. Use cached ILLink10.0.16's
 `analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll`; do not install/download dependencies.
 
 Create a fresh response file per case, using absolute paths and these arguments (one per line):
@@ -172,7 +172,7 @@ Create a fresh response file per case, using absolute paths and these arguments 
 "<fixture>/NegativeConsumer.cs"
 ```
 
-Launch with `dotnet exec --fx-version 10.0.8 --roll-forward Disable <SDK>/Roslyn/bincore/csc.dll
+Launch with `dotnet exec --fx-version 10.0.16 --roll-forward Disable <SDK>/Roslyn/bincore/csc.dll
 -noconfig @<fresh-response-file>`, under bounded once-only `stx-workflow capture`.
 Negative must exit1 with no DLL and exactly 52 IL2026 + 52 IL3050 errors. Preserve the failed
 compile as an intentional diagnostic check, not successful runtime execution.

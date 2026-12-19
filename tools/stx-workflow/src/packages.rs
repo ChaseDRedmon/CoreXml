@@ -236,7 +236,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
 fn runtime_policy(runtime: &Value) -> Result<(), Box<dyn Error>> {
     let ro = &runtime["runtimeOptions"];
     require(
-        ro["framework"] == json!({"name":"Microsoft.NETCore.App","version":"10.0.8"})
+        ro["framework"] == json!({"name":"Microsoft.NETCore.App","version":"10.0.16"})
             && ro["rollForward"] == "Disable"
             && ro.get("frameworks").is_none(),
         "Unexpected consumer runtime configuration",
@@ -641,7 +641,7 @@ fn negative_records(
         require(raw.is_empty() || raw.ends_with('\n'), "Incomplete negative diagnostic stream")?;
         let mut summary = false;
         for (index, line) in raw.split_terminator('\n').enumerate() {
-            // Bounded SDK10.0.300/C.UTF8 LF rendering. Never stitch streams/records.
+            // Bounded SDK10.0.405/C.UTF8 LF rendering. Never stitch streams/records.
             require(!line.chars().any(|c| c.is_control() && c != '\t'), "Unsupported diagnostic rendering")?;
             if line == "Build FAILED." {
                 summary_headers += 1;
@@ -987,7 +987,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     let consumer_global_json = work.join("global.json");
     fs::write(
         &consumer_global_json,
-        "{\"sdk\":{\"version\":\"10.0.300\",\"rollForward\":\"latestPatch\"}}\n",
+        "{\"sdk\":{\"version\":\"10.0.405\",\"rollForward\":\"latestPatch\"}}\n",
     )?;
     pin_package_path(&feed, false, &mut evidence, "complete-feed", &mut pins)?;
     pin_package_path(&config_path, false, &mut evidence, "nuget-config", &mut pins)?;
@@ -1018,7 +1018,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             ("ImplicitUsings", "enable"),
             ("LangVersion", "14"),
             ("TreatWarningsAsErrors", "true"),
-            ("RuntimeFrameworkVersion", "10.0.8"),
+            ("RuntimeFrameworkVersion", "10.0.16"),
             ("RollForward", "Disable"),
             ("EmitCompilerGeneratedFiles", "true"),
             ("CompilerGeneratedFilesOutputPath", "obj/generated"),
@@ -1176,7 +1176,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "selected_consumer_configuration":cc,"negative_dll_absent":true}))?;
     evidence.save(
         "result.json",
-        &json!({"package_version":version,"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","STXG005"],"scope":"Local SDK10.0.300/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
+        &json!({"package_version":version,"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","STXG005"],"scope":"Local SDK10.0.405/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
     )?;
     check_package_pins(&pins)?;
     evidence.check()?;
@@ -1244,7 +1244,7 @@ fn command_with_evidence(
         require(project.file_name().is_some_and(|n| n == "Consumer.csproj"), "Wrong negative project")?;
         let dir = project.parent().ok_or("Missing negative directory")?;
         let (fixture, expected_hash) = if name == "missing-analyzer-build" {
-            (CONSUMER, "25e14b7c28200ff92b168b820019aa092b0c55d1699317cca3632590cbaf4d75")
+            (CONSUMER, "908abe296d1bc00d0e26f3142d011d65567e0bfbe3dac914c338bd22133d0f40")
         } else {
             (INVALID, "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8")
         };

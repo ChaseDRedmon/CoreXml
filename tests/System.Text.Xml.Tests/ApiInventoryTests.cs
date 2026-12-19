@@ -183,7 +183,7 @@ public sealed class ApiInventoryTests
         using var files = new OutputFiles();
         Assert.Throws<DirectoryNotFoundException>(() => ApiInventory.Write(Path.Combine(files.Root, "missing", "ref", "net10.0"), files.NeverCreated));
         Assert.False(Directory.Exists(Path.GetDirectoryName(files.NeverCreated)));
-        string sdk = Path.Combine(Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "../../..")), "sdk", "10.0.300");
+        string sdk = Path.Combine(Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "../../..")), "sdk", "10.0.405");
         Assert.True(Directory.Exists(sdk));
         Assert.Throws<InvalidDataException>(() => Auditor.LoadReferences(sdk));
     }

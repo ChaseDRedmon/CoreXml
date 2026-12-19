@@ -97,7 +97,7 @@ missing-analyzer fixture requires all seven exact CS0534 context causes; invalid
 both the MaxDepth STXG005 and BadContext CS0534 causes. Every error record must match the pinned
 fixture's complete message, source, project, line and column. ID tokens, arbitrary nonzero exits,
 missing/extra/codeless/unparsed errors and duplicate originals reject. One byte-identical MSBuild
-failure-summary copy is allowed. This is a bounded SDK10.0.300/C.UTF-8 diagnostic grammar.
+failure-summary copy is allowed. This is a bounded SDK10.0.405/C.UTF-8 diagnostic grammar.
 
 No `Consumer.dll` may occur under the selected **consumer** configuration's bin or obj tree,
 including ref/refint/intermediates. A preexisting opposite-configuration DLL remains permitted.
@@ -215,7 +215,7 @@ With an already built tool and matching current Core/generator Release DLLs **an
 tools/stx-workflow/target/release/stx-workflow --root /absolute/checkout \
   verify-warning-consumers /absolute/existing-parent/new-warning-evidence \
   --dotnet-root /absolute/dotnet \
-  --illink-analyzer /absolute/cache/microsoft.net.illink.tasks/10.0.8/analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll \
+  --illink-analyzer /absolute/cache/microsoft.net.illink.tasks/10.0.16/analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll \
   --core /absolute/checkout/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll \
   --generator /absolute/checkout/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll \
   --jq /usr/bin/jq --timeout-seconds 180
@@ -223,9 +223,9 @@ tools/stx-workflow/target/release/stx-workflow --root /absolute/checkout \
 
 Provision inputs locally before the gate. This command does not build inputs, restore, install,
 probe PATH for substitutes, download, retry, or wire hosted CI. The bounded Linux/Unix profile is
-SDK10.0.300 (csc5.6.0-2.26230.102), runtime10.0.8, all167 net10.0 reference DLLs from pack10.0.8,
-ILLink10.0.8 and C#14. SDK/runtime metadata, required files and actual compiler-version output are
-checked. Every compile uses `dotnet exec --fx-version 10.0.8 --roll-forward Disable .../csc.dll
+SDK10.0.405 (csc5.9.0-1.26570.119), runtime10.0.16, all167 net10.0 reference DLLs from pack10.0.16,
+ILLink10.0.16 and C#14. SDK/runtime metadata, required files and actual compiler-version output are
+checked. Every compile uses `dotnet exec --fx-version 10.0.16 --roll-forward Disable .../csc.dll
 -noconfig @.../compile.rsp`. Flags are required, absolute and unique; the timeout is a positive
 integer in seconds. Unsafe response-file paths (control characters, quotes, backslashes, `@`, comma,
 semicolon or parent components) reject rather than escape. Spaces/Unicode are supported. NEW_DIR

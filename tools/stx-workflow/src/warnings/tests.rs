@@ -151,8 +151,8 @@ fn compiler_response_and_environment_keep_the_three_roles_distinct() {
     let gate = Gate { root: &root, options: &o, environment: environment(&o), stages: BTreeMap::new() };
     assert_eq!(gate.compiler(), vec![
         o.dotnet.join("dotnet").display().to_string(), "exec".into(),
-        "--fx-version".into(), "10.0.8".into(), "--roll-forward".into(), "Disable".into(),
-        o.dotnet.join("sdk/10.0.300/Roslyn/bincore/csc.dll").display().to_string(), "-noconfig".into(),
+        "--fx-version".into(), "10.0.16".into(), "--roll-forward".into(), "Disable".into(),
+        o.dotnet.join("sdk/10.0.405/Roslyn/bincore/csc.dll").display().to_string(), "-noconfig".into(),
     ]);
     assert_eq!(gate.environment.len(), 16);
     for (key, value) in [

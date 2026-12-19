@@ -81,7 +81,7 @@ fn setup(pc: &str) -> PathBuf {
     common::package_inputs(&root, pc);
     package(&root, RUNTIME, pc);
     package(&root, GENERATOR, pc);
-    fs::write(root.join("runtime.json"),serde_json::to_vec(&json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable"}})).unwrap()).unwrap();
+    fs::write(root.join("runtime.json"),serde_json::to_vec(&json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Disable"}})).unwrap()).unwrap();
     for (analyzer, name) in [
         (true, "assets-positive.json"),
         (false, "assets-negative.json"),
@@ -534,7 +534,7 @@ fn mock_cli_missing_selected_payload_does_not_fall_back() {
 }
 #[test]
 fn mock_cli_runtime_rejection_precedes_generated_source_and_execution() {
-    let canonical = json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable"}});
+    let canonical = json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Disable"}});
     let mut variants = vec![json!(null), json!([])];
     for value in [
         json!(null),

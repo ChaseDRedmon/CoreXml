@@ -16,7 +16,7 @@ Run every case separately with exactly two arguments: `jit|aot CASE`.
   `reflection-interface-instance`, `reflection-composed-new`, `reflection-composed-instance`:
   concrete/interface/composed acquisition and lookup, then nested round-trip.
 
-Successful cases print `RUNTIME 10.0.8 jit|aot` and `PASS CASE`. Failures, including
+Successful cases print `RUNTIME 10.0.16 jit|aot` and `PASS CASE`. Failures, including
 unsupported trimming/AOT behavior, print the exception and exit 1; never count them as passes.
 Runtime version and dynamic-code mode are checked. Publishing alone is not execution evidence.
 
@@ -34,12 +34,12 @@ finite timeouts, and the repository's Rust `capture` command for each restore, b
 and individual execution. Do not reuse an exclusive attempt or automatically retry a failure.
 
 Restore only with an explicit NuGet.Config containing `<packageSources><clear /></packageSources>`
-and already cached .NET 10.0.8 dependencies. An unresolved package is a profile blocker, not
+and already cached .NET 10.0.16 dependencies. An unresolved package is a profile blocker, not
 permission to download, install, change runtimes, or use .NET 11. Example profile properties:
 
 | Profile | Restore and build/publish properties | Execute |
 |---|---|---|
-| JIT | `RuntimeIdentifier=linux-x64`, `SelfContained=false` | `dotnet --fx-version 10.0.8 --roll-forward Disable OUTPUT/System.Text.Xml.PublishSmoke.dll jit CASE` |
+| JIT | `RuntimeIdentifier=linux-x64`, `SelfContained=false` | `dotnet --fx-version 10.0.16 --roll-forward Disable OUTPUT/System.Text.Xml.PublishSmoke.dll jit CASE` |
 | Trimmed | `RuntimeIdentifier=linux-x64`, `SelfContained=true`, `PublishTrimmed=true`, `TrimMode=full` | `OUTPUT/System.Text.Xml.PublishSmoke jit CASE` |
 | NativeAOT | `RuntimeIdentifier=linux-x64`, `PublishAot=true` | `OUTPUT/System.Text.Xml.PublishSmoke aot CASE` |
 
@@ -50,8 +50,8 @@ No restore/publish is performed by this project merely existing.
 For offline SDK launches, explicitly set `DOTNET_CLI_TELEMETRY_OPTOUT=1`,
 `DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true`, and `NuGetAudit=false`; isolate CLI home
 and disable first-run certificate generation. These are SDK controls, not OS network isolation.
-ILLink 10.0.8 requests a servicing-prerelease tool runtime. A tool-only
-`DOTNET_ROLL_FORWARD=LatestPatch` permits the installed stable 10.0.8 without the tool's
+ILLink 10.0.16 requests a servicing-prerelease tool runtime. A tool-only
+`DOTNET_ROLL_FORWARD=LatestPatch` permits the installed stable 10.0.16 without the tool's
 broader default major roll-forward; first verify the installed 10.0 patch set. Do not edit
 cached tool configuration. Keep exact-version/Disable consumer launch checks separate.
 
@@ -77,7 +77,7 @@ excludes `Cases/**/*.cs` and remains otherwise unchanged. These fixtures are
 not called by the existing workflow, solution, or unit suite.
 
 Each isolated executable requires exactly `jit|aot CASE`, checks
-`Environment.Version == new Version(10, 0, 8)` and dynamic-code support against the requested
+`Environment.Version == new Version(10, 0, 16)` and dynamic-code support against the requested
 mode, validates its case arguments, and prints the runtime marker before contract/value assertions. Only completed assertions
 print `PASS CASE`; an exception is a nonzero failure, never a substitute pass.
 
@@ -195,7 +195,7 @@ esac
   dotnet publish "$PROJECT" --no-restore "${props[@]}"
 if [ "$PROFILE" = jit ]; then
   "$CAPTURE" capture "$EVIDENCE" run 60 -- \
-    dotnet --fx-version 10.0.8 --roll-forward Disable "$PUB/IsolatedSmoke.dll" "$MODE" "$CASE"
+    dotnet --fx-version 10.0.16 --roll-forward Disable "$PUB/IsolatedSmoke.dll" "$MODE" "$CASE"
 else
   "$CAPTURE" capture "$EVIDENCE" run 60 -- "$PUB/IsolatedSmoke" "$MODE" "$CASE"
 fi
@@ -233,7 +233,7 @@ and `net11.0` (`System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Ne
 - `System.Text.Xml.Json` (`XmlJsonTranscoder.FromContext<T>`, `ForFhirR4Directory`) and `System.Text.Xml.Json.AspNetCore` (`FhirDirectoryBridge`).
 - `System.Text.Xml.Compression` (`net11.0` only: `ZstandardPipeWriter`, `ZstandardPipeReader`, `ZstdXmlDirectoryBuilder<TKey>`, `ZstdXmlDirectoryStore<TKey>`).
 
-After the Release solution builds, publish and run both profiles on each framework using fresh output directories. Self-contained `AotGate.csproj` pins `net10.0` runtime and ILCompiler to `10.0.16` (via `STX_AOT_GATE_NET10_16`), remediating `GHSA-p3jp-9v83-76w9` (`NU1903`) without `-p:NuGetAudit=false`, while framework-dependent `verify_packages.py` and `stx-workflow` stay pinned to host SDK `10.0.300` / runtime `10.0.8`.
+After the Release solution builds, publish and run both profiles on each framework using fresh output directories. All `net10.0` profiles (`AotGate.csproj`, `PublishSmoke`, `verify_packages.py`, CI, and `stx-workflow`) target host SDK `10.0.405` / runtime `10.0.16`, remediating `GHSA-p3jp-9v83-76w9` (`NU1903`) without `-p:NuGetAudit=false`.
 
 ```bash
 set -e
