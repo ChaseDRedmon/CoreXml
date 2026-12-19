@@ -325,10 +325,10 @@ public sealed class Iso20022CatalogSchemaCompilerTests
         Assert.True(ok.IsValid);
 
         Iso20022EnvelopeValidationResult bad = Iso20022EnvelopeReader.ValidateEnvelope(
-            BuildEnvelopeBytes(fromBic: "INVALID_BIC_FORMAT"),
+            BuildEnvelopeBytes(fromBic: "BAD"),
             new Iso20022EnvelopeValidationOptions { CompiledSchema = schema });
         Assert.False(bad.IsValid);
-        Assert.Contains(bad.Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.SchemaValidationFailed || d.ErrorCode == Iso20022ErrorCode.CharacterSetViolation);
+        Assert.Contains(bad.Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.SchemaValidationFailed);
     }
 
     [Fact]
@@ -424,6 +424,7 @@ public sealed class Iso20022CatalogSchemaCompilerTests
     [InlineData("http://example.invalid/unmapped.xsd")]
     [InlineData("https://attacker.invalid/evil.xsd")]
     [InlineData("ftp://example.invalid/schema.xsd")]
+    [InlineData(" https://evil.invalid/leading-space.xsd")]
     public void CompileFromVirtualCatalog_rejects_unmapped_network_schemes_with_zero_network_io(string unmappedUrl)
     {
         XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
@@ -432,6 +433,21 @@ public sealed class Iso20022CatalogSchemaCompilerTests
                 _ => null,
                 unmappedUrl));
         Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex.FailureKind);
+    }
+
+    [Theory]
+    [InlineData("file://remote/share/a.xsd")]
+    [InlineData("//unc/share/a.xsd")]
+    [InlineData("\\\\unc\\share\\a.xsd")]
+    [InlineData("  file://remote/share/a.xsd")]
+    public void CompileFromVirtualCatalog_rejects_unmapped_unc_and_remote_file_uris(string uncOrRemoteUri)
+    {
+        XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+            Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+                XmlCatalog.Empty,
+                _ => null,
+                uncOrRemoteUri));
+        Assert.Equal(XmlCatalogFailureKind.UncPathProhibited, ex.FailureKind);
     }
 
     [Fact]
@@ -486,8 +502,30 @@ public sealed class Iso20022CatalogSchemaCompilerTests
             Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
                 mappedMissingCatalog,
                 _ => null,
-                "http://example.invalid/iso20022/missing-file.xsd"));
+                "http://example.invalid/iso20022/missing-file.xsd",
+                catalogOptions: new XmlCatalogOptions { PrivacySafeDiagnostics = true }));
         Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, mappedMissingEx.FailureKind);
+        Assert.Null(mappedMissingEx.CatalogUri);
+        Assert.DoesNotContain("missing-file.xsd", mappedMissingEx.Message, StringComparison.Ordinal);
+
+        string tempRoot = CreateTempDirectory("privacy");
+        try
+        {
+            WriteSchemaFixtureTree(tempRoot);
+            XmlCatalogException dirEx = Assert.Throws<XmlCatalogException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromCatalogDirectory(
+                    tempRoot,
+                    "urn:iso:std:iso:20022:tech:xsd:missing-dir.001.001.01",
+                    catalogOptions: new XmlCatalogOptions { PrivacySafeDiagnostics = true }));
+            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, dirEx.FailureKind);
+            Assert.Null(dirEx.CatalogUri);
+            Assert.DoesNotContain(tempRoot, dirEx.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("missing-dir", dirEx.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteTempDirectory(tempRoot);
+        }
     }
 
     [Fact]
@@ -511,6 +549,15 @@ public sealed class Iso20022CatalogSchemaCompilerTests
                 key => string.Equals(key, "broken.xsd", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(brokenXsd) : null,
                 "urn:broken"));
         Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+
+        XmlSchemaException privateEx = Assert.Throws<XmlSchemaException>(() =>
+            Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+                catalog,
+                key => string.Equals(key, "broken.xsd", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(brokenXsd) : null,
+                "urn:broken",
+                catalogOptions: new XmlCatalogOptions { PrivacySafeDiagnostics = true }));
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, privateEx.ErrorCode);
+        Assert.Null(privateEx.SchemaUri);
     }
 
     [Fact]

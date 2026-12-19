@@ -93,23 +93,39 @@ public static class Iso20022CatalogSchemaCompiler
         XmlCatalogOptions? catalogOptions,
         XmlSchemaCompilationOptions? schemaOptions)
     {
+        bool privacySafe = catalogOptions?.PrivacySafeDiagnostics == true;
         ReadOnlyMemory<byte>? rootSchemaBytes = catalogResolver.ResolveSchema(targetNamespace: null, schemaLocation: rootSchemaUri);
         if (rootSchemaBytes is not { } bytes)
         {
-            bool privacySafe = catalogOptions?.PrivacySafeDiagnostics == true;
             string? diagnosticUri = privacySafe ? null : rootSchemaUri;
 
+            // Note: unlinked delegateURI/nextCatalog catalogs parsed without an externalCatalogLoader still fail closed
+            // with zero network I/O, though Catalog.TryResolveUri/TryResolveSystem cannot see CatalogRestrictedResolver's
+            // private lazy loader when classifying mapped-missing vs unmapped failures.
             bool isMapped = catalogResolver.Resolver.Catalog.TryResolveUri(rootSchemaUri, out _) ||
                             catalogResolver.Resolver.Catalog.TryResolveSystem(rootSchemaUri, out _);
 
-            if (!isMapped && TryGetUnmappedNonLocalScheme(rootSchemaUri, out string? scheme))
+            if (!isMapped)
             {
-                throw new XmlCatalogException(
-                    privacySafe
-                        ? $"Unmapped URI scheme '{scheme}' is prohibited by offline catalog policy."
-                        : $"Unmapped URI scheme '{scheme}' in '{rootSchemaUri}' is prohibited by offline catalog policy.",
-                    XmlCatalogFailureKind.NetworkSchemeProhibited,
-                    diagnosticUri);
+                if (IsUncOrRemoteFileUri(rootSchemaUri))
+                {
+                    throw new XmlCatalogException(
+                        privacySafe
+                            ? "UNC paths and remote file:// authorities are prohibited by offline catalog policy."
+                            : $"UNC path or remote file:// authority in '{rootSchemaUri}' is prohibited by offline catalog policy.",
+                        XmlCatalogFailureKind.UncPathProhibited,
+                        diagnosticUri);
+                }
+
+                if (TryGetUnmappedNonLocalScheme(rootSchemaUri, out string? scheme))
+                {
+                    throw new XmlCatalogException(
+                        privacySafe
+                            ? $"Unmapped URI scheme '{scheme}' is prohibited by offline catalog policy."
+                            : $"Unmapped URI scheme '{scheme}' in '{rootSchemaUri}' is prohibited by offline catalog policy.",
+                        XmlCatalogFailureKind.NetworkSchemeProhibited,
+                        diagnosticUri);
+                }
             }
 
             throw new XmlCatalogException(
@@ -124,7 +140,7 @@ public static class Iso20022CatalogSchemaCompiler
 
         XmlSchemaCompilationOptions effectiveSchemaOptions = CloneSchemaOptions(schemaOptions, catalogResolver);
         var schemaSet = new XmlSchemaSet();
-        schemaSet.Add(targetNamespace: null, bytes, rootSchemaUri);
+        schemaSet.Add(targetNamespace: null, bytes, privacySafe ? null : rootSchemaUri);
         return schemaSet.Compile(effectiveSchemaOptions);
     }
 
@@ -150,16 +166,36 @@ public static class Iso20022CatalogSchemaCompiler
         };
     }
 
+    private static bool IsUncOrRemoteFileUri(string uri)
+    {
+        ReadOnlySpan<char> trimmed = uri.AsSpan().TrimStart();
+        if (trimmed.StartsWith("\\\\".AsSpan(), StringComparison.Ordinal) ||
+            trimmed.StartsWith("//".AsSpan(), StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (trimmed.StartsWith("file://".AsSpan(), StringComparison.OrdinalIgnoreCase))
+        {
+            ReadOnlySpan<char> after = trimmed["file://".Length..];
+            return !after.StartsWith("/".AsSpan(), StringComparison.Ordinal) &&
+                   !after.StartsWith("localhost/".AsSpan(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
+
     private static bool TryGetUnmappedNonLocalScheme(string uri, out string? scheme)
     {
         scheme = null;
-        if (uri.Length < 3 || !char.IsAsciiLetter(uri[0]))
+        ReadOnlySpan<char> trimmed = uri.AsSpan().TrimStart();
+        if (trimmed.Length < 3 || !char.IsAsciiLetter(trimmed[0]))
             return false;
 
         int colonIndex = -1;
-        for (int i = 1; i < uri.Length; i++)
+        for (int i = 1; i < trimmed.Length; i++)
         {
-            char c = uri[i];
+            char c = trimmed[i];
             if (c == ':')
             {
                 colonIndex = i;
@@ -174,7 +210,7 @@ public static class Iso20022CatalogSchemaCompiler
         if (colonIndex < 2)
             return false;
 
-        ReadOnlySpan<char> candidate = uri.AsSpan(0, colonIndex);
+        ReadOnlySpan<char> candidate = trimmed[..colonIndex];
         if (candidate.Equals("file", StringComparison.OrdinalIgnoreCase) ||
             candidate.Equals("urn", StringComparison.OrdinalIgnoreCase))
         {
