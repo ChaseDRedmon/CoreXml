@@ -253,6 +253,9 @@ public sealed class SchematronCompilationOptions
     /// <summary>Gets or sets the maximum nesting depth for abstract rule <c>&lt;extends&gt;</c> chains. Default: <c>16</c>.</summary>
     public int MaxAbstractExpansionDepth { get; set; } = 16;
 
+    /// <summary>Gets or sets the maximum cumulative UTF-8 byte size permitted across the root schema and all included Schematron documents. Default: <c>64 MiB</c>.</summary>
+    public long MaxTotalSchemaBytes { get; set; } = 64L * 1024 * 1024;
+
     /// <summary>Gets or sets the XPath 1.0 compilation options applied to all Schematron expressions.</summary>
     public XmlXPathOptions XPathOptions { get; set; } = XmlXPathOptions.Default;
 
@@ -266,6 +269,7 @@ public sealed class SchematronCompilationOptions
         if (MaxRules < 1) throw new InvalidOperationException("MaxRules must be at least 1.");
         if (MaxAssertions < 1) throw new InvalidOperationException("MaxAssertions must be at least 1.");
         if (MaxAbstractExpansionDepth < 1) throw new InvalidOperationException("MaxAbstractExpansionDepth must be at least 1.");
+        if (MaxTotalSchemaBytes < 1) throw new InvalidOperationException("MaxTotalSchemaBytes must be at least 1.");
 
         return new SchematronCompilationOptions
         {
@@ -275,6 +279,7 @@ public sealed class SchematronCompilationOptions
             MaxRules = MaxRules,
             MaxAssertions = MaxAssertions,
             MaxAbstractExpansionDepth = MaxAbstractExpansionDepth,
+            MaxTotalSchemaBytes = MaxTotalSchemaBytes,
             XPathOptions = XPathOptions ?? XmlXPathOptions.Default,
             QueryBinding = QueryBinding,
         };
@@ -352,15 +357,32 @@ public sealed class SchematronSchema
     public static SchematronSchema Compile(string schematronXml, SchematronCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schematronXml);
+        SchematronCompilationOptions opts = options is null ? new SchematronCompilationOptions() : options.ValidateAndClone();
+        long initialBytes = Encoding.UTF8.GetByteCount(schematronXml);
+        if (initialBytes > opts.MaxTotalSchemaBytes)
+        {
+            throw new SchematronException(
+                "STX_SCH_LIMIT_SCHEMA_BYTES",
+                string.Create(CultureInfo.InvariantCulture, $"Total Schematron schema bytes exceeded MaxTotalSchemaBytes ({opts.MaxTotalSchemaBytes})."));
+        }
         using XmlDocument doc = XmlDocument.Parse(schematronXml);
-        return Compile(doc, options);
+        CompiledSchematronSchema compiled = SchematronCompiler.Compile(doc, opts, initialBytes);
+        return new SchematronSchema(compiled);
     }
 
     /// <summary>Compiles an ISO Schematron schema from UTF-8 XML bytes.</summary>
     public static SchematronSchema Compile(ReadOnlySpan<byte> utf8Schematron, SchematronCompilationOptions? options = null)
     {
+        SchematronCompilationOptions opts = options is null ? new SchematronCompilationOptions() : options.ValidateAndClone();
+        if (utf8Schematron.Length > opts.MaxTotalSchemaBytes)
+        {
+            throw new SchematronException(
+                "STX_SCH_LIMIT_SCHEMA_BYTES",
+                string.Create(CultureInfo.InvariantCulture, $"Total Schematron schema bytes exceeded MaxTotalSchemaBytes ({opts.MaxTotalSchemaBytes})."));
+        }
         using XmlDocument doc = XmlDocument.Parse(utf8Schematron);
-        return Compile(doc, options);
+        CompiledSchematronSchema compiled = SchematronCompiler.Compile(doc, opts, utf8Schematron.Length);
+        return new SchematronSchema(compiled);
     }
 
     /// <summary>Compiles an ISO Schematron schema from an already-parsed <see cref="XmlDocument"/>.</summary>
@@ -368,7 +390,7 @@ public sealed class SchematronSchema
     {
         ArgumentNullException.ThrowIfNull(schematronDoc);
         SchematronCompilationOptions opts = options is null ? new SchematronCompilationOptions() : options.ValidateAndClone();
-        CompiledSchematronSchema compiled = SchematronCompiler.Compile(schematronDoc, opts);
+        CompiledSchematronSchema compiled = SchematronCompiler.Compile(schematronDoc, opts, initialSchemaBytes: 0);
         return new SchematronSchema(compiled);
     }
 

@@ -144,6 +144,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private bool _disposed;
     private bool _inSinkCallback;
     private RawXmlFragmentValidator? _rawValidator;
+    private long _rawScopeVersion;
     // Actual emitted literal suffix, including escaped text and lexical operations.
     private int _bracketSuffix;
 
@@ -319,7 +320,9 @@ public sealed class Utf8XmlWriter : IDisposable
         _nameCache2 = default;
         _nameCache3 = default;
         _nameCacheNext = 0;
+        _rawValidator?.Dispose();
         _rawValidator = null;
+        _rawScopeVersion = 0;
         _pendingElementValidated = false;
         _pendingElementValidQName = false;
         _pendingHasPrefixedOrDeclAttr = false;
@@ -854,6 +857,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 FastWriteValidation.ValidateSpan(namespaceUri);
 
             _namespaceScope.AddInheritedBinding(prefix, namespaceUri);
+            _rawScopeVersion++;
         }
         catch { _faulted = true; throw; }
     }
@@ -880,6 +884,7 @@ public sealed class Utf8XmlWriter : IDisposable
             string prefix = prefixUtf8.IsEmpty ? string.Empty : Utf8.GetString(prefixUtf8);
             string namespaceUri = namespaceUriUtf8.IsEmpty ? string.Empty : Utf8.GetString(namespaceUriUtf8);
             _namespaceScope.AddInheritedBinding(prefix, namespaceUri);
+            _rawScopeVersion++;
         }
         catch { _faulted = true; throw; }
     }
@@ -2143,9 +2148,9 @@ public sealed class Utf8XmlWriter : IDisposable
     /// Validates and writes a complete UTF-8 XML element-content fragment directly into the current open element.
     /// </summary>
     /// <remarks>
-    /// Closes any pending start tag after validation succeeds. Enforces well-formedness, XML 1.0 edition legality,
+    /// Closes any pending start tag after validation succeeds. Enforces well-formedness, XML 1.0 edition and XML 1.1 legality,
     /// lexical-mode restrictions (comments, processing instructions, and CDATA require lexical mode), namespace
-    /// validity in namespace mode, nesting depth, name length, attribute count, and document byte quotas.
+    /// validity in namespace mode, nesting depth, name length, attribute count, document byte quotas, and cumulative raw validation work.
     /// Empty input seals a pending start tag without writing bytes.
     /// If validation or quota enforcement fails, the writer enters a faulted state without advancing invalid bytes.
     /// </remarks>
@@ -2177,12 +2182,13 @@ public sealed class Utf8XmlWriter : IDisposable
             ThrowHelper.ThrowInvalidOperationException("Element depth quota exceeded.");
         int depthLimit = (int)Math.Min(depthLimitLong, int.MaxValue);
 
+        var validator = _rawValidator ??= new RawXmlFragmentValidator();
+        bool hasPending = _pendingAttributes is { Count: > 0 };
         bool tentative = false;
         try
         {
             if (_namespaceScope is not null && _startOpen)
             {
-                bool hasPending = _pendingAttributes is { Count: > 0 };
                 if (_pendingElementValidated && !hasPending)
                     _namespaceScope.PushValidated(_elements[^1].Name, null);
                 else if (!_pendingHasPrefixedOrDeclAttr && _pendingElementValidQName)
@@ -2193,7 +2199,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 tentative = true;
             }
 
-            RawXmlFragmentValidator.ValidateUtf8(
+            validator.ValidateUtf8(
                 utf8XmlFragment,
                 _namespaceScope,
                 _startOpen ? 0 : _bracketSuffix,
@@ -2202,7 +2208,10 @@ public sealed class Utf8XmlWriter : IDisposable
                 _maxAttributes,
                 _fourthEdition,
                 _lexicalMode,
-                _maxNamespaceDeclarations);
+                _maxNamespaceDeclarations,
+                _xml11,
+                _rawScopeVersion,
+                cacheScope: !(tentative && hasPending));
         }
         finally
         {
@@ -2485,7 +2494,11 @@ public sealed class Utf8XmlWriter : IDisposable
                 WriteEndTag(entry);
             }
             ElementEntry popped = _elements[^1];
-            _namespaceScope?.Pop();
+            if (_namespaceScope is not null)
+            {
+                _namespaceScope.Pop();
+                _rawScopeVersion++;
+            }
             _elements.RemoveAt(_elements.Count - 1);
             if (popped.ArenaOffset >= 0) _elementNameArenaUsed = popped.ArenaOffset;
         }
@@ -2570,6 +2583,8 @@ public sealed class Utf8XmlWriter : IDisposable
         else
             _namespaceScope!.PushPrevalidated(name, _pendingElementColon, _pendingElementValidQName,
                 CollectionsMarshal.AsSpan(pending));
+        if (hasPending)
+            _rawScopeVersion++;
         _pendingElementValidated = false;
         // The pending reservation includes />. Replacing it with ></name> adds name bytes + 2.
         if (fullEnd) ReservePendingBytes(2L + _pendingElementNameBytes);

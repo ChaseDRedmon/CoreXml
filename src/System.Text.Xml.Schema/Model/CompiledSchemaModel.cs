@@ -213,7 +213,7 @@ internal sealed class CompiledSimpleType : CompiledType
                 if (!matchedAny)
                 {
                     errorCode = XmlSchemaErrorCode.PatternMismatch;
-                    errorMessage = $"Value '{normalized}' does not match required xs:pattern facet.";
+                    errorMessage = $"Value '{XsdValueParser.FormatDiagnosticValue(normalized)}' does not match required xs:pattern facet.";
                     return false;
                 }
             }
@@ -276,7 +276,7 @@ internal sealed class CompiledSimpleType : CompiledType
                     }
 
                     errorCode = XmlSchemaErrorCode.InvalidSimpleValue;
-                    errorMessage = $"Value '{normalized}' does not match any member type of union '{Name}'.";
+                    errorMessage = $"Value '{XsdValueParser.FormatDiagnosticValue(normalized)}' does not match any member type of union '{Name}'.";
                     return false;
                 }
 

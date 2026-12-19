@@ -846,6 +846,18 @@ internal readonly struct XsdDurationValue : IEquatable<XsdDurationValue>
 
 internal static class XsdValueParser
 {
+    internal const int MaxDiagnosticValueChars = 128;
+
+    internal static string FormatDiagnosticValue(ReadOnlySpan<char> value)
+    {
+        if (value.Length <= MaxDiagnosticValueChars)
+            return value.ToString();
+        int cut = char.IsHighSurrogate(value[MaxDiagnosticValueChars - 1])
+            ? MaxDiagnosticValueChars - 1
+            : MaxDiagnosticValueChars;
+        return string.Concat(value[..cut], "...");
+    }
+
     private static readonly BigInteger MinLong = long.MinValue;
     private static readonly BigInteger MaxLong = long.MaxValue;
     private static readonly BigInteger MinInt = int.MinValue;
@@ -898,7 +910,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Language:
                 if (!IsValidLanguage(normalizedLexical))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:language value.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:language value.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromString(type, normalizedString ?? normalizedLexical.ToString());
@@ -907,7 +919,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.NmToken:
                 if (!XmlName.IsValidNmToken(normalizedLexical))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:NMTOKEN.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:NMTOKEN.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromString(type, normalizedString ?? normalizedLexical.ToString());
@@ -916,7 +928,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Name:
                 if (!XmlName.IsValidName(normalizedLexical))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:Name.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:Name.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromString(type, normalizedString ?? normalizedLexical.ToString());
@@ -928,7 +940,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Entity:
                 if (!XmlName.IsValidNCName(normalizedLexical))
                 {
-                    error = string.Create(CultureInfo.InvariantCulture, $"'{normalizedLexical}' is not a valid xs:{type}.");
+                    error = string.Create(CultureInfo.InvariantCulture, $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.");
                     return false;
                 }
                 typedValue = XsdTypedValue.FromString(type, normalizedString ?? normalizedLexical.ToString());
@@ -945,13 +957,13 @@ internal static class XsdValueParser
                     typedValue = XsdTypedValue.FromBool(bVal);
                     return true;
                 }
-                error = $"'{normalizedLexical}' is not a valid xs:boolean.";
+                error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:boolean.";
                 return false;
 
             case XsdBuiltInType.Decimal:
                 if (!XsdDecimalValue.TryParse(normalizedLexical, requireInteger: false, out XsdDecimalValue dec))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:decimal.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:decimal.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromDecimal(type, dec);
@@ -973,7 +985,7 @@ internal static class XsdValueParser
                 if (!XsdDecimalValue.TryParse(normalizedLexical, requireInteger: true, out XsdDecimalValue intVal) ||
                     (type != XsdBuiltInType.Integer && !IsInIntegerRange(type, intVal.Unscaled)))
                 {
-                    error = string.Create(CultureInfo.InvariantCulture, $"'{normalizedLexical}' is not a valid xs:{type}.");
+                    error = string.Create(CultureInfo.InvariantCulture, $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.");
                     return false;
                 }
                 typedValue = XsdTypedValue.FromDecimal(type, intVal);
@@ -982,7 +994,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Float:
                 if (!XmlScalar.TryParseSingle(normalizedLexical, out float fVal))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:float.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:float.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromFloat(type, fVal);
@@ -991,7 +1003,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Double:
                 if (!XmlScalar.TryParseDouble(normalizedLexical, out double dVal))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:double.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:double.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromFloat(type, dVal);
@@ -1000,7 +1012,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Duration:
                 if (!XsdDurationValue.TryParse(normalizedLexical, out XsdDurationValue dur))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:duration.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:duration.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromDuration(dur);
@@ -1016,7 +1028,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.GMonth:
                 if (!XsdDateTimeValue.TryParse(type, normalizedLexical, out XsdDateTimeValue dt))
                 {
-                    error = string.Create(CultureInfo.InvariantCulture, $"'{normalizedLexical}' is not a valid xs:{type}.");
+                    error = string.Create(CultureInfo.InvariantCulture, $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.");
                     return false;
                 }
                 typedValue = XsdTypedValue.FromDateTime(type, dt);
@@ -1025,7 +1037,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.HexBinary:
                 if (!TryParseHexBinary(normalizedLexical, out byte[] hexBytes))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:hexBinary.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:hexBinary.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromBinary(type, hexBytes);
@@ -1043,7 +1055,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.AnyUri:
                 if (!IsValidAnyUri(normalizedLexical))
                 {
-                    error = $"'{normalizedLexical}' is not a valid xs:anyURI.";
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:anyURI.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromString(type, normalizedString ?? normalizedLexical.ToString());
@@ -1105,7 +1117,7 @@ internal static class XsdValueParser
         {
             if (!XmlName.IsValidNCName(text))
             {
-                error = $"'{text}' is not a valid xs:QName.";
+                error = $"'{FormatDiagnosticValue(text)}' is not a valid xs:QName.";
                 return false;
             }
             string ns = prefixLookup?.Invoke(string.Empty) ?? string.Empty;
@@ -1117,7 +1129,7 @@ internal static class XsdValueParser
         ReadOnlySpan<char> local = text[(colon + 1)..];
         if (!XmlName.IsValidNCName(prefix) || !XmlName.IsValidNCName(local))
         {
-            error = $"'{text}' is not a valid xs:QName.";
+            error = $"'{FormatDiagnosticValue(text)}' is not a valid xs:QName.";
             return false;
         }
 
@@ -1125,7 +1137,7 @@ internal static class XsdValueParser
         string? nsUri = prefixLookup?.Invoke(prefixStr);
         if (prefixLookup is not null && nsUri is null)
         {
-            error = $"Unbound namespace prefix '{prefixStr}' in xs:QName '{text}'.";
+            error = $"Unbound namespace prefix '{FormatDiagnosticValue(prefixStr)}' in xs:QName '{FormatDiagnosticValue(text)}'.";
             return false;
         }
         typedValue = XsdTypedValue.FromQName(nsUri ?? string.Empty, local.ToString());
