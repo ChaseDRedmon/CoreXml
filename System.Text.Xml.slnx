@@ -28,6 +28,7 @@
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Asic/System.Text.Xml.Packaging.Asic.csproj" />
+    <Project Path="src/System.Text.Xml.Iso20022/System.Text.Xml.Iso20022.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
     <Project Path="src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
     <Project Path="src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
@@ -48,6 +49,7 @@
     <Project Path="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj" />
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj" />
@@ -70,6 +72,7 @@
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.Iso20022.Benchmarks/System.Text.Xml.Iso20022.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Linking.Benchmarks/System.Text.Xml.Linking.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks.csproj" />

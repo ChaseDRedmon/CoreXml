@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>SystemTextXml.Iso20022.Benchmarks</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Iso20022/System.Text.Xml.Iso20022.csproj" />
+  </ItemGroup>
+</Project>
