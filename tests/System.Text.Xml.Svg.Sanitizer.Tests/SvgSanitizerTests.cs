@@ -509,6 +509,89 @@ public sealed class SvgSanitizerTests
         AssertXmlReaderEquivalentStructure(output);
     }
 
+    [Fact]
+    public void UseSelfContainmentCycleWithDefs_FailsClosed()
+    {
+        const string input = """
+            <svg xmlns="http://www.w3.org/2000/svg">
+              <g id="outer">
+                <defs><circle id="c" r="1"/></defs>
+                <use href="#outer"/>
+              </g>
+            </svg>
+            """;
+
+        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
+        Assert.Equal(SvgSanitizationFailureKind.UseCycleDetected, ex.FailureKind);
+    }
+
+    [Fact]
+    public void CssCommentDoesNotSpliceTokens_AndImageAndWebkitCrossFadeAreBlocked()
+    {
+        const string input = """
+            <svg xmlns="http://www.w3.org/2000/svg">
+              <style>
+                .splice { fill: u/*x*/rl(#ok); }
+                .imgfn { fill: image("https://evil.invalid/a.png"); opacity: 0.5; }
+                .cfn { fill: -webkit-cross-fade(url(#a), url(#b), 50%); stroke: black; }
+              </style>
+              <rect class="splice" width="5" height="5"/>
+              <rect width="5" height="5" style="fill:image('https://evil.invalid/b.png');stroke:blue"/>
+            </svg>
+            """;
+
+        string output = s_default.Sanitize(input, out SvgSanitizationReport report);
+
+        Assert.DoesNotContain("url(#ok)", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("u rl(", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("evil.invalid", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("image(", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("-webkit-cross-fade", output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".imgfn{opacity:0.5}", output, StringComparison.Ordinal);
+        Assert.Contains(".cfn{stroke:black}", output, StringComparison.Ordinal);
+        Assert.Contains("style=\"stroke:blue\"", output, StringComparison.Ordinal);
+        Assert.True(report.StrippedCssCount >= 3);
+        AssertXmlReaderEquivalentStructure(output);
+    }
+
+    [Fact]
+    public void XLinkRoleAndArcrole_AreValidatedAsUris()
+    {
+        const string input = """
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <defs><circle id="d" r="1"/></defs>
+              <use xlink:href="#d" xlink:role="javascript:alert(1)" xlink:arcrole="https://evil.invalid/arc"/>
+              <use xlink:href="#d" xlink:role="#desc" xlink:arcrole="#arc"/>
+            </svg>
+            """;
+
+        string output = s_default.Sanitize(input, out SvgSanitizationReport report);
+
+        Assert.Equal(2, report.BlockedUriCount);
+        Assert.DoesNotContain("javascript:", output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("evil.invalid", output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("xlink:role=\"#desc\"", output, StringComparison.Ordinal);
+        Assert.Contains("xlink:arcrole=\"#arc\"", output, StringComparison.Ordinal);
+        AssertXmlReaderEquivalentStructure(output);
+    }
+
+    [Fact]
+    public void ManyUniqueSiblingIds_CompleteWithoutQuadraticSlowdown()
+    {
+        const int count = 20_000;
+        var sb = new StringBuilder(count * 28);
+        sb.Append("""<svg xmlns="http://www.w3.org/2000/svg">""");
+        for (int i = 0; i < count; i++)
+            sb.Append(CultureInfo.InvariantCulture, $"<rect id=\"r{i}\" width=\"1\" height=\"1\"/>");
+        sb.Append("</svg>");
+
+        string output = s_default.Sanitize(sb.ToString(), out SvgSanitizationReport report);
+
+        Assert.Equal(0, report.StrippedElementCount);
+        Assert.Equal(0, report.ExpandedUseInstanceCount);
+        Assert.Contains("id=\"r19999\"", output, StringComparison.Ordinal);
+    }
+
     private static void AssertXmlReaderEquivalentStructure(string sanitizedSvg)
     {
         var settings = new XmlReaderSettings

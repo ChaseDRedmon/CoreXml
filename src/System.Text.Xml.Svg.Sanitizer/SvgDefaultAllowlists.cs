@@ -144,10 +144,20 @@ internal static class SvgDefaultAllowlists
         "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    internal static readonly FrozenSet<string> ForbiddenCssFunctions = new[]
+    // Strict allowlist of safe SVG/CSS value functions (ASCII case-insensitive).
+    // Fail-closed: rejects expression, image, image-set, cross-fade, -webkit-cross-fade, element,
+    // paint, src, env, attr, and split/obfuscated tokens such as "rl(" from "u/*x*/rl(...)".
+    internal static readonly FrozenSet<string> AllowedCssFunctions = new[]
     {
-        "expression", "image-set", "-webkit-image-set", "cross-fade",
-        "element", "-moz-element", "paint", "src", "env", "attr",
+        "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix",
+        "calc", "min", "max", "clamp", "var",
+        "matrix", "matrix3d", "translate", "translatex", "translatey", "translatez", "translate3d",
+        "scale", "scalex", "scaley", "scalez", "scale3d",
+        "rotate", "rotatex", "rotatey", "rotatez", "rotate3d",
+        "skew", "skewx", "skewy", "perspective",
+        "blur", "brightness", "contrast", "drop-shadow", "grayscale", "hue-rotate",
+        "invert", "opacity", "saturate", "sepia",
+        "path", "circle", "ellipse", "inset", "polygon", "rect", "xywh",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     // Elements that are explicitly dangerous / disallowed (used for descriptive finding messages).

@@ -11,16 +11,11 @@ internal sealed class SvgUseGraphValidator
     private const string RootScopeId = "";
     private const string DefsScopeId = "\0defs";
 
-    private readonly struct GraphEdge(string targetId, bool isUseEdge, int count)
-    {
-        public string TargetId { get; } = targetId;
-        public bool IsUseEdge { get; } = isUseEdge;
-        public int Count { get; } = count;
-    }
+    private readonly record struct EdgeKey(string TargetId, bool IsUseEdge);
 
     private readonly HashSet<string> _seenIds = new(StringComparer.Ordinal);
     private readonly Stack<string> _scopeStack = new();
-    private Dictionary<string, List<GraphEdge>>? _edges;
+    private Dictionary<string, Dictionary<EdgeKey, int>>? _edges;
     private bool _hasAnyUseEdge;
 
     public SvgUseGraphValidator()
@@ -70,25 +65,19 @@ internal sealed class SvgUseGraphValidator
 
     private void AddEdge(string fromId, string toId, bool isUseEdge)
     {
-        _edges ??= new Dictionary<string, List<GraphEdge>>(StringComparer.Ordinal);
-        if (!_edges.TryGetValue(fromId, out List<GraphEdge>? list))
+        _edges ??= new Dictionary<string, Dictionary<EdgeKey, int>>(StringComparer.Ordinal);
+        if (!_edges.TryGetValue(fromId, out Dictionary<EdgeKey, int>? map))
         {
-            list = new List<GraphEdge>(4);
-            _edges[fromId] = list;
+            map = new Dictionary<EdgeKey, int>();
+            _edges[fromId] = map;
         }
 
-        // Coalesce repeated identical edges to keep graph memory bounded on large SVGs.
-        for (int i = 0; i < list.Count; i++)
-        {
-            GraphEdge existing = list[i];
-            if (existing.IsUseEdge == isUseEdge && string.Equals(existing.TargetId, toId, StringComparison.Ordinal))
-            {
-                list[i] = new GraphEdge(existing.TargetId, existing.IsUseEdge, existing.Count + 1);
-                return;
-            }
-        }
-
-        list.Add(new GraphEdge(toId, isUseEdge, 1));
+        // O(1) amortized edge coalescing to prevent quadratic DoS on documents with many unique IDs.
+        var key = new EdgeKey(toId, isUseEdge);
+        if (map.TryGetValue(key, out int existingCount))
+            map[key] = existingCount + 1;
+        else
+            map[key] = 1;
     }
 
     public void Validate(
@@ -156,11 +145,12 @@ internal sealed class SvgUseGraphValidator
         long totalExpansion = 0;
         long limit = maxExpandedUseInstances;
 
-        if (_edges is not null && _edges.TryGetValue(nodeId, out List<GraphEdge>? list))
+        if (_edges is not null && _edges.TryGetValue(nodeId, out Dictionary<EdgeKey, int>? map))
         {
-            for (int i = 0; i < list.Count; i++)
+            foreach (KeyValuePair<EdgeKey, int> entry in map)
             {
-                GraphEdge edge = list[i];
+                EdgeKey edge = entry.Key;
+                int edgeCount = entry.Value;
                 EvaluateNode(edge.TargetId, maxUseDepth, maxExpandedUseInstances, state, memoDepth, memoExpansion,
                     out int targetDepth, out long targetExpansion);
 
@@ -181,7 +171,7 @@ internal sealed class SvgUseGraphValidator
                 {
                     // Saturating multiply to avoid overflow on adversarial DAG bombs.
                     long perInstance = targetExpansion == long.MaxValue ? long.MaxValue : targetExpansion + 1;
-                    contribution = SaturatingMultiply(edge.Count, perInstance, limit + 1);
+                    contribution = SaturatingMultiply(edgeCount, perInstance, limit + 1);
                 }
                 else
                 {

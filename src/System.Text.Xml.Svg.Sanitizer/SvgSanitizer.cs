@@ -711,7 +711,7 @@ public sealed class SvgSanitizer
             }
 
             string xlinkVal = s_strictUtf8.GetString(startTag.GetAttributeValueUtf8(index));
-            if (string.Equals(attrLocal, "href", StringComparison.Ordinal))
+            if (attrLocal is "href" or "role" or "arcrole")
             {
                 if (!SvgUriAndCssSanitizer.TrySanitizeUri(
                         xlinkVal,
@@ -723,13 +723,13 @@ public sealed class SvgSanitizer
                         out string reason))
                 {
                     blockedUris++;
-                    recordFinding(SvgSanitizationFindingKind.UriBlocked, "xlink:href", reason);
+                    recordFinding(SvgSanitizationFindingKind.UriBlocked, "xlink:" + attrLocal, reason);
                     return null;
                 }
 
                 ensureXLinkDeclared();
-                emitAttr("xlink:href", sanitizedUri);
-                return fragmentId;
+                emitAttr("xlink:" + attrLocal, sanitizedUri);
+                return string.Equals(attrLocal, "href", StringComparison.Ordinal) ? fragmentId : null;
             }
 
             ensureXLinkDeclared();

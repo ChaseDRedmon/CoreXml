@@ -572,9 +572,9 @@ internal static class SvgUriAndCssSanitizer
                         continue;
                     }
 
-                    if (SvgDefaultAllowlists.ForbiddenCssFunctions.Contains(ident.ToString()))
+                    if (!SvgDefaultAllowlists.AllowedCssFunctions.Contains(ident.ToString()))
                     {
-                        rejectReason = $"CSS function '{ident.ToString()}()' is blocked.";
+                        rejectReason = $"CSS function '{ident.ToString()}()' is not allowed.";
                         return false;
                     }
 
@@ -674,6 +674,9 @@ internal static class SvgUriAndCssSanitizer
                     hadUnclosedComment = true;
                     return string.Empty;
                 }
+                // Replace stripped comments with a single space so adjacent tokens never splice
+                // (e.g. "u/*x*/rl(#ok)" stays "u rl(#ok)", not "url(#ok)").
+                sb.Append(' ');
                 i = end + 2;
                 continue;
             }
