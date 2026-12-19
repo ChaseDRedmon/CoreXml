@@ -1,6 +1,6 @@
 # Fourth Edition remaining named-rule dispositions
 
-Issue #4. This is a gap/disposition ledger, not new conformance evidence.
+This is a gap/disposition ledger, not new conformance evidence.
 Identity is `XML10-ed4` + kind + key from [registry.json](registry.json),
 with anchors in the [16 August 2006 Recommendation](https://www.w3.org/TR/2006/REC-xml-20060816/)
 (SHA-256 `a520bc8c34a6ae9a6b9f80440f0edc5d017c8562f6ec259d3888f2a2a3520021`).
@@ -85,7 +85,7 @@ syntax acceptance and finite validity results are not blanket WFC evidence.
   `9eb752c5167cf82a63fd488332f9c7bafb6128b7ac1e06dc0ac86baec2ef9020`;
   summary SHA-256 `a98ea66f38e8ee306b0b28adbe7ea8cdfd5fff7ff50646449a4b4b0a7813cbe5`.
   This is positive delivery evidence, not every invalid case or context.
-- [Edition profile limits](../../../docs/XML-EDITION-PROFILES.md#outstanding-full-processor-class-obligations-4)
+- [Edition profile limits](../../../docs/XML-EDITION-PROFILES.md#outstanding-full-processor-class-obligations)
   retain external-resource denial, unresolved/within-PE/relayed provenance and
   complete-value boundaries. The separate [processor ledger](processor-obligations-453d668.md)
   retains finite positive processor evidence, not full processor classes.

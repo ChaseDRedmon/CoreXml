@@ -127,7 +127,7 @@ you intend to deploy. See the [compiler and deployment checks](ENGINEERING.md).
   divergences.
 - [Conformance](CONFORMANCE.md) & [Performance](PERFORMANCE.md) — XML profiles, test coverage and benchmark results.
 - [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `106 STX*` + `11 STXG*` diagnostics and `69` code fixes.
-- [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) — remaining open issues (`#660`, `#537`, `#536`), workflow parity, and pre-`1.0` readiness.
+- [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) — remaining open backlog workstreams, workflow parity, and pre-`1.0` readiness.
 - Companion packages: [XPath](../src/System.Text.Xml.XPath/README.md),
   [Schema](../src/System.Text.Xml.Schema/README.md) (W3C XSD 1.0 only),
   [Schematron](../src/System.Text.Xml.Schematron/README.md),

@@ -4,7 +4,7 @@
 > - `verify-packages` covers the legacy 2-package (`System.Text.Xml` + `System.Text.Xml.SourceGeneration`) check; full **14-package** verification across `net10.0` and `net11.0` runs via `tests/System.Text.Xml.PublishSmoke/verify_packages.py`.
 > - `tests/System.Text.Xml.WarningConsumers/` has since expanded to **126 serializer routes + 6 reflection acquisitions = 132 sites** (`expected.json` `current: 132`); the subsections below preserve the earlier epoch notes (`46+6=52` / `104` diagnostics).
 
-## Additive async warning migration (#14 comment 7172807163)
+## Additive async warning migration
 
 At base `159286d1e69fe9d2344c5877024d1d21947118ed`, the live contract is **46 serializer routes + 6 reflection acquisitions = 52 sites**, requiring **52 IL2026 + 52 IL3050 errors (104 total)**. Positive and analysis-disabled roles still require zero diagnostics. The standalone recipe and shared CLI use the additively extended `expected.json` and unchanged exact jq checker; aggregate counts alone are not acceptance.
 
@@ -33,7 +33,7 @@ compiled from this crate's location. Use `--root PATH` before the subcommand for
 Package verification deliberately retains its external temporary consumer/cache directories.
 It does not rebuild missing package DLLs or fall back to the opposite configuration.
 
-## Local preview packages (#113)
+## Local preview packages
 
 `--package-version` is optional and may occur only once with a value. Omission retains
 `0.0.0-local`, including the existing pack argv (`-p:PackageVersion=0.0.0-local`, no added
@@ -83,9 +83,9 @@ Stale `0.0.0-local` keys or extra libraries reject; restore sources must be the 
 This is local unsigned preview verification, not public-feed publication or release approval.
 Project distribution licensing, signing and publication authorization remain separate holds.
 All existing negative, capture, ABI/identity, generated-source and corpus policies remain in force;
-this option does not alter active #106 `0.0.0-local` gates or establish source-to-PE provenance.
+this option does not alter active `0.0.0-local` gates or establish source-to-PE provenance.
 
-## Cause-exclusive package negatives (#104)
+## Cause-exclusive package negatives
 
 `verify-packages` requires the repository SDK/build inputs and already-built selected net10.0
 runtime/analyzer DLLs **and sibling PDBs**. It never rebuilds missing inputs or uses the other
@@ -110,7 +110,7 @@ checks, not authentication, source-to-PE proof, atomic/crash-safe storage or rac
 The new 41-test source census is not execution evidence; matching Rust/native package and warning
 receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plumbing controls only.
 
-## Linked reader/writer package source closure (#7/#9)
+## Linked reader/writer package source closure
 
 `verify-packages` also retains `src/System.Text.Xml/Internal/Reader` as `reader-source-pins.json`
 in the existing trusted source fence, also within the runtime-source membership fence. The 13 owned reader/DTD implementation files are all required regular, non-symlink files: `StandardXmlReader.cs`,
@@ -155,7 +155,7 @@ source-only task.
 ## ZIP security pin
 
 The tool pins `zip =9.0.5` with default features disabled and only `deflate` enabled,
-covering the five dependency alert ranges tracked in [#21](https://github.com/ChaseDRedmon/System.Text.Xml/issues/21).
+covering the five dependency alert ranges.
 Its shared ZIP guard explicitly validates local/central header consistency as well as native directory
 counts before corpus extraction, source-archive validation or package inspection. This is opt-in in the
 dependency; the version bump alone is not that enforcement. Fallible entry names propagate errors.
@@ -207,7 +207,7 @@ Cleanup leaves directories intact. A reserved `PENDING_NOT_COMPLETED` terminal i
 inspect a partial attempt rather than replaying it. The ZIP guard checks the native central-directory
 count before the zip crate's deduplicated name index is trusted, including ZIP64 size-only promotion.
 
-## Offline warning-consumer gate (#94)
+## Offline warning-consumer gate
 
 With an already built tool and matching current Core/generator Release DLLs **and sibling PDBs**:
 

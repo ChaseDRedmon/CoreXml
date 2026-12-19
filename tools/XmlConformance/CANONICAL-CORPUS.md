@@ -1,8 +1,8 @@
-# Opt-in original canonical OUTPUT coverage (#148)
+# Opt-in original canonical OUTPUT coverage
 
 The in-process canonical corpus audit is a test-only companion to the existing
 exact-ID `--canonical-dtd` CLI. It replaces the former Python launcher and its
-metadata selftests. It does not change #153 selection, the parser, default
+metadata selftests. It does not change corpus selection, the parser, default
 conformance runs, or Third Canonical Form support. Golden bytes are never
 normalized.
 
@@ -51,7 +51,7 @@ ZIP extraction or network resolver.
 Source inspection of that archive found 2,585 original TEST IDs, 366 valid IDs
 with OUTPUT (330 XML1.0, 34 XML1.1, two XML1.0-errata2e). All 366 input and
 OUTPUT member paths exist. The existing authenticated XML10-ed5 reference
-at `/var/tmp/stx-p3-bomgate02/production.json` gives **227 applicable targets**;
+(`production.json`) gives **227 applicable targets**;
 this is selection research, not canonical execution evidence. The ordered IDs
 are independently pinned as SHA-256 of UTF-8 IDs, each followed by LF:
 `3ab9ed015507911a0f8af59635dbfcfa3a154ed30ba562227f5f7829d295d310`.
@@ -69,7 +69,7 @@ original OUTPUT and actual XML10-ed5 CoverageStatus=applicable, not merely a
 recommendation label. All other originals remain in the inventory with reasons;
 OUTPUT3 is explicitly not evaluated.
 
-### Original OUTPUT3 disposition (#4)
+### Original OUTPUT3 disposition
 
 An independent metadata-only inspection of all 2,585 TEST records in the
 same authenticated archive found **zero OUTPUT3 attribute assignments, zero
@@ -166,9 +166,9 @@ notations, PI-looking text in comments and quoted defaults, exact UTF-8 quota
 boundaries and many tiny subset PIs, malformed input after capture, unchanged
 normal-reader node surfaces, and unchanged parameter-entity rejection.
 
-## Retained f4c0c42 adjudication (#148/#4)
+## Retained f4c0c42 adjudication
 
-Read-only inspection of `/var/tmp/stx-p3-final-f4c0c42-specialists01/canonical/`
+Read-only inspection of the retained `f4c0c42` canonical evidence
 for revision `f4c0c429d222754c04fbd28d5540acca853b19bf` finds **227 selected:
 225 pass / 2 mismatch / 0 unsupported / 0 errors**, with 2,358 originals not
 evaluated. `summary.json` SHA-256 is
@@ -199,7 +199,7 @@ no actual-byte payload is retained in these batch reports. They are not new CLI
 execution or transformations used for acceptance. Original OUTPUT bytes remain
 immutable, and both statuses remain **mismatch**. These are two all-golden-pass
 blockers despite draft-consistent implementation for these cases, not OUTPUT3,
-exclusions, accepted passes, W3C C14N conformance or closure of #148/#4. This
+exclusions, accepted passes, W3C C14N conformance or conformance closure. This
 source-only documentation adjudication runs no tests, runtime or build and
 confers no execution/readiness approval.
 

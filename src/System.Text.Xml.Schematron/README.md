@@ -30,7 +30,7 @@ if (!report.IsValid)
 ## Highlights
 
 - Compiles ISO Schematron schemas into immutable, thread-safe `SchematronSchema` instances supporting `<ns>`, `<phase>`, `<pattern>`, `<rule>`, `<assert>`, `<report>`, 4-level `<let>` variables, abstract patterns (`is-a` + `<param>`), abstract rules (`<extends>`), and `<diagnostic>` / `<value-of>` / `<name>` message templates.
-- Enforces strict ISO Schematron rule firing precedence (first matching rule per pattern per node) with O(1) pooled bitset tracking, normative XML NCName validation, and reduced compiler/evaluator allocations (`P29.8`).
+- Enforces strict ISO Schematron rule firing precedence (first matching rule per pattern per node) with O(1) pooled bitset tracking, normative XML NCName validation, and reduced compiler/evaluator allocations.
 - Secure-by-default compilation (fail-closed on `<include>` unless an explicit `ISchematronIncludeResolver` / `DictionarySchematronIncludeResolver` is supplied via `SchematronCompilationOptions.IncludeResolver`; fail-closed on unsupported XPath 2+/XSLT 2+ query bindings) and strict runtime budgets (`SchematronValidationOptions`: `MaxFindings`, `MaxEvaluatedRules`, `MaxEvaluatedAssertions`, `MaxXPathSteps`, `CancellationToken`).
 
 ## Documentation

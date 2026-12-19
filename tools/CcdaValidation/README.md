@@ -119,5 +119,5 @@ The changed offset remained schema and rule valid and failed the field check.
 
 Run [the validator](validate.py) to produce command logs, hashes and per-document
 diagnostics locally. The checked-in [warning list](warnings.json) fixes the
-expected messages for comparison. [The original verification](https://github.com/ChaseDRedmon/System.Text.Xml/pull/603)
+expected messages for comparison. The baseline verification
 records the release inputs and the checks on all four configurations.

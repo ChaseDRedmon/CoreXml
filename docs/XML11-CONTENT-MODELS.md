@@ -1,6 +1,6 @@
 # Finite experimental XML 1.1 content-model refinement
 
-> **Current Status Note:** The sections below preserve the historical P2/P3 experimental `CandidateXmlReader` XML 1.1 content-model provenance. Shipping `System.Text.Xml` now supports **XML 1.1 and Namespaces 1.1 (`XmlVersion.Xml11`)** across `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, `Dom.XmlDocument`, and `XmlSerializer` (added in P21; see [FEATURE-GUIDE.md](FEATURE-GUIDE.md#engines-and-editions) and [CONFORMANCE.md](CONFORMANCE.md)).
+> **Current Status Note:** The sections below preserve the historical experimental `CandidateXmlReader` XML 1.1 content-model provenance. Shipping `System.Text.Xml` now supports **XML 1.1 and Namespaces 1.1 (`XmlVersion.Xml11`)** across `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, `Dom.XmlDocument`, and `XmlSerializer` (see [FEATURE-GUIDE.md](FEATURE-GUIDE.md#engines-and-editions) and [CONFORMANCE.md](CONFORMANCE.md)).
 
 `CandidateXmlReader(..., xml11: true, xml11ElementDeclarations: true,
 xml11ContentModels: true, allowDtd: false)` admits internal grouped children
@@ -29,8 +29,8 @@ DTD support, canonical output equality or complete-edition claim is implied.
 
 ## Original-input witnesses
 
-Pins independently read from `/var/tmp/stx-p3-corpuszip01/original.zip`
-(SHA256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`),
+Pins independently read from the pinned W3C `original.zip` archive (`corpus/w3c-20130923/original.zip`,
+SHA256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`),
 under `xmlconf/eduni/xml-1.1/`:
 
 | Input | Bytes | SHA256 |

@@ -2,7 +2,7 @@
 
 [ITI-40 section 3.40.4.1.2](https://profiles.ihe.net/ITI/TF/Volume2/ITI-40.html) allows repeated statements, attributes and values. The independent input in [XuaValueTests](../../../tests/System.Text.Xml.CoreWCF.Tests/XuaValueTests.cs) exercises the subject display name and organization as direct character data, and the subject role and purpose as single HL7 children. The same role occurs in two statements. One display string deliberately spells out that code. Both default and prefixed CE type names must expand to the HL7 namespace.
 
-This is a selected set of unsigned attribute examples. The loopback SOAP 1.2 operation echoes an application header using a local action. The test inspects XML and the bound object graph. It makes no authentication or authorization decision. Signature verification and claims projection after trust checks belong to [#574](https://github.com/ChaseDRedmon/System.Text.Xml/issues/574).
+This is a selected set of unsigned attribute examples. The loopback SOAP 1.2 operation echoes an application header using a local action. The test inspects XML and the bound object graph. It makes no authentication or authorization decision. Signature verification and claims projection after trust checks are out of scope for this unsigned-attribute fixture.
 
 ## Fixture migration
 

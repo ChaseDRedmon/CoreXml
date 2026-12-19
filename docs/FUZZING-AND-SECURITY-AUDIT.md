@@ -1,6 +1,6 @@
 # System.Text.Xml Security, Conformance & Fuzzing Audit and Runbook
 
-This document records the verified repository API & test-gap inventory (Milestone 1) and the operational runbook for multi-target fuzzing, crash triage, and CI regression gates.
+This document records the verified repository API & test-gap inventory and the operational runbook for multi-target fuzzing, crash triage, and CI regression gates.
 
 ## 1. Verified Package & API Inventory
 
@@ -14,7 +14,7 @@ This document records the verified repository API & test-gap inventory (Mileston
 | `System.Text.Xml.Json` | `net10.0;net11.0` | `XmlJsonTranscoder` (convention, `FromContext`, `FromMetadata`, `FromOptions`, `ForFhirR4Directory`), `XmlJsonTranscodeOptions` | `MaxDepth = 64` (1..4096; FHIR max 128), `MaxAttributes = 256` (0..65535), `MaxTokenBytes = 1 MiB`, `MaxBufferedBytes = 1 MiB`, `MaxDocumentBytes = 64 MiB` (input & output independently). |
 | `System.Text.Xml.Json.AspNetCore` | `net10.0;net11.0` | `FhirDirectoryBridge` (`TranscodeAsync`) | Up-front `Content-Length > MaxDocumentBytes` -> `413`, non-`identity` `Content-Encoding` / invalid `Content-Type` -> `415`, bad `Accept` -> `400`, unacceptable format -> `406`, streaming enforcement on unknown length & expanded output. |
 
-## 2. Priority Gap Summary Addressed by This Milestone
+## 2. Priority Gap Summary Addressed by This Audit
 
 1. **Fuzzing Infrastructure (`tools/System.Text.Xml.Fuzzing`):** Previously zero randomized or coverage-guided fuzz harnesses existed. Added a 7-target harness (`reader`, `pipe`, `c14n`, `xsw`, `zstd`, `soap`, `json`) using deterministic 4-byte control headers, seed corpora, SharpFuzz + `libfuzzer-dotnet` support, and a built-in bounded mutation/replay driver.
 2. **SOAP 1.1/1.2 & CoreWCF Protocol Coverage:** Added live wire tests for `<!DOCTYPE>` and PI handling, `VersionMismatch`, `mustUnderstand` lexical/value equivalence and short-circuiting without operation execution, actor/role/`relay` semantics (`role/none`, `ultimateReceiver`, `next`), SOAP 1.1 vs 1.2 fault schemas, envelope ordering/cardinality, MTOM negative paths, and SOAP Encoding rejection.

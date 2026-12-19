@@ -12,7 +12,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK
 - [UTF-8 Token APIs](UTF8-TOKENS.md) — low-level `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, and `XmlWriterOptions`.
 - [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, SwA/MTOM attachments, and PQ / XAdES architecture decisions.
 - [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 106 diagnostics (`STX1001`–`STX7016`), 69 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
-- [Backlog & Next-Steps Assessment](BACKLOG-AND-NEXT-STEPS.md) — open GitHub issues (`#660`, `#537`, `#536`), CI/release workflow gaps, pre-`1.0` API freeze & `CS1591` readiness, hardware SIMD status, and deferred standards roadmap.
+- [Backlog & Next-Steps Assessment](BACKLOG-AND-NEXT-STEPS.md) — open backlog workstreams, CI/release workflow gaps, pre-`1.0` API freeze & `CS1591` readiness, hardware SIMD status, and deferred standards roadmap.
 
 ---
 
@@ -58,7 +58,6 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK
 
 ## Performance & Engineering
 
-- [Performance & Benchmarks](PERFORMANCE.md) — full BenchmarkDotNet, E2E Kestrel/CoreWCF, SIMD, Runtime Async, P29 stage/SIMD measurements, and transport reproduction scripts.
-- [Post-P22 SIMD Qualification Report](evidence/p22/p22-simd-qualification.md) — full `.NET 10` & `.NET 11` E2E, DOM, Core, and Cryptography evidence.
+- [Performance & Benchmarks](PERFORMANCE.md) — full BenchmarkDotNet, E2E Kestrel/CoreWCF, SIMD, Runtime Async, cryptography stage/SIMD measurements, and transport reproduction scripts.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, and audit profiles.
 - [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) · [Provenance](PROVENANCE.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-Party Notices](../THIRD-PARTY-NOTICES.md)

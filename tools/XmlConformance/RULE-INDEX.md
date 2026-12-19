@@ -1,4 +1,4 @@
-# Offline rule citation index (#4 / #148)
+# Offline rule citation index
 
 ### Sun standalone originals: §2.9, not catalog prose
 
@@ -1101,7 +1101,7 @@ VC Entity Declared claim.
 
 XML10-ed5 **VC vc-entdeclared (§4.1)**: original `rmt-e3e-13` is a separate
 validity-only witness. Independently read from
-`/var/tmp/stx-p3-corpuszip01/original.zip` (the pinned archive hash above),
+`corpus/w3c-20130923/original.zip` (the pinned archive hash above),
 `xmlconf/eduni/errata-3e/E13.xml` is 252 bytes, SHA-256
 `40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`.
 Its explicit TEST attributes in `xmlconf/eduni/errata-3e/errata3e.xml` are

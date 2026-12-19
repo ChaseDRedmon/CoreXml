@@ -1,6 +1,0 @@
-generated/known text/xml; charset=utf-8 SOAPAction: "urn:example:directory:probe"
- <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:p="urn:example:directory">
-  <s:Header><p:Route s:actor="urn:example:receiver" s:mustUnderstand="1"><p:Code>42</p:Code></p:Route></s:Header>
-  <s:Body><p:Probe>round-trip</p:Probe></s:Body>
-</s:Envelope>
-200 text/xml; charset=utf-8 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Header><Route s:actor="urn:example:receiver" s:mustUnderstand="1" xmlns="urn:example:directory"><Code>42</Code></Route></s:Header><s:Body><Receipt xmlns="urn:example:directory">round-trip</Receipt></s:Body></s:Envelope>

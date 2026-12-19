@@ -27,8 +27,8 @@ IReadOnlyList<XmlXPathNode> books = document.SelectNodes("//b:book", namespaces)
 
 - Full W3C XPath 1.0 expression syntax: all 13 axes, node tests, predicates with reverse-axis proximity positions, union (`|`), IEEE 754 arithmetic, existential node-set comparisons, and all 27 core functions plus `current()`.
 - Reusable, thread-safe `XmlXPathExpression` and single-pass `XmlXPathDocument` indexing over `System.Text.Xml.Dom.XmlDocument`, plus convenience extensions (`SelectNodes`, `SelectSingleNode`, `EvaluateXPath`).
-- Layered variable and custom function extension hooks (`XmlXPathContext`, `IXmlXPathVariableResolver`, `IXmlXPathFunctionResolver`), shared execution step budgets (`XmlXPathExecutionBudget`), and `IEquatable<XmlXPathValue>` (`==` / `!=`) value semantics (`P29.8`).
-- Normative XML NCName enforcement on prefixes and QNames, span-based `XPathLexer` / reduced-allocation evaluation (`P28.7` / `P29.8`), fail-closed quotas (`XmlXPathOptions`: `MaxExpressionLength`, `MaxAstDepth`, `MaxEvaluationDepth`, `MaxEvaluationSteps`, `MaxResultNodes`), and zero reflection/dynamic codegen (`IsAotCompatible=true`).
+- Layered variable and custom function extension hooks (`XmlXPathContext`, `IXmlXPathVariableResolver`, `IXmlXPathFunctionResolver`), shared execution step budgets (`XmlXPathExecutionBudget`), and `IEquatable<XmlXPathValue>` (`==` / `!=`) value semantics.
+- Normative XML NCName enforcement on prefixes and QNames, span-based `XPathLexer` / reduced-allocation evaluation, fail-closed quotas (`XmlXPathOptions`: `MaxExpressionLength`, `MaxAstDepth`, `MaxEvaluationDepth`, `MaxEvaluationSteps`, `MaxResultNodes`), and zero reflection/dynamic codegen (`IsAotCompatible=true`).
 
 ## Documentation
 

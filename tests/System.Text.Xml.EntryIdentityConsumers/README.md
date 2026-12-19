@@ -1,4 +1,4 @@
-# Packaged entry-identity consumers (#15)
+# Packaged entry-identity consumers
 
 This is a finite **current-analyzer** acceptance fixture, not a historical generator replay.
 (Note: while the repository `global.json` pins SDK `11.0.101`, this standalone fixture explicitly
@@ -98,5 +98,5 @@ capture argv, generated sources, response files, SARIF, package hashes and runti
 in the [evidence registry](../../docs/evidence/entry-identity-consumer-proof-summary.json).
 
 No new public API, production fix, parser, performance, broad ABI/IDE/TFM/trim/AOT, or global reflection-
-disable claim. #15 remains open for independent acceptance and any residual host/AOT admission.
-Historical #16's restricted CS0144 collection comparison is unrelated and must not be replayed here.
+disable claim. Independent acceptance and any residual host/AOT admission remain separate.
+Historical restricted CS0144 collection comparisons are unrelated and must not be replayed here.

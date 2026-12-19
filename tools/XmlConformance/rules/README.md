@@ -1,6 +1,6 @@
 # Normative rule reference inventory
 
-Issue #4 / #148. This is a reference inventory, not an implementation, coverage,
+This is a reference inventory, not an implementation, coverage,
 conformance or certification claim. It does not select a backend or admit XML 1.1.
 The 262-entry inventory includes Fourth Edition identities, but `RuleIndexMetadataAudit`
 indexes only the original Fifth Edition and Namespaces Third Edition targets
