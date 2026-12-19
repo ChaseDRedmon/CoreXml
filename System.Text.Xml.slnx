@@ -26,6 +26,7 @@
     <Project Path="src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <Project Path="src/System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
+    <Project Path="src/System.Text.Xml.Trivia/System.Text.Xml.Trivia.csproj" />
     <Project Path="src/System.Text.Xml.XPath/System.Text.Xml.XPath.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -42,12 +43,14 @@
     <Project Path="tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Trivia.Tests/System.Text.Xml.Trivia.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.Trivia.Benchmarks/System.Text.Xml.Trivia.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/XmlConformance/XmlConformance.csproj" />

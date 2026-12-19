@@ -22,6 +22,7 @@ using System.Text.Xml.Schema;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.Trivia;
 using System.Text.Xml.XPath;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
@@ -101,6 +102,7 @@ internal static class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifyTriviaRoundTripAndPatch();
             VerifyCryptographyRoundTrips();
             await VerifyJsonAndAspNetCoreBridgeAsync();
 #if NET11_0_OR_GREATER
@@ -422,6 +424,26 @@ internal static class AotGateProgram
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         Console.WriteLine("  OK System.Text.Xml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifyTriviaRoundTripAndPatch()
+    {
+        const string input = "<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep &amp; --><Project><ItemGroup><PackageReference Include=\"Foo\" Version='1.0.0'/></ItemGroup></Project>\r\n";
+        byte[] utf8 = Encoding.UTF8.GetBytes(input);
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
+        Require(doc.ToUtf8Bytes().AsSpan().SequenceEqual(utf8), "Trivia round-trip byte mismatch");
+
+        XmlTriviaElement pkg = doc.Root.Descendants("PackageReference").First();
+        XmlTriviaAttribute version = pkg.GetAttribute("Version")!;
+        byte[] patched = new XmlSpanPatcher(doc)
+            .ReplaceAttributeValue(version, "2.0.0")
+            .ToUtf8Bytes();
+        string patchedText = Encoding.UTF8.GetString(patched);
+        Require(patchedText.Contains("Version='2.0.0'", StringComparison.Ordinal)
+            && patchedText.Contains("<!-- keep &amp; -->", StringComparison.Ordinal),
+            "Trivia minimal-diff patch mismatch");
+
+        Console.WriteLine("  OK System.Text.Xml.Trivia (round-trip + minimal-diff patch)");
     }
 
     private static void VerifyCryptographyRoundTrips()
