@@ -370,6 +370,160 @@ public sealed class ZipSecurityAndLimitsTests
         return ms.ToArray();
     }
 
+    [Fact]
+    public void Reader_ExposesValidStoredDirectoryEntries_AndLeavesFileEntriesUnchanged()
+    {
+        byte[] zipBytes = BuildRawZipWithEntries(
+        [
+            ("META-INF/", []),
+            ("docs/", []),
+            ("docs/item.xml", "<a/>"u8.ToArray()),
+        ]);
+
+        using var ms = new MemoryStream(zipBytes);
+        using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
+        Assert.Equal(["META-INF/", "docs/"], reader.DirectoryEntries);
+        XmlZipEntryInfo file = Assert.Single(reader.Entries);
+        Assert.Equal("docs/item.xml", file.NormalizedPath);
+    }
+
+    [Fact]
+    public void Reader_RejectsDirectoryEntries_WhenDisallowed()
+    {
+        byte[] zipBytes = BuildRawZipWithEntries([("META-INF/", []), ("doc.xml", "<a/>"u8.ToArray())]);
+        using var ms = new MemoryStream(zipBytes);
+        var limits = new XmlZipPackageLimits { AllowDirectoryEntries = false };
+        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms, limits));
+        Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Reader_RejectsDirectoryEntry_WithNonZeroPayloadOrUncompressedSize()
+    {
+        byte[] nonZeroPayload = BuildRawZipWithDirectoryCustom("META-INF/", "evil"u8.ToArray(), method: 0, cdFlags: 0x0800, localFlags: 0x0800);
+        using (var ms = new MemoryStream(nonZeroPayload))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+
+        byte[] spoofedUncomp = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 0, cdFlags: 0x0800, localFlags: 0x0800, spoofedUncompressedSize: 4);
+        using (var ms = new MemoryStream(spoofedUncomp))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+    }
+
+    [Fact]
+    public void Reader_RejectsDirectoryEntry_DeflatedOrWithDataDescriptor()
+    {
+        byte[] deflated = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 8, cdFlags: 0x0800, localFlags: 0x0800);
+        using (var ms = new MemoryStream(deflated))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+
+        byte[] cdDataDesc = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 0, cdFlags: 0x0808, localFlags: 0x0800);
+        using (var ms = new MemoryStream(cdDataDesc))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+
+        byte[] localDataDesc = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 0, cdFlags: 0x0800, localFlags: 0x0808);
+        using (var ms = new MemoryStream(localDataDesc))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+    }
+
+    [Fact]
+    public void Reader_RejectsDuplicateCaseCollidingAndFileVsDirectoryCollisions()
+    {
+        byte[] dupDir = BuildRawZipWithEntries([("META-INF/", []), ("META-INF/", [])]);
+        using (var ms = new MemoryStream(dupDir))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+        }
+
+        byte[] caseDir = BuildRawZipWithEntries([("META-INF/", []), ("meta-inf/", [])]);
+        using (var ms = new MemoryStream(caseDir))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.CaseCollision, ex.FailureKind);
+        }
+
+        byte[] fileThenDir = BuildRawZipWithEntries([("doc", "x"u8.ToArray()), ("doc/", [])]);
+        using (var ms = new MemoryStream(fileThenDir))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+        }
+
+        byte[] dirThenFile = BuildRawZipWithEntries([("doc/", []), ("doc", "x"u8.ToArray())]);
+        using (var ms = new MemoryStream(dirThenFile))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+        }
+    }
+
+    private static byte[] BuildRawZipWithDirectoryCustom(
+        string name,
+        byte[] payload,
+        ushort method,
+        ushort cdFlags,
+        ushort localFlags,
+        uint? spoofedUncompressedSize = null)
+    {
+        using var ms = new MemoryStream();
+        byte[] nameBytes = Encoding.UTF8.GetBytes(name);
+        uint uncomp = spoofedUncompressedSize ?? (uint)payload.Length;
+
+        Span<byte> lfh = stackalloc byte[30];
+        lfh.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(lfh[0..], 0x04034B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[4..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[6..], localFlags);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[8..], method);
+        BinaryPrimitives.WriteUInt32LittleEndian(lfh[18..], (uint)payload.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(lfh[22..], uncomp);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[26..], (ushort)nameBytes.Length);
+        ms.Write(lfh);
+        ms.Write(nameBytes);
+        ms.Write(payload);
+
+        long cdOffset = ms.Position;
+        Span<byte> cd = stackalloc byte[46];
+        cd.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[0..], 0x02014B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[4..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[6..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[8..], cdFlags);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[10..], method);
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[20..], (uint)payload.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[24..], uncomp);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[28..], (ushort)nameBytes.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[42..], 0);
+        ms.Write(cd);
+        ms.Write(nameBytes);
+
+        long cdSize = ms.Position - cdOffset;
+        Span<byte> eocd = stackalloc byte[22];
+        eocd.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[0..], 0x06054B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[8..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[10..], 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[12..], (uint)cdSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[16..], (uint)cdOffset);
+        ms.Write(eocd);
+        return ms.ToArray();
+    }
+
     private sealed class NonSeekableStream(Stream inner) : Stream
     {
         public override bool CanRead => inner.CanRead;

@@ -175,6 +175,49 @@ public sealed class AsicContainerReader : IDisposable
             }
         }
 
+        // 4b. Validate directory entries strictly against ASiC-S / ASiC-E rules.
+        if (_zipReader.DirectoryEntries.Count > 0)
+        {
+            HashSet<string>? allowedDirs = null;
+            if (kind == AsicContainerKind.AsicE && manifest is not null)
+            {
+                allowedDirs = new HashSet<string>(StringComparer.Ordinal) { AsicConstants.MetaInfPrefix };
+                foreach (string manifestEntryPath in manifest.FileEntries.Keys)
+                {
+                    ReadOnlySpan<char> pathSpan = manifestEntryPath.AsSpan();
+                    int offset = 0;
+                    while (true)
+                    {
+                        int rel = pathSpan[offset..].IndexOf('/');
+                        if (rel < 0)
+                            break;
+                        int slash = offset + rel;
+                        allowedDirs.Add(manifestEntryPath[..(slash + 1)]);
+                        offset = slash + 1;
+                    }
+                }
+            }
+
+            for (int i = 0; i < _zipReader.DirectoryEntries.Count; i++)
+            {
+                string dir = _zipReader.DirectoryEntries[i];
+                bool allowed = kind == AsicContainerKind.AsicS
+                    ? string.Equals(dir, AsicConstants.MetaInfPrefix, StringComparison.Ordinal)
+                    : allowedDirs!.Contains(dir);
+                if (!allowed)
+                {
+                    AsicFailureKind failKind = AsicUriCodec.IsMetaInfPath(dir)
+                        ? AsicFailureKind.UnexpectedMetaInfEntry
+                        : AsicFailureKind.ExtraEntry;
+                    throw new AsicException(
+                        failKind,
+                        "STX_ASIC_UNEXPECTED_DIRECTORY",
+                        $"Unexpected directory entry '{dir}' in {(kind == AsicContainerKind.AsicS ? "ASiC-S" : "ASiC-E")} container.",
+                        dir);
+                }
+            }
+        }
+
         // Build canonical expected URI metadata (actual lengths populated from real streaming read below).
         int expectedCoveredCount = kind == AsicContainerKind.AsicE ? payloadEntries.Count + 1 : 1;
         if (expectedCoveredCount + 1 > limits.MaxReferencesPerSignature)
