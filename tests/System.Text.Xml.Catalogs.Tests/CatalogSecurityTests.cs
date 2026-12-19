@@ -1,0 +1,254 @@
+using System.Text;
+using System.Text.Xml.Catalogs;
+using Xunit;
+
+namespace SystemTextXml.Catalogs.Tests;
+
+public sealed class CatalogSecurityTests
+{
+    [Theory]
+    [InlineData("http://evil.invalid/a.xsd")]
+    [InlineData("https://evil.invalid/a.xsd")]
+    [InlineData("ftp://evil.invalid/a.xsd")]
+    [InlineData("data:text/xml,%3Ca/%3E")]
+    public void Rejects_NetworkSchemes_FailClosed(string forbiddenUri)
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            string catalogXml = $"""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:test:evil" uri="{forbiddenUri}"/>
+                </catalog>
+                """;
+            XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
+            var resolver = new CatalogRestrictedResolver(catalog, tempDir);
+
+            var ex1 = Assert.Throws<XmlCatalogException>(() => resolver.ResolveResource(forbiddenUri));
+            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex1.FailureKind);
+
+            var ex2 = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:evil", out _, out _));
+            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex2.FailureKind);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\secret.xml")]
+    [InlineData("//server/share/secret.xml")]
+    [InlineData("file://server/share/secret.xml")]
+    public void Rejects_UncPaths_FailClosed(string uncPath)
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            XmlCatalog catalog = XmlCatalog.Parse($"""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:test:unc" uri="{uncPath}"/>
+                </catalog>
+                """);
+            var resolver = new CatalogRestrictedResolver(catalog, tempDir);
+
+            var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:unc", out _, out _));
+            Assert.Equal(XmlCatalogFailureKind.UncPathProhibited, ex.FailureKind);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Rejects_PathTraversal_AndPrivacySafeDiagnosticsHideHostPaths()
+    {
+        string tempDir = CreateTempDir();
+        string outsideFile = Path.Combine(Path.GetDirectoryName(tempDir)!, $"stx-secret-{Guid.NewGuid():N}.xml");
+        try
+        {
+            File.WriteAllText(outsideFile, "<secret/>");
+            string relEscape = "../" + Path.GetFileName(outsideFile);
+            XmlCatalog catalog = XmlCatalog.Parse($"""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:test:escape" uri="{relEscape}"/>
+                </catalog>
+                """);
+
+            var privacyOptions = new XmlCatalogOptions { PrivacySafeDiagnostics = true };
+            var resolver = new CatalogRestrictedResolver(catalog, tempDir, privacyOptions);
+
+            var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:escape", out _, out _));
+            Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+            Assert.DoesNotContain(tempDir, ex.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(Path.GetFileName(outsideFile), ex.Message, StringComparison.Ordinal);
+            Assert.Null(ex.CatalogUri);
+        }
+        finally
+        {
+            if (File.Exists(outsideFile))
+                File.Delete(outsideFile);
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Rejects_SymlinkEscape_OnFileAndDirectorySegments()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+
+        string rootDir = CreateTempDir();
+        string outsideDir = CreateTempDir();
+        try
+        {
+            string secretFile = Path.Combine(outsideDir, "secret.xsd");
+            File.WriteAllText(secretFile, "<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'/>");
+
+            string subDir = Path.Combine(rootDir, "sub");
+            Directory.CreateDirectory(subDir);
+
+            string fileLink = Path.Combine(subDir, "escape-file.xsd");
+            string dirLink = Path.Combine(subDir, "escape-dir");
+            try
+            {
+                File.CreateSymbolicLink(fileLink, secretFile);
+                Directory.CreateSymbolicLink(dirLink, outsideDir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return; // Environment does not permit creating symlinks.
+            }
+
+            XmlCatalog catalog = XmlCatalog.Parse("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:escape:file" uri="sub/escape-file.xsd"/>
+                  <uri name="urn:escape:dir" uri="sub/escape-dir/secret.xsd"/>
+                </catalog>
+                """);
+
+            var privacyOptions = new XmlCatalogOptions { PrivacySafeDiagnostics = true };
+            var resolver = new CatalogRestrictedResolver(catalog, rootDir, privacyOptions);
+
+            var exFile = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:escape:file", out _, out _));
+            Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, exFile.FailureKind);
+            Assert.DoesNotContain(outsideDir, exFile.Message, StringComparison.Ordinal);
+
+            var exDir = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:escape:dir", out _, out _));
+            Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, exDir.FailureKind);
+            Assert.DoesNotContain(outsideDir, exDir.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+            Directory.Delete(outsideDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Rejects_DtdInsideCatalog_AndAllowDtdIsAlwaysFalse()
+    {
+        var options = new XmlCatalogOptions();
+        Assert.False(options.AllowDtd);
+
+        const string dtdCatalog = """
+            <!DOCTYPE catalog [
+              <!ENTITY x "boom">
+            ]>
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="urn:a" uri="a.xsd"/>
+            </catalog>
+            """;
+
+        var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(dtdCatalog, options));
+        Assert.Equal(XmlCatalogFailureKind.DtdProhibited, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Rejects_CyclicNextCatalog_AndDelegateChains()
+    {
+        var nextCycle = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["a.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><nextCatalog catalog="b.xml"/></catalog>"""),
+            ["b.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><nextCatalog catalog="a.xml"/></catalog>"""),
+        };
+
+        var exNext = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalog.Parse(nextCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => nextCycle.TryGetValue(k, out var b) ? b : null));
+        Assert.Equal(XmlCatalogFailureKind.CyclicReference, exNext.FailureKind);
+
+        var delCycle = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["a.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><delegateURI uriStartString="urn:x:" catalog="b.xml"/></catalog>"""),
+            ["b.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><delegateURI uriStartString="urn:x:" catalog="a.xml"/></catalog>"""),
+        };
+
+        var exDel = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalog.Parse(delCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => delCycle.TryGetValue(k, out var b) ? b : null));
+        Assert.Equal(XmlCatalogFailureKind.CyclicReference, exDel.FailureKind);
+    }
+
+    [Fact]
+    public void Enforces_MaxEntries_MaxCatalogBytes_AndMaxDepthQuotas()
+    {
+        var tooManyEntries = XmlCatalog.Parse("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:1" uri="1.xsd"/></catalog>""");
+        Assert.Equal(1, tooManyEntries.EntryCount);
+
+        var exEntries = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalog.Parse(
+                """<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:1" uri="1.xsd"/><uri name="urn:2" uri="2.xsd"/></catalog>""",
+                new XmlCatalogOptions { MaxEntries = 1 }));
+        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exEntries.FailureKind);
+
+        var exBytes = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalog.Parse(
+                """<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:1" uri="1.xsd"/></catalog>""",
+                new XmlCatalogOptions { MaxCatalogBytes = 16 }));
+        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exBytes.FailureKind);
+
+        var chain = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["c0.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><nextCatalog catalog="c1.xml"/></catalog>"""),
+            ["c1.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><nextCatalog catalog="c2.xml"/></catalog>"""),
+            ["c2.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:end" uri="end.xsd"/></catalog>"""),
+        };
+
+        var exDepth = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalog.Parse(chain["c0.xml"].Span, new XmlCatalogOptions { MaxNextCatalogDepth = 1 }, "c0.xml", k => chain.TryGetValue(k, out var b) ? b : null));
+        Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);
+    }
+
+    [Fact]
+    public void VirtualContainerMode_HasZeroFilesystemAccess_AndBlocksTraversal()
+    {
+        var store = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["schemas/item.xsd"] = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'/>"),
+        };
+
+        XmlCatalog catalog = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="urn:v:item" uri="schemas/item.xsd"/>
+              <uri name="urn:v:escape" uri="../outside.xsd"/>
+            </catalog>
+            """);
+
+        var resolver = new CatalogRestrictedResolver(catalog, key => store.TryGetValue(key, out var b) ? b : null);
+        Assert.True(resolver.IsVirtual);
+
+        Assert.True(resolver.TryResolveUriBytes("urn:v:item", out ReadOnlyMemory<byte> bytes, out string? resolved));
+        Assert.Equal("schemas/item.xsd", resolved);
+        Assert.True(bytes.Length > 0);
+
+        var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:v:escape", out _, out _));
+        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+    }
+
+    private static string CreateTempDir()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"stx-cat-sec-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+}

@@ -20,6 +20,7 @@
     <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
     <Project Path="src/System.Text.Xml.Analyzers/System.Text.Xml.Analyzers.csproj" />
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
+    <Project Path="src/System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj" />
     <Project Path="src/System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj" />
     <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
@@ -32,6 +33,7 @@
     <Project Path="tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj" />
@@ -47,6 +49,7 @@
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
   </Folder>
   <Folder Name="/tools/">
