@@ -97,6 +97,8 @@ internal ref struct PreflightExtractionState
     public bool InKeyName;
     public bool InX509Cert;
     public bool InOriginatorPublicKey;
+    public bool SawAgreementMethodInEncKeyInfo;
+    public bool SawKeyHintInEncKeyInfo;
     public bool HasContentAlg;
     public bool HasKeyMgmtAlg;
     public bool IsKeyWrapMethod;
@@ -450,6 +452,9 @@ public static partial class XmlSecurityPreflight
                 {
                     if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.XencAgreementMethod)
                     {
+                        if (ex.SawKeyHintInEncKeyInfo)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                        ex.SawAgreementMethodInEncKeyInfo = true;
                         ex.AgreementMethodDepth = depth;
                     }
                     else if (ex.AgreementMethodDepth > 0 && depth > ex.AgreementMethodDepth)
@@ -516,15 +521,22 @@ public static partial class XmlSecurityPreflight
                     }
                     else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsKeyName)
                     {
+                        if (ex.SawAgreementMethodInEncKeyInfo)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                        ex.SawKeyHintInEncKeyInfo = true;
                         ex.InKeyName = true;
                         ex.ActiveKeyNameCapture = true;
                     }
                     else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsX509Data)
                     {
-                        // Allowed container
+                        if (ex.SawAgreementMethodInEncKeyInfo)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                        ex.SawKeyHintInEncKeyInfo = true;
                     }
                     else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 2 && role == ElementRole.DsX509Certificate)
                     {
+                        if (ex.SawAgreementMethodInEncKeyInfo)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
                         ex.InX509Cert = true;
                         if (ex.CertificateDerHint is null)
                             (extractLeafWriter ??= new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true)).Reset();

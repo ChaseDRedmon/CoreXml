@@ -611,7 +611,8 @@ public static partial class XmlEncryption
         string? curType = null;
         int contentAlgOff = -1, contentAlgLen = 0;
         int keyMgmtAlgOff = -1, keyMgmtAlgLen = 0;
-        int digestAlgOff = -1, digestAlgLen = 0;
+        int keyMgmtDigestAlgOff = -1, keyMgmtDigestAlgLen = 0;
+        int kdfDigestAlgOff = -1, kdfDigestAlgLen = 0;
         int mgfAlgOff = -1, mgfAlgLen = 0;
         int agreementAlgOff = -1, agreementAlgLen = 0;
         int kdfAlgOff = -1, kdfAlgLen = 0;
@@ -621,7 +622,7 @@ public static partial class XmlEncryption
         bool hasWrappedCek = false;
         bool hasCert = false;
         bool hasOrigPub = false;
-        int contentAlgCount = 0, outerKeyInfoCount = 0, encKeyCount = 0, keyMgmtCount = 0, digestCount = 0, mgfCount = 0;
+        int contentAlgCount = 0, outerKeyInfoCount = 0, encKeyCount = 0, keyMgmtCount = 0, keyMgmtDigestCount = 0, kdfDigestCount = 0, mgfCount = 0;
         int agreementCount = 0, kdfCount = 0, origKeyInfoCount = 0, recKeyInfoCount = 0, keyValueCount = 0, ecKeyValueCount = 0, namedCurveCount = 0, pubKeyCount = 0;
         int innerKeyInfoCount = 0, keyNameCount = 0, x509DataCount = 0, x509CertCount = 0;
         int keyCipherDataCount = 0, keyCipherValCount = 0, outerCipherDataCount = 0, cipherRefCount = 0;
@@ -714,15 +715,15 @@ public static partial class XmlEncryption
                         wrappedCekB64Writer.Reset();
                         certB64Writer.Reset();
                         origPubB64Writer.Reset();
-                        contentAlgOff = keyMgmtAlgOff = digestAlgOff = mgfAlgOff = agreementAlgOff = kdfAlgOff = -1;
-                        contentAlgLen = keyMgmtAlgLen = digestAlgLen = mgfAlgLen = agreementAlgLen = kdfAlgLen = 0;
+                        contentAlgOff = keyMgmtAlgOff = keyMgmtDigestAlgOff = kdfDigestAlgOff = mgfAlgOff = agreementAlgOff = kdfAlgOff = -1;
+                        contentAlgLen = keyMgmtAlgLen = keyMgmtDigestAlgLen = kdfDigestAlgLen = mgfAlgLen = agreementAlgLen = kdfAlgLen = 0;
                         curOrigCurveOid = null;
                         curKeyName = null;
                         curCipherRefUri = null;
                         hasWrappedCek = false;
                         hasCert = false;
                         hasOrigPub = false;
-                        contentAlgCount = outerKeyInfoCount = encKeyCount = keyMgmtCount = digestCount = mgfCount = 0;
+                        contentAlgCount = outerKeyInfoCount = encKeyCount = keyMgmtCount = keyMgmtDigestCount = kdfDigestCount = mgfCount = 0;
                         agreementCount = kdfCount = origKeyInfoCount = recKeyInfoCount = keyValueCount = ecKeyValueCount = namedCurveCount = pubKeyCount = 0;
                         innerKeyInfoCount = keyNameCount = x509DataCount = x509CertCount = 0;
                         keyCipherDataCount = keyCipherValCount = outerCipherDataCount = cipherRefCount = 0;
@@ -812,8 +813,8 @@ public static partial class XmlEncryption
                         {
                             if (nsSpan.SequenceEqual(XmlSecurityAlgorithmUris.XmlDsigNamespaceUtf8) && localSpan.SequenceEqual("DigestMethod"u8))
                             {
-                                if (++digestCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                                StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out digestAlgOff, out digestAlgLen);
+                                if (++keyMgmtDigestCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                                StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out keyMgmtDigestAlgOff, out keyMgmtDigestAlgLen);
                             }
                             else if (nsSpan.SequenceEqual(XmlSecurityAlgorithmUris.XmlEnc11NamespaceUtf8) && localSpan.SequenceEqual("MGF"u8))
                             {
@@ -881,8 +882,8 @@ public static partial class XmlEncryption
                         {
                             if (nsSpan.SequenceEqual(XmlSecurityAlgorithmUris.XmlDsigNamespaceUtf8) && localSpan.SequenceEqual("DigestMethod"u8))
                             {
-                                if (++digestCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-                                StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out digestAlgOff, out digestAlgLen);
+                                if (++kdfDigestCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                                StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out kdfDigestAlgOff, out kdfDigestAlgLen);
                             }
                             else
                             {
@@ -1053,7 +1054,8 @@ public static partial class XmlEncryption
                         ReadOnlySpan<byte> algSpan = algWriter.WrittenSpan;
                         ReadOnlySpan<byte> contentAlgUtf8 = contentAlgOff >= 0 ? algSpan.Slice(contentAlgOff, contentAlgLen) : default;
                         ReadOnlySpan<byte> keyMgmtAlgUtf8 = keyMgmtAlgOff >= 0 ? algSpan.Slice(keyMgmtAlgOff, keyMgmtAlgLen) : default;
-                        ReadOnlySpan<byte> digestAlgUtf8 = digestAlgOff >= 0 ? algSpan.Slice(digestAlgOff, digestAlgLen) : default;
+                        ReadOnlySpan<byte> keyMgmtDigestAlgUtf8 = keyMgmtDigestAlgOff >= 0 ? algSpan.Slice(keyMgmtDigestAlgOff, keyMgmtDigestAlgLen) : default;
+                        ReadOnlySpan<byte> kdfDigestAlgUtf8 = kdfDigestAlgOff >= 0 ? algSpan.Slice(kdfDigestAlgOff, kdfDigestAlgLen) : default;
                         ReadOnlySpan<byte> mgfAlgUtf8 = mgfAlgOff >= 0 ? algSpan.Slice(mgfAlgOff, mgfAlgLen) : default;
 
                         if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUtf8, out XmlContentEncryptionAlgorithm parsedContentAlg))
@@ -1063,7 +1065,7 @@ public static partial class XmlEncryption
                         byte[]? origPubBytes = null;
                         if (agreementCount == 1)
                         {
-                            if (mgfCount != 0 || kdfCount != 1 || digestCount != 1 || origKeyInfoCount != 1 ||
+                            if (mgfCount != 0 || keyMgmtDigestCount != 0 || kdfCount != 1 || kdfDigestCount != 1 || origKeyInfoCount != 1 ||
                                 keyValueCount != 1 || ecKeyValueCount != 1 || namedCurveCount != 1 || pubKeyCount != 1 ||
                                 !hasOrigPub || XmlWhitespace.IsAllXmlWhitespace(origPubB64Writer.WrittenSpan))
                             {
@@ -1072,7 +1074,7 @@ public static partial class XmlEncryption
 
                             ReadOnlySpan<byte> agreementAlgUtf8 = agreementAlgOff >= 0 ? algSpan.Slice(agreementAlgOff, agreementAlgLen) : default;
                             ReadOnlySpan<byte> kdfAlgUtf8 = kdfAlgOff >= 0 ? algSpan.Slice(kdfAlgOff, kdfAlgLen) : default;
-                            if (!profile.IsKeyAgreementAlgorithmAllowed(agreementAlgUtf8, kdfAlgUtf8, digestAlgUtf8, keyMgmtAlgUtf8, out parsedKeyMgmtAlg))
+                            if (!profile.IsKeyAgreementAlgorithmAllowed(agreementAlgUtf8, kdfAlgUtf8, kdfDigestAlgUtf8, keyMgmtAlgUtf8, out parsedKeyMgmtAlg))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENCRYPTION_ALG");
                             if (effective.KeyAgreementProvider is null || !effective.KeyAgreementProvider.Supports(parsedKeyMgmtAlg))
                                 XmlCryptoProviderCapabilities.EnsureSupported(parsedKeyMgmtAlg);
@@ -1087,8 +1089,8 @@ public static partial class XmlEncryption
                         }
                         else
                         {
-                            if (digestCount != 1 || mgfCount != 1 ||
-                                !profile.IsKeyManagementAlgorithmAllowed(keyMgmtAlgUtf8, digestAlgUtf8, mgfAlgUtf8, out parsedKeyMgmtAlg))
+                            if (keyMgmtDigestCount != 1 || kdfDigestCount != 0 || mgfCount != 1 ||
+                                !profile.IsKeyManagementAlgorithmAllowed(keyMgmtAlgUtf8, keyMgmtDigestAlgUtf8, mgfAlgUtf8, out parsedKeyMgmtAlg))
                             {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENCRYPTION_ALG");
                             }

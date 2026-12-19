@@ -833,7 +833,7 @@ public static partial class XmlEncryption
                 try
                 {
                     sharedSecret = keyAgreementProvider.DeriveRecipientSecret(keyMgmtAlg, originatorPublicKey, originatorCurveOid, hint);
-                    keyId = hint.KeyName ?? "custom-key-agreement";
+                    keyId = "custom-key-agreement";
                 }
                 catch (CryptographicException)
                 {
@@ -855,11 +855,16 @@ public static partial class XmlEncryption
                 try
                 {
                     ECCurve curve = ResolveNistCurveFromOid(originatorCurveOid);
+                    ECParameters recipientParams = resolvedKey.PrivateKey.ExportParameters(includePrivateParameters: false);
+                    string recipientCurveOid = ValidateAndNormalizeNistCurveOid(recipientParams.Curve);
+                    if (!string.Equals(recipientCurveOid, originatorCurveOid, StringComparison.Ordinal))
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
+
                     ECParameters origParams = ImportUncompressedEcPoint(curve, originatorPublicKey);
                     using ECDiffieHellman origPub = ECDiffieHellman.Create(origParams);
                     sharedSecret = resolvedKey.PrivateKey.DeriveRawSecretAgreement(origPub.PublicKey);
                 }
-                catch (Exception ex) when (ex is CryptographicException or XmlSecurityException)
+                catch (Exception ex) when (ex is CryptographicException or XmlSecurityException or ArgumentException)
                 {
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
                 }

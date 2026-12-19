@@ -102,9 +102,15 @@ public sealed class ModernAlgorithmsAndKeyAgreementTests
         // Borrowed key was NOT disposed by library.
         Assert.Equal(curveBits, key.KeySize);
 
-        // 2. Reject DER-encoded signature (must be exact IEEE P1363 fixed concatenation).
-        byte[] canonicalSignedInfo = Encoding.UTF8.GetBytes("<SignedInfo/>");
-        byte[] derSig = key.SignData(canonicalSignedInfo, hashName, DSASignatureFormat.Rfc3279DerSequence);
+        // 2. Reject mathematically valid DER-encoded signature over the actual canonical SignedInfo bytes (must be exact IEEE P1363).
+        string signedXmlStr = Encoding.UTF8.GetString(signed);
+        int siStart = signedXmlStr.IndexOf("<SignedInfo", StringComparison.Ordinal);
+        int siEnd = signedXmlStr.IndexOf("</SignedInfo>", siStart, StringComparison.Ordinal) + "</SignedInfo>".Length;
+        byte[] actualCanonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+            Encoding.UTF8.GetBytes(signedXmlStr[siStart..siEnd]),
+            new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments });
+        byte[] derSig = key.SignData(actualCanonicalSignedInfo, hashName, DSASignatureFormat.Rfc3279DerSequence);
+        Assert.True(key.VerifyData(actualCanonicalSignedInfo, derSig, hashName, DSASignatureFormat.Rfc3279DerSequence));
         Assert.NotEqual(expectedSigBytes, derSig.Length);
         byte[] derSubstituted = ReplaceSignatureValue(signed, derSig);
         XmlSecurityException derEx = Assert.Throws<XmlSecurityException>(() =>
@@ -660,6 +666,148 @@ public sealed class ModernAlgorithmsAndKeyAgreementTests
         XmlSecurityException retEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(retrieval), encDataSel, resolver, decOpts));
         Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, retEx.FailureKind);
         Assert.Equal("STX_SEC_EXTERNAL_KEY_REF", retEx.FailureCode);
+    }
+
+    [Fact]
+    public void EcdhEs_curve_mismatch_fails_uniformly_on_element_and_detached_decrypt()
+    {
+        using ECDiffieHellman p384Rec = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384);
+        using ECDiffieHellman p256Wrong = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+
+        var p256Resolver = StaticEcdhDecryptionKeyResolver.FromEcdh(p256Wrong, "p256-local");
+
+        // Element decrypt curve mismatch -> uniform AuthenticationFailed (NOT ArgumentException).
+        byte[] xml = Encoding.UTF8.GetBytes("<Doc xmlns=\"urn:e\"><S>x</S></Doc>");
+        var target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Doc", "urn:e"));
+        var encDataSel = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace));
+        var encOpts = new XmlEncryptionOptions
+        {
+            Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1,
+            ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+            KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+        };
+        var decOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1 };
+        byte[] p384Enc = XmlEncryption.Encrypt(xml, target, XmlEncryptionMode.Element, XmlEncryptionRecipient.FromEcdhPublicKey(p384Rec), encOpts);
+        XmlSecurityException elemEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(p384Enc, encDataSel, p256Resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, elemEx.FailureKind);
+        Assert.Equal("STX_SEC_DECRYPTION_FAILED", elemEx.FailureCode);
+
+        // Detached binary decrypt curve mismatch -> uniform AuthenticationFailed (NOT ArgumentException).
+        var detEncOpts = new XmlEncryptionOptions
+        {
+            Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1,
+            ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+            KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+        };
+        var detDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1 };
+        using DetachedEncryptedBinaryResult detEnc = XmlEncryption.EncryptDetachedBinary(
+            "payload"u8,
+            "cid:curve-mismatch@example.invalid",
+            "http://www.w3.org/2001/04/xmlenc#Content",
+            XmlEncryptionRecipient.FromEcdhPublicKey(p384Rec),
+            detEncOpts);
+        IReadOnlyList<DetachedEncryptedDataDescriptor> descriptors =
+            XmlEncryption.ParseDetachedEncryptedDataDescriptors(detEnc.EncryptedDataXmlUtf8.Span, options: detDecOpts);
+        XmlSecurityException detEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.DecryptDetachedBinary(detEnc.CipherPayload.Span, descriptors[0], p256Resolver, detDecOpts));
+        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, detEx.FailureKind);
+        Assert.Equal("STX_SEC_DECRYPTION_FAILED", detEx.FailureCode);
+    }
+
+    [Fact]
+    public void AgreementMethod_preflight_and_detached_reject_malformed_or_mixed_structures()
+    {
+        using ECDiffieHellman rec = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        byte[] xml = Encoding.UTF8.GetBytes("<Doc xmlns=\"urn:e\"><S>x</S></Doc>");
+        var target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Doc", "urn:e"));
+        var encDataSel = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace));
+        var encOpts = new XmlEncryptionOptions
+        {
+            Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1,
+            ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+            KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+        };
+        var decOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1 };
+        var resolver = StaticEcdhDecryptionKeyResolver.FromEcdh(rec);
+
+        string encryptedXml = Encoding.UTF8.GetString(
+            XmlEncryption.Encrypt(xml, target, XmlEncryptionMode.Element, XmlEncryptionRecipient.FromEcdhPublicKey(rec), encOpts));
+
+        // 1. Detached parser rejects DigestMethod placed inside EncryptionMethod with empty KeyDerivationMethod.
+        var detEncOpts = new XmlEncryptionOptions
+        {
+            Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1,
+            ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+            KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+        };
+        var detDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1 };
+        using DetachedEncryptedBinaryResult detEnc = XmlEncryption.EncryptDetachedBinary(
+            "abc"u8, "cid:d1@example.invalid", "http://www.w3.org/2001/04/xmlenc#Content", XmlEncryptionRecipient.FromEcdhPublicKey(rec), detEncOpts);
+        string detXml = Encoding.UTF8.GetString(detEnc.EncryptedDataXmlUtf8.Span);
+        string misplacedDigest = detXml
+            .Replace(
+                $"<xenc:EncryptionMethod Algorithm=\"{XmlSecurityAlgorithmUris.Aes256KeyWrap}\"/>",
+                $"<xenc:EncryptionMethod Algorithm=\"{XmlSecurityAlgorithmUris.Aes256KeyWrap}\"><ds:DigestMethod Algorithm=\"{XmlSecurityAlgorithmUris.Sha256}\"/></xenc:EncryptionMethod>",
+                StringComparison.Ordinal)
+            .Replace(
+                $"<xenc11:KeyDerivationMethod xmlns:xenc11=\"{XmlSecurityAlgorithmUris.XmlEnc11Namespace}\" Algorithm=\"{XmlSecurityAlgorithmUris.Hkdf}\"><ds:DigestMethod Algorithm=\"{XmlSecurityAlgorithmUris.Sha256}\"/></xenc11:KeyDerivationMethod>",
+                $"<xenc11:KeyDerivationMethod xmlns:xenc11=\"{XmlSecurityAlgorithmUris.XmlEnc11Namespace}\" Algorithm=\"{XmlSecurityAlgorithmUris.Hkdf}\"/>",
+                StringComparison.Ordinal);
+        Assert.NotEqual(detXml, misplacedDigest, StringComparer.Ordinal);
+        Assert.Contains("<xenc11:KeyDerivationMethod xmlns:xenc11=\"http://www.w3.org/2009/xmlenc11#\" Algorithm=\"http://www.w3.org/2021/04/xmldsig-more#hkdf\"/>", misplacedDigest, StringComparison.Ordinal);
+        Assert.Contains($"<xenc:EncryptionMethod Algorithm=\"{XmlSecurityAlgorithmUris.Aes256KeyWrap}\"><ds:DigestMethod Algorithm=\"{XmlSecurityAlgorithmUris.Sha256}\"/></xenc:EncryptionMethod>", misplacedDigest, StringComparison.Ordinal);
+        XmlSecurityException misplacedEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(misplacedDigest), options: detDecOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, misplacedEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", misplacedEx.FailureCode);
+
+        // 2. Preflight rejects duplicate ECKeyValue, NamedCurve, and PublicKey.
+        string dupEcKv = encryptedXml.Replace("</ds:KeyValue>", "<dsig11:ECKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\"/></ds:KeyValue>", StringComparison.Ordinal);
+        XmlSecurityException dupEcKvEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(dupEcKv), encDataSel, resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, dupEcKvEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", dupEcKvEx.FailureCode);
+
+        string dupCurve = encryptedXml.Replace(
+            "</dsig11:ECKeyValue>",
+            "<dsig11:NamedCurve URI=\"urn:oid:1.2.840.10045.3.1.7\"/></dsig11:ECKeyValue>",
+            StringComparison.Ordinal);
+        XmlSecurityException dupCurveEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(dupCurve), encDataSel, resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, dupCurveEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", dupCurveEx.FailureCode);
+
+        string dupPub = encryptedXml.Replace(
+            "</dsig11:ECKeyValue>",
+            "<dsig11:PublicKey>AAAA</dsig11:PublicKey></dsig11:ECKeyValue>",
+            StringComparison.Ordinal);
+        XmlSecurityException dupPubEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(dupPub), encDataSel, resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, dupPubEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", dupPubEx.FailureCode);
+
+        // 3. Preflight rejects orphaned AgreementMethod directly under EncryptedData/ds:KeyInfo.
+        string orphaned = encryptedXml.Replace(
+            "<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><xenc:EncryptedKey>",
+            "<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><xenc:AgreementMethod Algorithm=\"http://www.w3.org/2009/xmlenc11#ECDH-ES\"/><xenc:EncryptedKey>",
+            StringComparison.Ordinal);
+        XmlSecurityException orphanedEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(orphaned), encDataSel, resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, orphanedEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", orphanedEx.FailureCode);
+
+        // 4. Preflight rejects ds:KeyName before or after AgreementMethod inside EncryptedKey/ds:KeyInfo.
+        string keyNameBefore = encryptedXml.Replace(
+            "<xenc:AgreementMethod ",
+            "<ds:KeyName>mixed</ds:KeyName><xenc:AgreementMethod ",
+            StringComparison.Ordinal);
+        XmlSecurityException beforeEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(keyNameBefore), encDataSel, resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, beforeEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", beforeEx.FailureCode);
+
+        string keyNameAfter = encryptedXml.Replace(
+            "</xenc:AgreementMethod>",
+            "</xenc:AgreementMethod><ds:KeyName>mixed</ds:KeyName>",
+            StringComparison.Ordinal);
+        XmlSecurityException afterEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(keyNameAfter), encDataSel, resolver, decOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, afterEx.FailureKind);
+        Assert.Equal("STX_SEC_UNEXPECTED_ENC_STRUCTURE", afterEx.FailureCode);
     }
 
     [Fact]

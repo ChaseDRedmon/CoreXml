@@ -44,8 +44,9 @@ internal static class AesKeyWrap
         Span<byte> r = n * BlockBytes <= 128 ? stackalloc byte[n * BlockBytes] : (rentedR = ArrayPool<byte>.Shared.Rent(n * BlockBytes));
         Span<byte> rWork = r[..(n * BlockBytes)];
 
+        byte[] kekCopy = kek.ToArray();
         using Aes aes = Aes.Create();
-        aes.Key = kek.ToArray();
+        aes.Key = kekCopy;
 
         try
         {
@@ -61,7 +62,7 @@ internal static class AesKeyWrap
                     rWork.Slice(rOffset, BlockBytes).CopyTo(block[BlockBytes..]);
                     aes.EncryptEcb(block, outBlock, PaddingMode.None);
 
-                    ulong t = (ulong)((n * j) + i);
+                    ulong t = ((ulong)n * (ulong)j) + (ulong)i;
                     ulong aVal = BinaryPrimitives.ReadUInt64BigEndian(outBlock[..BlockBytes]) ^ t;
                     BinaryPrimitives.WriteUInt64BigEndian(a, aVal);
                     outBlock[BlockBytes..].CopyTo(rWork.Slice(rOffset, BlockBytes));
@@ -73,6 +74,7 @@ internal static class AesKeyWrap
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(kekCopy);
             CryptographicOperations.ZeroMemory(a);
             CryptographicOperations.ZeroMemory(block);
             CryptographicOperations.ZeroMemory(outBlock);
@@ -101,8 +103,9 @@ internal static class AesKeyWrap
         Span<byte> r = plaintextLen <= 128 ? stackalloc byte[plaintextLen] : (rentedR = ArrayPool<byte>.Shared.Rent(plaintextLen));
         Span<byte> rWork = r[..plaintextLen];
 
+        byte[] kekCopy = kek.ToArray();
         using Aes aes = Aes.Create();
-        aes.Key = kek.ToArray();
+        aes.Key = kekCopy;
 
         try
         {
@@ -114,7 +117,7 @@ internal static class AesKeyWrap
                 for (int i = n; i >= 1; i--)
                 {
                     int rOffset = (i - 1) * BlockBytes;
-                    ulong t = (ulong)((n * j) + i);
+                    ulong t = ((ulong)n * (ulong)j) + (ulong)i;
                     ulong aXorT = BinaryPrimitives.ReadUInt64BigEndian(a) ^ t;
                     BinaryPrimitives.WriteUInt64BigEndian(block[..BlockBytes], aXorT);
                     rWork.Slice(rOffset, BlockBytes).CopyTo(block[BlockBytes..]);
@@ -137,6 +140,7 @@ internal static class AesKeyWrap
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(kekCopy);
             CryptographicOperations.ZeroMemory(a);
             CryptographicOperations.ZeroMemory(block);
             CryptographicOperations.ZeroMemory(outBlock);

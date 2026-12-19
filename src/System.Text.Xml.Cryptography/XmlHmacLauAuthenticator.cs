@@ -199,7 +199,7 @@ public static class XmlHmacLauAuthenticator
 
     private sealed class IncrementalHashBufferWriter(IncrementalHash hash) : IBufferWriter<byte>
     {
-        private byte[] _scratch = ArrayPool<byte>.Shared.Rent(4096);
+        private byte[]? _scratch = ArrayPool<byte>.Shared.Rent(4096);
 
         public void Advance(int count)
         {
@@ -213,19 +213,30 @@ public static class XmlHmacLauAuthenticator
 
         private byte[] EnsureCapacity(int sizeHint)
         {
-            if (sizeHint > _scratch.Length)
+            byte[]? current = _scratch;
+            if (current is null || sizeHint > current.Length)
             {
-                CryptographicOperations.ZeroMemory(_scratch);
-                ArrayPool<byte>.Shared.Return(_scratch);
-                _scratch = ArrayPool<byte>.Shared.Rent(sizeHint);
+                _scratch = null;
+                if (current is not null)
+                {
+                    CryptographicOperations.ZeroMemory(current);
+                    ArrayPool<byte>.Shared.Return(current);
+                }
+                current = ArrayPool<byte>.Shared.Rent(sizeHint);
+                _scratch = current;
             }
-            return _scratch;
+            return current;
         }
 
         public void Clear()
         {
-            CryptographicOperations.ZeroMemory(_scratch);
-            ArrayPool<byte>.Shared.Return(_scratch);
+            byte[]? current = _scratch;
+            _scratch = null;
+            if (current is not null)
+            {
+                CryptographicOperations.ZeroMemory(current);
+                ArrayPool<byte>.Shared.Return(current);
+            }
         }
     }
 }

@@ -248,12 +248,14 @@ internal static class XmlSignatureCrypto
         if (IsEcdsaAlgorithm(algorithm))
         {
             using ECDsa? ecdsa = candidateCertificate.GetECDsaPublicKey();
-            if (ecdsa is null || !IsEcdsaKeyMatchingAlgorithm(ecdsa, algorithm))
+            if (ecdsa is null)
                 return false;
 
             HashAlgorithmName hashName = GetHashAlgorithmName(algorithm);
             try
             {
+                if (!IsEcdsaKeyMatchingAlgorithm(ecdsa, algorithm))
+                    return false;
                 return ecdsa.VerifyData(canonicalSignedInfo, signatureBytes, hashName, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             }
             catch (CryptographicException)
