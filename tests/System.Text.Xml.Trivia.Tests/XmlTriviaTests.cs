@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Trivia;
@@ -415,5 +416,106 @@ public sealed class XmlTriviaTests
         Assert.Equal("日本語 🚀 café", doc.Root.GetAttribute("label")!.DecodedValue);
         Assert.Equal("Привет мир 🎉", doc.Root.Element("item")!.GetInnerText());
         Assert.Equal(" Ω ", doc.Root.Children.OfType<XmlTriviaComment>().Single().Value);
+    }
+
+    [Fact]
+    public void Xml11_NelAndLsWhitespaceAndRestrictedCharEscaping_RoundTripCleanly()
+    {
+        // U+0085 (NEL, C2 85) and U+2028 (LS, E2 80 A8) as XML 1.1 line-end separators in content, tags, and PI.
+        // XML declarations themselves only permit ASCII XML whitespace per XML 1.1 §2.11.
+        var options = new XmlTriviaOptions { XmlVersion = XmlVersion.Xml11 };
+        Assert.Throws<FormatException>(() => XmlTriviaDocument.Parse("<?xml\u0085version='1.1'?><r/>", options));
+
+        string xml11 =
+            "<?xml version='1.1' encoding='UTF-8'?>\u0085" +
+            "<root\u0085a='1'\u2028b='2'>\u2028" +
+            "<?pi\u0085payload?>\u0085" +
+            "<v>&#x1;</v>\u2028" +
+            "</root>\u0085";
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml11);
+
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8, options);
+        Assert.Equal(utf8, doc.ToUtf8Bytes());
+        Assert.Equal("1.1", doc.Declaration!.Version);
+        Assert.Equal("1", doc.Root.GetAttribute("a")!.DecodedValue);
+        Assert.Equal("2", doc.Root.GetAttribute("b")!.DecodedValue);
+        Assert.Equal("payload", doc.Root.Children.OfType<XmlTriviaProcessingInstruction>().Single().Data);
+        Assert.Equal("\u0001", doc.Root.Element("v")!.GetInnerText());
+
+        // Patching with XML 1.1 RestrictedChar + U+0085 + U+2028 must escape them as numeric char refs.
+        string patched = new XmlSpanPatcher(doc)
+            .ReplaceAttributeValue(doc.Root.GetAttribute("a")!, "x\u0001\u001F\u007F\u0085\u2028y")
+            .ReplaceElementText(doc.Root.Element("v")!, "t\u0008\u000B\u0085\u2028z")
+            .ToXmlString();
+
+        Assert.Contains("a='x&#x1;&#x1F;&#x7F;&#x85;&#x2028;y'", patched, StringComparison.Ordinal);
+        Assert.Contains("<v>t&#x8;&#xB;&#x85;&#x2028;z</v>", patched, StringComparison.Ordinal);
+
+        // Re-parsing patched XML 1.1 must succeed and decode back to the exact unescaped values.
+        XmlTriviaDocument reparsed = XmlTriviaDocument.Parse(patched, options);
+        Assert.Equal("x\u0001\u001F\u007F\u0085\u2028y", reparsed.Root.GetAttribute("a")!.DecodedValue);
+        Assert.Equal("t\u0008\u000B\u0085\u2028z", reparsed.Root.Element("v")!.GetInnerText());
+    }
+
+    [Fact]
+    public void Patch_SetAttributeAndInsertFragment_EnforceMaxAttributesAndMaxDepth()
+    {
+        // MaxAttributes quota on SetAttribute, plus freeing a slot via RemoveAttribute.
+        var attrOptions = new XmlTriviaOptions { MaxAttributes = 2 };
+        XmlTriviaDocument attrDoc = XmlTriviaDocument.Parse("<root a='1' b='2'/>", attrOptions);
+        XmlProcessingException attrEx = Assert.Throws<XmlProcessingException>(() =>
+            new XmlSpanPatcher(attrDoc).SetAttribute(attrDoc.Root, "c", "3"));
+        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, attrEx.FailureKind);
+
+        string replacedSlot = new XmlSpanPatcher(attrDoc)
+            .RemoveAttribute(attrDoc.Root.GetAttribute("a")!)
+            .SetAttribute(attrDoc.Root, "c", "3")
+            .ToXmlString();
+        Assert.Equal("<root b='2' c=\"3\"/>", replacedSlot);
+
+        // MaxDepth quota on InsertElementAfter / InsertElementBefore (parentDepth + fragmentDepth <= MaxDepth).
+        var depthOptions = new XmlTriviaOptions { MaxDepth = 3 };
+        XmlTriviaDocument depthDoc = XmlTriviaDocument.Parse("<a><b><c/></b></a>", depthOptions);
+        XmlTriviaElement leaf = depthDoc.Root.Element("b")!.Element("c")!; // parentDepth = 2, remaining = 1
+
+        Assert.Equal("<d/>", new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, "<d/>").ToXmlString().Substring("<a><b><c/>".Length, 4));
+
+        XmlProcessingException depthEx = Assert.Throws<XmlProcessingException>(() =>
+            new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, "<d><e/></d>"));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, depthEx.FailureKind);
+
+        XmlProcessingException depthBeforeEx = Assert.Throws<XmlProcessingException>(() =>
+            new XmlSpanPatcher(depthDoc).InsertElementBefore(leaf, "<d><e/></d>"));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, depthBeforeEx.FailureKind);
+    }
+
+    [Fact]
+    public void Patch_BulkNonOverlappingEdits_AppliesCorrectlyAndRejectsConflicts()
+    {
+        var sb = new StringBuilder("<root>");
+        const int count = 2000;
+        for (int i = 0; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"<i v=\"{i}\"/>");
+        }
+
+        sb.Append("</root>");
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(sb.ToString());
+        var patcher = new XmlSpanPatcher(doc);
+
+        XmlTriviaElement[] items = doc.Root.Elements("i").ToArray();
+        // Edit in reverse order to exercise binary-search insertion and conflict checks across thousands of edits.
+        for (int i = items.Length - 1; i >= 0; i--)
+        {
+            patcher.ReplaceAttributeValue(items[i].GetAttribute("v")!, string.Create(CultureInfo.InvariantCulture, $"{i + 1}"));
+        }
+
+        Assert.Equal(count, patcher.EditCount);
+        Assert.Throws<InvalidOperationException>(() => patcher.RemoveElement(items[count / 2]));
+        Assert.Throws<InvalidOperationException>(() => patcher.ReplaceAttributeValue(items[0].GetAttribute("v")!, "dup"));
+
+        XmlTriviaDocument patched = XmlTriviaDocument.Parse(patcher.ToUtf8Bytes());
+        Assert.Equal("1", patched.Root.Elements("i").First().GetAttribute("v")!.DecodedValue);
+        Assert.Equal(count.ToString(System.Globalization.CultureInfo.InvariantCulture), patched.Root.Elements("i").Last().GetAttribute("v")!.DecodedValue);
     }
 }

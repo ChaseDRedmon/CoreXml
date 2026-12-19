@@ -17,7 +17,7 @@ public sealed class XmlTriviaDocument
         Options = options;
         SourceUtf8 = sourceBytes;
 
-        XmlTriviaScanner.ScanResult scan = XmlTriviaScanner.Scan(this, sourceBytes);
+        XmlTriviaScanner.ScanResult scan = XmlTriviaScanner.Scan(this, sourceBytes, options.XmlVersion == XmlVersion.Xml11);
         HasUtf8Bom = scan.HasUtf8Bom;
         BomSpan = scan.BomSpan;
         Declaration = scan.Declaration;

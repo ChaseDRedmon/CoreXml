@@ -10,6 +10,8 @@ internal static class XmlTriviaTextCodec
     private static readonly SearchValues<char> s_attrEscapeChars = SearchValues.Create('&', '<', '>', '"', '\'', '\r', '\n', '\t');
     private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create('&', '<', '>');
     private static readonly SearchValues<byte> s_attrDecodeTriggerBytes = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n']);
+    private static readonly SearchValues<byte> s_attrDecodeTriggerBytes11 = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n', 0xC2, 0xE2]);
+    private static readonly SearchValues<byte> s_textDecodeTriggerBytes11 = SearchValues.Create([(byte)'&', (byte)'\r', 0xC2, 0xE2]);
 
     internal static string DecodeStrictUtf8(ReadOnlySpan<byte> utf8) =>
         utf8.IsEmpty ? string.Empty : s_strictUtf8.GetString(utf8);
@@ -33,8 +35,9 @@ internal static class XmlTriviaTextCodec
             return string.Empty;
         }
 
-        // Fast path: no entities and no characters needing attribute normalization (\t, \r, \n).
-        if (rawUtf8.IndexOfAny(s_attrDecodeTriggerBytes) < 0)
+        // Fast path: no entities and no characters needing attribute normalization.
+        SearchValues<byte> triggers = xmlVersion == XmlVersion.Xml11 ? s_attrDecodeTriggerBytes11 : s_attrDecodeTriggerBytes;
+        if (rawUtf8.IndexOfAny(triggers) < 0)
         {
             return s_strictUtf8.GetString(rawUtf8);
         }
@@ -50,8 +53,11 @@ internal static class XmlTriviaTextCodec
             return string.Empty;
         }
 
-        // Fast path: no entities and no CR normalization needed.
-        if (rawUtf8.IndexOfAny((byte)'&', (byte)'\r') < 0)
+        // Fast path: no entities and no line-ending normalization needed.
+        bool needsDecode = xmlVersion == XmlVersion.Xml11
+            ? rawUtf8.IndexOfAny(s_textDecodeTriggerBytes11) >= 0
+            : rawUtf8.IndexOfAny((byte)'&', (byte)'\r') >= 0;
+        if (!needsDecode)
         {
             return s_strictUtf8.GetString(rawUtf8);
         }
@@ -190,15 +196,25 @@ internal static class XmlTriviaTextCodec
         ValidateXmlCharacters(value.AsSpan(), xmlVersion);
 
         ReadOnlySpan<char> span = value.AsSpan();
+        bool needsXml11Check = xmlVersion == XmlVersion.Xml11 && NeedsXml11Escaping(span);
         int first = span.IndexOfAny(s_attrEscapeChars);
-        if (first < 0)
+        if (first < 0 && !needsXml11Check)
         {
             return EncodeStrictUtf8(value);
         }
 
         var sb = new StringBuilder(value.Length + 16);
-        sb.Append(span[..first]);
-        for (int i = first; i < span.Length; i++)
+        int start = first < 0 ? 0 : first;
+        if (needsXml11Check)
+        {
+            start = 0;
+        }
+        else if (start > 0)
+        {
+            sb.Append(span[..start]);
+        }
+
+        for (int i = start; i < span.Length; i++)
         {
             char c = span[i];
             switch (c)
@@ -228,7 +244,15 @@ internal static class XmlTriviaTextCodec
                     sb.Append("&#x9;");
                     break;
                 default:
-                    sb.Append(c);
+                    if (xmlVersion == XmlVersion.Xml11 && MustEscapeXml11Char(c))
+                    {
+                        AppendHexCharReference(sb, c);
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+
                     break;
             }
         }
@@ -242,15 +266,21 @@ internal static class XmlTriviaTextCodec
         ValidateXmlCharacters(value.AsSpan(), xmlVersion);
 
         ReadOnlySpan<char> span = value.AsSpan();
+        bool needsXml11Check = xmlVersion == XmlVersion.Xml11 && NeedsXml11Escaping(span);
         int first = span.IndexOfAny(s_textEscapeChars);
-        if (first < 0)
+        if (first < 0 && !needsXml11Check)
         {
             return EncodeStrictUtf8(value);
         }
 
         var sb = new StringBuilder(value.Length + 16);
-        sb.Append(span[..first]);
-        for (int i = first; i < span.Length; i++)
+        int start = needsXml11Check ? 0 : first;
+        if (start > 0)
+        {
+            sb.Append(span[..start]);
+        }
+
+        for (int i = start; i < span.Length; i++)
         {
             char c = span[i];
             switch (c)
@@ -265,13 +295,44 @@ internal static class XmlTriviaTextCodec
                     sb.Append("&gt;");
                     break;
                 default:
-                    sb.Append(c);
+                    if (xmlVersion == XmlVersion.Xml11 && MustEscapeXml11Char(c))
+                    {
+                        AppendHexCharReference(sb, c);
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+
                     break;
             }
         }
 
         return EncodeStrictUtf8(sb.ToString());
     }
+
+    private static bool NeedsXml11Escaping(ReadOnlySpan<char> text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (MustEscapeXml11Char(text[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MustEscapeXml11Char(char c) =>
+        c is (>= '\u0001' and <= '\u0008')
+            or (>= '\u000B' and <= '\u000C')
+            or (>= '\u000E' and <= '\u001F')
+            or (>= '\u007F' and <= '\u009F')
+            or '\u2028';
+
+    private static void AppendHexCharReference(StringBuilder sb, char c) =>
+        sb.Append(CultureInfo.InvariantCulture, $"&#x{(int)c:X};");
 
     internal static void ValidateXmlCharacters(ReadOnlySpan<char> text, XmlVersion xmlVersion)
     {

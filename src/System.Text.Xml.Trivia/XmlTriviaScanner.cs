@@ -32,7 +32,7 @@ internal static class XmlTriviaScanner
         }
     }
 
-    internal static void ValidateFragment(ReadOnlySpan<byte> utf8, XmlTriviaOptions options, bool requireElement)
+    internal static void ValidateFragment(ReadOnlySpan<byte> utf8, XmlTriviaOptions options, bool requireElement, int remainingDepth)
     {
         if (utf8.Length > options.MaxInputBytes)
         {
@@ -41,7 +41,15 @@ internal static class XmlTriviaScanner
                 XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
-        var state = new Utf8XmlReaderState(options.ToReaderOptions(fragmentMode: true));
+        if (remainingDepth <= 0)
+        {
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"Inserting fragment would exceed MaxDepth limit of {options.MaxDepth}."),
+                XmlProcessingFailureKind.MaxDepthExceeded);
+        }
+
+        XmlTriviaOptions scopedOptions = options with { MaxDepth = remainingDepth };
+        var state = new Utf8XmlReaderState(scopedOptions.ToReaderOptions(fragmentMode: true));
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, state);
         bool sawElement = false;
         while (reader.Read())
@@ -86,7 +94,7 @@ internal static class XmlTriviaScanner
         }
     }
 
-    internal static ScanResult Scan(XmlTriviaDocument owner, ReadOnlySpan<byte> bytes)
+    internal static ScanResult Scan(XmlTriviaDocument owner, ReadOnlySpan<byte> bytes, bool xml11)
     {
         int pos = 0;
         bool hasBom = false;
@@ -107,6 +115,7 @@ internal static class XmlTriviaScanner
         var rawAttributesScratch = new List<RawAttributeInfo>(8);
 
         // Optional XML declaration strictly immediately after optional BOM.
+        // Per XML 1.1 §2.11 (matching Utf8XmlReader), XML declarations only allow ASCII XML whitespace.
         if (IsXmlDeclarationStart(bytes, pos))
         {
             declaration = ScanDeclaration(owner, bytes, ref pos);
@@ -137,7 +146,7 @@ internal static class XmlTriviaScanner
                 else
                 {
                     XmlTriviaElement current = stack.Peek();
-                    if (XmlWhitespace.IsAllXmlWhitespace(span.Slice(bytes)))
+                    if (IsAllWhitespace(span.Slice(bytes), xml11))
                     {
                         current.AddChild(new XmlTriviaWhitespace(owner, current, span));
                     }
@@ -163,9 +172,9 @@ internal static class XmlTriviaScanner
                 int closeStart = pos;
                 pos += 2;
                 int closeNameStart = pos;
-                pos = SkipName(bytes, pos);
+                pos = SkipName(bytes, pos, xml11);
                 var closeNameSpan = new XmlTriviaSpan(closeNameStart, pos - closeNameStart);
-                pos = SkipWhitespace(bytes, pos);
+                pos = SkipWhitespace(bytes, pos, xml11);
                 if (pos >= bytes.Length || bytes[pos] != (byte)'>')
                 {
                     throw new FormatException("Expected '>' at end of closing tag.");
@@ -197,13 +206,13 @@ internal static class XmlTriviaScanner
             }
             else if (next == (byte)'?')
             {
-                XmlTriviaProcessingInstruction pi = ScanProcessingInstruction(owner, stack.Count > 0 ? stack.Peek() : null, bytes, ref pos);
+                XmlTriviaProcessingInstruction pi = ScanProcessingInstruction(owner, stack.Count > 0 ? stack.Peek() : null, bytes, ref pos, xml11);
                 AddNode(pi, stack, root, prolog, epilog);
             }
             else
             {
                 XmlTriviaElement? parent = stack.Count > 0 ? stack.Peek() : null;
-                XmlTriviaElement element = ScanStartElement(owner, parent, bytes, ref pos, rawAttributesScratch);
+                XmlTriviaElement element = ScanStartElement(owner, parent, bytes, ref pos, rawAttributesScratch, xml11);
                 if (parent is null)
                 {
                     root = element;
@@ -266,7 +275,7 @@ internal static class XmlTriviaScanner
         }
 
         int end = pos + relEnd + 2;
-        int cursor = SkipWhitespace(bytes, pos);
+        int cursor = SkipWhitespace(bytes, pos, xml11: false);
         ReadDeclPseudoAttribute(bytes, ref cursor, "version"u8, out XmlTriviaSpan versionSpan, out char versionQuote);
 
         XmlTriviaSpan encodingSpan = XmlTriviaSpan.Empty;
@@ -274,12 +283,12 @@ internal static class XmlTriviaScanner
         XmlTriviaSpan standaloneSpan = XmlTriviaSpan.Empty;
         char? standaloneQuote = null;
 
-        cursor = SkipWhitespace(bytes, cursor);
+        cursor = SkipWhitespace(bytes, cursor, xml11: false);
         if (cursor < pos + relEnd && bytes[cursor] == (byte)'e')
         {
             ReadDeclPseudoAttribute(bytes, ref cursor, "encoding"u8, out encodingSpan, out char eq);
             encodingQuote = eq;
-            cursor = SkipWhitespace(bytes, cursor);
+            cursor = SkipWhitespace(bytes, cursor, xml11: false);
         }
 
         if (cursor < pos + relEnd && bytes[cursor] == (byte)'s')
@@ -313,14 +322,14 @@ internal static class XmlTriviaScanner
         }
 
         pos += expectedName.Length;
-        pos = SkipWhitespace(bytes, pos);
+        pos = SkipWhitespace(bytes, pos, xml11: false);
         if (pos >= bytes.Length || bytes[pos] != (byte)'=')
         {
             throw new FormatException("Expected '=' in XML declaration pseudo-attribute.");
         }
 
         pos++;
-        pos = SkipWhitespace(bytes, pos);
+        pos = SkipWhitespace(bytes, pos, xml11: false);
         byte q = bytes[pos];
         if (q is not ((byte)'"' or (byte)'\''))
         {
@@ -373,7 +382,8 @@ internal static class XmlTriviaScanner
         XmlTriviaDocument owner,
         XmlTriviaElement? parent,
         ReadOnlySpan<byte> bytes,
-        ref int pos)
+        ref int pos,
+        bool xml11)
     {
         int start = pos;
         int targetStart = start + 2;
@@ -381,7 +391,7 @@ internal static class XmlTriviaScanner
         while (cursor < bytes.Length)
         {
             byte b = bytes[cursor];
-            if (XmlWhitespace.IsXmlWhitespace(b) || (b == (byte)'?' && cursor + 1 < bytes.Length && bytes[cursor + 1] == (byte)'>'))
+            if (IsXmlWhitespaceAt(bytes, cursor, xml11, out _) || (b == (byte)'?' && cursor + 1 < bytes.Length && bytes[cursor + 1] == (byte)'>'))
             {
                 break;
             }
@@ -390,7 +400,7 @@ internal static class XmlTriviaScanner
         }
 
         var targetSpan = new XmlTriviaSpan(targetStart, cursor - targetStart);
-        int dataStart = SkipWhitespace(bytes, cursor);
+        int dataStart = SkipWhitespace(bytes, cursor, xml11);
         int relEnd = bytes[dataStart..].IndexOf(PiEnd);
         if (relEnd < 0)
         {
@@ -408,12 +418,13 @@ internal static class XmlTriviaScanner
         XmlTriviaElement? parent,
         ReadOnlySpan<byte> bytes,
         ref int pos,
-        List<RawAttributeInfo> rawAttributes)
+        List<RawAttributeInfo> rawAttributes,
+        bool xml11)
     {
         int openStart = pos;
         pos++; // '<'
         int nameStart = pos;
-        pos = SkipName(bytes, pos);
+        pos = SkipName(bytes, pos, xml11);
         var nameSpan = new XmlTriviaSpan(nameStart, pos - nameStart);
 
         rawAttributes.Clear();
@@ -423,7 +434,7 @@ internal static class XmlTriviaScanner
         while (true)
         {
             int triviaStart = pos;
-            pos = SkipWhitespace(bytes, pos);
+            pos = SkipWhitespace(bytes, pos, xml11);
             var leadingTrivia = new XmlTriviaSpan(triviaStart, pos - triviaStart);
 
             if (pos >= bytes.Length)
@@ -449,18 +460,18 @@ internal static class XmlTriviaScanner
             }
 
             int attrNameStart = pos;
-            pos = SkipName(bytes, pos);
+            pos = SkipName(bytes, pos, xml11);
             var attrNameSpan = new XmlTriviaSpan(attrNameStart, pos - attrNameStart);
 
             int eqStart = pos;
-            pos = SkipWhitespace(bytes, pos);
+            pos = SkipWhitespace(bytes, pos, xml11);
             if (pos >= bytes.Length || bytes[pos] != (byte)'=')
             {
                 throw new FormatException("Expected '=' after attribute name.");
             }
 
             pos++;
-            pos = SkipWhitespace(bytes, pos);
+            pos = SkipWhitespace(bytes, pos, xml11);
             var equalsTrivia = new XmlTriviaSpan(eqStart, pos - eqStart);
 
             byte quoteByte = bytes[pos];
@@ -502,12 +513,17 @@ internal static class XmlTriviaScanner
         return element;
     }
 
-    private static int SkipName(ReadOnlySpan<byte> bytes, int pos)
+    private static int SkipName(ReadOnlySpan<byte> bytes, int pos, bool xml11)
     {
         while (pos < bytes.Length)
         {
             byte b = bytes[pos];
             if (b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'=' or (byte)'/' or (byte)'>')
+            {
+                break;
+            }
+
+            if (xml11 && IsXml11LineEndAt(bytes, pos, out _))
             {
                 break;
             }
@@ -518,10 +534,66 @@ internal static class XmlTriviaScanner
         return pos;
     }
 
-    private static int SkipWhitespace(ReadOnlySpan<byte> bytes, int pos)
+    private static int SkipWhitespace(ReadOnlySpan<byte> bytes, int pos, bool xml11)
     {
-        int rel = bytes[pos..].IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues);
-        return rel < 0 ? bytes.Length : pos + rel;
+        while (pos < bytes.Length)
+        {
+            int rel = bytes[pos..].IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues);
+            if (rel < 0)
+            {
+                return bytes.Length;
+            }
+
+            pos += rel;
+            if (xml11 && IsXml11LineEndAt(bytes, pos, out int len))
+            {
+                pos += len;
+                continue;
+            }
+
+            break;
+        }
+
+        return pos;
+    }
+
+    private static bool IsAllWhitespace(ReadOnlySpan<byte> span, bool xml11) =>
+        SkipWhitespace(span, 0, xml11) == span.Length;
+
+    private static bool IsXmlWhitespaceAt(ReadOnlySpan<byte> bytes, int pos, bool xml11, out int byteLen)
+    {
+        if (pos < bytes.Length && XmlWhitespace.IsXmlWhitespace(bytes[pos]))
+        {
+            byteLen = 1;
+            return true;
+        }
+
+        if (xml11 && IsXml11LineEndAt(bytes, pos, out byteLen))
+        {
+            return true;
+        }
+
+        byteLen = 0;
+        return false;
+    }
+
+    private static bool IsXml11LineEndAt(ReadOnlySpan<byte> bytes, int pos, out int byteLen)
+    {
+        byte b = bytes[pos];
+        if (b == 0xC2 && pos + 1 < bytes.Length && bytes[pos + 1] == 0x85)
+        {
+            byteLen = 2;
+            return true;
+        }
+
+        if (b == 0xE2 && pos + 2 < bytes.Length && bytes[pos + 1] == 0x80 && bytes[pos + 2] == 0xA8)
+        {
+            byteLen = 3;
+            return true;
+        }
+
+        byteLen = 0;
+        return false;
     }
 
     private readonly record struct RawAttributeInfo(
