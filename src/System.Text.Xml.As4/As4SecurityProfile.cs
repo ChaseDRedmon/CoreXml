@@ -1,0 +1,239 @@
+using System.Collections.Immutable;
+using System.Text.Xml.Cryptography;
+
+namespace System.Text.Xml.As4;
+
+/// <summary>Identifies the EU eDelivery AS4 security profile version.</summary>
+public enum As4ProfileVersion
+{
+    /// <summary>EU eDelivery AS4 1.15 (RSA-SHA256/RSA-PSS, RSA-OAEP-SHA256, AES-128/256-GCM, Exc-C14N 1.0).</summary>
+    EDelivery115 = 1,
+
+    /// <summary>EU eDelivery AS4 2.0 (ECDSA/RSA-PSS + ECDH-ES/HKDF/AES-KW/AES-GCM, plus fail-closed Ed25519/X25519 wire URI support).</summary>
+    EDelivery20 = 2,
+}
+
+/// <summary>
+/// Immutable AS4 security profile constraining signature, digest, canonicalization, content encryption,
+/// and key management algorithms with permanent fail-closed bans on legacy/weak primitives.
+/// </summary>
+public sealed class As4SecurityProfile
+{
+    private readonly ImmutableArray<XmlSignatureAlgorithm> _allowedSigAlgs;
+    private readonly ImmutableArray<XmlDigestAlgorithm> _allowedDigestAlgs;
+    private readonly ImmutableArray<XmlCanonicalizationAlgorithm> _allowedC14nAlgs;
+    private readonly ImmutableArray<XmlContentEncryptionAlgorithm> _allowedEncAlgs;
+    private readonly ImmutableArray<XmlKeyManagementAlgorithm> _allowedKeyMgmtAlgs;
+
+    /// <summary>
+    /// EU eDelivery AS4 1.15 preset: RSA-SHA256 / RSA-PSS (SHA-256/384/512), SHA-256/384/512 digests,
+    /// Exclusive C14N 1.0 without comments, RSA-OAEP-SHA256, AES-128/256-GCM.
+    /// </summary>
+    public static As4SecurityProfile EDelivery115 { get; } = new(
+        name: "edelivery-as4-1.15",
+        version: As4ProfileVersion.EDelivery115,
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaSha256,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+            XmlSignatureAlgorithm.RsaPssSha256,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256, XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm, XmlContentEncryptionAlgorithm.Aes128Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+        minimumRsaKeySizeBits: 2048);
+
+    /// <summary>
+    /// EU eDelivery AS4 2.0 preset: ECDSA-SHA256/384/512, RSA-PSS-SHA256/384/512, plus fail-closed
+    /// <see cref="XmlSignatureAlgorithm.Ed25519"/> wire URI support; ECDH-ES+HKDF-SHA256+AES-128/256-KW,
+    /// plus fail-closed <see cref="XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap"/> wire URI support;
+    /// AES-128/256-GCM; Exclusive C14N 1.0 without comments.
+    /// </summary>
+    public static As4SecurityProfile EDelivery20 { get; } = new(
+        name: "edelivery-as4-2.0",
+        version: As4ProfileVersion.EDelivery20,
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.EcdsaSha256,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaPssSha256,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.Ed25519,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256, XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm, XmlContentEncryptionAlgorithm.Aes128Gcm],
+        allowedKeyManagementAlgorithms:
+        [
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap,
+            XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap,
+        ],
+        minimumRsaKeySizeBits: 2048);
+
+    /// <summary>
+    /// EU eDelivery AS4 2.0 strict Ed25519 + X25519 + HKDF-SHA256 + kw-aes128 + aes128-gcm preset.
+    /// Fails closed with <see cref="As4FailureKind.UnsupportedProvider"/> unless caller supplies
+    /// <see cref="IXmlCustomSignatureProvider"/> and <see cref="IXmlKeyAgreementProvider"/>.
+    /// </summary>
+    public static As4SecurityProfile EDelivery20Curve25519 { get; } = new(
+        name: "edelivery-as4-2.0-curve25519",
+        version: As4ProfileVersion.EDelivery20,
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.Ed25519],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes128Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap],
+        minimumRsaKeySizeBits: 2048);
+
+    /// <summary>Gets the profile identifier.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the EU eDelivery AS4 profile version.</summary>
+    public As4ProfileVersion Version { get; }
+
+    /// <summary>Gets the allowlisted signature algorithms.</summary>
+    public IReadOnlyList<XmlSignatureAlgorithm> AllowedSignatureAlgorithms => _allowedSigAlgs;
+
+    /// <summary>Gets the allowlisted digest algorithms.</summary>
+    public IReadOnlyList<XmlDigestAlgorithm> AllowedDigestAlgorithms => _allowedDigestAlgs;
+
+    /// <summary>Gets the allowlisted canonicalization algorithms.</summary>
+    public IReadOnlyList<XmlCanonicalizationAlgorithm> AllowedCanonicalizationAlgorithms => _allowedC14nAlgs;
+
+    /// <summary>Gets the allowlisted authenticated content encryption algorithms.</summary>
+    public IReadOnlyList<XmlContentEncryptionAlgorithm> AllowedContentEncryptionAlgorithms => _allowedEncAlgs;
+
+    /// <summary>Gets the allowlisted key management algorithms.</summary>
+    public IReadOnlyList<XmlKeyManagementAlgorithm> AllowedKeyManagementAlgorithms => _allowedKeyMgmtAlgs;
+
+    /// <summary>Gets the minimum permitted RSA key size in bits (at least 2048).</summary>
+    public int MinimumRsaKeySizeBits { get; }
+
+    /// <summary>Gets the underlying <see cref="XmlSignatureProfile"/> configured for WS-Security <c>wsu:Id</c> and SwA <c>cid:</c> multi-reference signing.</summary>
+    public XmlSignatureProfile SignatureProfile { get; }
+
+    /// <summary>Gets the underlying <see cref="XmlEncryptionProfile"/> configured for detached SwA <c>xenc:CipherReference</c> attachment encryption.</summary>
+    public XmlEncryptionProfile EncryptionProfile { get; }
+
+    /// <summary>Initializes an immutable <see cref="As4SecurityProfile"/>.</summary>
+    public As4SecurityProfile(
+        string name,
+        As4ProfileVersion version,
+        IEnumerable<XmlSignatureAlgorithm> allowedSignatureAlgorithms,
+        IEnumerable<XmlDigestAlgorithm> allowedDigestAlgorithms,
+        IEnumerable<XmlCanonicalizationAlgorithm> allowedCanonicalizationAlgorithms,
+        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
+        IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
+        int minimumRsaKeySizeBits = 2048)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (!Enum.IsDefined(version))
+            throw new ArgumentOutOfRangeException(nameof(version));
+        ArgumentNullException.ThrowIfNull(allowedSignatureAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedDigestAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedCanonicalizationAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedContentEncryptionAlgorithms);
+        ArgumentNullException.ThrowIfNull(allowedKeyManagementAlgorithms);
+        if (minimumRsaKeySizeBits < 2048)
+            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
+
+        _allowedSigAlgs = [.. allowedSignatureAlgorithms];
+        _allowedDigestAlgs = [.. allowedDigestAlgorithms];
+        _allowedC14nAlgs = [.. allowedCanonicalizationAlgorithms];
+        _allowedEncAlgs = [.. allowedContentEncryptionAlgorithms];
+        _allowedKeyMgmtAlgs = [.. allowedKeyManagementAlgorithms];
+
+        if (_allowedSigAlgs.IsEmpty || _allowedDigestAlgs.IsEmpty || _allowedC14nAlgs.IsEmpty ||
+            _allowedEncAlgs.IsEmpty || _allowedKeyMgmtAlgs.IsEmpty)
+        {
+            throw new ArgumentException("Security profile algorithm allowlists cannot be empty.", nameof(allowedSignatureAlgorithms));
+        }
+
+        Name = name;
+        Version = version;
+        MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+
+        SignatureProfile = new XmlSignatureProfile(
+            name: name + "/sig",
+            allowedSignatureAlgorithms: _allowedSigAlgs,
+            allowedDigestAlgorithms: _allowedDigestAlgs,
+            allowedCanonicalizationAlgorithms: _allowedC14nAlgs,
+            requiredTransforms: [],
+            idAttributeRule: XmlIdAttributeRule.WsuId,
+            minimumRsaKeySizeBits: minimumRsaKeySizeBits,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: true,
+            allowContentIdReferences: true);
+
+        EncryptionProfile = new XmlEncryptionProfile(
+            name: name + "/enc",
+            allowedContentEncryptionAlgorithms: _allowedEncAlgs,
+            allowedKeyManagementAlgorithms: _allowedKeyMgmtAlgs,
+            minimumRsaKeySizeBits: minimumRsaKeySizeBits,
+            allowElementReplacement: false,
+            allowContentReplacement: false,
+            allowDetachedCipherReference: true);
+    }
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>
+    public bool Allows(XmlSignatureAlgorithm algorithm) => _allowedSigAlgs.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>
+    public bool Allows(XmlDigestAlgorithm algorithm) => _allowedDigestAlgs.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>
+    public bool Allows(XmlCanonicalizationAlgorithm algorithm) => _allowedC14nAlgs.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>
+    public bool Allows(XmlContentEncryptionAlgorithm algorithm) => _allowedEncAlgs.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>
+    public bool Allows(XmlKeyManagementAlgorithm algorithm) => _allowedKeyMgmtAlgs.Contains(algorithm);
+
+    /// <summary>Returns <see langword="true"/> when the supplied URI represents a permanently banned legacy algorithm or transform.</summary>
+    public static bool IsPermanentlyBannedUri(string? uri)
+    {
+        if (string.IsNullOrEmpty(uri))
+            return false;
+
+        return uri.Contains("sha1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("sha-1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("md5", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("cbc", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("rsa-1_5", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("rsa-oaep-mgf1p", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri, "http://www.w3.org/TR/1999/REC-xpath-19991116", StringComparison.Ordinal)
+            || string.Equals(uri, "http://www.w3.org/TR/1999/REC-xslt-19991116", StringComparison.Ordinal)
+            || string.Equals(uri, "http://www.w3.org/2002/06/xmldsig-filter2", StringComparison.Ordinal)
+            || string.Equals(uri, "http://www.w3.org/2000/09/xmldsig#rsa-sha1", StringComparison.Ordinal)
+            || string.Equals(uri, "http://www.w3.org/2000/09/xmldsig#dsa-sha1", StringComparison.Ordinal)
+            || string.Equals(uri, "http://www.w3.org/2000/09/xmldsig#sha1", StringComparison.Ordinal);
+    }
+
+    internal static As4Exception MapSecurityException(XmlSecurityException ex)
+    {
+        As4FailureKind kind = ex.FailureKind switch
+        {
+            XmlSecurityFailureKind.UnsupportedProvider => As4FailureKind.UnsupportedProvider,
+            XmlSecurityFailureKind.UnsupportedAlgorithm => As4FailureKind.AlgorithmNotAllowed,
+            XmlSecurityFailureKind.LimitExceeded or XmlSecurityFailureKind.ConcurrencyLimitExceeded => As4FailureKind.LimitExceeded,
+            XmlSecurityFailureKind.AmbiguousTarget => As4FailureKind.DuplicateElement,
+            XmlSecurityFailureKind.UntrustedSigner => As4FailureKind.SignatureFailed,
+            XmlSecurityFailureKind.AuthenticationFailed => ex.FailureCode.Contains("DECRYPT", StringComparison.Ordinal)
+                ? As4FailureKind.DecryptionFailed
+                : As4FailureKind.SignatureFailed,
+            XmlSecurityFailureKind.ProfileMismatch => As4FailureKind.AlgorithmNotAllowed,
+            _ => As4FailureKind.InvalidMessage,
+        };
+        return As4Exception.Create(kind, ex.FailureCode, ex);
+    }
+}
