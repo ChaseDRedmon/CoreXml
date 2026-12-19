@@ -276,7 +276,8 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         if (!matched.KeyUsageAllowed)
             return XmlTrustDecision.Untrusted("STX_TRUST_KEY_USAGE_INVALID");
 
-        if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512)
+        if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
+            or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
         {
             if (matched.RsaKeySize < 0)
                 return XmlTrustDecision.Untrusted("STX_TRUST_KEY_TYPE_MISMATCH");
@@ -399,11 +400,15 @@ public static class XmlCryptoProviderCapabilities
 
     /// <summary>Returns <see langword="true"/> when the current platform provider and XMLDSig engine support the specified signature algorithm.</summary>
     public static bool IsSupported(XmlSignatureAlgorithm algorithm) => algorithm is
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512;
+        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 or
+        XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 or
+        XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512;
 
     /// <summary>Returns <see langword="true"/> when the current platform provider supports the specified key management algorithm.</summary>
     public static bool IsSupported(XmlKeyManagementAlgorithm algorithm) => algorithm is
-        XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
+        XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 or
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap or
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
 
     /// <summary>Throws a privacy-safe <see cref="XmlSecurityException"/> with <see cref="XmlSecurityFailureKind.UnsupportedProvider"/> when the algorithm is unavailable.</summary>
     public static void EnsureSupported(XmlContentEncryptionAlgorithm algorithm) =>

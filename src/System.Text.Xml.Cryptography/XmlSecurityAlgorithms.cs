@@ -33,6 +33,18 @@ public enum XmlSignatureAlgorithm
 
     /// <summary>ECDSA-SHA512 (<c>http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512</c>).</summary>
     EcdsaSha512 = 6,
+
+    /// <summary>RSASSA-PSS with SHA-256 and MGF1-SHA256 (<c>http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1</c>).</summary>
+    RsaPssSha256 = 7,
+
+    /// <summary>RSASSA-PSS with SHA-384 and MGF1-SHA384 (<c>http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1</c>).</summary>
+    RsaPssSha384 = 8,
+
+    /// <summary>RSASSA-PSS with SHA-512 and MGF1-SHA512 (<c>http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1</c>).</summary>
+    RsaPssSha512 = 9,
+
+    /// <summary>EdDSA with Ed25519 (<c>http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519</c>). Requires an opt-in <see cref="IXmlCustomSignatureProvider"/>; fails closed by default.</summary>
+    Ed25519 = 10,
 }
 
 /// <summary>Allowlisted XML canonicalization algorithms for SignedInfo and reference transforms.</summary>
@@ -52,6 +64,9 @@ public enum XmlCanonicalizationAlgorithm
 
     /// <summary>Canonical XML 1.1 with comments (<c>http://www.w3.org/2006/12/xml-c14n11#WithComments</c>).</summary>
     InclusiveC14n11WithComments = 5,
+
+    /// <summary>Inclusive Canonical XML 1.0 with comments (<c>http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments</c>).</summary>
+    InclusiveC14n10WithComments = 6,
 }
 
 /// <summary>Allowlisted XML signature reference transform algorithms.</summary>
@@ -80,6 +95,9 @@ public enum XmlTransformAlgorithm
 
     /// <summary>XML-Signature XPath Filter 2.0 transform (<c>http://www.w3.org/2002/06/xmldsig-filter2</c>).</summary>
     XPathFilter2 = 8,
+
+    /// <summary>Inclusive Canonical XML 1.0 with comments (<c>http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments</c>).</summary>
+    InclusiveC14n10WithComments = 9,
 }
 
 /// <summary>Allowlisted authenticated XML Encryption 1.1 content encryption algorithms.</summary>
@@ -97,6 +115,28 @@ public enum XmlKeyManagementAlgorithm
 {
     /// <summary>RSA-OAEP with explicit SHA-256 digest and MGF1-SHA256 (<c>http://www.w3.org/2009/xmlenc11#rsa-oaep</c>).</summary>
     RsaOaepSha256Mgf1Sha256 = 1,
+
+    /// <summary>ECDH-ES (NIST P-256/P-384/P-521) with HKDF-SHA256 and RFC 3394 AES-128 Key Wrap.</summary>
+    EcdhEsHkdfSha256Aes128KeyWrap = 2,
+
+    /// <summary>ECDH-ES (NIST P-256/P-384/P-521) with HKDF-SHA256 and RFC 3394 AES-256 Key Wrap.</summary>
+    EcdhEsHkdfSha256Aes256KeyWrap = 3,
+
+    /// <summary>X25519 with HKDF-SHA256 and RFC 3394 AES-128 Key Wrap. Requires an opt-in <see cref="IXmlKeyAgreementProvider"/>; fails closed by default.</summary>
+    X25519HkdfSha256Aes128KeyWrap = 4,
+}
+
+/// <summary>Allowlisted HMAC algorithms for Local Authentication (LAU).</summary>
+public enum XmlHmacAlgorithm
+{
+    /// <summary>HMAC-SHA256 (<c>http://www.w3.org/2001/04/xmldsig-more#hmac-sha256</c>).</summary>
+    HmacSha256 = 1,
+
+    /// <summary>HMAC-SHA384 (<c>http://www.w3.org/2001/04/xmldsig-more#hmac-sha384</c>).</summary>
+    HmacSha384 = 2,
+
+    /// <summary>HMAC-SHA512 (<c>http://www.w3.org/2001/04/xmldsig-more#hmac-sha512</c>).</summary>
+    HmacSha512 = 3,
 }
 
 /// <summary>Fixed W3C algorithm URI mappings with zero dynamic type resolution.</summary>
@@ -111,9 +151,21 @@ public static class XmlSecurityAlgorithmUris
     /// <summary>XML Encryption 1.1 namespace URI.</summary>
     public const string XmlEnc11Namespace = "http://www.w3.org/2009/xmlenc11#";
 
+    /// <summary>XML Signature 1.1 namespace URI.</summary>
+    public const string XmlDsig11Namespace = "http://www.w3.org/2009/xmldsig11#";
+
+    /// <summary>XMLDSig additional algorithms namespace URI (RFC 6931, 2007).</summary>
+    public const string XmlDsigMoreNamespace = "http://www.w3.org/2007/05/xmldsig-more#";
+
+    /// <summary>XMLDSig additional algorithms namespace URI (RFC 9231, 2021).</summary>
+    public const string XmlDsigMore2021Namespace = "http://www.w3.org/2021/04/xmldsig-more#";
+
     internal static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
+    internal static ReadOnlySpan<byte> XmlDsig11NamespaceUtf8 => "http://www.w3.org/2009/xmldsig11#"u8;
     internal static ReadOnlySpan<byte> XmlEncNamespaceUtf8 => "http://www.w3.org/2001/04/xmlenc#"u8;
     internal static ReadOnlySpan<byte> XmlEnc11NamespaceUtf8 => "http://www.w3.org/2009/xmlenc11#"u8;
+    internal static ReadOnlySpan<byte> XmlDsigMoreNamespaceUtf8 => "http://www.w3.org/2007/05/xmldsig-more#"u8;
+    internal static ReadOnlySpan<byte> XmlDsigMore2021NamespaceUtf8 => "http://www.w3.org/2021/04/xmldsig-more#"u8;
 
     /// <summary>SHA-256 digest URI.</summary>
     public const string Sha256 = "http://www.w3.org/2001/04/xmlenc#sha256";
@@ -142,6 +194,42 @@ public static class XmlSecurityAlgorithmUris
     /// <summary>ECDSA-SHA512 signature URI.</summary>
     public const string EcdsaSha512 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512";
 
+    /// <summary>RSASSA-PSS with SHA-256 and MGF1-SHA256 signature URI (RFC 6931 §2.3.10).</summary>
+    public const string RsaPssSha256 = "http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1";
+
+    /// <summary>RSASSA-PSS with SHA-384 and MGF1-SHA384 signature URI (RFC 6931 §2.3.10).</summary>
+    public const string RsaPssSha384 = "http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1";
+
+    /// <summary>RSASSA-PSS with SHA-512 and MGF1-SHA512 signature URI (RFC 6931 §2.3.10).</summary>
+    public const string RsaPssSha512 = "http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1";
+
+    /// <summary>EdDSA Ed25519 signature URI (RFC 9231 §2.3.1).</summary>
+    public const string Ed25519 = "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519";
+
+    /// <summary>ECDH-ES key agreement URI (XML Encryption 1.1 §5.6.2).</summary>
+    public const string EcdhEs = "http://www.w3.org/2009/xmlenc11#ECDH-ES";
+
+    /// <summary>X25519 key agreement URI (RFC 9231 / eDelivery AS4 2.0).</summary>
+    public const string X25519 = "http://www.w3.org/2021/04/xmldsig-more#x25519";
+
+    /// <summary>HKDF key derivation URI (RFC 9231 / eDelivery AS4 2.0).</summary>
+    public const string Hkdf = "http://www.w3.org/2021/04/xmldsig-more#hkdf";
+
+    /// <summary>RFC 3394 AES-128 Key Wrap URI.</summary>
+    public const string Aes128KeyWrap = "http://www.w3.org/2001/04/xmlenc#kw-aes128";
+
+    /// <summary>RFC 3394 AES-256 Key Wrap URI.</summary>
+    public const string Aes256KeyWrap = "http://www.w3.org/2001/04/xmlenc#kw-aes256";
+
+    /// <summary>HMAC-SHA256 authentication URI.</summary>
+    public const string HmacSha256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256";
+
+    /// <summary>HMAC-SHA384 authentication URI.</summary>
+    public const string HmacSha384 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384";
+
+    /// <summary>HMAC-SHA512 authentication URI.</summary>
+    public const string HmacSha512 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha512";
+
     /// <summary>Enveloped signature transform URI.</summary>
     public const string EnvelopedSignature = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 
@@ -153,6 +241,9 @@ public static class XmlSecurityAlgorithmUris
 
     /// <summary>Inclusive C14N 1.0 without comments URI.</summary>
     public const string InclusiveC14n10WithoutComments = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+
+    /// <summary>Inclusive C14N 1.0 with comments URI.</summary>
+    public const string InclusiveC14n10WithComments = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments";
 
     /// <summary>Canonical XML 1.1 without comments URI.</summary>
     public const string InclusiveC14n11WithoutComments = "http://www.w3.org/2006/12/xml-c14n11";
@@ -196,6 +287,10 @@ public static class XmlSecurityAlgorithmUris
         XmlSignatureAlgorithm.EcdsaSha256 => EcdsaSha256,
         XmlSignatureAlgorithm.EcdsaSha384 => EcdsaSha384,
         XmlSignatureAlgorithm.EcdsaSha512 => EcdsaSha512,
+        XmlSignatureAlgorithm.RsaPssSha256 => RsaPssSha256,
+        XmlSignatureAlgorithm.RsaPssSha384 => RsaPssSha384,
+        XmlSignatureAlgorithm.RsaPssSha512 => RsaPssSha512,
+        XmlSignatureAlgorithm.Ed25519 => Ed25519,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
 
@@ -205,6 +300,7 @@ public static class XmlSecurityAlgorithmUris
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments => ExclusiveC14n10WithoutComments,
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments => ExclusiveC14n10WithComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments => InclusiveC14n10WithoutComments,
+        XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments => InclusiveC14n10WithComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments => InclusiveC14n11WithoutComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments => InclusiveC14n11WithComments,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
@@ -217,6 +313,7 @@ public static class XmlSecurityAlgorithmUris
         XmlTransformAlgorithm.ExclusiveC14n10WithoutComments => ExclusiveC14n10WithoutComments,
         XmlTransformAlgorithm.ExclusiveC14n10WithComments => ExclusiveC14n10WithComments,
         XmlTransformAlgorithm.InclusiveC14n10WithoutComments => InclusiveC14n10WithoutComments,
+        XmlTransformAlgorithm.InclusiveC14n10WithComments => InclusiveC14n10WithComments,
         XmlTransformAlgorithm.InclusiveC14n11WithoutComments => InclusiveC14n11WithoutComments,
         XmlTransformAlgorithm.InclusiveC14n11WithComments => InclusiveC14n11WithComments,
         XmlTransformAlgorithm.Base64 => Base64Transform,
@@ -236,6 +333,18 @@ public static class XmlSecurityAlgorithmUris
     public static string GetUri(XmlKeyManagementAlgorithm algorithm) => algorithm switch
     {
         XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 => RsaOaep11,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap => EcdhEs,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap => EcdhEs,
+        XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => X25519,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
+    };
+
+    /// <summary>Returns the canonical W3C URI for an HMAC algorithm.</summary>
+    public static string GetUri(XmlHmacAlgorithm algorithm) => algorithm switch
+    {
+        XmlHmacAlgorithm.HmacSha256 => HmacSha256,
+        XmlHmacAlgorithm.HmacSha384 => HmacSha384,
+        XmlHmacAlgorithm.HmacSha512 => HmacSha512,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
 
@@ -262,6 +371,10 @@ public static class XmlSecurityAlgorithmUris
             case EcdsaSha256: algorithm = XmlSignatureAlgorithm.EcdsaSha256; return true;
             case EcdsaSha384: algorithm = XmlSignatureAlgorithm.EcdsaSha384; return true;
             case EcdsaSha512: algorithm = XmlSignatureAlgorithm.EcdsaSha512; return true;
+            case RsaPssSha256: algorithm = XmlSignatureAlgorithm.RsaPssSha256; return true;
+            case RsaPssSha384: algorithm = XmlSignatureAlgorithm.RsaPssSha384; return true;
+            case RsaPssSha512: algorithm = XmlSignatureAlgorithm.RsaPssSha512; return true;
+            case Ed25519: algorithm = XmlSignatureAlgorithm.Ed25519; return true;
             default: algorithm = default; return false;
         }
     }
@@ -274,6 +387,7 @@ public static class XmlSecurityAlgorithmUris
             case ExclusiveC14n10WithoutComments: algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments; return true;
             case ExclusiveC14n10WithComments: algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments; return true;
             case InclusiveC14n10WithoutComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments; return true;
+            case InclusiveC14n10WithComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments; return true;
             case InclusiveC14n11WithoutComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments; return true;
             case InclusiveC14n11WithComments: algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments; return true;
             default: algorithm = default; return false;
@@ -289,6 +403,7 @@ public static class XmlSecurityAlgorithmUris
             case ExclusiveC14n10WithoutComments: algorithm = XmlTransformAlgorithm.ExclusiveC14n10WithoutComments; return true;
             case ExclusiveC14n10WithComments: algorithm = XmlTransformAlgorithm.ExclusiveC14n10WithComments; return true;
             case InclusiveC14n10WithoutComments: algorithm = XmlTransformAlgorithm.InclusiveC14n10WithoutComments; return true;
+            case InclusiveC14n10WithComments: algorithm = XmlTransformAlgorithm.InclusiveC14n10WithComments; return true;
             case InclusiveC14n11WithoutComments: algorithm = XmlTransformAlgorithm.InclusiveC14n11WithoutComments; return true;
             case InclusiveC14n11WithComments: algorithm = XmlTransformAlgorithm.InclusiveC14n11WithComments; return true;
             case Base64Transform: algorithm = XmlTransformAlgorithm.Base64; return true;
@@ -308,6 +423,18 @@ public static class XmlSecurityAlgorithmUris
         }
     }
 
+    /// <summary>Attempts to resolve a fixed allowlisted HMAC URI (rejects SHA-1 and MD5).</summary>
+    public static bool TryParseHmacAlgorithm(string? uri, out XmlHmacAlgorithm algorithm)
+    {
+        switch (uri)
+        {
+            case HmacSha256: algorithm = XmlHmacAlgorithm.HmacSha256; return true;
+            case HmacSha384: algorithm = XmlHmacAlgorithm.HmacSha384; return true;
+            case HmacSha512: algorithm = XmlHmacAlgorithm.HmacSha512; return true;
+            default: algorithm = default; return false;
+        }
+    }
+
     /// <summary>Attempts to resolve a fixed allowlisted key management URI (requiring explicit OAEP parameters when applicable).</summary>
     public static bool TryParseKeyManagementAlgorithm(string? uri, string? digestMethodUri, string? mgfUri, out XmlKeyManagementAlgorithm algorithm)
     {
@@ -318,6 +445,45 @@ public static class XmlSecurityAlgorithmUris
             algorithm = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
             return true;
         }
+        algorithm = default;
+        return false;
+    }
+
+    /// <summary>Attempts to resolve a fixed allowlisted key agreement tuple (agreement URI, HKDF KDF URI, SHA-256 digest URI, and AES Key Wrap URI).</summary>
+    public static bool TryParseKeyAgreementAlgorithm(
+        string? agreementUri,
+        string? keyDerivationUri,
+        string? digestMethodUri,
+        string? keyWrapUri,
+        out XmlKeyManagementAlgorithm algorithm)
+    {
+        if (!string.Equals(keyDerivationUri, Hkdf, StringComparison.Ordinal) ||
+            !string.Equals(digestMethodUri, Sha256, StringComparison.Ordinal))
+        {
+            algorithm = default;
+            return false;
+        }
+
+        if (string.Equals(agreementUri, EcdhEs, StringComparison.Ordinal))
+        {
+            if (string.Equals(keyWrapUri, Aes128KeyWrap, StringComparison.Ordinal))
+            {
+                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
+                return true;
+            }
+            if (string.Equals(keyWrapUri, Aes256KeyWrap, StringComparison.Ordinal))
+            {
+                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
+                return true;
+            }
+        }
+        else if (string.Equals(agreementUri, X25519, StringComparison.Ordinal) &&
+                 string.Equals(keyWrapUri, Aes128KeyWrap, StringComparison.Ordinal))
+        {
+            algorithm = XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
+            return true;
+        }
+
         algorithm = default;
         return false;
     }
@@ -375,6 +541,47 @@ public static class XmlSecurityAlgorithmUris
             algorithm = XmlSignatureAlgorithm.EcdsaSha512;
             return true;
         }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.RsaPssSha256;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.RsaPssSha384;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.RsaPssSha512;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519"u8))
+        {
+            algorithm = XmlSignatureAlgorithm.Ed25519;
+            return true;
+        }
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool TryParseHmacAlgorithm(ReadOnlySpan<byte> uriUtf8, out XmlHmacAlgorithm algorithm)
+    {
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#hmac-sha256"u8))
+        {
+            algorithm = XmlHmacAlgorithm.HmacSha256;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#hmac-sha384"u8))
+        {
+            algorithm = XmlHmacAlgorithm.HmacSha384;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#hmac-sha512"u8))
+        {
+            algorithm = XmlHmacAlgorithm.HmacSha512;
+            return true;
+        }
         algorithm = default;
         return false;
     }
@@ -394,6 +601,11 @@ public static class XmlSecurityAlgorithmUris
         if (uriUtf8.SequenceEqual("http://www.w3.org/TR/2001/REC-xml-c14n-20010315"u8))
         {
             algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments"u8))
+        {
+            algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments;
             return true;
         }
         if (uriUtf8.SequenceEqual("http://www.w3.org/2006/12/xml-c14n11"u8))
@@ -430,6 +642,11 @@ public static class XmlSecurityAlgorithmUris
         if (uriUtf8.SequenceEqual("http://www.w3.org/TR/2001/REC-xml-c14n-20010315"u8))
         {
             algorithm = XmlTransformAlgorithm.InclusiveC14n10WithoutComments;
+            return true;
+        }
+        if (uriUtf8.SequenceEqual("http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments"u8))
+        {
+            algorithm = XmlTransformAlgorithm.InclusiveC14n10WithComments;
             return true;
         }
         if (uriUtf8.SequenceEqual("http://www.w3.org/2006/12/xml-c14n11"u8))
@@ -489,6 +706,65 @@ public static class XmlSecurityAlgorithmUris
         return false;
     }
 
+    internal static bool TryParseKeyAgreementAlgorithm(
+        ReadOnlySpan<byte> agreementUriUtf8,
+        ReadOnlySpan<byte> keyDerivationUriUtf8,
+        ReadOnlySpan<byte> digestMethodUriUtf8,
+        ReadOnlySpan<byte> keyWrapUriUtf8,
+        out XmlKeyManagementAlgorithm algorithm)
+    {
+        if (!keyDerivationUriUtf8.SequenceEqual("http://www.w3.org/2021/04/xmldsig-more#hkdf"u8) ||
+            !digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha256"u8))
+        {
+            algorithm = default;
+            return false;
+        }
+
+        if (agreementUriUtf8.SequenceEqual("http://www.w3.org/2009/xmlenc11#ECDH-ES"u8))
+        {
+            if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes128"u8))
+            {
+                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
+                return true;
+            }
+            if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes256"u8))
+            {
+                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
+                return true;
+            }
+        }
+        else if (agreementUriUtf8.SequenceEqual("http://www.w3.org/2021/04/xmldsig-more#x25519"u8) &&
+                 keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes128"u8))
+        {
+            algorithm = XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
+            return true;
+        }
+
+        algorithm = default;
+        return false;
+    }
+
+    internal static bool IsKeyAgreement(XmlKeyManagementAlgorithm algorithm) =>
+        algorithm is XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap
+            or XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap
+            or XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
+
+    internal static string GetKeyWrapUri(XmlKeyManagementAlgorithm algorithm) => algorithm switch
+    {
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap => Aes128KeyWrap,
+        XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => Aes128KeyWrap,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap => Aes256KeyWrap,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
+    };
+
+    internal static int GetKeyWrapKekBytes(XmlKeyManagementAlgorithm algorithm) => algorithm switch
+    {
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap => 16,
+        XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => 16,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap => 32,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
+    };
+
     internal static bool IsExclusive(XmlCanonicalizationAlgorithm algorithm) =>
         algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;
 
@@ -508,6 +784,9 @@ public static class XmlSecurityAlgorithmUris
             case XmlTransformAlgorithm.InclusiveC14n10WithoutComments:
                 algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments;
                 return true;
+            case XmlTransformAlgorithm.InclusiveC14n10WithComments:
+                algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments;
+                return true;
             case XmlTransformAlgorithm.InclusiveC14n11WithoutComments:
                 algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments;
                 return true;
@@ -525,6 +804,7 @@ public static class XmlSecurityAlgorithmUris
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments => XmlTransformAlgorithm.ExclusiveC14n10WithoutComments,
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments => XmlTransformAlgorithm.ExclusiveC14n10WithComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments => XmlTransformAlgorithm.InclusiveC14n10WithoutComments,
+        XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments => XmlTransformAlgorithm.InclusiveC14n10WithComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments => XmlTransformAlgorithm.InclusiveC14n11WithoutComments,
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments => XmlTransformAlgorithm.InclusiveC14n11WithComments,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),

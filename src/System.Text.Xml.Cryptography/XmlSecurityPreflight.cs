@@ -98,8 +98,14 @@ public static partial class XmlSecurityPreflight
     private static ReadOnlySpan<byte> XmlEnc11NamespaceUtf8 => "http://www.w3.org/2009/xmlenc11#"u8;
     private static ReadOnlySpan<byte> ExcC14nNamespaceUtf8 => "http://www.w3.org/2001/10/xml-exc-c14n#"u8;
     private static ReadOnlySpan<byte> RsaOaep11UriUtf8 => "http://www.w3.org/2009/xmlenc11#rsa-oaep"u8;
+    private static ReadOnlySpan<byte> Aes128KeyWrapUriUtf8 => "http://www.w3.org/2001/04/xmlenc#kw-aes128"u8;
+    private static ReadOnlySpan<byte> Aes256KeyWrapUriUtf8 => "http://www.w3.org/2001/04/xmlenc#kw-aes256"u8;
+    private static ReadOnlySpan<byte> EcdhEsUriUtf8 => "http://www.w3.org/2009/xmlenc11#ECDH-ES"u8;
+    private static ReadOnlySpan<byte> X25519UriUtf8 => "http://www.w3.org/2021/04/xmldsig-more#x25519"u8;
+    private static ReadOnlySpan<byte> HkdfUriUtf8 => "http://www.w3.org/2021/04/xmldsig-more#hkdf"u8;
     private static ReadOnlySpan<byte> Sha256UriUtf8 => "http://www.w3.org/2001/04/xmlenc#sha256"u8;
     private static ReadOnlySpan<byte> Mgf1Sha256UriUtf8 => "http://www.w3.org/2009/xmlenc11#mgf1sha256"u8;
+    private static ReadOnlySpan<byte> XmlDsig11NamespaceUtf8 => "http://www.w3.org/2009/xmldsig11#"u8;
 
     /// <summary>Analyzes a bounded UTF-8 XML payload and fails closed if any limit, profile, or target rule is violated.</summary>
     public static XmlSecurityPreflightResult Analyze(
@@ -749,7 +755,7 @@ public static partial class XmlSecurityPreflight
                             {
                                 if (!hasAlgorithmAttr || !signatureProfile.IsSignatureAlgorithmAllowed(algSpan, out XmlSignatureAlgorithm sigAlg))
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-                                XmlCryptoProviderCapabilities.EnsureSupported(sigAlg);
+                                XmlSignatureCrypto.EnsureAlgorithmSupported(sigAlg, extraction.CustomSignatureProvider);
                             }
                             break;
 
@@ -815,6 +821,13 @@ public static partial class XmlSecurityPreflight
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_METHOD");
                                 stackSpan[parentIdx].HasPendingKeyMgmtDigest = true;
                                 stackSpan[parentIdx].PendingKeyMgmtDigestValid = hasAlgorithmAttr && algSpan.SequenceEqual(Sha256UriUtf8);
+                            }
+                            else if (parentRole == ElementRole.XencKeyDerivationMethod)
+                            {
+                                if (stackSpan[parentIdx].HasPendingKdfDigest)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_METHOD");
+                                stackSpan[parentIdx].HasPendingKdfDigest = true;
+                                stackSpan[parentIdx].PendingKdfDigestValid = hasAlgorithmAttr && algSpan.SequenceEqual(Sha256UriUtf8);
                             }
                             break;
 
@@ -897,7 +910,53 @@ public static partial class XmlSecurityPreflight
                             stackSpan[parentIdx].ChildEncMethodCount++;
                             if (stackSpan[parentIdx].ChildEncMethodCount > 1)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_ENC_METHOD");
-                            frame.PendingKeyMgmtAlgValid = hasAlgorithmAttr && algSpan.SequenceEqual(RsaOaep11UriUtf8);
+                            if (hasAlgorithmAttr && algSpan.SequenceEqual(RsaOaep11UriUtf8))
+                            {
+                                frame.PendingKeyMgmtAlgValid = true;
+                            }
+                            else if (hasAlgorithmAttr && algSpan.SequenceEqual(Aes128KeyWrapUriUtf8))
+                            {
+                                frame.PendingKeyWrapBits = 128;
+                            }
+                            else if (hasAlgorithmAttr && algSpan.SequenceEqual(Aes256KeyWrapUriUtf8))
+                            {
+                                frame.PendingKeyWrapBits = 256;
+                            }
+                            break;
+
+                        case ElementRole.XencAgreementMethod:
+                            ChargeWork(10, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
+                            if (stackSpan[parentIdx].ChildAgreementMethodCount > 0)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            stackSpan[parentIdx].ChildAgreementMethodCount++;
+                            if (hasAlgorithmAttr && algSpan.SequenceEqual(EcdhEsUriUtf8))
+                                frame.PendingAgreementKind = 1;
+                            else if (hasAlgorithmAttr && algSpan.SequenceEqual(X25519UriUtf8))
+                                frame.PendingAgreementKind = 2;
+                            break;
+
+                        case ElementRole.XencKeyDerivationMethod:
+                            if (stackSpan[parentIdx].ChildKdfCount > 0)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            stackSpan[parentIdx].ChildKdfCount++;
+                            frame.PendingKdfValid = hasAlgorithmAttr && algSpan.SequenceEqual(HkdfUriUtf8);
+                            break;
+
+                        case ElementRole.XencOriginatorKeyInfo:
+                            if (stackSpan[parentIdx].ChildOriginatorKeyInfoCount > 0)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            stackSpan[parentIdx].ChildOriginatorKeyInfoCount++;
+                            break;
+
+                        case ElementRole.XencRecipientKeyInfo:
+                            if (stackSpan[parentIdx].ChildRecipientKeyInfoCount > 0)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            stackSpan[parentIdx].ChildRecipientKeyInfoCount++;
+                            break;
+
+                        case ElementRole.Dsig11PublicKey:
+                            ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
+                            captureCurrentCertBase64 = false;
                             break;
 
                         case ElementRole.XencMgf:
@@ -1058,6 +1117,7 @@ public static partial class XmlSecurityPreflight
                         case ElementRole.DsSignatureValue:
                         case ElementRole.DsDigestValue:
                         case ElementRole.XencCipherValue:
+                        case ElementRole.Dsig11PublicKey:
                             CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
                             if (extraction.Mode != PreflightMode.None)
                             {
@@ -1078,19 +1138,77 @@ public static partial class XmlSecurityPreflight
                         case ElementRole.XencKeyEncryptionMethod:
                             if (encryptionProfile is not null)
                             {
-                                if (!frame.PendingKeyMgmtAlgValid ||
+                                if (frame.PendingKeyWrapBits is 128 or 256)
+                                {
+                                    if (frame.HasPendingKeyMgmtDigest || frame.HasPendingKeyMgmtMgf)
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                                    if (depth >= 2)
+                                        elementStack.AsSpan()[depth - 2].PendingKeyWrapBits = frame.PendingKeyWrapBits;
+                                }
+                                else if (!frame.PendingKeyMgmtAlgValid ||
                                     !frame.PendingKeyMgmtDigestValid ||
                                     !frame.PendingKeyMgmtMgfValid ||
                                     !encryptionProfile.IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256))
                                 {
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG");
                                 }
-                                XmlCryptoProviderCapabilities.EnsureSupported(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256);
+                                else
+                                {
+                                    XmlCryptoProviderCapabilities.EnsureSupported(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256);
+                                }
+                            }
+                            break;
+
+                        case ElementRole.XencKeyDerivationMethod:
+                            if (encryptionProfile is not null)
+                            {
+                                if (!frame.PendingKdfValid || !frame.HasPendingKdfDigest || !frame.PendingKdfDigestValid)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG");
+                            }
+                            break;
+
+                        case ElementRole.XencAgreementMethod:
+                            if (encryptionProfile is not null)
+                            {
+                                if (frame.PendingAgreementKind == 0 ||
+                                    frame.ChildKdfCount != 1 ||
+                                    frame.ChildOriginatorKeyInfoCount != 1)
+                                {
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
+                                }
+                                if (depth >= 3)
+                                {
+                                    elementStack.AsSpan()[depth - 3].PendingAgreementKind = frame.PendingAgreementKind;
+                                }
+                            }
+                            break;
+
+                        case ElementRole.XencEncryptedKey:
+                            if (encryptionProfile is not null)
+                            {
+                                if (frame.ChildEncMethodCount != 1 || frame.ChildCipherDataCount != 1)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
+
+                                if (frame.PendingKeyWrapBits is 128 or 256 || frame.PendingAgreementKind != 0)
+                                {
+                                    XmlKeyManagementAlgorithm agreedAlg = (frame.PendingAgreementKind, frame.PendingKeyWrapBits) switch
+                                    {
+                                        (1, 128) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap,
+                                        (1, 256) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+                                        (2, 128) => XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap,
+                                        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG"),
+                                    };
+                                    if (!encryptionProfile.IsKeyManagementAlgorithmAllowed(agreedAlg))
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG");
+                                    if (extraction.KeyAgreementProvider is null || !extraction.KeyAgreementProvider.Supports(agreedAlg))
+                                        XmlCryptoProviderCapabilities.EnsureSupported(agreedAlg);
+                                    extraction.KeyManagementAlgorithm = agreedAlg;
+                                    extraction.HasKeyMgmtAlg = true;
+                                }
                             }
                             break;
 
                         case ElementRole.XencEncryptedData:
-                        case ElementRole.XencEncryptedKey:
                             if (encryptionProfile is not null && (frame.ChildEncMethodCount != 1 || frame.ChildCipherDataCount != 1))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
                             break;
@@ -1404,6 +1522,9 @@ public static partial class XmlSecurityPreflight
         PreflightMode mode,
         bool inNestedSignature)
     {
+        if (parentRole == ElementRole.DsSignatureMethod && local.SequenceEqual("RSAPSSParams"u8))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_RSAPSS_PARAMS");
+
         if (ns.SequenceEqual(XmlDsigNamespaceUtf8))
         {
             if (inNestedSignature)
@@ -1435,26 +1556,28 @@ public static partial class XmlSecurityPreflight
             if (local.SequenceEqual("Transform"u8))
                 return parentRole == ElementRole.DsTransforms ? ElementRole.DsTransform : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("DigestMethod"u8))
-                return parentRole is ElementRole.DsReference or ElementRole.XencKeyEncryptionMethod ? ElementRole.DsDigestMethod : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
+                return parentRole is ElementRole.DsReference or ElementRole.XencKeyEncryptionMethod or ElementRole.XencKeyDerivationMethod ? ElementRole.DsDigestMethod : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("DigestValue"u8))
                 return parentRole == ElementRole.DsReference ? ElementRole.DsDigestValue : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("SignatureValue"u8))
                 return parentRole == ElementRole.DsSignature ? ElementRole.DsSignatureValue : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("KeyInfo"u8))
                 return parentRole is ElementRole.DsSignature or ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.None ? ElementRole.DsKeyInfo : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
+            if (local.SequenceEqual("KeyValue"u8))
+                return parentRole == ElementRole.XencOriginatorKeyInfo ? ElementRole.DsKeyValue : (hasEncProfile ? throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE") : ElementRole.None);
             if (local.SequenceEqual("X509Data"u8))
-                return parentRole == ElementRole.DsKeyInfo ? ElementRole.DsX509Data : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
+                return parentRole is ElementRole.DsKeyInfo or ElementRole.XencRecipientKeyInfo ? ElementRole.DsX509Data : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("X509Certificate"u8))
                 return parentRole == ElementRole.DsX509Data ? ElementRole.DsX509Certificate : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("KeyName"u8))
-                return parentRole == ElementRole.DsKeyInfo ? ElementRole.DsKeyName : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
+                return parentRole is ElementRole.DsKeyInfo or ElementRole.XencRecipientKeyInfo ? ElementRole.DsKeyName : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("Object"u8) && mode == PreflightMode.MultiSignatureVerify && parentRole == ElementRole.DsSignature)
                 return ElementRole.DsObject;
-            if (local.SequenceEqual("RetrievalMethod"u8) && (hasEncProfile || parentRole == ElementRole.DsKeyInfo))
+            if (local.SequenceEqual("RetrievalMethod"u8) && (hasEncProfile || parentRole is ElementRole.DsKeyInfo or ElementRole.XencOriginatorKeyInfo or ElementRole.XencRecipientKeyInfo))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_KEY_REF");
             if (hasSigProfile && parentRole is ElementRole.DsSignedInfo or ElementRole.DsReference or ElementRole.DsTransforms)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
-            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
+            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencAgreementMethod or ElementRole.XencKeyDerivationMethod or ElementRole.XencOriginatorKeyInfo or ElementRole.XencRecipientKeyInfo or ElementRole.DsKeyInfo or ElementRole.DsX509Data or ElementRole.DsKeyValue or ElementRole.Dsig11EcKeyValue)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             return ElementRole.None;
         }
@@ -1478,11 +1601,17 @@ public static partial class XmlSecurityPreflight
                     _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE"),
                 };
             }
+            if (local.SequenceEqual("AgreementMethod"u8))
+                return parentRole == ElementRole.DsKeyInfo ? ElementRole.XencAgreementMethod : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+            if (local.SequenceEqual("OriginatorKeyInfo"u8))
+                return parentRole == ElementRole.XencAgreementMethod ? ElementRole.XencOriginatorKeyInfo : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+            if (local.SequenceEqual("RecipientKeyInfo"u8))
+                return parentRole == ElementRole.XencAgreementMethod ? ElementRole.XencRecipientKeyInfo : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             if (local.SequenceEqual("CipherData"u8))
                 return parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey ? ElementRole.XencCipherData : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             if (local.SequenceEqual("CipherValue"u8))
                 return parentRole == ElementRole.XencCipherData ? ElementRole.XencCipherValue : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
-            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
+            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencCipherData or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencAgreementMethod or ElementRole.XencKeyDerivationMethod or ElementRole.XencOriginatorKeyInfo or ElementRole.XencRecipientKeyInfo or ElementRole.DsKeyInfo or ElementRole.DsX509Data or ElementRole.DsKeyValue or ElementRole.Dsig11EcKeyValue)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             return ElementRole.None;
         }
@@ -1495,9 +1624,30 @@ public static partial class XmlSecurityPreflight
                     ? ElementRole.XencMgf
                     : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             }
-            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
+            if (local.SequenceEqual("KeyDerivationMethod"u8))
+            {
+                return parentRole == ElementRole.XencAgreementMethod
+                    ? ElementRole.XencKeyDerivationMethod
+                    : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+            }
+            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencAgreementMethod or ElementRole.XencKeyDerivationMethod or ElementRole.XencOriginatorKeyInfo or ElementRole.XencRecipientKeyInfo or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data or ElementRole.DsKeyValue or ElementRole.Dsig11EcKeyValue)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
         }
+
+        if (ns.SequenceEqual(XmlDsig11NamespaceUtf8))
+        {
+            if (local.SequenceEqual("ECKeyValue"u8) && parentRole == ElementRole.DsKeyValue)
+                return ElementRole.Dsig11EcKeyValue;
+            if (local.SequenceEqual("NamedCurve"u8) && parentRole == ElementRole.Dsig11EcKeyValue)
+                return ElementRole.Dsig11NamedCurve;
+            if (local.SequenceEqual("PublicKey"u8) && parentRole == ElementRole.Dsig11EcKeyValue)
+                return ElementRole.Dsig11PublicKey;
+            if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencAgreementMethod or ElementRole.XencKeyDerivationMethod or ElementRole.XencOriginatorKeyInfo or ElementRole.XencRecipientKeyInfo or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data or ElementRole.DsKeyValue or ElementRole.Dsig11EcKeyValue)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+        }
+
+        if (parentRole == ElementRole.DsSignatureMethod && local.SequenceEqual("RSAPSSParams"u8))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_RSAPSS_PARAMS");
 
         if (ns.SequenceEqual(ExcC14nNamespaceUtf8) && local.SequenceEqual("InclusiveNamespaces"u8) &&
             mode is PreflightMode.EnvelopedVerify or PreflightMode.MultiSignatureVerify &&
@@ -1506,7 +1656,7 @@ public static partial class XmlSecurityPreflight
             return ElementRole.ExcInclusiveNamespaces;
         }
 
-        if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data)
+        if (hasEncProfile && parentRole is ElementRole.XencEncryptedData or ElementRole.XencEncryptedKey or ElementRole.XencContentEncryptionMethod or ElementRole.XencKeyEncryptionMethod or ElementRole.XencAgreementMethod or ElementRole.XencKeyDerivationMethod or ElementRole.XencOriginatorKeyInfo or ElementRole.XencRecipientKeyInfo or ElementRole.XencCipherData or ElementRole.DsKeyInfo or ElementRole.DsX509Data or ElementRole.DsKeyValue or ElementRole.Dsig11EcKeyValue)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
 
         return ElementRole.None;
@@ -1516,7 +1666,8 @@ public static partial class XmlSecurityPreflight
         ElementRole.DsX509Certificate or
         ElementRole.DsSignatureValue or
         ElementRole.DsDigestValue or
-        ElementRole.XencCipherValue;
+        ElementRole.XencCipherValue or
+        ElementRole.Dsig11PublicKey;
 
     private static bool IsLeafRole(ElementRole role) =>
         IsBase64LeafRole(role) || role == ElementRole.DsKeyName;
@@ -1741,6 +1892,14 @@ public static partial class XmlSecurityPreflight
         XencContentEncryptionMethod,
         XencKeyEncryptionMethod,
         XencMgf,
+        XencAgreementMethod,
+        XencKeyDerivationMethod,
+        XencOriginatorKeyInfo,
+        XencRecipientKeyInfo,
+        DsKeyValue,
+        Dsig11EcKeyValue,
+        Dsig11NamedCurve,
+        Dsig11PublicKey,
         XencCipherData,
         XencCipherValue,
     }
@@ -1796,5 +1955,14 @@ public static partial class XmlSecurityPreflight
         internal bool PendingKeyMgmtDigestValid;
         internal bool HasPendingKeyMgmtMgf;
         internal bool PendingKeyMgmtMgfValid;
+        internal ushort PendingKeyWrapBits;
+        internal byte PendingAgreementKind;
+        internal int ChildAgreementMethodCount;
+        internal int ChildKdfCount;
+        internal int ChildOriginatorKeyInfoCount;
+        internal int ChildRecipientKeyInfoCount;
+        internal bool PendingKdfValid;
+        internal bool HasPendingKdfDigest;
+        internal bool PendingKdfDigestValid;
     }
 }

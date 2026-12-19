@@ -46,7 +46,8 @@ internal readonly record struct MultiInspectedRef(
     XmlDigestAlgorithm DigestAlgorithm,
     byte[] DeclaredDigestBytes,
     XmlTransformAlgorithm[] Transforms,
-    string[]? PrefixList);
+    string[]? PrefixList,
+    string? ReferenceType = null);
 
 internal ref struct PreflightExtractionState
 {
@@ -54,6 +55,9 @@ internal ref struct PreflightExtractionState
     public bool RejectExistingSignature;
     public bool CaptureMissingNamespaces;
     public bool HasSignatureParentSelector;
+    public bool AllowReferenceTypeAttribute;
+    public IXmlCustomSignatureProvider? CustomSignatureProvider;
+    public IXmlKeyAgreementProvider? KeyAgreementProvider;
     public ReadOnlySpan<(byte[] Prefix, byte[] Uri)> InheritedNamespaces;
     public IReadOnlyList<XmlTargetSelector>? ExtraTargets;
     public XmlTargetSelector? AllowedNestedSignatureParent;
@@ -92,8 +96,16 @@ internal ref struct PreflightExtractionState
     public bool InEncKeyCipherValue;
     public bool InKeyName;
     public bool InX509Cert;
+    public bool InOriginatorPublicKey;
     public bool HasContentAlg;
     public bool HasKeyMgmtAlg;
+    public bool IsKeyWrapMethod;
+    public int AgreementMethodDepth;
+    public int KdfMethodDepth;
+    public int OriginatorKeyInfoDepth;
+    public int RecipientKeyInfoDepth;
+    public string? OriginatorCurveOid;
+    public byte[]? OriginatorPublicKeyBytes;
     public string? DeferredStructureFailureCode;
     public XmlEncryptionMode EncryptionMode;
     public XmlContentEncryptionAlgorithm ContentAlgorithm;
@@ -135,6 +147,7 @@ internal ref struct PreflightExtractionState
     public XmlDigestAlgorithm CurrentRefDigestAlg;
     public byte[]? CurrentRefDigestBytes;
     public string[]? CurrentRefPrefixList;
+    public string? ReferenceType;
     public List<XmlTransformAlgorithm>? CurrentRefTransforms;
     public List<MultiInspectedRef>? References;
     public Dictionary<string, int>? ObjectOrdinalsById;
@@ -153,6 +166,10 @@ internal ref struct PreflightExtractionState
         EncKeyDepth = -1;
         EncKeyMethodDepth = -1;
         EncKeyInfoDepth = -1;
+        AgreementMethodDepth = -1;
+        KdfMethodDepth = -1;
+        OriginatorKeyInfoDepth = -1;
+        RecipientKeyInfoDepth = -1;
         CipherDataDepth = -1;
         SignatureDepth = -1;
         InKeyInfoDepth = -1;
@@ -176,6 +193,11 @@ internal ref struct PreflightExtractionState
         {
             CryptographicOperations.ZeroMemory(MissingAncestorDeclUtf8);
             MissingAncestorDeclUtf8 = null;
+        }
+        if (OriginatorPublicKeyBytes is not null)
+        {
+            CryptographicOperations.ZeroMemory(OriginatorPublicKeyBytes);
+            OriginatorPublicKeyBytes = null;
         }
     }
 }
@@ -273,7 +295,7 @@ public static partial class XmlSecurityPreflight
             {
                 OnStartElementDecryptExtraction(
                     ref ex, nsResolver, depth, elemStart, isTarget, role,
-                    algSpan, hasAlgAttr, typeSpan, hasTypeAttr, encProfile!, ref extractLeafWriter);
+                    algSpan, hasAlgAttr, typeSpan, hasTypeAttr, uriSpan, hasUriAttr, encProfile!, ref extractLeafWriter);
                 break;
             }
 
@@ -309,6 +331,8 @@ public static partial class XmlSecurityPreflight
         bool hasAlgAttr,
         ReadOnlySpan<byte> typeSpan,
         bool hasTypeAttr,
+        ReadOnlySpan<byte> uriSpan,
+        bool hasUriAttr,
         XmlEncryptionProfile profile,
         ref XmlPooledBufferWriter? extractLeafWriter)
     {
@@ -395,7 +419,14 @@ public static partial class XmlSecurityPreflight
                 if (depth == ex.EncKeyDepth + 1)
                 {
                     if (role == ElementRole.XencKeyEncryptionMethod)
+                    {
                         ex.EncKeyMethodDepth = depth;
+                        if (hasAlgAttr &&
+                            (algSpan.SequenceEqual(Aes128KeyWrapUriUtf8) || algSpan.SequenceEqual(Aes256KeyWrapUriUtf8)))
+                        {
+                            ex.IsKeyWrapMethod = true;
+                        }
+                    }
                     else if (role == ElementRole.XencCipherData)
                         ex.CipherDataDepth = depth;
                     else if (role == ElementRole.DsKeyInfo)
@@ -417,16 +448,82 @@ public static partial class XmlSecurityPreflight
                 }
                 else if (ex.EncKeyInfoDepth > 0)
                 {
-                    if (depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsKeyName)
+                    if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.XencAgreementMethod)
+                    {
+                        ex.AgreementMethodDepth = depth;
+                    }
+                    else if (ex.AgreementMethodDepth > 0 && depth > ex.AgreementMethodDepth)
+                    {
+                        if (depth == ex.AgreementMethodDepth + 1)
+                        {
+                            if (role == ElementRole.XencKeyDerivationMethod)
+                                ex.KdfMethodDepth = depth;
+                            else if (role == ElementRole.XencOriginatorKeyInfo)
+                                ex.OriginatorKeyInfoDepth = depth;
+                            else if (role == ElementRole.XencRecipientKeyInfo)
+                                ex.RecipientKeyInfoDepth = depth;
+                            else
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                        }
+                        else if (ex.KdfMethodDepth > 0 && depth == ex.KdfMethodDepth + 1 && role == ElementRole.DsDigestMethod)
+                        {
+                            // Validated in XmlSecurityPreflight.cs
+                        }
+                        else if (ex.OriginatorKeyInfoDepth > 0)
+                        {
+                            if (depth == ex.OriginatorKeyInfoDepth + 1 && role == ElementRole.DsKeyValue) { }
+                            else if (depth == ex.OriginatorKeyInfoDepth + 2 && role == ElementRole.Dsig11EcKeyValue) { }
+                            else if (depth == ex.OriginatorKeyInfoDepth + 3 && role == ElementRole.Dsig11NamedCurve)
+                            {
+                                if (hasUriAttr && uriSpan.StartsWith("urn:oid:"u8) && uriSpan.Length > 8)
+                                    ex.OriginatorCurveOid = Encoding.UTF8.GetString(uriSpan[8..]);
+                                else
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            }
+                            else if (depth == ex.OriginatorKeyInfoDepth + 3 && role == ElementRole.Dsig11PublicKey)
+                            {
+                                ex.InOriginatorPublicKey = true;
+                                (extractLeafWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
+                            }
+                            else
+                            {
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            }
+                        }
+                        else if (ex.RecipientKeyInfoDepth > 0)
+                        {
+                            if (depth == ex.RecipientKeyInfoDepth + 1 && role == ElementRole.DsKeyName)
+                            {
+                                ex.InKeyName = true;
+                                ex.ActiveKeyNameCapture = true;
+                            }
+                            else if (depth == ex.RecipientKeyInfoDepth + 1 && role == ElementRole.DsX509Data) { }
+                            else if (depth == ex.RecipientKeyInfoDepth + 2 && role == ElementRole.DsX509Certificate)
+                            {
+                                ex.InX509Cert = true;
+                                if (ex.CertificateDerHint is null)
+                                    (extractLeafWriter ??= new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true)).Reset();
+                            }
+                            else
+                            {
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            }
+                        }
+                        else
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                        }
+                    }
+                    else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsKeyName)
                     {
                         ex.InKeyName = true;
                         ex.ActiveKeyNameCapture = true;
                     }
-                    else if (depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsX509Data)
+                    else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsX509Data)
                     {
                         // Allowed container
                     }
-                    else if (depth == ex.EncKeyInfoDepth + 2 && role == ElementRole.DsX509Certificate)
+                    else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 2 && role == ElementRole.DsX509Certificate)
                     {
                         ex.InX509Cert = true;
                         if (ex.CertificateDerHint is null)
@@ -669,7 +766,15 @@ public static partial class XmlSecurityPreflight
 
             case ElementRole.DsReference:
                 if (hasTypeAttr && !typeSpan.IsEmpty)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_REFERENCE_TYPE");
+                {
+                    if (!ex.AllowReferenceTypeAttribute)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_REFERENCE_TYPE");
+                    ex.ReferenceType = Encoding.UTF8.GetString(typeSpan);
+                }
+                else
+                {
+                    ex.ReferenceType = null;
+                }
                 ex.CurrentRefUri = hasUriAttr ? Encoding.UTF8.GetString(uriSpan) : null;
                 (ex.CurrentRefTransforms ??= new List<XmlTransformAlgorithm>(2)).Clear();
                 ex.CurrentRefPrefixList = null;
@@ -740,6 +845,8 @@ public static partial class XmlSecurityPreflight
         {
             if ((ex.InEncDataCipherValue || ex.InEncKeyCipherValue) && activeRole == ElementRole.XencCipherValue)
                 return extractLeafWriter;
+            if (ex.InOriginatorPublicKey && activeRole == ElementRole.Dsig11PublicKey)
+                return extractLeafWriter;
             if (ex.InX509Cert && ex.CertificateDerHint is null && activeRole == ElementRole.DsX509Certificate)
                 return captureCurrentCertBase64 ? certCaptureWriter : extractLeafWriter;
             return null;
@@ -777,6 +884,17 @@ public static partial class XmlSecurityPreflight
         int depth,
         XmlPooledBufferWriter? extractLeafWriter)
     {
+        if (ex.Mode == PreflightMode.EncryptionDecrypt && role == ElementRole.Dsig11PublicKey)
+        {
+            if (ex.InOriginatorPublicKey)
+            {
+                ex.OriginatorPublicKeyBytes = extractLeafWriter!.ToArray();
+                extractLeafWriter.Reset();
+                ex.InOriginatorPublicKey = false;
+            }
+            return;
+        }
+
         if (ex.Mode == PreflightMode.EncryptionDecrypt && role == ElementRole.XencCipherValue)
         {
             if (ex.InEncDataCipherValue)
@@ -870,10 +988,21 @@ public static partial class XmlSecurityPreflight
             case PreflightMode.EncryptionDecrypt:
                 if (depth == ex.EncKeyMethodDepth)
                 {
-                    ex.KeyManagementAlgorithm = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
-                    ex.HasKeyMgmtAlg = true;
+                    if (!ex.IsKeyWrapMethod)
+                    {
+                        ex.KeyManagementAlgorithm = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
+                        ex.HasKeyMgmtAlg = true;
+                    }
                     ex.EncKeyMethodDepth = -1;
                 }
+                if (depth == ex.KdfMethodDepth)
+                    ex.KdfMethodDepth = -1;
+                if (depth == ex.OriginatorKeyInfoDepth)
+                    ex.OriginatorKeyInfoDepth = -1;
+                if (depth == ex.RecipientKeyInfoDepth)
+                    ex.RecipientKeyInfoDepth = -1;
+                if (depth == ex.AgreementMethodDepth)
+                    ex.AgreementMethodDepth = -1;
                 if (depth == ex.CipherDataDepth)
                     ex.CipherDataDepth = -1;
                 if (depth == ex.EncKeyInfoDepth)
@@ -912,7 +1041,9 @@ public static partial class XmlSecurityPreflight
                         ex.CurrentRefDigestAlg,
                         ex.CurrentRefDigestBytes,
                         ex.CurrentRefTransforms!.ToArray(),
-                        ex.CurrentRefPrefixList));
+                        ex.CurrentRefPrefixList,
+                        ex.ReferenceType));
+                    ex.ReferenceType = null;
                 }
                 if (depth == ex.InObjectDepth)
                     ex.InObjectDepth = -1;
@@ -957,6 +1088,11 @@ public static partial class XmlSecurityPreflight
                 {
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
                 }
+                if (XmlSecurityAlgorithmUris.IsKeyAgreement(ex.KeyManagementAlgorithm) &&
+                    (ex.OriginatorPublicKeyBytes is null || ex.OriginatorPublicKeyBytes.Length == 0 || string.IsNullOrEmpty(ex.OriginatorCurveOid)))
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
+                }
                 break;
 
             case PreflightMode.EnvelopedVerify:
@@ -995,8 +1131,11 @@ public static partial class XmlSecurityPreflight
                 if (ex.DeclaredDigestBytes is null || ex.DeclaredDigestBytes.Length != expectedDigestLen)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_INVALID_DIGEST_LENGTH");
 
-                if (ex.SignatureValueBytes is null || ex.SignatureValueBytes.Length < sigProfile.MinimumRsaKeySizeBits / 8)
+                if (ex.SignatureValueBytes is null ||
+                    !XmlSignatureCrypto.IsSignatureValueLengthValid(ex.SignatureAlgorithm, ex.SignatureValueBytes.Length, sigProfile.MinimumRsaKeySizeBits))
+                {
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGNATURE_INVALID");
+                }
                 break;
 
             case PreflightMode.MultiSignatureVerify:
@@ -1006,10 +1145,11 @@ public static partial class XmlSecurityPreflight
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_SIGNATURE_LOCATION_MISMATCH");
                 if (ex.SignedInfoInclusiveCount > 0 && !XmlSecurityAlgorithmUris.IsExclusive(ex.C14nAlgorithm))
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_C14N_PARAM");
-                if (ex.SignatureAlgorithm is not (XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512))
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-                if (ex.SignatureValueBytes is null || ex.SignatureValueBytes.Length < sigProfile!.MinimumRsaKeySizeBits / 8)
+                if (ex.SignatureValueBytes is null ||
+                    !XmlSignatureCrypto.IsSignatureValueLengthValid(ex.SignatureAlgorithm, ex.SignatureValueBytes.Length, sigProfile!.MinimumRsaKeySizeBits))
+                {
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGNATURE_INVALID");
+                }
                 break;
         }
     }

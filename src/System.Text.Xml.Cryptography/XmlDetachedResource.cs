@@ -533,16 +533,30 @@ public sealed class XmlExpectedReference
     /// <summary>Gets the explicitly caller-bound detached resource for detached references, if applicable.</summary>
     public XmlDetachedResource? DetachedResource { get; }
 
+    /// <summary>Gets the optional exact <c>ds:Reference</c> <c>Type</c> URI required on the wire (for example, <c>http://uri.etsi.org/01903#SignedProperties</c>).</summary>
+    public string? ReferenceType { get; }
+
     private XmlExpectedReference(
         XmlReferenceKind kind,
         XmlTargetSelector? targetSelector,
         string? objectId,
-        XmlDetachedResource? detachedResource)
+        XmlDetachedResource? detachedResource,
+        string? referenceType = null)
     {
         Kind = kind;
         TargetSelector = targetSelector;
         ObjectId = objectId;
         DetachedResource = detachedResource;
+        ReferenceType = referenceType;
+    }
+
+    /// <summary>Returns a copy of this expected reference requiring an exact matching <c>ds:Reference</c> <c>Type</c> attribute URI.</summary>
+    public XmlExpectedReference WithReferenceType(string referenceType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(referenceType);
+        if (referenceType.Length > 2048 || referenceType.AsSpan().ContainsAny(XmlSecurityPreflight.WhitespaceOrControlChars))
+            throw new ArgumentException("Reference Type URI must be a non-empty URI without whitespace or control characters.", nameof(referenceType));
+        return new(Kind, TargetSelector, ObjectId, DetachedResource, referenceType);
     }
 
     /// <summary>Creates an expected same-document <c>#ID</c> XML target reference.</summary>
