@@ -30,6 +30,71 @@ jobs:
         run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net11.0
       - name: Verify E2E ASP.NET Core and CoreWCF integration benchmark harness (no timings)
         run: dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
+  companion-suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+      - name: Restore solutions
+        run: |
+          dotnet restore System.Text.Xml.slnx
+          dotnet restore System.Text.Xml.CoreWCF.slnx
+      - name: Test all S1 and S2 companion suites on net10.0 and net11.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          suites=(
+            tests/System.Text.Xml.Trivia.Tests/System.Text.Xml.Trivia.Tests.csproj
+            tests/System.Text.Xml.Svg.Sanitizer.Tests/System.Text.Xml.Svg.Sanitizer.Tests.csproj
+            tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
+            tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj
+            tests/System.Text.Xml.Linking.Tests/System.Text.Xml.Linking.Tests.csproj
+            tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj
+            tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj
+            tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj
+            tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj
+            tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj
+            tests/System.Text.Xml.As4.Tests/System.Text.Xml.As4.Tests.csproj
+            tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj
+          )
+          for tfm in net10.0 net11.0; do
+            for proj in "${suites[@]}"; do
+              echo "::group::dotnet test $proj -c Release -f $tfm"
+              dotnet test "$proj" -c Release -f "$tfm" --no-restore
+              echo "::endgroup::"
+            done
+          done
+      - name: Build System.Text.Xml.slnx (Release) for AotGate references
+        run: dotnet build System.Text.Xml.slnx -c Release --no-restore
+      - name: Publish and execute AotGate (jit trimmed & native aot on net10.0 and net11.0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep NuGetAudit enabled (default) across all publishes and mirror tests/System.Text.Xml.PublishSmoke/README.md.
+          for tfm in net10.0 net11.0; do
+            for mode in jit aot; do
+              out="$RUNNER_TEMP/aot-gate/$tfm-$mode"
+              publish_args=(-p:PublishTrimmed=true -p:TrimMode=full)
+              if [ "$mode" = "aot" ]; then
+                publish_args=(-p:PublishAot=true)
+              fi
+              echo "::group::AotGate $tfm ($mode)"
+              dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
+                -c Release -f "$tfm" -r linux-x64 --self-contained true \
+                "${publish_args[@]}" --artifacts-path "$out/artifacts" -o "$out/run"
+              output="$("$out/run/AotGate" "$mode")"
+              printf '%s\n' "$output"
+              grep -Fxq "PASS aot-gate" <<< "$output"
+              echo "::endgroup::"
+            done
+          done
   aspnetcore-adapter:
     runs-on: ubuntu-latest
     timeout-minutes: 30

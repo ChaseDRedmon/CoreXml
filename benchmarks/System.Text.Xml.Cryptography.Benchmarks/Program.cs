@@ -50,8 +50,6 @@ for (int i = 0; i < args.Length; i++)
 }
 
 fixturesDir ??= Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/XuaVerification/fixtures"));
-if ((runStages || runE2E) && !Directory.Exists(fixturesDir))
-    throw new DirectoryNotFoundException($"XUA fixture directory not found: {fixturesDir}");
 
 Console.WriteLine($"Runtime={Environment.Version} OS={RuntimeInformation.OSDescription} Arch={RuntimeInformation.ProcessArchitecture} CPUs={Environment.ProcessorCount}");
 Console.WriteLine($"SignedXml={typeof(SignedXml).Assembly.GetName().Version} IdentityModel={typeof(Saml2SecurityTokenHandler).Assembly.GetName().Version}");
@@ -62,6 +60,9 @@ if (verifyOnly && !runSoap11)
     Console.WriteLine("PASS modern-algorithm-verify");
     return;
 }
+
+if ((runStages || runE2E) && !Directory.Exists(fixturesDir))
+    throw new DirectoryNotFoundException($"XUA fixture directory not found: {fixturesDir}");
 
 if (runStages)
 {

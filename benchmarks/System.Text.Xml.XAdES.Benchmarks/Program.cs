@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Globalization;
@@ -120,13 +121,18 @@ internal static class Program
                 MaxEntryBytes = Math.Max(64L * 1024 * 1024, sizeBytes + 4 * 1024 * 1024),
                 MaxTotalBytes = Math.Max(256L * 1024 * 1024, sizeBytes * 4L + 16 * 1024 * 1024),
             };
+            byte[] summaryPayload = "synthetic-summary"u8.ToArray();
             byte[] zipBaseline = SignZipArchiveSignedXmlBaseline(payload, pki.SignerRsa, pki.SignerCert);
             if (!VerifyZipArchiveSignedXmlBaseline(zipBaseline, pki.SignerCert))
-                throw new InvalidOperationException("ZipArchive+SignedXml baseline failed verification.");
+                throw new InvalidOperationException("ZipArchive+SignedXml single-entry enveloped baseline failed verification.");
+
+            byte[] zipDetachedBaseline = SignZipArchiveDetachedSignedXmlBaseline(payload, summaryPayload, pki.SignerRsa, pki.SignerCert);
+            if (!VerifyZipArchiveDetachedSignedXmlBaseline(zipDetachedBaseline, pki.SignerCert))
+                throw new InvalidOperationException("ZipArchive+SignedXml detached multi-entry baseline failed verification.");
 
             if (!verifyOnly)
             {
-                Console.WriteLine("# Note: ZipArchive-SignedXml-1Entry-VerifySigOnly is a non-ASiC single-entry Enveloped Exc-C14N baseline (verifySignatureOnly: true; no mimetype/manifest/bomb/trust checks).");
+                Console.WriteLine("# Note: ZipArchive-SignedXml-1Entry-VerifySigOnly is the historical non-ASiC single-entry Enveloped Exc-C14N baseline (verifySignatureOnly: true; no mimetype/manifest/bomb/trust checks).");
                 await RunBenchAsync("ZipArchive-SignedXml-1Entry-VerifySigOnly-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
                     _ = SignZipArchiveSignedXmlBaseline(payload, pki.SignerRsa, pki.SignerCert);
@@ -135,13 +141,27 @@ internal static class Program
                 await RunBenchAsync("ZipArchive-SignedXml-1Entry-VerifySigOnly-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
                     if (!VerifyZipArchiveSignedXmlBaseline(zipBaseline, pki.SignerCert))
-                        throw new InvalidOperationException("ZipArchive+SignedXml verify failed.");
+                        throw new InvalidOperationException("ZipArchive+SignedXml single-entry verify failed.");
+                    return ValueTask.CompletedTask;
+                });
+
+                Console.WriteLine("# Note: ZipArchive-SignedXml-Detached2Entry-VerifySigOnly is the apples-to-apples multi-entry detached SignedXml control (mimetype stored first + 2 payloads + META-INF/manifest.xml + detached ds:Signature verifying all 3 references; verifySignatureOnly: true; no XAdES/bomb/trust checks).");
+                await RunBenchAsync("ZipArchive-SignedXml-Detached2Entry-VerifySigOnly-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
+                {
+                    _ = SignZipArchiveDetachedSignedXmlBaseline(payload, summaryPayload, pki.SignerRsa, pki.SignerCert);
+                    return ValueTask.CompletedTask;
+                });
+                await RunBenchAsync("ZipArchive-SignedXml-Detached2Entry-VerifySigOnly-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
+                {
+                    if (!VerifyZipArchiveDetachedSignedXmlBaseline(zipDetachedBaseline, pki.SignerCert))
+                        throw new InvalidOperationException("ZipArchive+SignedXml detached multi-entry verify failed.");
                     return ValueTask.CompletedTask;
                 });
             }
             else
             {
                 Console.WriteLine($"VERIFY_OK ZipArchive-SignedXml-1Entry-VerifySigOnly {sizeKiB}KiB zipBytes={zipBaseline.Length}");
+                Console.WriteLine($"VERIFY_OK ZipArchive-SignedXml-Detached2Entry-VerifySigOnly {sizeKiB}KiB zipBytes={zipDetachedBaseline.Length}");
             }
 
             foreach (AsicContainerKind asicKind in new[] { AsicContainerKind.AsicS, AsicContainerKind.AsicE })
@@ -151,7 +171,7 @@ internal static class Program
                     :
                     [
                         new AsicEntryInput("payload.xml", payload, "application/xml", CompressionLevel.Fastest),
-                        new AsicEntryInput("meta/summary.txt", "synthetic-summary"u8.ToArray(), "text/plain", CompressionLevel.Fastest),
+                        new AsicEntryInput("meta/summary.txt", summaryPayload, "text/plain", CompressionLevel.Fastest),
                     ];
                 var asicSignOpts = new AsicSigningOptions
                 {
@@ -350,6 +370,161 @@ internal static class Program
         using var buf = new MemoryStream();
         s.CopyTo(buf);
         return VerifyDomBaseline(buf.ToArray(), cert);
+    }
+
+    private const string DetachedPayloadEntry = "payload.xml";
+    private const string DetachedSummaryEntry = "meta/summary.txt";
+    private const string DetachedManifestEntry = "META-INF/manifest.xml";
+    private const string DetachedSignatureEntry = "META-INF/signatures001.xml";
+
+    private static byte[] SignZipArchiveDetachedSignedXmlBaseline(byte[] payloadUtf8, byte[] summaryUtf8, RSA rsa, X509Certificate2 cert)
+    {
+        byte[] manifestUtf8 = Encoding.UTF8.GetBytes(
+            """<?xml version="1.0" encoding="utf-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.etsi.asic-e+zip"/><manifest:file-entry manifest:full-path="payload.xml" manifest:media-type="application/xml"/><manifest:file-entry manifest:full-path="meta/summary.txt" manifest:media-type="text/plain"/></manifest:manifest>""");
+
+        using var payloadStream = new MemoryStream(payloadUtf8, writable: false);
+        using var summaryStream = new MemoryStream(summaryUtf8, writable: false);
+        using var manifestStream = new MemoryStream(manifestUtf8, writable: false);
+
+        var signedXml = new SignedXml { SigningKey = rsa };
+        signedXml.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
+        signedXml.SignedInfo.SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+        signedXml.AddReference(new Reference(payloadStream) { Uri = DetachedPayloadEntry, DigestMethod = "http://www.w3.org/2001/04/xmlenc#sha256" });
+        signedXml.AddReference(new Reference(summaryStream) { Uri = DetachedSummaryEntry, DigestMethod = "http://www.w3.org/2001/04/xmlenc#sha256" });
+        signedXml.AddReference(new Reference(manifestStream) { Uri = DetachedManifestEntry, DigestMethod = "http://www.w3.org/2001/04/xmlenc#sha256" });
+        var keyInfo = new KeyInfo();
+        keyInfo.AddClause(new KeyInfoX509Data(cert));
+        signedXml.KeyInfo = keyInfo;
+        signedXml.ComputeSignature();
+
+        byte[] signatureUtf8 = Encoding.UTF8.GetBytes(signedXml.GetXml().OuterXml);
+
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            ZipArchiveEntry mime = zip.CreateEntry("mimetype", CompressionLevel.NoCompression);
+            using (Stream s = mime.Open())
+                s.Write(Encoding.ASCII.GetBytes(AsicConstants.AsicEMediaType));
+
+            WriteZipEntry(zip, DetachedPayloadEntry, payloadUtf8, CompressionLevel.Fastest);
+            WriteZipEntry(zip, DetachedSummaryEntry, summaryUtf8, CompressionLevel.Fastest);
+            WriteZipEntry(zip, DetachedManifestEntry, manifestUtf8, CompressionLevel.Fastest);
+            WriteZipEntry(zip, DetachedSignatureEntry, signatureUtf8, CompressionLevel.Fastest);
+        }
+        return ms.ToArray();
+    }
+
+    private static void WriteZipEntry(ZipArchive zip, string name, byte[] data, CompressionLevel level)
+    {
+        ZipArchiveEntry entry = zip.CreateEntry(name, level);
+        using Stream s = entry.Open();
+        s.Write(data);
+    }
+
+    private static bool VerifyZipArchiveDetachedSignedXmlBaseline(byte[] zipBytes, X509Certificate2 cert)
+    {
+        if (zipBytes.Length < 30 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(zipBytes.AsSpan(0, 4)) != 0x04034b50u ||
+            BinaryPrimitives.ReadUInt16LittleEndian(zipBytes.AsSpan(8, 2)) != 0)
+        {
+            return false;
+        }
+
+        using var ms = new MemoryStream(zipBytes, writable: false);
+        using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+        if (zip.Entries.Count != 5 || !string.Equals(zip.Entries[0].FullName, "mimetype", StringComparison.Ordinal))
+            return false;
+
+        if (zip.Entries[0].CompressedLength != zip.Entries[0].Length)
+            return false;
+
+        byte[] mimeBytes = ReadZipEntry(zip.Entries[0]);
+        if (!mimeBytes.AsSpan().SequenceEqual(Encoding.ASCII.GetBytes(AsicConstants.AsicEMediaType)))
+            return false;
+
+        ZipArchiveEntry? sigEntry = zip.GetEntry(DetachedSignatureEntry);
+        ZipArchiveEntry? payloadEntry = zip.GetEntry(DetachedPayloadEntry);
+        ZipArchiveEntry? summaryEntry = zip.GetEntry(DetachedSummaryEntry);
+        ZipArchiveEntry? manifestEntry = zip.GetEntry(DetachedManifestEntry);
+        if (sigEntry is null || payloadEntry is null || summaryEntry is null || manifestEntry is null)
+            return false;
+
+        var entryMap = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            [DetachedPayloadEntry] = ReadZipEntry(payloadEntry),
+            [DetachedSummaryEntry] = ReadZipEntry(summaryEntry),
+            [DetachedManifestEntry] = ReadZipEntry(manifestEntry),
+        };
+
+        byte[] sigBytes = ReadZipEntry(sigEntry);
+        var sigDoc = new XmlDocument { PreserveWhitespace = true };
+        using (var sigMs = new MemoryStream(sigBytes, writable: false))
+            sigDoc.Load(sigMs);
+
+        if (sigDoc.DocumentElement is null)
+            return false;
+
+        var signedXml = new SignedXml();
+        signedXml.LoadXml(sigDoc.DocumentElement);
+
+        if (signedXml.SignedInfo?.References.Count != 3 ||
+            !string.Equals(signedXml.SignedInfo.CanonicalizationMethod, SignedXml.XmlDsigExcC14NTransformUrl, StringComparison.Ordinal) ||
+            !string.Equals(signedXml.SignedInfo.SignatureMethod, "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Modern .NET SignedXml rejects external detached URIs inside CheckSignature (no resolver delegation
+        // for detached file entries), so verify every Reference digest and the canonicalized SignedInfo directly.
+        var referencedUris = new HashSet<string>(StringComparer.Ordinal);
+        Span<byte> computedDigest = stackalloc byte[SHA256.HashSizeInBytes];
+        foreach (Reference reference in signedXml.SignedInfo.References)
+        {
+            if (reference.Uri is null ||
+                !referencedUris.Add(reference.Uri) ||
+                reference.TransformChain.Count != 0 ||
+                !string.Equals(reference.DigestMethod, "http://www.w3.org/2001/04/xmlenc#sha256", StringComparison.Ordinal) ||
+                reference.DigestValue is null ||
+                !entryMap.TryGetValue(reference.Uri, out byte[]? entryBytes))
+            {
+                return false;
+            }
+
+            SHA256.HashData(entryBytes, computedDigest);
+            if (!CryptographicOperations.FixedTimeEquals(computedDigest, reference.DigestValue))
+                return false;
+        }
+
+        if (!referencedUris.Contains(DetachedPayloadEntry) ||
+            !referencedUris.Contains(DetachedSummaryEntry) ||
+            !referencedUris.Contains(DetachedManifestEntry))
+        {
+            return false;
+        }
+
+        XmlNodeList signedInfoNodes = sigDoc.DocumentElement.GetElementsByTagName("SignedInfo", SignedXml.XmlDsigNamespaceUrl);
+        if (signedInfoNodes.Count != 1 || signedXml.SignatureValue is null)
+            return false;
+
+        var signedInfoDoc = new XmlDocument { PreserveWhitespace = true };
+        signedInfoDoc.LoadXml(signedInfoNodes[0]!.OuterXml);
+        var c14n = new XmlDsigExcC14NTransform();
+        c14n.LoadInput(signedInfoDoc);
+        using var c14nStream = (Stream)c14n.GetOutput(typeof(Stream));
+        using var c14nBuf = new MemoryStream();
+        c14nStream.CopyTo(c14nBuf);
+
+        using RSA? rsa = cert.GetRSAPublicKey();
+        return rsa is not null &&
+               rsa.VerifyData(c14nBuf.ToArray(), signedXml.SignatureValue, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    }
+
+    private static byte[] ReadZipEntry(ZipArchiveEntry entry)
+    {
+        using Stream s = entry.Open();
+        using var buf = new MemoryStream();
+        s.CopyTo(buf);
+        return buf.ToArray();
     }
 
     private sealed class BenchPki : IDisposable
