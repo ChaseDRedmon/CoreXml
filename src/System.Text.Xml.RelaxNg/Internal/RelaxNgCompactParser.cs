@@ -423,18 +423,18 @@ internal static class RelaxNgCompactParser
         internal PatternAst ParseTopLevel(ref int loadedDocuments, ref long totalBytes, ref int patternCount)
         {
             ParseDeclarations();
-            string? pendingDefault = ParseLeadingAnnotations();
+            string? pendingDefault = ParseLeadingAnnotations(depth: 0);
 
             if (StartsGrammarContent())
             {
-                var grammar = new GrammarPatternAst { Line = _current.Line, Column = _current.Column };
-                ParseGrammarBody(grammar.Starts, grammar.Defines, grammar.Includes, expectRBrace: false, pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                var grammar = new GrammarPatternAst { EffectiveBaseUri = _baseUri, Line = _current.Line, Column = _current.Column };
+                ParseGrammarBody(grammar.Starts, grammar.Defines, grammar.Includes, expectRBrace: false, pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth: 0);
                 if (_current.Kind != TokenKind.Eof)
                     throw Error($"Unexpected token '{_current.Text}' at end of compact grammar.", _current.Line, _current.Column);
                 return grammar;
             }
 
-            PatternAst pat = ParsePattern(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+            PatternAst pat = ParsePattern(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth: 0);
             if (_current.Kind != TokenKind.Eof)
                 throw Error($"Unexpected token '{_current.Text}' at end of compact schema.", _current.Line, _current.Column);
             return pat;
@@ -524,8 +524,10 @@ internal static class RelaxNgCompactParser
             string? initialAnnotationDefault,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth, _current.Line, _current.Column);
             string? pendingDefault = initialAnnotationDefault;
             while (_current.Kind != TokenKind.Eof)
             {
@@ -533,7 +535,7 @@ internal static class RelaxNgCompactParser
                     break;
 
                 if (pendingDefault is null)
-                    pendingDefault = ParseLeadingAnnotations();
+                    pendingDefault = ParseLeadingAnnotations(depth + 1);
 
                 if (expectRBrace && _current.Kind == TokenKind.RBrace)
                     break;
@@ -542,7 +544,7 @@ internal static class RelaxNgCompactParser
                 {
                     Consume();
                     Expect(TokenKind.LBrace, "'{'");
-                    ParseGrammarBody(starts, defines, includes, expectRBrace: true, pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                    ParseGrammarBody(starts, defines, includes, expectRBrace: true, pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                     Expect(TokenKind.RBrace, "'}'");
                     pendingDefault = null;
                 }
@@ -572,7 +574,7 @@ internal static class RelaxNgCompactParser
                     if (_current.Kind == TokenKind.LBrace)
                     {
                         Consume();
-                        ParseGrammarBody(inc.StartOverrides, inc.DefineOverrides, includes: null, expectRBrace: true, initialAnnotationDefault: null, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        ParseGrammarBody(inc.StartOverrides, inc.DefineOverrides, includes: null, expectRBrace: true, initialAnnotationDefault: null, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         Expect(TokenKind.RBrace, "'}'");
                     }
                     includes.Add(inc);
@@ -582,7 +584,7 @@ internal static class RelaxNgCompactParser
                 {
                     Token kw = Consume();
                     CombineKind combine = ReadAssignOp();
-                    PatternAst body = ParsePattern(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                    PatternAst body = ParsePattern(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                     starts.Add(new DefineAst { Name = string.Empty, Combine = combine, Body = body, Line = kw.Line, Column = kw.Column });
                     pendingDefault = null;
                 }
@@ -590,7 +592,7 @@ internal static class RelaxNgCompactParser
                 {
                     Token nameTok = Consume();
                     CombineKind combine = ReadAssignOp();
-                    PatternAst body = ParsePattern(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                    PatternAst body = ParsePattern(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                     defines.Add(new DefineAst { Name = nameTok.Text, Combine = combine, Body = body, Line = nameTok.Line, Column = nameTok.Column });
                     pendingDefault = null;
                 }
@@ -618,26 +620,20 @@ internal static class RelaxNgCompactParser
             return kind;
         }
 
-        private PatternAst ParsePattern(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount)
+        private PatternAst ParsePattern(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
         {
-            PatternAst first = ParseRepeated(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+            CheckDepth(depth, _current.Line, _current.Column);
+            PatternAst first = ParseRepeated(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
             TokenKind op = _current.Kind;
             if (op is not (TokenKind.Comma or TokenKind.Pipe or TokenKind.Amp))
                 return first;
 
-            PatternAst acc = first;
+            var items = new List<PatternAst> { first };
             while (_current.Kind == op)
             {
                 Consume();
-                string? branchDefault = ParseLeadingAnnotations();
-                PatternAst next = ParseRepeated(branchDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
-                acc = op switch
-                {
-                    TokenKind.Comma => new GroupPatternAst { Left = acc, Right = next, Line = first.Line, Column = first.Column },
-                    TokenKind.Pipe => new ChoicePatternAst { Left = acc, Right = next, Line = first.Line, Column = first.Column },
-                    TokenKind.Amp => new InterleavePatternAst { Left = acc, Right = next, Line = first.Line, Column = first.Column },
-                    _ => acc,
-                };
+                string? branchDefault = ParseLeadingAnnotations(depth + 1);
+                items.Add(ParseRepeated(branchDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1));
             }
 
             if (_current.Kind is TokenKind.Comma or TokenKind.Pipe or TokenKind.Amp)
@@ -648,12 +644,19 @@ internal static class RelaxNgCompactParser
                     _current.Column);
             }
 
-            return acc;
+            return op switch
+            {
+                TokenKind.Comma => RelaxNgXmlTextHelpers.FoldBalanced(items, (l, r) => new GroupPatternAst { Left = l, Right = r, Line = first.Line, Column = first.Column }),
+                TokenKind.Pipe => RelaxNgXmlTextHelpers.FoldBalanced(items, (l, r) => new ChoicePatternAst { Left = l, Right = r, Line = first.Line, Column = first.Column }),
+                TokenKind.Amp => RelaxNgXmlTextHelpers.FoldBalanced(items, (l, r) => new InterleavePatternAst { Left = l, Right = r, Line = first.Line, Column = first.Column }),
+                _ => first,
+            };
         }
 
-        private PatternAst ParseRepeated(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount)
+        private PatternAst ParseRepeated(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
         {
-            PatternAst pat = ParsePrimary(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+            CheckDepth(depth, _current.Line, _current.Column);
+            PatternAst pat = ParsePrimary(pendingDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
             while (_current.Kind is TokenKind.Question or TokenKind.Star or TokenKind.Plus)
             {
                 Token q = Consume();
@@ -666,14 +669,15 @@ internal static class RelaxNgCompactParser
                     _ => pat,
                 };
             }
-            SkipFollowAnnotations();
+            SkipFollowAnnotations(depth + 1);
             return pat;
         }
 
-        private PatternAst ParsePrimary(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount)
+        private PatternAst ParsePrimary(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
         {
+            CheckDepth(depth, _current.Line, _current.Column);
             if (pendingDefault is null)
-                pendingDefault = ParseLeadingAnnotations();
+                pendingDefault = ParseLeadingAnnotations(depth + 1);
 
             int line = _current.Line;
             int col = _current.Column;
@@ -682,8 +686,8 @@ internal static class RelaxNgCompactParser
             if (_current.Kind == TokenKind.LParen)
             {
                 Consume();
-                string? innerDefault = ParseLeadingAnnotations();
-                PatternAst inner = ParsePattern(innerDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                string? innerDefault = ParseLeadingAnnotations(depth + 1);
+                PatternAst inner = ParsePattern(innerDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                 Expect(TokenKind.RParen, "')'");
                 return inner;
             }
@@ -705,7 +709,7 @@ internal static class RelaxNgCompactParser
             if (_current.Kind == TokenKind.PrefixedName)
             {
                 Token dtTok = Consume();
-                return ParseDataOrValue(dtTok.Prefix, dtTok.Local, line, col, ref loadedDocuments, ref totalBytes, ref patternCount);
+                return ParseDataOrValue(dtTok.Prefix, dtTok.Local, line, col, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
             }
 
             if (_current.Kind == TokenKind.EscapedIdentifier)
@@ -731,20 +735,20 @@ internal static class RelaxNgCompactParser
                     case "element":
                     {
                         Consume();
-                        NameClassAst nc = ParseNameClass(isAttribute: false);
+                        NameClassAst nc = ParseNameClass(isAttribute: false, depth + 1);
                         Expect(TokenKind.LBrace, "'{'");
-                        string? bodyDefault = ParseLeadingAnnotations();
-                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        string? bodyDefault = ParseLeadingAnnotations(depth + 1);
+                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         Expect(TokenKind.RBrace, "'}'");
                         return new ElementPatternAst { NameClass = nc, Content = body, Line = line, Column = col };
                     }
                     case "attribute":
                     {
                         Consume();
-                        NameClassAst nc = ParseNameClass(isAttribute: true);
+                        NameClassAst nc = ParseNameClass(isAttribute: true, depth + 1);
                         Expect(TokenKind.LBrace, "'{'");
-                        string? bodyDefault = ParseLeadingAnnotations();
-                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        string? bodyDefault = ParseLeadingAnnotations(depth + 1);
+                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         Expect(TokenKind.RBrace, "'}'");
                         return new AttributePatternAst { NameClass = nc, Content = body, DefaultValue = pendingDefault, Line = line, Column = col };
                     }
@@ -752,8 +756,8 @@ internal static class RelaxNgCompactParser
                     {
                         Consume();
                         Expect(TokenKind.LBrace, "'{'");
-                        string? bodyDefault = ParseLeadingAnnotations();
-                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        string? bodyDefault = ParseLeadingAnnotations(depth + 1);
+                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         Expect(TokenKind.RBrace, "'}'");
                         return new ListPatternAst { Child = body, Line = line, Column = col };
                     }
@@ -761,8 +765,8 @@ internal static class RelaxNgCompactParser
                     {
                         Consume();
                         Expect(TokenKind.LBrace, "'{'");
-                        string? bodyDefault = ParseLeadingAnnotations();
-                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        string? bodyDefault = ParseLeadingAnnotations(depth + 1);
+                        PatternAst body = ParsePattern(bodyDefault, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         Expect(TokenKind.RBrace, "'}'");
                         return new MixedPatternAst { Child = body, Line = line, Column = col };
                     }
@@ -776,8 +780,8 @@ internal static class RelaxNgCompactParser
                     {
                         Consume();
                         Expect(TokenKind.LBrace, "'{'");
-                        var grammar = new GrammarPatternAst { Line = line, Column = col };
-                        ParseGrammarBody(grammar.Starts, grammar.Defines, grammar.Includes, expectRBrace: true, initialAnnotationDefault: null, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        var grammar = new GrammarPatternAst { EffectiveBaseUri = _baseUri, Line = line, Column = col };
+                        ParseGrammarBody(grammar.Starts, grammar.Defines, grammar.Includes, expectRBrace: true, initialAnnotationDefault: null, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         Expect(TokenKind.RBrace, "'}'");
                         return grammar;
                     }
@@ -822,7 +826,7 @@ internal static class RelaxNgCompactParser
                             };
                         }
                         if (_current.Kind == TokenKind.LBrace || _current.Kind == TokenKind.Minus)
-                            return ParseDataOrValue(string.Empty, kw, line, col, ref loadedDocuments, ref totalBytes, ref patternCount);
+                            return ParseDataOrValue(string.Empty, kw, line, col, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         return new DataPatternAst { DatatypeLibrary = string.Empty, Type = kw, Line = line, Column = col };
                     }
                     default:
@@ -841,8 +845,10 @@ internal static class RelaxNgCompactParser
             int col,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth, line, col);
             string library;
             if (prefix.Length == 0)
             {
@@ -902,7 +908,7 @@ internal static class RelaxNgCompactParser
             if (_current.Kind == TokenKind.Minus)
             {
                 Consume();
-                PatternAst ex = ParsePrimary(pendingDefault: null, ref loadedDocuments, ref totalBytes, ref patternCount);
+                PatternAst ex = ParsePrimary(pendingDefault: null, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                 var withExcept = new DataPatternAst
                 {
                     DatatypeLibrary = data.DatatypeLibrary,
@@ -918,13 +924,14 @@ internal static class RelaxNgCompactParser
             return data;
         }
 
-        private NameClassAst ParseNameClass(bool isAttribute)
+        private NameClassAst ParseNameClass(bool isAttribute, int depth)
         {
-            NameClassAst nc = ParsePrimaryNameClass(isAttribute);
+            CheckDepth(depth, _current.Line, _current.Column);
+            NameClassAst nc = ParsePrimaryNameClass(isAttribute, depth + 1);
             if (_current.Kind == TokenKind.Minus)
             {
                 Consume();
-                NameClassAst except = ParsePrimaryNameClass(isAttribute: false);
+                NameClassAst except = ParsePrimaryNameClass(isAttribute, depth + 1);
                 if (nc is AnyNameClassAst any)
                     return new AnyNameClassAst { Except = except, Line = any.Line, Column = any.Column };
                 if (nc is NsNameClassAst ns)
@@ -934,14 +941,15 @@ internal static class RelaxNgCompactParser
             while (_current.Kind == TokenKind.Pipe)
             {
                 Consume();
-                NameClassAst right = ParseNameClass(isAttribute);
+                NameClassAst right = ParseNameClass(isAttribute, depth + 1);
                 nc = new ChoiceNameClassAst { Left = nc, Right = right, Line = nc.Line, Column = nc.Column };
             }
             return nc;
         }
 
-        private NameClassAst ParsePrimaryNameClass(bool isAttribute)
+        private NameClassAst ParsePrimaryNameClass(bool isAttribute, int depth)
         {
+            CheckDepth(depth, _current.Line, _current.Column);
             int line = _current.Line;
             int col = _current.Column;
             switch (_current.Kind)
@@ -978,7 +986,7 @@ internal static class RelaxNgCompactParser
                 case TokenKind.LParen:
                 {
                     Consume();
-                    NameClassAst inner = ParseNameClass(isAttribute);
+                    NameClassAst inner = ParseNameClass(isAttribute, depth + 1);
                     Expect(TokenKind.RParen, "')'");
                     return inner;
                 }
@@ -987,8 +995,9 @@ internal static class RelaxNgCompactParser
             }
         }
 
-        private string? ParseLeadingAnnotations()
+        private string? ParseLeadingAnnotations(int depth)
         {
+            CheckDepth(depth, _current.Line, _current.Column);
             string? defaultValue = null;
             while (_current.Kind == TokenKind.LBracket)
             {
@@ -1012,7 +1021,7 @@ internal static class RelaxNgCompactParser
                     }
                     else
                     {
-                        SkipAnnotationItem();
+                        SkipAnnotationItem(depth + 1);
                     }
                 }
                 Expect(TokenKind.RBracket, "']'");
@@ -1020,7 +1029,7 @@ internal static class RelaxNgCompactParser
             return defaultValue;
         }
 
-        private void SkipFollowAnnotations()
+        private void SkipFollowAnnotations(int depth)
         {
             while (_current.Kind == TokenKind.GtGt)
             {
@@ -1029,30 +1038,44 @@ internal static class RelaxNgCompactParser
                     Consume();
                 else
                     throw Error("Expected element name after '>>'.", _current.Line, _current.Column);
-                SkipAnnotationBlock();
+                SkipAnnotationBlock(depth + 1);
             }
         }
 
-        private void SkipAnnotationBlock()
+        private void SkipAnnotationBlock(int depth)
         {
+            CheckDepth(depth, _current.Line, _current.Column);
             Expect(TokenKind.LBracket, "'['");
             while (_current.Kind != TokenKind.RBracket)
             {
                 if (_current.Kind == TokenKind.Eof)
                     throw Error("Unterminated annotation block.", _current.Line, _current.Column);
-                SkipAnnotationItem();
+                SkipAnnotationItem(depth + 1);
             }
             Expect(TokenKind.RBracket, "']'");
         }
 
-        private void SkipAnnotationItem()
+        private void SkipAnnotationItem(int depth)
         {
             if (_current.Kind == TokenKind.LBracket)
             {
-                SkipAnnotationBlock();
+                SkipAnnotationBlock(depth + 1);
                 return;
             }
             Consume();
+        }
+
+        private void CheckDepth(int depth, int line, int col)
+        {
+            if (depth > _options.MaxRecursionDepth)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Compact schema nesting depth exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _baseUri,
+                    line,
+                    col);
+            }
         }
 
         private string ReadLiteralConcat()

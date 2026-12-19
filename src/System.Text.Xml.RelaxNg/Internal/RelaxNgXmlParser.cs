@@ -13,7 +13,9 @@ internal static class RelaxNgXmlParser
         int includeDepth,
         ref int loadedDocuments,
         ref long totalBytes,
-        ref int patternCount)
+        ref int patternCount,
+        string? inheritedNs = null,
+        string? inheritedDatatypeLib = null)
     {
         if (utf8Xml.Length > options.MaxSchemaBytes)
         {
@@ -29,7 +31,17 @@ internal static class RelaxNgXmlParser
             int maxDocBytes = (int)Math.Min(options.MaxSchemaBytes, int.MaxValue);
             doc = XmlDocument.Parse(utf8Xml, new XmlDocumentOptions { MaxDocumentBytes = maxDocBytes });
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (XmlProcessingException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid RELAX NG XML schema: {ex.Message}",
+                RelaxNgErrorCode.XmlSyntaxError,
+                ex.SourceUri ?? baseUri,
+                ex.LineNumber,
+                ex.LinePosition,
+                ex);
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
         {
             throw new RelaxNgException(
                 $"Invalid RELAX NG XML schema: {ex.Message}",
@@ -50,9 +62,9 @@ internal static class RelaxNgXmlParser
                     baseUri);
             }
 
-            string defaultNs = root.GetAttribute("ns") ?? string.Empty;
-            string datatypeLib = root.GetAttribute("datatypeLibrary") ?? string.Empty;
-            return ctx.ParsePattern(root, defaultNs, datatypeLib, ref loadedDocuments, ref totalBytes, ref patternCount);
+            string defaultNs = inheritedNs ?? string.Empty;
+            string datatypeLib = inheritedDatatypeLib ?? string.Empty;
+            return ctx.ParsePattern(root, defaultNs, datatypeLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth: 0);
         }
     }
 
@@ -73,8 +85,10 @@ internal static class RelaxNgXmlParser
             string inheritedDatatypeLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth);
             CountPattern(ref patternCount);
             string ns = el.TryGetAttribute("ns", out string? localNs) ? localNs : inheritedNs;
             string dtLib = el.TryGetAttribute("datatypeLibrary", out string? localDt) ? localDt : inheritedDatatypeLib;
@@ -84,21 +98,21 @@ internal static class RelaxNgXmlParser
                 "empty" => EmptyPatternAst.Instance,
                 "notAllowed" => NotAllowedPatternAst.Instance,
                 "text" => TextPatternAst.Instance,
-                "element" => ParseElement(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
-                "attribute" => ParseAttribute(el, inheritedNs, localNs, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
-                "group" => FoldBinary(el, ns, dtLib, static (l, r) => new GroupPatternAst { Left = l, Right = r }, ref loadedDocuments, ref totalBytes, ref patternCount),
-                "interleave" => FoldBinary(el, ns, dtLib, static (l, r) => new InterleavePatternAst { Left = l, Right = r }, ref loadedDocuments, ref totalBytes, ref patternCount),
-                "choice" => FoldBinary(el, ns, dtLib, static (l, r) => new ChoicePatternAst { Left = l, Right = r }, ref loadedDocuments, ref totalBytes, ref patternCount),
-                "oneOrMore" => new OneOrMorePatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount) },
-                "zeroOrMore" => new ZeroOrMorePatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount) },
-                "optional" => new OptionalPatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount) },
-                "list" => new ListPatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount) },
-                "mixed" => new MixedPatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount) },
-                "data" => ParseData(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
+                "element" => ParseElement(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
+                "attribute" => ParseAttribute(el, inheritedNs, localNs, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
+                "group" => FoldBinary(el, ns, dtLib, static (l, r) => new GroupPatternAst { Left = l, Right = r }, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
+                "interleave" => FoldBinary(el, ns, dtLib, static (l, r) => new InterleavePatternAst { Left = l, Right = r }, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
+                "choice" => FoldBinary(el, ns, dtLib, static (l, r) => new ChoicePatternAst { Left = l, Right = r }, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
+                "oneOrMore" => new OneOrMorePatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) },
+                "zeroOrMore" => new ZeroOrMorePatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) },
+                "optional" => new OptionalPatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) },
+                "list" => new ListPatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) },
+                "mixed" => new MixedPatternAst { Child = ParseImplicitGroup(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) },
+                "data" => ParseData(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
                 "value" => ParseValue(el, ns, dtLib),
                 "ref" => ParseRef(el, isParent: false),
                 "parentRef" => ParseRef(el, isParent: true),
-                "grammar" => ParseGrammar(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
+                "grammar" => ParseGrammar(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
                 "externalRef" => ParseExternalRef(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
                 _ => throw new RelaxNgException(
                     $"Unknown RELAX NG pattern element '{el.LocalName}'.",
@@ -113,8 +127,10 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth);
             NameClassAst? nameClass = null;
             var children = new List<PatternAst>();
 
@@ -128,11 +144,11 @@ internal static class RelaxNgXmlParser
 
                 if (nameClass is null)
                 {
-                    nameClass = ParseNameClass(child, ns);
+                    nameClass = ParseNameClass(child, ns, depth + 1);
                 }
                 else
                 {
-                    children.Add(ParsePattern(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount));
+                    children.Add(ParsePattern(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1));
                 }
             }
 
@@ -141,7 +157,7 @@ internal static class RelaxNgXmlParser
 
             PatternAst content = children.Count == 0
                 ? throw new RelaxNgException("RELAX NG <element> is missing a content pattern.", RelaxNgErrorCode.SchemaCompileError, _baseUri)
-                : FoldPatternList(children, static (l, r) => new GroupPatternAst { Left = l, Right = r });
+                : RelaxNgXmlTextHelpers.FoldBalanced(children, static (l, r) => new GroupPatternAst { Left = l, Right = r });
 
             return new ElementPatternAst { NameClass = nameClass, Content = content };
         }
@@ -153,8 +169,10 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth);
             // ISO 19757-2 §4.8: <attribute name="x"> uses ns="" unless ns attribute is on <attribute> itself.
             string attrNameNs = explicitLocalNs ?? string.Empty;
             string contentNs = explicitLocalNs ?? inheritedNs;
@@ -173,11 +191,11 @@ internal static class RelaxNgXmlParser
 
                 if (nameClass is null)
                 {
-                    nameClass = ParseNameClass(child, attrNameNs);
+                    nameClass = ParseNameClass(child, attrNameNs, depth + 1);
                 }
                 else
                 {
-                    children.Add(ParsePattern(child, contentNs, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount));
+                    children.Add(ParsePattern(child, contentNs, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1));
                 }
             }
 
@@ -186,13 +204,14 @@ internal static class RelaxNgXmlParser
 
             PatternAst content = children.Count == 0
                 ? TextPatternAst.Instance
-                : FoldPatternList(children, static (l, r) => new GroupPatternAst { Left = l, Right = r });
+                : RelaxNgXmlTextHelpers.FoldBalanced(children, static (l, r) => new GroupPatternAst { Left = l, Right = r });
 
             return new AttributePatternAst { NameClass = nameClass, Content = content, DefaultValue = defaultValue };
         }
 
-        private NameClassAst ParseNameClass(XmlElementView el, string inheritedNs)
+        private NameClassAst ParseNameClass(XmlElementView el, string inheritedNs, int depth)
         {
+            CheckDepth(depth);
             string ns = el.TryGetAttribute("ns", out string? localNs) ? localNs : inheritedNs;
             switch (el.LocalName)
             {
@@ -202,16 +221,16 @@ internal static class RelaxNgXmlParser
                     return CreateQNameClass(qname, el, ns);
                 }
                 case "anyName":
-                    return new AnyNameClassAst { Except = ParseOptionalNameClassExcept(el, ns) };
+                    return new AnyNameClassAst { Except = ParseOptionalNameClassExcept(el, ns, depth + 1) };
                 case "nsName":
-                    return new NsNameClassAst { NamespaceUri = ns, Except = ParseOptionalNameClassExcept(el, ns) };
+                    return new NsNameClassAst { NamespaceUri = ns, Except = ParseOptionalNameClassExcept(el, ns, depth + 1) };
                 case "choice":
                 {
                     var items = new List<NameClassAst>();
                     foreach (XmlElementView child in el.EnumerateElements())
                     {
                         if (IsRng(child))
-                            items.Add(ParseNameClass(child, ns));
+                            items.Add(ParseNameClass(child, ns, depth + 1));
                     }
                     if (items.Count == 0)
                         throw new RelaxNgException("RELAX NG name class <choice> requires at least one child.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
@@ -225,8 +244,9 @@ internal static class RelaxNgXmlParser
             }
         }
 
-        private NameClassAst? ParseOptionalNameClassExcept(XmlElementView el, string ns)
+        private NameClassAst? ParseOptionalNameClassExcept(XmlElementView el, string ns, int depth)
         {
+            CheckDepth(depth);
             NameClassAst? except = null;
             foreach (XmlElementView child in el.EnumerateElements())
             {
@@ -238,7 +258,7 @@ internal static class RelaxNgXmlParser
                 {
                     if (!IsRng(ec))
                         continue;
-                    NameClassAst nc = ParseNameClass(ec, ns);
+                    NameClassAst nc = ParseNameClass(ec, ns, depth + 1);
                     except = except is null ? nc : new ChoiceNameClassAst { Left = except, Right = nc };
                 }
             }
@@ -283,8 +303,10 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth);
             string? typeName = el.GetAttribute("type");
             if (string.IsNullOrEmpty(typeName))
                 throw new RelaxNgException("RELAX NG <data> is missing a required 'type' attribute.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
@@ -309,7 +331,7 @@ internal static class RelaxNgXmlParser
                 }
                 else if (string.Equals(child.LocalName, "except", StringComparison.Ordinal))
                 {
-                    PatternAst ex = ParseImplicitChoice(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount);
+                    PatternAst ex = ParseImplicitChoice(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                     except = except is null ? ex : new ChoicePatternAst { Left = except, Right = ex };
                 }
                 else
@@ -367,10 +389,12 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
-            var grammar = new GrammarPatternAst();
-            ParseGrammarContent(el, ns, dtLib, grammar.Starts, grammar.Defines, grammar.Includes, ref loadedDocuments, ref totalBytes, ref patternCount);
+            CheckDepth(depth);
+            var grammar = new GrammarPatternAst { EffectiveBaseUri = _baseUri };
+            ParseGrammarContent(el, ns, dtLib, grammar.Starts, grammar.Defines, grammar.Includes, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
             return grammar;
         }
 
@@ -383,8 +407,10 @@ internal static class RelaxNgXmlParser
             List<IncludeAst>? includes,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
+            CheckDepth(depth);
             foreach (XmlElementView child in parent.EnumerateElements())
             {
                 if (!IsRng(child))
@@ -396,14 +422,14 @@ internal static class RelaxNgXmlParser
                 switch (child.LocalName)
                 {
                     case "div":
-                        ParseGrammarContent(child, ns, dtLib, starts, defines, includes, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        ParseGrammarContent(child, ns, dtLib, starts, defines, includes, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         break;
                     case "start":
                         starts.Add(new DefineAst
                         {
                             Name = string.Empty,
                             Combine = ParseCombine(child),
-                            Body = ParseImplicitGroup(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
+                            Body = ParseImplicitGroup(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
                         });
                         break;
                     case "define":
@@ -415,7 +441,7 @@ internal static class RelaxNgXmlParser
                         {
                             Name = name,
                             Combine = ParseCombine(child),
-                            Body = ParseImplicitGroup(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount),
+                            Body = ParseImplicitGroup(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1),
                         });
                         break;
                     }
@@ -432,7 +458,7 @@ internal static class RelaxNgXmlParser
                             InheritedNamespace = localNs is not null ? localNs : inheritedNs,
                             DatatypeLibrary = dtLib,
                         };
-                        ParseGrammarContent(child, ns, dtLib, inc.StartOverrides, inc.DefineOverrides, includes: null, ref loadedDocuments, ref totalBytes, ref patternCount);
+                        ParseGrammarContent(child, ns, dtLib, inc.StartOverrides, inc.DefineOverrides, includes: null, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                         includes.Add(inc);
                         break;
                     }
@@ -457,10 +483,7 @@ internal static class RelaxNgXmlParser
             (ReadOnlyMemory<byte> bytes, string effectiveUri) = LoadResource(href, _baseUri, _options, _activeIncludes, _includeDepth, ref loadedDocuments, ref totalBytes);
             try
             {
-                PatternAst inner = Parse(bytes.Span, _options, effectiveUri, _activeIncludes, _includeDepth + 1, ref loadedDocuments, ref totalBytes, ref patternCount);
-                _ = ns;
-                _ = dtLib;
-                return inner;
+                return Parse(bytes.Span, _options, effectiveUri, _activeIncludes, _includeDepth + 1, ref loadedDocuments, ref totalBytes, ref patternCount, inheritedNs: ns, inheritedDatatypeLib: dtLib);
             }
             finally
             {
@@ -487,12 +510,13 @@ internal static class RelaxNgXmlParser
             Func<PatternAst, PatternAst, PatternAst> factory,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
-            var children = ParseChildPatterns(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount);
+            var children = ParseChildPatterns(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth);
             if (children.Count == 0)
                 throw new RelaxNgException($"RELAX NG <{el.LocalName}> requires at least one child pattern.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
-            return FoldPatternList(children, factory);
+            return RelaxNgXmlTextHelpers.FoldBalanced(children, factory);
         }
 
         private PatternAst ParseImplicitGroup(
@@ -501,12 +525,13 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
-            var children = ParseChildPatterns(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount);
+            var children = ParseChildPatterns(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth);
             if (children.Count == 0)
                 return EmptyPatternAst.Instance;
-            return FoldPatternList(children, static (l, r) => new GroupPatternAst { Left = l, Right = r });
+            return RelaxNgXmlTextHelpers.FoldBalanced(children, static (l, r) => new GroupPatternAst { Left = l, Right = r });
         }
 
         private PatternAst ParseImplicitChoice(
@@ -515,12 +540,13 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
-            var children = ParseChildPatterns(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount);
+            var children = ParseChildPatterns(el, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth);
             if (children.Count == 0)
                 throw new RelaxNgException($"RELAX NG <{el.LocalName}> requires at least one child pattern.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
-            return FoldPatternList(children, static (l, r) => new ChoicePatternAst { Left = l, Right = r });
+            return RelaxNgXmlTextHelpers.FoldBalanced(children, static (l, r) => new ChoicePatternAst { Left = l, Right = r });
         }
 
         private List<PatternAst> ParseChildPatterns(
@@ -529,23 +555,27 @@ internal static class RelaxNgXmlParser
             string dtLib,
             ref int loadedDocuments,
             ref long totalBytes,
-            ref int patternCount)
+            ref int patternCount,
+            int depth)
         {
             var list = new List<PatternAst>();
             foreach (XmlElementView child in el.EnumerateElements())
             {
                 if (IsRng(child))
-                    list.Add(ParsePattern(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount));
+                    list.Add(ParsePattern(child, ns, dtLib, ref loadedDocuments, ref totalBytes, ref patternCount, depth));
             }
             return list;
         }
 
-        private static PatternAst FoldPatternList(List<PatternAst> items, Func<PatternAst, PatternAst, PatternAst> factory)
+        private void CheckDepth(int depth)
         {
-            PatternAst acc = items[0];
-            for (int i = 1; i < items.Count; i++)
-                acc = factory(acc, items[i]);
-            return acc;
+            if (depth > _options.MaxRecursionDepth)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Schema nesting depth exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _baseUri);
+            }
         }
 
         private void CountPattern(ref int patternCount)
@@ -639,13 +669,13 @@ internal static class RelaxNgXmlParser
         int includeDepth,
         ref int loadedDocuments,
         ref long totalBytes,
-        ref int patternCount)
+        ref int patternCount,
+        string? inheritedDatatypeLib = null)
     {
         (ReadOnlyMemory<byte> bytes, string effectiveUri) = LoadResource(href, baseUri, options, activeIncludes, includeDepth, ref loadedDocuments, ref totalBytes);
         try
         {
-            PatternAst parsed = Parse(bytes.Span, options, effectiveUri, activeIncludes, includeDepth + 1, ref loadedDocuments, ref totalBytes, ref patternCount);
-            _ = inheritedNs;
+            PatternAst parsed = Parse(bytes.Span, options, effectiveUri, activeIncludes, includeDepth + 1, ref loadedDocuments, ref totalBytes, ref patternCount, inheritedNs, inheritedDatatypeLib);
             if (parsed is not GrammarPatternAst grammar)
             {
                 throw new RelaxNgException(

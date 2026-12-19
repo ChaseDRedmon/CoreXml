@@ -193,7 +193,13 @@ internal sealed class CompiledDatatype : IEquatable<CompiledDatatype>
             bool matched = false;
             for (int i = 0; i < Enumerations.Length; i++)
             {
-                if (RelaxNgDatatypes.TryParseBaseValue(Kind, Enumerations[i], prefixLookup: null, out DatatypeValue enumVal) &&
+                string enumNormalized = WhiteSpace switch
+                {
+                    XsdWhiteSpace.Replace => RelaxNgXmlTextHelpers.ReplaceXmlWhitespace(Enumerations[i]),
+                    XsdWhiteSpace.Collapse => RelaxNgXmlTextHelpers.CollapseXmlWhitespace(Enumerations[i]),
+                    _ => Enumerations[i],
+                };
+                if (RelaxNgDatatypes.TryParseBaseValue(Kind, enumNormalized, prefixLookup: null, out DatatypeValue enumVal) &&
                     value.ValueEquals(enumVal))
                 {
                     matched = true;
@@ -270,15 +276,19 @@ internal enum DatatypeValueTag : byte
 
 internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
 {
+    internal const int MaxDigits = 1_024;
     internal BigInteger Unscaled { get; }
     internal int Scale { get; }
 
     internal ExactDecimal(BigInteger unscaled, int scale)
     {
-        while (scale > 0 && !unscaled.IsZero && (unscaled % 10).IsZero)
+        if (scale > 0 && !unscaled.IsZero)
         {
-            unscaled /= 10;
-            scale--;
+            while (scale > 0 && (unscaled % 10).IsZero)
+            {
+                unscaled /= 10;
+                scale--;
+            }
         }
         Unscaled = unscaled.IsZero ? BigInteger.Zero : unscaled;
         Scale = unscaled.IsZero ? 0 : scale;
@@ -305,19 +315,32 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
         if (i >= text.Length)
             return false;
 
-        var digits = new StringBuilder(text.Length);
+        var digits = new StringBuilder(Math.Min(text.Length, MaxDigits));
         int scale = 0;
         bool seenDot = false;
         bool seenDigit = false;
+        bool seenNonZero = false;
         for (; i < text.Length; i++)
         {
             char c = text[i];
             if (c is >= '0' and <= '9')
             {
-                digits.Append(c);
                 seenDigit = true;
+                if (c != '0')
+                    seenNonZero = true;
+                if (seenNonZero || !seenDot)
+                {
+                    if (seenNonZero && digits.Length >= MaxDigits)
+                        return false;
+                    if (seenNonZero)
+                        digits.Append(c);
+                }
                 if (seenDot)
+                {
                     scale++;
+                    if (scale > MaxDigits)
+                        return false;
+                }
             }
             else if (c == '.' && !seenDot)
             {
@@ -329,9 +352,16 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
             }
         }
 
-        if (!seenDigit || !BigInteger.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out BigInteger mag))
+        if (!seenDigit)
             return false;
-        result = new ExactDecimal(negative && !mag.IsZero ? -mag : mag, scale);
+        if (!seenNonZero)
+        {
+            result = new ExactDecimal(BigInteger.Zero, 0);
+            return true;
+        }
+        if (!BigInteger.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out BigInteger mag))
+            return false;
+        result = new ExactDecimal(negative ? -mag : mag, scale);
         return true;
     }
 
@@ -341,10 +371,16 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
             return Unscaled.CompareTo(other.Unscaled);
         if (Scale > other.Scale)
         {
-            BigInteger scaledOther = other.Unscaled * BigInteger.Pow(10, Scale - other.Scale);
+            int diff = Scale - other.Scale;
+            if (diff > MaxDigits)
+                return other.Unscaled.Sign < 0 ? 1 : -1;
+            BigInteger scaledOther = other.Unscaled * BigInteger.Pow(10, diff);
             return Unscaled.CompareTo(scaledOther);
         }
-        BigInteger scaledThis = Unscaled * BigInteger.Pow(10, other.Scale - Scale);
+        int diff2 = other.Scale - Scale;
+        if (diff2 > MaxDigits)
+            return Unscaled.Sign < 0 ? -1 : 1;
+        BigInteger scaledThis = Unscaled * BigInteger.Pow(10, diff2);
         return scaledThis.CompareTo(other.Unscaled);
     }
 
@@ -680,7 +716,7 @@ internal static class RelaxNgDatatypes
         for (int i = 0; i < paramsList.Count; i++)
         {
             ParamAst p = paramsList[i];
-            key.Append('\x1F').Append(p.Name).Append('=').Append(p.Value);
+            key.Append('|').Append(p.Name.Length).Append(':').Append(p.Name).Append('=').Append(p.Value.Length).Append(':').Append(p.Value);
             switch (p.Name)
             {
                 case "length":
@@ -1224,12 +1260,17 @@ internal static class RelaxNgDatatypes
         Match m = DateTimeRegex.Match(normalized);
         if (!m.Success)
             return false;
-        if (!DateTimeOffset.TryParse(normalized, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+        int tPos = normalized.AsSpan().IndexOf('T');
+        bool isEndOfDay = tPos >= 0 && normalized.AsSpan(tPos + 1).StartsWith("24:00:00", StringComparison.Ordinal);
+        if (isEndOfDay)
         {
-            // Fallback for 24:00:00 valid XSD dateTime
-            if (!TryParseEndOfDay(m, hasDate: true, out dto))
+            if (!TryParseEndOfDay(m, hasDate: true, out DateTimeOffset eod))
                 return false;
+            value = DatatypeValue.ForDateTime(eod);
+            return true;
         }
+        if (!DateTimeOffset.TryParse(normalized, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+            return false;
         value = DatatypeValue.ForDateTime(dto);
         return true;
     }
@@ -1247,10 +1288,17 @@ internal static class RelaxNgDatatypes
             return false;
         }
         if (y is < 1 or > 9999 || d > DateTime.DaysInMonth(y, mo))
-            return y is < 1 or > 9999 && d <= 31;
+            return false;
         TimeSpan offset = ParseTzOffset(m.Groups["tz"].Value);
-        value = DatatypeValue.ForDateTime(new DateTimeOffset(y, mo, d, 0, 0, 0, offset).ToUniversalTime());
-        return true;
+        try
+        {
+            value = DatatypeValue.ForDateTime(new DateTimeOffset(y, mo, d, 0, 0, 0, offset).ToUniversalTime());
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
     }
 
     private static bool TryParseTime(string normalized, out DatatypeValue value)
@@ -1259,11 +1307,15 @@ internal static class RelaxNgDatatypes
         Match m = TimeRegex.Match(normalized);
         if (!m.Success)
             return false;
-        if (!DateTimeOffset.TryParse("2000-01-01T" + normalized, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+        if (normalized.StartsWith("24:00:00", StringComparison.Ordinal))
         {
-            if (!TryParseEndOfDay(m, hasDate: false, out dto))
+            if (!TryParseEndOfDay(m, hasDate: false, out DateTimeOffset eod))
                 return false;
+            value = DatatypeValue.ForDateTime(eod);
+            return true;
         }
+        if (!DateTimeOffset.TryParse("2000-01-01T" + normalized, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+            return false;
         value = DatatypeValue.ForDateTime(dto);
         return true;
     }
@@ -1294,8 +1346,17 @@ internal static class RelaxNgDatatypes
             return false;
         }
         TimeSpan offset = ParseTzOffset(m.Groups["tz"].Value);
-        dto = new DateTimeOffset(y, mo, d, 0, 0, 0, offset).AddDays(1).ToUniversalTime();
-        return true;
+        if (y == 9999 && mo == 12 && d == 31)
+            return false;
+        try
+        {
+            dto = new DateTimeOffset(y, mo, d, 0, 0, 0, offset).AddDays(1).ToUniversalTime();
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
     }
 
     private static TimeSpan ParseTzOffset(string tz)

@@ -12,6 +12,58 @@ internal static class NvdlEngine
 {
     private const int DefaultBufferSize = 16 * 1024;
 
+    private sealed class ProjectedBufferWriter(long maxSectionBytes, long maxRemainingCumulativeBytes) : IBufferWriter<byte>, IDisposable
+    {
+        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(1024);
+        private int _written;
+        private readonly long _limit = Math.Min(maxSectionBytes, maxRemainingCumulativeBytes);
+
+        internal ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+        internal int WrittenCount => _written;
+
+        public void Advance(int count)
+        {
+            if (count < 0 || (long)_written + count > _limit)
+                throw new ProjectedLimitException();
+            _written += count;
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint <= 0 ? 256 : sizeHint);
+            return _buffer.AsMemory(_written);
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint <= 0 ? 256 : sizeHint);
+            return _buffer.AsSpan(_written);
+        }
+
+        private void EnsureCapacity(int needed)
+        {
+            long required = (long)_written + needed;
+            if (required > _limit)
+                throw new ProjectedLimitException();
+            if (required <= _buffer.Length)
+                return;
+            int nextSize = (int)Math.Min(_limit, Math.Max(required, (long)_buffer.Length * 2));
+            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
+            _buffer.AsSpan(0, _written).CopyTo(grown);
+            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+            _buffer = grown;
+        }
+
+        public void Dispose()
+        {
+            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+            _buffer = [];
+            _written = 0;
+        }
+    }
+
+    private sealed class ProjectedLimitException : Exception;
+
     internal static NvdlValidationResult ValidateSpan(
         CompiledNvdlSchema schema,
         ReadOnlySpan<byte> utf8Xml,
@@ -50,7 +102,7 @@ internal static class NvdlEngine
         using (doc)
         {
             var state = new DispatchState(schema, options);
-            state.ProcessElementTrigger(doc.RootElement, schema.StartMode, "/" + doc.RootElement.LocalName + "[1]", parentRelativePath: null, depth: 1);
+            state.ProcessElementTrigger(doc.RootElement, schema.StartMode, "/" + doc.RootElement.LocalName + "[1]", parentRelativePath: null, depth: 1, suppressedNs: null);
             return state.BuildResult();
         }
     }
@@ -104,7 +156,8 @@ internal static class NvdlEngine
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        options.CancellationToken.ThrowIfCancellationRequested();
+        if (options.CancellationToken.IsCancellationRequested)
+            return CancelledResult();
 
         using var linked = cancellationToken.CanBeCanceled && options.CancellationToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.CancellationToken)
@@ -117,6 +170,8 @@ internal static class NvdlEngine
         {
             while (true)
             {
+                if (options.CancellationToken.IsCancellationRequested)
+                    return CancelledResult();
                 if (length == buffer.Length)
                 {
                     if (buffer.Length >= options.MaxDocumentBytes)
@@ -127,7 +182,15 @@ internal static class NvdlEngine
                     ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
                     buffer = grown;
                 }
-                int read = await utf8Xml.ReadAsync(buffer.AsMemory(length, buffer.Length - length), ct).ConfigureAwait(false);
+                int read;
+                try
+                {
+                    read = await utf8Xml.ReadAsync(buffer.AsMemory(length, buffer.Length - length), ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+                {
+                    return CancelledResult();
+                }
                 if (read == 0)
                     break;
                 length += read;
@@ -150,42 +213,86 @@ internal static class NvdlEngine
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        options.CancellationToken.ThrowIfCancellationRequested();
+        if (options.CancellationToken.IsCancellationRequested)
+            return CancelledResult();
 
         using var linked = cancellationToken.CanBeCanceled && options.CancellationToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.CancellationToken)
             : null;
         CancellationToken ct = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
 
-        using var ms = new MemoryStream();
-        while (true)
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
+        int length = 0;
+        try
         {
-            ReadResult result = await utf8Xml.ReadAsync(ct).ConfigureAwait(false);
-            ReadOnlySequence<byte> buffer = result.Buffer;
-            if (ms.Length + buffer.Length > options.MaxDocumentBytes)
+            while (true)
             {
-                utf8Xml.AdvanceTo(buffer.End);
-                return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
-            }
-            foreach (ReadOnlyMemory<byte> seg in buffer)
-                ms.Write(seg.Span);
-            utf8Xml.AdvanceTo(buffer.End);
-            if (result.IsCompleted)
-                break;
-        }
+                if (options.CancellationToken.IsCancellationRequested)
+                    return CancelledResult();
+                ReadResult result;
+                try
+                {
+                    result = await utf8Xml.ReadAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+                {
+                    return CancelledResult();
+                }
 
-        return ValidateSpan(schema, ms.GetBuffer().AsSpan(0, checked((int)ms.Length)), options);
+                ReadOnlySequence<byte> seq = result.Buffer;
+                if (length + seq.Length > options.MaxDocumentBytes)
+                {
+                    utf8Xml.AdvanceTo(seq.End);
+                    return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
+                }
+
+                int needed = length + (int)seq.Length;
+                if (needed > buffer.Length)
+                {
+                    int next = (int)Math.Min(options.MaxDocumentBytes, Math.Max(needed, (long)buffer.Length * 2));
+                    byte[] grown = ArrayPool<byte>.Shared.Rent(next);
+                    buffer.AsSpan(0, length).CopyTo(grown);
+                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    buffer = grown;
+                }
+
+                foreach (ReadOnlyMemory<byte> seg in seq)
+                {
+                    seg.Span.CopyTo(buffer.AsSpan(length));
+                    length += seg.Length;
+                }
+                utf8Xml.AdvanceTo(seq.End);
+                if (result.IsCompleted)
+                    break;
+            }
+
+            return ValidateSpan(schema, buffer.AsSpan(0, length), options);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
-    private sealed class DispatchState(CompiledNvdlSchema schema, NvdlValidationOptions options)
+    private sealed class DispatchState
     {
-        private readonly CompiledNvdlSchema _schema = schema;
-        private readonly NvdlValidationOptions _options = options;
+        private readonly CompiledNvdlSchema _schema;
+        private readonly NvdlValidationOptions _options;
         private readonly List<NvdlDiagnostic> _diagnostics = [];
+        private readonly long _maxCumulativeProjectedBytes;
+        private long _cumulativeProjectedBytes;
         private int _sectionsValidated;
         private bool _truncated;
 
-        internal void ProcessElementTrigger(XmlElementView sectionRoot, string modeName, string docPath, string? parentRelativePath, int depth)
+        internal DispatchState(CompiledNvdlSchema schema, NvdlValidationOptions options)
+        {
+            _schema = schema;
+            _options = options;
+            long scaled = options.MaxDocumentBytes > long.MaxValue / 8 ? long.MaxValue : options.MaxDocumentBytes * 8L;
+            _maxCumulativeProjectedBytes = Math.Max(64L * 1024 * 1024, scaled);
+        }
+
+        internal void ProcessElementTrigger(XmlElementView sectionRoot, string modeName, string docPath, string? parentRelativePath, int depth, string? suppressedNs)
         {
             if (_truncated)
                 return;
@@ -207,10 +314,20 @@ internal static class NvdlEngine
             CompiledNvdlRule? rule = FindRule(modeName, sectionRoot.NamespaceUri, isAttribute: false);
             if (rule is null)
             {
-                // Default NVDL semantics when no rule matches: allow and recurse into child triggers
-                ProcessChildrenOfSection(sectionRoot, sectionRoot.NamespaceUri, modeName, docPath, depth, suppressedNs: null);
+                ProcessChildrenOfSection(sectionRoot, sectionRoot.NamespaceUri, modeName, docPath, depth, suppressedNs);
                 return;
             }
+
+            bool hasUnwrap = false;
+            for (int i = 0; i < rule.Actions.Length; i++)
+            {
+                if (rule.Actions[i].Kind == NvdlActionKind.Unwrap)
+                {
+                    hasUnwrap = true;
+                    break;
+                }
+            }
+            string? effectiveSuppressedNs = hasUnwrap ? suppressedNs : null;
 
             bool dispatchedChildren = false;
             foreach (CompiledNvdlAction action in rule.Actions)
@@ -233,7 +350,7 @@ internal static class NvdlEngine
                         break;
 
                     case NvdlActionKind.Validate:
-                        ValidateElementSection(sectionRoot, nextMode, action.ContextOverrides, docPath, action.Validator!, depth, dispatchChildren: !dispatchedChildren);
+                        ValidateElementSection(sectionRoot, nextMode, action.ContextOverrides, docPath, action.Validator!, depth, dispatchChildren: !dispatchedChildren, effectiveSuppressedNs);
                         dispatchedChildren = true;
                         break;
 
@@ -244,10 +361,9 @@ internal static class NvdlEngine
                         break;
                 }
 
-                // Recurse into foreign child triggers and attribute sections once for non-Validate actions.
                 if (action.Kind != NvdlActionKind.Reject && !dispatchedChildren)
                 {
-                    ProcessChildrenOfSection(sectionRoot, sectionRoot.NamespaceUri, nextMode, docPath, depth, suppressedNs: null);
+                    ProcessChildrenOfSection(sectionRoot, sectionRoot.NamespaceUri, nextMode, docPath, depth, effectiveSuppressedNs);
                     dispatchedChildren = true;
                 }
             }
@@ -260,16 +376,35 @@ internal static class NvdlEngine
             string docPath,
             CompiledNvdlValidator validator,
             int depth,
-            bool dispatchChildren)
+            bool dispatchChildren,
+            string? suppressedNs)
         {
-            var writerBuf = new ArrayBufferWriter<byte>(512);
-            using (var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = Math.Max(64, _options.MaxDepth), NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) }))
+            long remaining = _maxCumulativeProjectedBytes - _cumulativeProjectedBytes;
+            if (remaining <= 0)
             {
-                WriteProjectedElement(writer, sectionRoot, sectionRoot.NamespaceUri, childMode, contextOverrides, docPath, relativePath: sectionRoot.LocalName, isSectionRoot: true, depth, dispatchChildren);
-                writer.Complete();
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, sectionRoot.NamespaceUri, "stx-limit-max-projected-bytes", "NVDL cumulative projected section bytes exceeded limit.", docPath);
+                _truncated = true;
+                return;
             }
 
-            RunValidator(validator, writerBuf.WrittenSpan, sectionRoot.NamespaceUri, docPath);
+            using var writerBuf = new ProjectedBufferWriter(_options.MaxDocumentBytes, remaining);
+            try
+            {
+                var activeNs = new Dictionary<string, string>(StringComparer.Ordinal);
+                using var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = Math.Max(64, _options.MaxDepth), NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) });
+                WriteProjectedElement(writer, sectionRoot, sectionRoot.NamespaceUri, childMode, contextOverrides, docPath, relativePath: sectionRoot.LocalName, isSectionRoot: true, depth, dispatchChildren, activeNs, suppressedNs);
+                writer.Complete();
+            }
+            catch (ProjectedLimitException)
+            {
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, sectionRoot.NamespaceUri, "stx-limit-max-projected-bytes", string.Create(CultureInfo.InvariantCulture, $"NVDL projected section bytes exceeded MaxDocumentBytes ({_options.MaxDocumentBytes}) or cumulative limit."), docPath);
+                _truncated = true;
+                return;
+            }
+
+            _cumulativeProjectedBytes += writerBuf.WrittenCount;
+            if (!_truncated)
+                RunValidator(validator, writerBuf.WrittenSpan, sectionRoot.NamespaceUri, docPath);
         }
 
         private void ProcessChildrenOfSection(
@@ -303,12 +438,11 @@ internal static class NvdlEngine
                 }
                 else if (suppressedNs is not null && string.Equals(child.NamespaceUri, suppressedNs, StringComparison.Ordinal))
                 {
-                    // Child was already unwrapped into the enclosing parent section of suppressedNs; only inspect its foreign descendants.
                     ProcessChildrenOfSection(child, suppressedNs, modeName, childPath, depth + 1, suppressedNs: null);
                 }
                 else
                 {
-                    ProcessElementTrigger(child, modeName, childPath, el.LocalName, depth + 1);
+                    ProcessElementTrigger(child, modeName, childPath, el.LocalName, depth + 1, suppressedNs: null);
                 }
             }
         }
@@ -323,11 +457,29 @@ internal static class NvdlEngine
             string relativePath,
             bool isSectionRoot,
             int depth,
-            bool dispatchChildren)
+            bool dispatchChildren,
+            Dictionary<string, string> activeNs,
+            string? parentSuppressedNs)
         {
             string effectiveMode = ResolveContextMode(contextOverrides, relativePath, modeName);
             string qname = el.Prefix.Length > 0 ? $"{el.Prefix}:{el.LocalName}" : el.LocalName;
             writer.StartElement(qname);
+
+            List<(string Prefix, string? Previous)>? nsUndo = null;
+            void DeclareNs(string prefix, string uri)
+            {
+                if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+                    return;
+                if (activeNs.TryGetValue(prefix, out string? existing) && string.Equals(existing, uri, StringComparison.Ordinal))
+                    return;
+                nsUndo ??= [];
+                nsUndo.Add((prefix, existing));
+                activeNs[prefix] = uri;
+                if (prefix.Length == 0)
+                    writer.Attribute("xmlns", uri);
+                else
+                    writer.Attribute($"xmlns:{prefix}", uri);
+            }
 
             if (isSectionRoot)
             {
@@ -337,44 +489,19 @@ internal static class NvdlEngine
                     if (string.Equals(nsView.Prefix, "xml", StringComparison.Ordinal))
                         continue;
                     if (nsView.Prefix.Length == 0)
-                    {
                         sawDefault = true;
-                        writer.Attribute("xmlns", nsView.NamespaceUri);
-                    }
-                    else
-                    {
-                        writer.Attribute($"xmlns:{nsView.Prefix}", nsView.NamespaceUri);
-                    }
+                    DeclareNs(nsView.Prefix, nsView.NamespaceUri);
                 }
                 if (!sawDefault && el.Prefix.Length == 0 && el.NamespaceUri.Length > 0)
-                    writer.Attribute("xmlns", el.NamespaceUri);
-            }
-            else if (el.Prefix.Length == 0)
-            {
-                string parentNs = el.Parent?.NamespaceUri ?? string.Empty;
-                if (!string.Equals(parentNs, el.NamespaceUri, StringComparison.Ordinal))
-                    writer.Attribute("xmlns", el.NamespaceUri);
+                    DeclareNs(string.Empty, el.NamespaceUri);
             }
             else
             {
-                bool sameBinding = false;
-                if (el.Parent is { } parent)
-                {
-                    foreach (XmlNamespaceView nsView in parent.EnumerateNamespaces())
-                    {
-                        if (string.Equals(nsView.Prefix, el.Prefix, StringComparison.Ordinal) &&
-                            string.Equals(nsView.NamespaceUri, el.NamespaceUri, StringComparison.Ordinal))
-                        {
-                            sameBinding = true;
-                            break;
-                        }
-                    }
-                }
-                if (!sameBinding)
-                    writer.Attribute($"xmlns:{el.Prefix}", el.NamespaceUri);
+                string currentBound = activeNs.TryGetValue(el.Prefix, out string? boundUri) ? boundUri : string.Empty;
+                if (!string.Equals(currentBound, el.NamespaceUri, StringComparison.Ordinal))
+                    DeclareNs(el.Prefix, el.NamespaceUri);
             }
 
-            // Determine which foreign attributes are attached into this section vs validated separately
             Dictionary<string, List<XmlAttributeView>>? foreignAttrs = null;
             foreach (XmlAttributeView attr in el.EnumerateAttributes())
             {
@@ -415,6 +542,8 @@ internal static class NvdlEngine
                     {
                         foreach (XmlAttributeView attr in attrs)
                         {
+                            if (attr.Prefix.Length > 0)
+                                DeclareNs(attr.Prefix, attr.NamespaceUri);
                             string aq = attr.Prefix.Length > 0 ? $"{attr.Prefix}:{attr.LocalName}" : attr.LocalName;
                             writer.Attribute(aq, attr.Value);
                         }
@@ -449,11 +578,16 @@ internal static class NvdlEngine
 
                         if (string.Equals(child.NamespaceUri, sectionNs, StringComparison.Ordinal))
                         {
-                            WriteProjectedElement(writer, child, sectionNs, effectiveMode, contextOverrides, childPath, childRel, isSectionRoot: false, depth + 1, dispatchChildren);
+                            WriteProjectedElement(writer, child, sectionNs, effectiveMode, contextOverrides, childPath, childRel, isSectionRoot: false, depth + 1, dispatchChildren, activeNs, parentSuppressedNs);
+                        }
+                        else if (parentSuppressedNs is not null && string.Equals(child.NamespaceUri, parentSuppressedNs, StringComparison.Ordinal))
+                        {
+                            // Already unwrapped into enclosing parent section; omit from this wrapper's validation projection and do not re-trigger.
+                            break;
                         }
                         else
                         {
-                            HandleForeignChildInProjection(writer, child, sectionNs, effectiveMode, contextOverrides, childPath, childRel, depth + 1, dispatchChildren);
+                            HandleForeignChildInProjection(writer, child, sectionNs, effectiveMode, contextOverrides, childPath, childRel, depth + 1, dispatchChildren, activeNs);
                         }
                         break;
                     }
@@ -461,6 +595,18 @@ internal static class NvdlEngine
             }
 
             writer.EndElement();
+
+            if (nsUndo is not null)
+            {
+                for (int i = nsUndo.Count - 1; i >= 0; i--)
+                {
+                    (string prefix, string? previous) = nsUndo[i];
+                    if (previous is null)
+                        activeNs.Remove(prefix);
+                    else
+                        activeNs[prefix] = previous;
+                }
+            }
         }
 
         private void HandleForeignChildInProjection(
@@ -472,7 +618,8 @@ internal static class NvdlEngine
             string childPath,
             string childRel,
             int depth,
-            bool dispatchChildren)
+            bool dispatchChildren,
+            Dictionary<string, string> activeNs)
         {
             CompiledNvdlRule? rule = FindRule(modeName, child.NamespaceUri, isAttribute: false);
             bool attach = false;
@@ -494,7 +641,7 @@ internal static class NvdlEngine
 
             if (attach)
             {
-                WriteProjectedElement(writer, child, child.NamespaceUri, modeName, [], childPath, childRel, isSectionRoot: false, depth, dispatchChildren: false);
+                WriteProjectedElement(writer, child, child.NamespaceUri, modeName, [], childPath, childRel, isSectionRoot: false, depth, dispatchChildren: false, activeNs, parentSuppressedNs: null);
             }
             else if (placeholder)
             {
@@ -506,15 +653,23 @@ internal static class NvdlEngine
             }
             else if (unwrap)
             {
+                Dictionary<string, int>? grandCounts = null;
                 foreach (XmlNodeView node in child.EnumerateNodes())
                 {
                     if (node.Kind == XmlDomNodeKind.Element)
                     {
                         XmlElementView grandChild = node.AsElement();
+                        grandCounts ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                        grandCounts.TryGetValue(grandChild.LocalName, out int prev);
+                        int idx = prev + 1;
+                        grandCounts[grandChild.LocalName] = idx;
+                        string gcPath = string.Create(CultureInfo.InvariantCulture, $"{childPath}/{grandChild.LocalName}[{idx}]");
+                        string gcRel = $"{childRel}/{grandChild.LocalName}";
+
                         if (string.Equals(grandChild.NamespaceUri, parentSectionNs, StringComparison.Ordinal))
-                            WriteProjectedElement(writer, grandChild, parentSectionNs, modeName, contextOverrides, childPath + "/" + grandChild.LocalName + "[1]", childRel + "/" + grandChild.LocalName, isSectionRoot: false, depth + 1, dispatchChildren: false);
+                            WriteProjectedElement(writer, grandChild, parentSectionNs, modeName, contextOverrides, gcPath, gcRel, isSectionRoot: false, depth + 1, dispatchChildren: false, activeNs, parentSuppressedNs: null);
                         else
-                            HandleForeignChildInProjection(writer, grandChild, parentSectionNs, modeName, contextOverrides, childPath + "/" + grandChild.LocalName + "[1]", childRel + "/" + grandChild.LocalName, depth + 1, dispatchChildren: false);
+                            HandleForeignChildInProjection(writer, grandChild, parentSectionNs, modeName, contextOverrides, gcPath, gcRel, depth + 1, dispatchChildren: false, activeNs);
                     }
                     else if (node.Kind is XmlDomNodeKind.Text or XmlDomNodeKind.Whitespace)
                     {
@@ -528,17 +683,7 @@ internal static class NvdlEngine
             }
 
             if (dispatchChildren)
-            {
-                if (unwrap && rule is not null && rule.Actions.Length == 1 && rule.Actions[0].Kind == NvdlActionKind.Unwrap)
-                {
-                    if (CountSection(child.NamespaceUri, childPath))
-                        ProcessChildrenOfSection(child, child.NamespaceUri, ResolveNextMode(rule.Actions[0], childRel, modeName), childPath, depth, suppressedNs: parentSectionNs);
-                }
-                else
-                {
-                    ProcessElementTrigger(child, modeName, childPath, childRel, depth);
-                }
-            }
+                ProcessElementTrigger(child, modeName, childPath, childRel, depth, suppressedNs: unwrap ? parentSectionNs : null);
         }
 
         private void DispatchAttributeSections(XmlElementView el, string modeName, string docPath)
@@ -602,9 +747,17 @@ internal static class NvdlEngine
                 {
                     if (!CountSection(attrNs, docPath))
                         return;
-                    var buf = new ArrayBufferWriter<byte>(256);
-                    using (var writer = new Utf8XmlWriter(buf, new XmlWriterOptions { MaxDepth = 64, NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) }))
+                    long remaining = _maxCumulativeProjectedBytes - _cumulativeProjectedBytes;
+                    if (remaining <= 0)
                     {
+                        Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, attrNs, "stx-limit-max-projected-bytes", "NVDL cumulative projected section bytes exceeded limit.", docPath);
+                        _truncated = true;
+                        return;
+                    }
+                    using var buf = new ProjectedBufferWriter(_options.MaxDocumentBytes, remaining);
+                    try
+                    {
+                        using var writer = new Utf8XmlWriter(buf, new XmlWriterOptions { MaxDepth = 64, NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) });
                         writer.StartElement("nvdl:attributes");
                         writer.Attribute("xmlns:nvdl", RelaxNgConstants.NvdlInstanceNamespace);
                         var declared = new HashSet<string>(StringComparer.Ordinal);
@@ -623,6 +776,13 @@ internal static class NvdlEngine
                         writer.EndElement();
                         writer.Complete();
                     }
+                    catch (ProjectedLimitException)
+                    {
+                        Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, attrNs, "stx-limit-max-projected-bytes", "NVDL projected attribute section exceeded byte limit.", docPath);
+                        _truncated = true;
+                        return;
+                    }
+                    _cumulativeProjectedBytes += buf.WrittenCount;
                     RunValidator(action.Validator!, buf.WrittenSpan, attrNs, docPath);
                 }
             }

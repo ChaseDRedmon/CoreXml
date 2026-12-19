@@ -173,6 +173,7 @@ internal sealed class IncludeAst
 
 internal sealed class GrammarPatternAst : PatternAst
 {
+    internal string? EffectiveBaseUri { get; init; }
     internal List<DefineAst> Starts { get; } = [];
     internal List<DefineAst> Defines { get; } = [];
     internal List<IncludeAst> Includes { get; } = [];
@@ -180,6 +181,25 @@ internal sealed class GrammarPatternAst : PatternAst
 
 internal static class RelaxNgXmlTextHelpers
 {
+    internal static PatternAst FoldBalanced(List<PatternAst> items, Func<PatternAst, PatternAst, PatternAst> factory)
+    {
+        if (items.Count == 1)
+            return items[0];
+        return FoldBalancedRange(items, 0, items.Count, factory);
+    }
+
+    private static PatternAst FoldBalancedRange(List<PatternAst> items, int start, int count, Func<PatternAst, PatternAst, PatternAst> factory)
+    {
+        if (count == 1)
+            return items[start];
+        if (count == 2)
+            return factory(items[start], items[start + 1]);
+        int mid = count / 2;
+        return factory(
+            FoldBalancedRange(items, start, mid, factory),
+            FoldBalancedRange(items, start + mid, count - mid, factory));
+    }
+
     internal static bool IsAllXmlWhitespace(ReadOnlySpan<char> text)
     {
         for (int i = 0; i < text.Length; i++)

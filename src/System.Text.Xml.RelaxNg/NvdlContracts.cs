@@ -280,7 +280,7 @@ public sealed class NvdlSchema
         return NvdlEngine.ValidateStream(_compiled, utf8Xml, opts);
     }
 
-    /// <summary>Asynchronously validates a UTF-8 compound XML <see cref="Stream"/> without closing it.</summary>
+    /// <summary>Asynchronously validates a UTF-8 compound XML <see cref="Stream"/> without closing it. Cancelling <paramref name="cancellationToken"/> throws <see cref="OperationCanceledException"/>; cancelling <see cref="NvdlValidationOptions.CancellationToken"/> returns a truncated cancelled result.</summary>
     public ValueTask<NvdlValidationResult> ValidateAsync(
         Stream utf8Xml,
         NvdlValidationOptions? options = null,
@@ -291,7 +291,7 @@ public sealed class NvdlSchema
         return NvdlEngine.ValidateStreamAsync(_compiled, utf8Xml, opts, cancellationToken);
     }
 
-    /// <summary>Asynchronously validates a UTF-8 compound XML <see cref="PipeReader"/> without completing it.</summary>
+    /// <summary>Asynchronously validates a UTF-8 compound XML <see cref="PipeReader"/> without completing it. Cancelling <paramref name="cancellationToken"/> throws <see cref="OperationCanceledException"/>; cancelling <see cref="NvdlValidationOptions.CancellationToken"/> returns a truncated cancelled result.</summary>
     public ValueTask<NvdlValidationResult> ValidateAsync(
         PipeReader utf8Xml,
         NvdlValidationOptions? options = null,

@@ -25,7 +25,10 @@ internal abstract class CompiledNameClass
 {
     internal abstract bool Matches(string ns, string local);
     internal abstract bool IsInfinite { get; }
+    internal abstract bool ContainsFiniteNameOutsideExcept();
     internal abstract bool Overlaps(CompiledNameClass other);
+    internal abstract bool CoversAll();
+    internal abstract bool CoversNamespace(string namespaceUri);
     internal abstract void CollectExactNames(List<(string Ns, string Local)> names);
 
     internal static CompiledNameClass FromAst(NameClassAst ast) => ast switch
@@ -42,11 +45,15 @@ internal sealed class AnyNameClass(CompiledNameClass? except) : CompiledNameClas
 {
     internal CompiledNameClass? Except { get; } = except;
     internal override bool IsInfinite => true;
+    internal override bool ContainsFiniteNameOutsideExcept() => false;
     internal override bool Matches(string ns, string local) => Except is null || !Except.Matches(ns, local);
+    internal override bool CoversAll() => Except is null;
+    internal override bool CoversNamespace(string namespaceUri) => Except is null;
     internal override bool Overlaps(CompiledNameClass other) =>
         other switch
         {
             ExactNameClass ex => Matches(ex.NamespaceUri, ex.LocalName),
+            NsNameClass ns => Except is null || !Except.CoversNamespace(ns.NamespaceUri),
             ChoiceNameClass ch => Overlaps(ch.Left) || Overlaps(ch.Right),
             _ => true,
         };
@@ -58,8 +65,12 @@ internal sealed class NsNameClass(string namespaceUri, CompiledNameClass? except
     internal string NamespaceUri { get; } = namespaceUri;
     internal CompiledNameClass? Except { get; } = except;
     internal override bool IsInfinite => true;
+    internal override bool ContainsFiniteNameOutsideExcept() => false;
     internal override bool Matches(string ns, string local) =>
         string.Equals(ns, NamespaceUri, StringComparison.Ordinal) && (Except is null || !Except.Matches(ns, local));
+    internal override bool CoversAll() => false;
+    internal override bool CoversNamespace(string namespaceUri) =>
+        string.Equals(NamespaceUri, namespaceUri, StringComparison.Ordinal) && Except is null;
     internal override bool Overlaps(CompiledNameClass other) =>
         other switch
         {
@@ -77,8 +88,11 @@ internal sealed class ExactNameClass(string namespaceUri, string localName) : Co
     internal string NamespaceUri { get; } = namespaceUri;
     internal string LocalName { get; } = localName;
     internal override bool IsInfinite => false;
+    internal override bool ContainsFiniteNameOutsideExcept() => true;
     internal override bool Matches(string ns, string local) =>
         string.Equals(ns, NamespaceUri, StringComparison.Ordinal) && string.Equals(local, LocalName, StringComparison.Ordinal);
+    internal override bool CoversAll() => false;
+    internal override bool CoversNamespace(string namespaceUri) => false;
     internal override bool Overlaps(CompiledNameClass other) => other.Matches(NamespaceUri, LocalName);
     internal override void CollectExactNames(List<(string Ns, string Local)> names) => names.Add((NamespaceUri, LocalName));
 }
@@ -88,7 +102,10 @@ internal sealed class ChoiceNameClass(CompiledNameClass left, CompiledNameClass 
     internal CompiledNameClass Left { get; } = left;
     internal CompiledNameClass Right { get; } = right;
     internal override bool IsInfinite => Left.IsInfinite || Right.IsInfinite;
+    internal override bool ContainsFiniteNameOutsideExcept() => Left.ContainsFiniteNameOutsideExcept() || Right.ContainsFiniteNameOutsideExcept();
     internal override bool Matches(string ns, string local) => Left.Matches(ns, local) || Right.Matches(ns, local);
+    internal override bool CoversAll() => Left.CoversAll() || Right.CoversAll();
+    internal override bool CoversNamespace(string namespaceUri) => Left.CoversNamespace(namespaceUri) || Right.CoversNamespace(namespaceUri);
     internal override bool Overlaps(CompiledNameClass other) => Left.Overlaps(other) || Right.Overlaps(other);
     internal override void CollectExactNames(List<(string Ns, string Local)> names)
     {
@@ -170,9 +187,9 @@ internal static class RelaxNgCompiler
         PatternAst simplifiedStart = flattener.Flatten(rootAst, ref loadedDocuments, ref totalBytes, ref patternCount);
 
         var checker = new RestrictionChecker(flattener.FlatDefines, options);
-        checker.Verify(simplifiedStart);
+        HashSet<string> reachable = checker.Verify(simplifiedStart);
 
-        var builder = new GraphBuilder(flattener.FlatDefines, options);
+        var builder = new GraphBuilder(flattener.FlatDefines, reachable, options);
         return builder.Build(simplifiedStart);
     }
 
@@ -202,7 +219,7 @@ internal static class RelaxNgCompiler
 
         internal PatternAst Flatten(PatternAst root, ref int loadedDocuments, ref long totalBytes, ref int patternCount)
         {
-            return ResolveRefs(SimplifySugar(ExpandGrammar(root, ref loadedDocuments, ref totalBytes, ref patternCount, depth: 0)));
+            return ResolveRefs(SimplifySugar(ExpandGrammar(root, ref loadedDocuments, ref totalBytes, ref patternCount, depth: 0), depth: 0));
         }
 
         private PatternAst ExpandGrammar(PatternAst node, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
@@ -218,7 +235,8 @@ internal static class RelaxNgCompiler
             if (node is not GrammarPatternAst grammar)
                 return node;
 
-            (List<DefineAst> starts, List<DefineAst> defines) = MergeIncludes(grammar, depth, ref loadedDocuments, ref totalBytes, ref patternCount);
+            string? currentBaseUri = grammar.EffectiveBaseUri ?? _options.BaseUri;
+            (List<DefineAst> starts, List<DefineAst> defines) = MergeIncludes(grammar, currentBaseUri, depth, ref loadedDocuments, ref totalBytes, ref patternCount);
 
             if (starts.Count == 0)
                 throw new RelaxNgException("RELAX NG <grammar> is missing a <start> definition.", RelaxNgErrorCode.SchemaCompileError, _options.BaseUri);
@@ -259,6 +277,7 @@ internal static class RelaxNgCompiler
 
         private (List<DefineAst> Starts, List<DefineAst> Defines) MergeIncludes(
             GrammarPatternAst grammar,
+            string? currentBaseUri,
             int depth,
             ref int loadedDocuments,
             ref long totalBytes,
@@ -266,19 +285,20 @@ internal static class RelaxNgCompiler
         {
             var starts = new List<DefineAst>(grammar.Starts);
             var defines = new List<DefineAst>(grammar.Defines);
+            string? effectiveBase = grammar.EffectiveBaseUri ?? currentBaseUri ?? _options.BaseUri;
 
             for (int i = 0; i < grammar.Includes.Count; i++)
             {
                 IncludeAst inc = grammar.Includes[i];
                 (GrammarPatternAst included, string effectiveUri) = _isCompact
-                    ? RelaxNgCompactParser.ParseIncludedGrammar(inc.Href, inc.InheritedNamespace, _options.BaseUri, _options, _activeIncludes, depth, ref loadedDocuments, ref totalBytes, ref patternCount)
-                    : RelaxNgXmlParser.ParseIncludedGrammar(inc.Href, inc.InheritedNamespace, _options.BaseUri, _options, _activeIncludes, depth, ref loadedDocuments, ref totalBytes, ref patternCount);
+                    ? RelaxNgCompactParser.ParseIncludedGrammar(inc.Href, inc.InheritedNamespace, effectiveBase, _options, _activeIncludes, depth, ref loadedDocuments, ref totalBytes, ref patternCount)
+                    : RelaxNgXmlParser.ParseIncludedGrammar(inc.Href, inc.InheritedNamespace, effectiveBase, _options, _activeIncludes, depth, ref loadedDocuments, ref totalBytes, ref patternCount, inc.DatatypeLibrary);
 
                 List<DefineAst> incStarts;
                 List<DefineAst> incDefines;
                 try
                 {
-                    (incStarts, incDefines) = MergeIncludes(included, depth + 1, ref loadedDocuments, ref totalBytes, ref patternCount);
+                    (incStarts, incDefines) = MergeIncludes(included, effectiveUri, depth + 1, ref loadedDocuments, ref totalBytes, ref patternCount);
                 }
                 finally
                 {
@@ -343,6 +363,14 @@ internal static class RelaxNgCompiler
 
         private PatternAst RewriteSubtree(PatternAst p, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
         {
+            if (depth > _options.MaxRecursionDepth * 2)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Schema rewrite depth exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _options.BaseUri);
+            }
+
             switch (p)
             {
                 case RefPatternAst r:
@@ -387,21 +415,32 @@ internal static class RelaxNgCompiler
             }
         }
 
-        private static PatternAst SimplifySugar(PatternAst p) => p switch
+        private PatternAst SimplifySugar(PatternAst p, int depth)
         {
-            OptionalPatternAst opt => new ChoicePatternAst { Left = SimplifySugar(opt.Child), Right = EmptyPatternAst.Instance },
-            ZeroOrMorePatternAst z => new ChoicePatternAst { Left = new OneOrMorePatternAst { Child = SimplifySugar(z.Child) }, Right = EmptyPatternAst.Instance },
-            MixedPatternAst m => new InterleavePatternAst { Left = SimplifySugar(m.Child), Right = TextPatternAst.Instance },
-            ElementPatternAst e => new ElementPatternAst { NameClass = e.NameClass, Content = SimplifySugar(e.Content) },
-            AttributePatternAst a => new AttributePatternAst { NameClass = a.NameClass, Content = SimplifySugar(a.Content), DefaultValue = a.DefaultValue },
-            GroupPatternAst g => new GroupPatternAst { Left = SimplifySugar(g.Left), Right = SimplifySugar(g.Right) },
-            InterleavePatternAst il => new InterleavePatternAst { Left = SimplifySugar(il.Left), Right = SimplifySugar(il.Right) },
-            ChoicePatternAst c => new ChoicePatternAst { Left = SimplifySugar(c.Left), Right = SimplifySugar(c.Right) },
-            OneOrMorePatternAst o => new OneOrMorePatternAst { Child = SimplifySugar(o.Child) },
-            ListPatternAst l => new ListPatternAst { Child = SimplifySugar(l.Child) },
-            DataPatternAst d when d.Except is not null => CloneDataExcept(d, SimplifySugar(d.Except)),
-            _ => p,
-        };
+            if (depth > _options.MaxRecursionDepth * 2)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Schema simplification depth exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _options.BaseUri);
+            }
+
+            return p switch
+            {
+                OptionalPatternAst opt => new ChoicePatternAst { Left = SimplifySugar(opt.Child, depth + 1), Right = EmptyPatternAst.Instance },
+                ZeroOrMorePatternAst z => new ChoicePatternAst { Left = new OneOrMorePatternAst { Child = SimplifySugar(z.Child, depth + 1) }, Right = EmptyPatternAst.Instance },
+                MixedPatternAst m => new InterleavePatternAst { Left = SimplifySugar(m.Child, depth + 1), Right = TextPatternAst.Instance },
+                ElementPatternAst e => new ElementPatternAst { NameClass = e.NameClass, Content = SimplifySugar(e.Content, depth + 1) },
+                AttributePatternAst a => new AttributePatternAst { NameClass = a.NameClass, Content = SimplifySugar(a.Content, depth + 1), DefaultValue = a.DefaultValue },
+                GroupPatternAst g => new GroupPatternAst { Left = SimplifySugar(g.Left, depth + 1), Right = SimplifySugar(g.Right, depth + 1) },
+                InterleavePatternAst il => new InterleavePatternAst { Left = SimplifySugar(il.Left, depth + 1), Right = SimplifySugar(il.Right, depth + 1) },
+                ChoicePatternAst c => new ChoicePatternAst { Left = SimplifySugar(c.Left, depth + 1), Right = SimplifySugar(c.Right, depth + 1) },
+                OneOrMorePatternAst o => new OneOrMorePatternAst { Child = SimplifySugar(o.Child, depth + 1) },
+                ListPatternAst l => new ListPatternAst { Child = SimplifySugar(l.Child, depth + 1) },
+                DataPatternAst d when d.Except is not null => CloneDataExcept(d, SimplifySugar(d.Except, depth + 1)),
+                _ => p,
+            };
+        }
 
         private static DataPatternAst CloneDataExcept(DataPatternAst d, PatternAst ex)
         {
@@ -414,7 +453,7 @@ internal static class RelaxNgCompiler
         {
             // Also simplify sugar on all flat defines
             foreach (string key in FlatDefines.Keys.ToArray())
-                FlatDefines[key] = SimplifySugar(FlatDefines[key]);
+                FlatDefines[key] = SimplifySugar(FlatDefines[key], depth: 0);
             return start;
         }
     }
@@ -442,18 +481,67 @@ internal static class RelaxNgCompiler
         private readonly Dictionary<string, PatternAst> _defines = defines;
         private readonly RelaxNgCompilationOptions _options = options;
         private readonly HashSet<ElementPatternAst> _checkedElements = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<(string Name, ContextFlags Ctx, bool InOneOrMore), ContentType> _refCheckMemo = [];
         private int _steps;
 
-        internal void Verify(PatternAst start)
+        internal HashSet<string> Verify(PatternAst start)
         {
+            // Compute defines reachable from <start> (ISO/IEC 19757-2 §4.18 strips unreachable defines before §7 checks)
+            var reachable = new HashSet<string>(StringComparer.Ordinal);
+            CollectReachable(start, reachable, new HashSet<PatternAst>(ReferenceEqualityComparer.Instance), depth: 0);
+
             // §7.1: Check unguarded recursion cycles (every cycle must pass through an <element>)
             var visiting = new HashSet<string>(StringComparer.Ordinal);
             var verifiedSafe = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string name in _defines.Keys)
+            foreach (string name in reachable)
                 CheckUnguardedCycles(name, visiting, verifiedSafe);
 
             // Check structural path restrictions & content types starting at <start>
             _ = CheckNode(start, ContextFlags.Start, inOneOrMore: false, new HashSet<string>(StringComparer.Ordinal), depth: 0);
+            return reachable;
+        }
+
+        private void CollectReachable(PatternAst p, HashSet<string> reachable, HashSet<PatternAst> visitedNodes, int depth)
+        {
+            Tick();
+            if (depth > _options.MaxRecursionDepth * 2)
+                throw new RelaxNgException(string.Create(CultureInfo.InvariantCulture, $"Schema depth exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."), RelaxNgErrorCode.LimitExceeded, _options.BaseUri);
+            if (!visitedNodes.Add(p))
+                return;
+
+            switch (p)
+            {
+                case RefPatternAst r when reachable.Add(r.Name):
+                    CollectReachable(_defines[r.Name], reachable, visitedNodes, depth + 1);
+                    break;
+                case ElementPatternAst e:
+                    CollectReachable(e.Content, reachable, visitedNodes, depth + 1);
+                    break;
+                case AttributePatternAst a:
+                    CollectReachable(a.Content, reachable, visitedNodes, depth + 1);
+                    break;
+                case GroupPatternAst g:
+                    CollectReachable(g.Left, reachable, visitedNodes, depth + 1);
+                    CollectReachable(g.Right, reachable, visitedNodes, depth + 1);
+                    break;
+                case InterleavePatternAst il:
+                    CollectReachable(il.Left, reachable, visitedNodes, depth + 1);
+                    CollectReachable(il.Right, reachable, visitedNodes, depth + 1);
+                    break;
+                case ChoicePatternAst c:
+                    CollectReachable(c.Left, reachable, visitedNodes, depth + 1);
+                    CollectReachable(c.Right, reachable, visitedNodes, depth + 1);
+                    break;
+                case OneOrMorePatternAst o:
+                    CollectReachable(o.Child, reachable, visitedNodes, depth + 1);
+                    break;
+                case ListPatternAst l:
+                    CollectReachable(l.Child, reachable, visitedNodes, depth + 1);
+                    break;
+                case DataPatternAst d when d.Except is not null:
+                    CollectReachable(d.Except, reachable, visitedNodes, depth + 1);
+                    break;
+            }
         }
 
         private void CheckUnguardedCycles(string defName, HashSet<string> visiting, HashSet<string> safe)
@@ -553,8 +641,8 @@ internal static class RelaxNgCompiler
                     if (ctx is ContextFlags.Start or ContextFlags.Attribute or ContextFlags.List or ContextFlags.DataExcept)
                         throw Restriction($"Pattern 'attribute' is not allowed inside {ctx}.");
                     CompiledNameClass nc = CompiledNameClass.FromAst(a.NameClass);
-                    if (inOneOrMore && !nc.IsInfinite)
-                        throw Restriction("An <attribute> with a finite name class cannot appear inside <oneOrMore> (ISO/IEC 19757-2 §7.3).");
+                    if (inOneOrMore && (!nc.IsInfinite || nc.ContainsFiniteNameOutsideExcept()))
+                        throw Restriction("An <attribute> with a finite name class outside <except> cannot appear inside <oneOrMore> (ISO/IEC 19757-2 §7.3).");
                     _ = CheckNode(a.Content, ContextFlags.Attribute, inOneOrMore: false, activeRefs, depth + 1);
                     return ContentType.Empty;
 
@@ -617,11 +705,16 @@ internal static class RelaxNgCompiler
                 {
                     if (ctx == ContextFlags.Element && activeRefs.Contains(r.Name))
                         return ContentType.Complex;
+                    var key = (r.Name, ctx, inOneOrMore);
+                    if (_refCheckMemo.TryGetValue(key, out ContentType memoCt))
+                        return memoCt;
                     if (!activeRefs.Add(r.Name))
                         throw Restriction($"Unguarded cycle at ref '{r.Name}'.");
                     try
                     {
-                        return CheckNode(_defines[r.Name], ctx, inOneOrMore, activeRefs, depth + 1);
+                        ContentType computed = CheckNode(_defines[r.Name], ctx, inOneOrMore, activeRefs, depth + 1);
+                        _refCheckMemo[key] = computed;
+                        return computed;
                     }
                     finally
                     {
@@ -649,50 +742,58 @@ internal static class RelaxNgCompiler
 
         private void CheckNoDuplicateAttrs(PatternAst left, PatternAst right, int depth)
         {
-            var leftAttrs = new List<(string Ns, string Local)>();
-            var rightAttrs = new List<(string Ns, string Local)>();
-            CollectDirectAttributeNames(left, leftAttrs, new HashSet<string>(StringComparer.Ordinal), depth);
-            CollectDirectAttributeNames(right, rightAttrs, new HashSet<string>(StringComparer.Ordinal), depth);
+            var leftAttrs = new List<CompiledNameClass>();
+            var rightAttrs = new List<CompiledNameClass>();
+            CollectDirectAttributeNameClasses(left, leftAttrs, new HashSet<string>(StringComparer.Ordinal), depth);
+            CollectDirectAttributeNameClasses(right, rightAttrs, new HashSet<string>(StringComparer.Ordinal), depth);
             if (leftAttrs.Count == 0 || rightAttrs.Count == 0)
                 return;
-            var set = new HashSet<(string, string)>(leftAttrs);
-            for (int i = 0; i < rightAttrs.Count; i++)
+            for (int i = 0; i < leftAttrs.Count; i++)
             {
-                if (set.Contains(rightAttrs[i]))
+                for (int j = 0; j < rightAttrs.Count; j++)
                 {
-                    throw Restriction($"Duplicate attribute '{{{rightAttrs[i].Ns}}}{rightAttrs[i].Local}' in group or interleave (ISO/IEC 19757-2 §7.3).");
+                    if (leftAttrs[i].Overlaps(rightAttrs[j]))
+                    {
+                        throw Restriction("Overlapping attribute name classes in group or interleave (ISO/IEC 19757-2 §7.3).");
+                    }
                 }
             }
         }
 
-        private void CollectDirectAttributeNames(PatternAst p, List<(string Ns, string Local)> attrs, HashSet<string> seenRefs, int depth)
+        private void CollectDirectAttributeNameClasses(PatternAst p, List<CompiledNameClass> attrs, HashSet<string> seenRefs, int depth)
         {
-            if (depth > _options.MaxRecursionDepth)
-                return;
+            Tick();
+            if (depth > _options.MaxRecursionDepth * 2)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Attribute restriction check exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _options.BaseUri);
+            }
             switch (p)
             {
                 case ElementPatternAst:
                     return;
                 case AttributePatternAst a:
-                    CompiledNameClass.FromAst(a.NameClass).CollectExactNames(attrs);
+                    attrs.Add(CompiledNameClass.FromAst(a.NameClass));
                     return;
                 case GroupPatternAst g:
-                    CollectDirectAttributeNames(g.Left, attrs, seenRefs, depth + 1);
-                    CollectDirectAttributeNames(g.Right, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(g.Left, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(g.Right, attrs, seenRefs, depth + 1);
                     return;
                 case InterleavePatternAst il:
-                    CollectDirectAttributeNames(il.Left, attrs, seenRefs, depth + 1);
-                    CollectDirectAttributeNames(il.Right, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(il.Left, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(il.Right, attrs, seenRefs, depth + 1);
                     return;
                 case ChoicePatternAst c:
-                    CollectDirectAttributeNames(c.Left, attrs, seenRefs, depth + 1);
-                    CollectDirectAttributeNames(c.Right, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(c.Left, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(c.Right, attrs, seenRefs, depth + 1);
                     return;
                 case OneOrMorePatternAst o:
-                    CollectDirectAttributeNames(o.Child, attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(o.Child, attrs, seenRefs, depth + 1);
                     return;
                 case RefPatternAst r when seenRefs.Add(r.Name):
-                    CollectDirectAttributeNames(_defines[r.Name], attrs, seenRefs, depth + 1);
+                    CollectDirectAttributeNameClasses(_defines[r.Name], attrs, seenRefs, depth + 1);
                     return;
             }
         }
@@ -713,9 +814,10 @@ internal static class RelaxNgCompiler
             new(message, RelaxNgErrorCode.InvalidGrammarRestriction, _options.BaseUri);
     }
 
-    private sealed class GraphBuilder(Dictionary<string, PatternAst> defines, RelaxNgCompilationOptions options)
+    private sealed class GraphBuilder(Dictionary<string, PatternAst> defines, HashSet<string> reachable, RelaxNgCompilationOptions options)
     {
         private readonly Dictionary<string, PatternAst> _defines = defines;
+        private readonly HashSet<string> _reachable = reachable;
         private readonly RelaxNgCompilationOptions _options = options;
         private readonly List<PatternNode> _nodes =
         [
@@ -724,6 +826,7 @@ internal static class RelaxNgCompiler
             new PatternNode { Kind = PatternNodeKind.Text, Nullable = true, DefaultAttrIndex = -1 },        // 2
         ];
         private readonly Dictionary<(PatternNodeKind, int, int, int, int), int> _intern = [];
+        private readonly Dictionary<(string Name, bool UnderElement), int> _refExpandMemo = [];
         private readonly List<CompiledNameClass> _nameClasses = [];
         private readonly List<CompiledDatatype> _datatypes = [];
         private readonly Dictionary<CompiledDatatype, int> _datatypeIntern = [];
@@ -731,23 +834,24 @@ internal static class RelaxNgCompiler
         private readonly List<DefaultAttrEntry> _defaultAttrs = [];
         private readonly Dictionary<string, int> _defIndexMap = new(StringComparer.Ordinal);
         private readonly List<int> _defPatternIds = [];
+        private int _steps;
 
         internal CompiledRelaxNgGrammar Build(PatternAst start)
         {
-            // Assign stable indices to all defines first so cyclic Element -> Ref edges work cleanly
-            foreach (string name in _defines.Keys)
+            // Assign stable indices only to reachable defines so dead defines cannot consume budgets.
+            foreach (string name in _reachable)
             {
                 _defIndexMap[name] = _defPatternIds.Count;
                 _defPatternIds.Add(CompiledRelaxNgGrammar.NotAllowedId);
             }
 
-            foreach ((string name, PatternAst body) in _defines)
+            foreach (string name in _reachable)
             {
                 int idx = _defIndexMap[name];
-                _defPatternIds[idx] = InternAst(body, underElement: true);
+                _defPatternIds[idx] = InternAst(_defines[name], underElement: true, depth: 0);
             }
 
-            int startId = InternAst(start, underElement: false);
+            int startId = InternAst(start, underElement: false, depth: 0);
             RecomputeNullabilityFixedPoint();
             var diagnostics = new List<RelaxNgDiagnostic>();
             if (_options.DetectAmbiguity)
@@ -801,8 +905,24 @@ internal static class RelaxNgCompiler
             }
         }
 
-        private int InternAst(PatternAst ast, bool underElement)
+        private int InternAst(PatternAst ast, bool underElement, int depth)
         {
+            _steps++;
+            if (_steps > _options.MaxPatternExpansionSteps)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Schema compilation exceeded MaxPatternExpansionSteps ({_options.MaxPatternExpansionSteps})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _options.BaseUri);
+            }
+            if (depth > _options.MaxRecursionDepth * 2)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Schema graph depth exceeded MaxRecursionDepth ({_options.MaxRecursionDepth})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    _options.BaseUri);
+            }
+
             switch (ast)
             {
                 case NotAllowedPatternAst: return CompiledRelaxNgGrammar.NotAllowedId;
@@ -813,7 +933,7 @@ internal static class RelaxNgCompiler
                 {
                     int ncId = _nameClasses.Count;
                     _nameClasses.Add(CompiledNameClass.FromAst(e.NameClass));
-                    int contentId = InternAst(e.Content, underElement: true);
+                    int contentId = InternAst(e.Content, underElement: true, depth + 1);
                     return Intern(PatternNodeKind.Element, contentId, 0, ncId, -1, nullable: false);
                 }
 
@@ -828,13 +948,13 @@ internal static class RelaxNgCompiler
                         defaultAttrIdx = _defaultAttrs.Count;
                         _defaultAttrs.Add(new DefaultAttrEntry(exact.NamespaceUri, exact.LocalName, a.DefaultValue));
                     }
-                    int contentId = InternAst(a.Content, underElement: true);
+                    int contentId = InternAst(a.Content, underElement: true, depth + 1);
                     return Intern(PatternNodeKind.Attribute, contentId, 0, ncId, defaultAttrIdx, nullable: false);
                 }
 
                 case ListPatternAst l:
                 {
-                    int childId = InternAst(l.Child, underElement);
+                    int childId = InternAst(l.Child, underElement, depth + 1);
                     return Intern(PatternNodeKind.List, childId, 0, 0, -1, nullable: false);
                 }
 
@@ -843,7 +963,7 @@ internal static class RelaxNgCompiler
                     int dtId = InternDatatype(d.DatatypeLibrary, d.Type, d.Params, d.Line, d.Column);
                     if (d.Except is null)
                         return Intern(PatternNodeKind.Data, 0, 0, dtId, -1, nullable: false);
-                    int exId = InternAst(d.Except, underElement);
+                    int exId = InternAst(d.Except, underElement, depth + 1);
                     return Intern(PatternNodeKind.DataExcept, exId, 0, dtId, -1, nullable: false);
                 }
 
@@ -870,28 +990,33 @@ internal static class RelaxNgCompiler
 
                 case OneOrMorePatternAst o:
                 {
-                    int c = InternAst(o.Child, underElement);
+                    int c = InternAst(o.Child, underElement, depth + 1);
                     if (c is CompiledRelaxNgGrammar.NotAllowedId or CompiledRelaxNgGrammar.EmptyId)
                         return c;
                     return Intern(PatternNodeKind.OneOrMore, c, 0, 0, -1, _nodes[c].Nullable);
                 }
 
                 case ChoicePatternAst c:
-                    return MakeChoice(InternAst(c.Left, underElement), InternAst(c.Right, underElement));
+                    return MakeChoice(InternAst(c.Left, underElement, depth + 1), InternAst(c.Right, underElement, depth + 1));
 
                 case GroupPatternAst g:
-                    return MakeGroup(InternAst(g.Left, underElement), InternAst(g.Right, underElement));
+                    return MakeGroup(InternAst(g.Left, underElement, depth + 1), InternAst(g.Right, underElement, depth + 1));
 
                 case InterleavePatternAst il:
-                    return MakeInterleave(InternAst(il.Left, underElement), InternAst(il.Right, underElement));
+                    return MakeInterleave(InternAst(il.Left, underElement, depth + 1), InternAst(il.Right, underElement, depth + 1));
 
                 case RefPatternAst r:
                 {
                     int defIdx = _defIndexMap[r.Name];
-                    // Expand non-element-guarded refs eagerly so nullable is exact; keep Ref nodes only inside Element bodies.
+                    // Expand non-element-guarded refs eagerly with memoization; keep Ref nodes only inside Element bodies.
                     if (underElement && ContainsElement(_defines[r.Name], new HashSet<string>(StringComparer.Ordinal)))
                         return Intern(PatternNodeKind.Ref, 0, 0, defIdx, -1, nullable: false);
-                    return InternAst(_defines[r.Name], underElement);
+                    var memoKey = (r.Name, underElement);
+                    if (_refExpandMemo.TryGetValue(memoKey, out int cached))
+                        return cached;
+                    int expanded = InternAst(_defines[r.Name], underElement, depth + 1);
+                    _refExpandMemo[memoKey] = expanded;
+                    return expanded;
                 }
 
                 default:

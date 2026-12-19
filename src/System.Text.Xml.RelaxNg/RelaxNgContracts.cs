@@ -511,7 +511,7 @@ public sealed class RelaxNgSchema
         return RelaxNgStreamingRunner.ValidateReader(_grammar, ref reader, opts);
     }
 
-    /// <summary>Asynchronously streams and validates a UTF-8 XML <see cref="Stream"/> without closing it.</summary>
+    /// <summary>Asynchronously streams and validates a UTF-8 XML <see cref="Stream"/> without closing it. Cancelling <paramref name="cancellationToken"/> throws <see cref="OperationCanceledException"/>; cancelling <see cref="RelaxNgValidationOptions.CancellationToken"/> returns a <see cref="RelaxNgErrorCode.Cancelled"/> result.</summary>
     public ValueTask<RelaxNgValidationResult> ValidateAsync(
         Stream utf8Xml,
         RelaxNgValidationOptions? options = null,
@@ -522,7 +522,7 @@ public sealed class RelaxNgSchema
         return RelaxNgStreamingRunner.ValidateStreamAsync(_grammar, utf8Xml, opts, cancellationToken);
     }
 
-    /// <summary>Asynchronously streams and validates a UTF-8 XML <see cref="PipeReader"/> without completing it.</summary>
+    /// <summary>Asynchronously streams and validates a UTF-8 XML <see cref="PipeReader"/> without completing it. Cancelling <paramref name="cancellationToken"/> throws <see cref="OperationCanceledException"/>; cancelling <see cref="RelaxNgValidationOptions.CancellationToken"/> returns a <see cref="RelaxNgErrorCode.Cancelled"/> result.</summary>
     public ValueTask<RelaxNgValidationResult> ValidateAsync(
         PipeReader utf8Xml,
         RelaxNgValidationOptions? options = null,

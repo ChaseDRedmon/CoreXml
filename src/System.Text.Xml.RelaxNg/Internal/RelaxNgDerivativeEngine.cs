@@ -26,6 +26,8 @@ internal sealed class RelaxNgDerivativeContext
     private readonly List<PatternNode> _derivedNodes = [];
     private readonly Dictionary<(PatternNodeKind, int, int, int, int), int> _intern = [];
     private readonly Dictionary<(OpKind, int, string?, string?), int> _memo = [];
+    private long _memoKeyBytes;
+    private readonly long _maxMemoKeyBytes;
     private int _steps;
     private bool _limitExceeded;
 
@@ -34,6 +36,7 @@ internal sealed class RelaxNgDerivativeContext
         _grammar = grammar;
         _options = options;
         _baseCount = grammar.BaseNodes.Length;
+        _maxMemoKeyBytes = Math.Min(options.MaxDocumentBytes, 1_048_576);
     }
 
     internal bool LimitExceeded => _limitExceeded;
@@ -108,9 +111,19 @@ internal sealed class RelaxNgDerivativeContext
                 break;
         }
 
-        if (_memo.Count < _options.MaxActiveDerivativeStates * 16)
-            _memo[key] = result;
+        StoreMemo(key, result);
         return result;
+    }
+
+    private void StoreMemo((OpKind Op, int PatternId, string? Ns, string? Local) key, int result)
+    {
+        if (_memo.Count >= _options.MaxActiveDerivativeStates * 16)
+            return;
+        long keyBytes = ((long)(key.Ns?.Length ?? 0) + (key.Local?.Length ?? 0)) * 2L + 32L;
+        if (_memoKeyBytes + keyBytes > _maxMemoKeyBytes)
+            return;
+        _memoKeyBytes += keyBytes;
+        _memo[key] = result;
     }
 
     internal int AttDeriv(int p, string ns, string local, string value, Func<string, string?> prefixLookup)
@@ -143,6 +156,7 @@ internal sealed class RelaxNgDerivativeContext
                     MakeInterleave(node.Child1, AttDeriv(node.Child2, ns, local, value, prefixLookup)));
 
             case PatternNodeKind.OneOrMore:
+                if (!Tick()) return CompiledRelaxNgGrammar.NotAllowedId;
                 return MakeGroup(
                     AttDeriv(node.Child1, ns, local, value, prefixLookup),
                     MakeChoice(p, CompiledRelaxNgGrammar.EmptyId));
@@ -155,6 +169,7 @@ internal sealed class RelaxNgDerivativeContext
                     : CompiledRelaxNgGrammar.NotAllowedId;
 
             case PatternNodeKind.Ref:
+                if (!Tick()) return CompiledRelaxNgGrammar.NotAllowedId;
                 return AttDeriv(_grammar.DefPatternIds[node.AuxIndex], ns, local, value, prefixLookup);
 
             default:
@@ -184,8 +199,7 @@ internal sealed class RelaxNgDerivativeContext
             _ => p,
         };
 
-        if (_memo.Count < _options.MaxActiveDerivativeStates * 16)
-            _memo[key] = result;
+        StoreMemo(key, result);
         return result;
     }
 
@@ -227,6 +241,7 @@ internal sealed class RelaxNgDerivativeContext
                 return MakeAfter(TextDeriv(node.Child1, text, prefixLookup), node.Child2);
 
             case PatternNodeKind.OneOrMore:
+                if (!Tick()) return CompiledRelaxNgGrammar.NotAllowedId;
                 return MakeGroup(TextDeriv(node.Child1, text, prefixLookup), MakeChoice(p, CompiledRelaxNgGrammar.EmptyId));
 
             case PatternNodeKind.Text:
@@ -246,6 +261,7 @@ internal sealed class RelaxNgDerivativeContext
                     : CompiledRelaxNgGrammar.NotAllowedId;
 
             case PatternNodeKind.DataExcept:
+                if (!Tick()) return CompiledRelaxNgGrammar.NotAllowedId;
                 if (!_grammar.Datatypes[node.AuxIndex].Allows(text, prefixLookup))
                     return CompiledRelaxNgGrammar.NotAllowedId;
                 return IsNullable(TextDeriv(node.Child1, text, prefixLookup))
@@ -258,6 +274,7 @@ internal sealed class RelaxNgDerivativeContext
                     : CompiledRelaxNgGrammar.NotAllowedId;
 
             case PatternNodeKind.Ref:
+                if (!Tick()) return CompiledRelaxNgGrammar.NotAllowedId;
                 return TextDeriv(_grammar.DefPatternIds[node.AuxIndex], text, prefixLookup);
 
             default:
@@ -282,8 +299,7 @@ internal sealed class RelaxNgDerivativeContext
             _ => CompiledRelaxNgGrammar.NotAllowedId,
         };
 
-        if (_memo.Count < _options.MaxActiveDerivativeStates * 16)
-            _memo[key] = result;
+        StoreMemo(key, result);
         return result;
     }
 
@@ -459,8 +475,11 @@ internal sealed class RelaxNgDerivativeContext
         if (GetNode(a).Kind == PatternNodeKind.Choice || GetNode(b).Kind == PatternNodeKind.Choice)
         {
             var items = new List<int>(8);
-            CollectChoiceItems(a, items);
-            CollectChoiceItems(b, items);
+            var visited = new HashSet<int>();
+            CollectChoiceItems(a, items, visited);
+            CollectChoiceItems(b, items, visited);
+            if (_limitExceeded)
+                return CompiledRelaxNgGrammar.NotAllowedId;
             items.Sort();
             int acc = CompiledRelaxNgGrammar.NotAllowedId;
             int prev = -1;
@@ -480,13 +499,15 @@ internal sealed class RelaxNgDerivativeContext
         return Intern(PatternNodeKind.Choice, a, b, 0, -1, IsNullable(a) || IsNullable(b));
     }
 
-    private void CollectChoiceItems(int id, List<int> items)
+    private void CollectChoiceItems(int id, List<int> items, HashSet<int> visited)
     {
+        if (!Tick() || !visited.Add(id))
+            return;
         PatternNode n = GetNode(id);
         if (n.Kind == PatternNodeKind.Choice)
         {
-            CollectChoiceItems(n.Child1, items);
-            CollectChoiceItems(n.Child2, items);
+            CollectChoiceItems(n.Child1, items, visited);
+            CollectChoiceItems(n.Child2, items, visited);
         }
         else if (id != CompiledRelaxNgGrammar.NotAllowedId)
         {
@@ -611,6 +632,7 @@ internal sealed class RelaxNgValidationState : IDisposable
     private long _pendingElemOffset;
     private long _currentTokenOffset;
     private long _chunkBaseOffset;
+    private long _readerObservedBytes;
     private bool _hasByteSource;
 
     internal RelaxNgValidationState(CompiledRelaxNgGrammar grammar, RelaxNgValidationOptions options)
@@ -646,6 +668,25 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
 
         _currentTokenOffset = baseOffset + reader.BytesConsumed;
+        if (!_hasByteSource)
+        {
+            long tokenBytes = reader.PrefixByteLength + reader.LocalNameByteLength +
+                (reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length) + 1L;
+            _readerObservedBytes += tokenBytes;
+            if (_readerObservedBytes > _options.MaxDocumentBytes)
+            {
+                EmitDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.LimitExceeded,
+                    string.Create(CultureInfo.InvariantCulture, $"XML reader input exceeded MaxDocumentBytes ({_options.MaxDocumentBytes})."),
+                    BuildPath(),
+                    _currentTokenOffset,
+                    "stx-limit-max-document-bytes",
+                    currentChunk);
+                _truncated = true;
+                return;
+            }
+        }
         XmlTokenType token = reader.TokenType;
 
         if (_inStartTag && token != XmlTokenType.Attribute)
@@ -875,7 +916,6 @@ internal sealed class RelaxNgValidationState : IDisposable
             return;
         }
 
-        int afterOpen = opened;
         int cur = opened;
         HashSet<(string Ns, string Local)>? presentAttrs = _options.CollectInfosetAnnotations ? [] : null;
         byte[]? arena = _attrArena;
@@ -944,7 +984,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
 
         if (presentAttrs is not null)
-            _engine.CollectDefaultAttributes(afterOpen, presentAttrs, currentPath, _defaultAttrs);
+            _engine.CollectDefaultAttributes(cur, presentAttrs, currentPath, _defaultAttrs);
 
         _patternId = closed;
     }
@@ -954,11 +994,12 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (_stack.Count == 0 || _stack[^1].SkipSubtree)
             return;
 
-        int byteLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+        long byteLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
         if (byteLen == 0)
             return;
 
-        if (_textBuffer.Length + byteLen > _options.MaxElementTextChars)
+        // Worst-case UTF-8 is 3 bytes per UTF-16 code unit (BMP 3B/1, astral 4B/2); guard allocation before decoding.
+        if (byteLen > ((long)_options.MaxElementTextChars - _textBuffer.Length) * 3L)
         {
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
@@ -975,7 +1016,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         string chunk = reader.GetString();
         if (chunk.Length == 0)
             return;
-        if (_textBuffer.Length + chunk.Length > _options.MaxElementTextChars)
+        if ((long)_textBuffer.Length + chunk.Length > _options.MaxElementTextChars)
         {
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
@@ -1336,7 +1377,8 @@ internal static class RelaxNgStreamingRunner
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        options.CancellationToken.ThrowIfCancellationRequested();
+        if (options.CancellationToken.IsCancellationRequested)
+            return CreateCancelledResult();
 
         using var linkedCts = cancellationToken.CanBeCanceled && options.CancellationToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.CancellationToken)
@@ -1354,6 +1396,12 @@ internal static class RelaxNgStreamingRunner
         {
             while (!state.ShouldStopEarly)
             {
+                if (options.CancellationToken.IsCancellationRequested)
+                {
+                    state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", buffer.AsSpan(0, buffered));
+                    break;
+                }
+
                 if (buffered == buffer.Length)
                 {
                     if (buffer.Length >= options.MaxDocumentBytes)
@@ -1368,7 +1416,16 @@ internal static class RelaxNgStreamingRunner
                     buffer = grown;
                 }
 
-                int read = await utf8Xml.ReadAsync(buffer.AsMemory(buffered, buffer.Length - buffered), ct).ConfigureAwait(false);
+                int read;
+                try
+                {
+                    read = await utf8Xml.ReadAsync(buffer.AsMemory(buffered, buffer.Length - buffered), ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+                {
+                    state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", buffer.AsSpan(0, buffered));
+                    break;
+                }
                 bool isFinal = read == 0;
                 buffered += read;
 
@@ -1413,7 +1470,8 @@ internal static class RelaxNgStreamingRunner
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        options.CancellationToken.ThrowIfCancellationRequested();
+        if (options.CancellationToken.IsCancellationRequested)
+            return CreateCancelledResult();
 
         using var linkedCts = cancellationToken.CanBeCanceled && options.CancellationToken.CanBeCanceled
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.CancellationToken)
@@ -1427,7 +1485,16 @@ internal static class RelaxNgStreamingRunner
 
         while (!state.ShouldStopEarly)
         {
-            ReadResult result = await utf8Xml.ReadAsync(ct).ConfigureAwait(false);
+            ReadResult result;
+            try
+            {
+                result = await utf8Xml.ReadAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+            {
+                state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", ReadOnlySpan<byte>.Empty);
+                break;
+            }
             ReadOnlySequence<byte> buffer = result.Buffer;
             bool isFinal = result.IsCompleted;
 
@@ -1489,20 +1556,44 @@ internal static class RelaxNgStreamingRunner
         ref Utf8XmlReaderState readerState,
         RelaxNgValidationState state)
     {
-        ReadOnlySpan<byte> singleSpan = sequence.IsSingleSegment ? sequence.FirstSpan : ReadOnlySpan<byte>.Empty;
-        var reader = new Utf8XmlReader(sequence, isFinal, readerState);
+        byte[]? rentedLinear = null;
+        ReadOnlySpan<byte> singleSpan;
+        if (sequence.IsSingleSegment)
+        {
+            singleSpan = sequence.FirstSpan;
+        }
+        else if (sequence.Length <= 256 * 1024)
+        {
+            rentedLinear = ArrayPool<byte>.Shared.Rent((int)sequence.Length);
+            sequence.CopyTo(rentedLinear);
+            singleSpan = rentedLinear.AsSpan(0, (int)sequence.Length);
+        }
+        else
+        {
+            singleSpan = ReadOnlySpan<byte>.Empty;
+        }
+
         try
         {
-            while (!state.ShouldStopEarly && reader.Read())
-                state.ConsumeToken(ref reader, singleSpan, baseOffset);
+            var reader = new Utf8XmlReader(sequence, isFinal, readerState);
+            try
+            {
+                while (!state.ShouldStopEarly && reader.Read())
+                    state.ConsumeToken(ref reader, singleSpan, baseOffset);
+            }
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
+                state.RecordFatalError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, singleSpan);
+            }
+            readerState = reader.CurrentState;
+            return reader.BytesConsumed;
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        finally
         {
-            (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
-            state.RecordFatalError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, singleSpan);
+            if (rentedLinear is not null)
+                ArrayPool<byte>.Shared.Return(rentedLinear);
         }
-        readerState = reader.CurrentState;
-        return reader.BytesConsumed;
     }
 
     private static (RelaxNgErrorCode Code, string Rule) ClassifyReaderError(Exception ex)

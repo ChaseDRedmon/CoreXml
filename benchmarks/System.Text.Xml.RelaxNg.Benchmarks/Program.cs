@@ -98,7 +98,9 @@ public class RelaxNgBench
         start = element envelope {
           element record {
             attribute id { xsd:int },
-            (element name { text } & element value { xsd:decimal })
+            mixed {
+              (element name { text } & element value { xsd:decimal })
+            }
           }+
         }
         """;
@@ -137,6 +139,8 @@ public class RelaxNgBench
     private static readonly RelaxNgSchema RngSchema = RelaxNgSchema.CompileXml(EnvelopeRng);
     private static readonly RelaxNgSchema RncSchema = RelaxNgSchema.CompileCompact(EnvelopeRnc);
     private static readonly RelaxNgSchema MixedSchema = RelaxNgSchema.CompileCompact(MixedInterleaveRnc);
+    // 10 MiB of mixed text interleaved with two elements executes >500k genuine TextDeriv transitions; raise the explicit benchmark budget.
+    private static readonly RelaxNgValidationOptions MixedOptions = new() { MaxDerivativeSteps = 5_000_000 };
     private static readonly XmlCompiledSchema XsdSchema = XmlCompiledSchema.Compile(EnvelopeXsd);
     private static readonly NvdlSchema Nvdl = NvdlSchema.Compile(
         EnvelopeNvdl,
@@ -146,6 +150,7 @@ public class RelaxNgBench
         });
 
     private byte[] _payload = [];
+    private byte[] _mixedPayload = [];
 
     [Params(4 * 1024, 256 * 1024, 10 * 1024 * 1024)]
     public int TargetBytes { get; set; }
@@ -163,6 +168,20 @@ public class RelaxNgBench
         }
         sb.Append("</envelope>");
         _payload = Encoding.UTF8.GetBytes(sb.ToString());
+
+        var mixedSb = new StringBuilder(TargetBytes + 128);
+        mixedSb.Append("<envelope xmlns=\"urn:bench:doc\">");
+        int j = 0;
+        while (mixedSb.Length < TargetBytes)
+        {
+            if ((j & 1) == 0)
+                mixedSb.Append("<record id=\"").Append(j).Append("\">note <name>Clinic ").Append(j).Append("</name> val <value>").Append(j).Append(".25</value> end</record>");
+            else
+                mixedSb.Append("<record id=\"").Append(j).Append("\">val <value>").Append(j).Append(".25</value> for <name>Clinic ").Append(j).Append("</name>!</record>");
+            j++;
+        }
+        mixedSb.Append("</envelope>");
+        _mixedPayload = Encoding.UTF8.GetBytes(mixedSb.ToString());
     }
 
     [Benchmark]
@@ -172,7 +191,7 @@ public class RelaxNgBench
     public bool ValidateRnc() => RncSchema.Validate(_payload.AsSpan()).IsValid;
 
     [Benchmark]
-    public bool ValidateMixedInterleave() => MixedSchema.Validate(_payload.AsSpan()).IsValid;
+    public bool ValidateMixedInterleave() => MixedSchema.Validate(_mixedPayload.AsSpan(), MixedOptions).IsValid;
 
     [Benchmark]
     public bool ValidateNvdl() => Nvdl.Validate(_payload.AsSpan()).IsValid;

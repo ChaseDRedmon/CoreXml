@@ -103,6 +103,7 @@ internal static class NvdlCompiler
             var modes = new Dictionary<string, CompiledNvdlMode>(StringComparer.Ordinal);
             var defaultRules = new List<CompiledNvdlRule>();
             int ruleCount = 0;
+            long totalSchemaBytes = utf8Nvdl.Length;
 
             foreach (XmlElementView child in root.EnumerateElements())
             {
@@ -119,12 +120,12 @@ internal static class NvdlCompiler
                             RelaxNgErrorCode.LimitExceeded,
                             options.BaseUri);
                     }
-                    modes[modeName] = ParseMode(child, modeName, options, ref ruleCount);
+                    modes[modeName] = ParseMode(child, modeName, options, ref ruleCount, ref totalSchemaBytes);
                 }
                 else if (string.Equals(child.LocalName, "namespace", StringComparison.Ordinal) ||
                          string.Equals(child.LocalName, "anyNamespace", StringComparison.Ordinal))
                 {
-                    defaultRules.Add(ParseRule(child, options, ref ruleCount));
+                    defaultRules.Add(ParseRule(child, options, ref ruleCount, ref totalSchemaBytes));
                 }
                 else if (string.Equals(child.LocalName, "trigger", StringComparison.Ordinal))
                 {
@@ -188,7 +189,7 @@ internal static class NvdlCompiler
         }
     }
 
-    private static CompiledNvdlMode ParseMode(XmlElementView el, string name, NvdlCompilationOptions options, ref int ruleCount)
+    private static CompiledNvdlMode ParseMode(XmlElementView el, string name, NvdlCompilationOptions options, ref int ruleCount, ref long totalSchemaBytes)
     {
         var rules = new List<CompiledNvdlRule>();
         var included = new List<string>();
@@ -199,7 +200,7 @@ internal static class NvdlCompiler
             if (string.Equals(child.LocalName, "namespace", StringComparison.Ordinal) ||
                 string.Equals(child.LocalName, "anyNamespace", StringComparison.Ordinal))
             {
-                rules.Add(ParseRule(child, options, ref ruleCount));
+                rules.Add(ParseRule(child, options, ref ruleCount, ref totalSchemaBytes));
             }
             else if (string.Equals(child.LocalName, "includedMode", StringComparison.Ordinal))
             {
@@ -216,7 +217,7 @@ internal static class NvdlCompiler
         return new CompiledNvdlMode { Name = name, Rules = [.. rules], IncludedModes = [.. included] };
     }
 
-    private static CompiledNvdlRule ParseRule(XmlElementView el, NvdlCompilationOptions options, ref int ruleCount)
+    private static CompiledNvdlRule ParseRule(XmlElementView el, NvdlCompilationOptions options, ref int ruleCount, ref long totalSchemaBytes)
     {
         ruleCount++;
         if (ruleCount > options.MaxRules)
@@ -249,7 +250,7 @@ internal static class NvdlCompiler
         {
             if (!IsNvdl(child))
                 continue;
-            actions.Add(ParseAction(child, options));
+            actions.Add(ParseAction(child, options, ref totalSchemaBytes));
         }
 
         return new CompiledNvdlRule
@@ -262,7 +263,7 @@ internal static class NvdlCompiler
         };
     }
 
-    private static CompiledNvdlAction ParseAction(XmlElementView el, NvdlCompilationOptions options)
+    private static CompiledNvdlAction ParseAction(XmlElementView el, NvdlCompilationOptions options, ref long totalSchemaBytes)
     {
         NvdlActionKind kind = el.LocalName switch
         {
@@ -313,7 +314,7 @@ internal static class NvdlCompiler
 
         CompiledNvdlValidator? validator = null;
         if (kind == NvdlActionKind.Validate)
-            validator = CompileValidator(el, inlineSchema, options);
+            validator = CompileValidator(el, inlineSchema, options, ref totalSchemaBytes);
 
         return new CompiledNvdlAction
         {
@@ -325,7 +326,7 @@ internal static class NvdlCompiler
         };
     }
 
-    private static CompiledNvdlValidator CompileValidator(XmlElementView validateEl, XmlElementView? inlineSchema, NvdlCompilationOptions options)
+    private static CompiledNvdlValidator CompileValidator(XmlElementView validateEl, XmlElementView? inlineSchema, NvdlCompilationOptions options, ref long totalSchemaBytes)
     {
         string? schemaHref = validateEl.GetAttribute("schema");
         string? schemaType = validateEl.GetAttribute("schemaType");
@@ -345,7 +346,7 @@ internal static class NvdlCompiler
             if (embeddedRoot.HasValue)
             {
                 inlineRootNs = embeddedRoot.Value.NamespaceUri;
-                schemaBytes = SerializeElementUtf8(embeddedRoot.Value, includeNamespaceDecls: true);
+                schemaBytes = SerializeElementUtf8(embeddedRoot.Value, includeNamespaceDecls: true, options.MaxSchemaBytes);
             }
             else
             {
@@ -369,10 +370,11 @@ internal static class NvdlCompiler
                     RelaxNgErrorCode.UnresolvedResource,
                     options.BaseUri);
             }
-            if (resolved.Value.Length > options.MaxSchemaBytes)
+            totalSchemaBytes += resolved.Value.Length;
+            if (totalSchemaBytes > options.MaxSchemaBytes)
             {
                 throw new RelaxNgException(
-                    string.Create(CultureInfo.InvariantCulture, $"NVDL referenced schema '{schemaHref}' exceeds MaxSchemaBytes ({options.MaxSchemaBytes})."),
+                    string.Create(CultureInfo.InvariantCulture, $"Cumulative NVDL schema bytes exceeded MaxSchemaBytes ({options.MaxSchemaBytes}) while loading '{schemaHref}'."),
                     RelaxNgErrorCode.LimitExceeded,
                     options.BaseUri);
             }
@@ -384,7 +386,7 @@ internal static class NvdlCompiler
             throw new RelaxNgException("NVDL <validate> requires either a 'schema' attribute or an inline <schema> child element.", RelaxNgErrorCode.SchemaCompileError, options.BaseUri);
         }
 
-        NvdlValidatorKind kind = DetermineValidatorKind(schemaType, schemaHref, inlineRootNs, schemaBytes.Span);
+        NvdlValidatorKind kind = DetermineValidatorKind(schemaType, schemaHref, inlineRootNs, schemaBytes.Span, options.MaxSchemaBytes);
         switch (kind)
         {
             case NvdlValidatorKind.RelaxNgXml:
@@ -413,7 +415,7 @@ internal static class NvdlCompiler
         }
     }
 
-    private static NvdlValidatorKind DetermineValidatorKind(string? schemaType, string? href, string? inlineRootNs, ReadOnlySpan<byte> bytes)
+    private static NvdlValidatorKind DetermineValidatorKind(string? schemaType, string? href, string? inlineRootNs, ReadOnlySpan<byte> bytes, long maxSchemaBytes)
     {
         if (!string.IsNullOrWhiteSpace(schemaType))
         {
@@ -434,8 +436,7 @@ internal static class NvdlCompiler
                 return NvdlValidatorKind.XmlSchema;
             }
             if (string.Equals(norm, RelaxNgConstants.SchematronNamespace, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(norm, "application/schematron+xml", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(norm, "application/xslt+xml", StringComparison.OrdinalIgnoreCase))
+                string.Equals(norm, "application/schematron+xml", StringComparison.OrdinalIgnoreCase))
             {
                 return NvdlValidatorKind.Schematron;
             }
@@ -480,7 +481,7 @@ internal static class NvdlCompiler
 
         try
         {
-            using XmlDocument sniff = XmlDocument.Parse(bytes);
+            using XmlDocument sniff = XmlDocument.Parse(bytes, new XmlDocumentOptions { MaxDocumentBytes = (int)Math.Min(maxSchemaBytes, int.MaxValue) });
             string ns = sniff.RootElement.NamespaceUri;
             if (string.Equals(ns, RelaxNgConstants.XsdSchemaNamespace, StringComparison.Ordinal))
                 return NvdlValidatorKind.XmlSchema;
@@ -495,12 +496,18 @@ internal static class NvdlCompiler
         return NvdlValidatorKind.RelaxNgXml;
     }
 
-    internal static byte[] SerializeElementUtf8(XmlElementView el, bool includeNamespaceDecls)
+    internal static byte[] SerializeElementUtf8(XmlElementView el, bool includeNamespaceDecls, long maxBytes)
     {
         var writerBuf = new ArrayBufferWriter<byte>(512);
         using var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = 512, NamespaceMode = true, MaxNamespaceDeclarations = 128 });
         WriteElement(writer, el, includeNamespaceDecls, isRoot: true);
         writer.Complete();
+        if (writerBuf.WrittenCount > maxBytes)
+        {
+            throw new RelaxNgException(
+                string.Create(CultureInfo.InvariantCulture, $"Inline NVDL schema exceeded MaxSchemaBytes ({maxBytes})."),
+                RelaxNgErrorCode.LimitExceeded);
+        }
         return writerBuf.WrittenSpan.ToArray();
     }
 
@@ -520,27 +527,24 @@ internal static class NvdlCompiler
                     writer.Attribute($"xmlns:{nsView.Prefix}", nsView.NamespaceUri);
             }
         }
-        else if (el.NamespaceUri.Length > 0)
+        else if (el.Parent is { } parent)
         {
-            bool parentHasSame = false;
-            if (el.Parent is { } parent)
+            var parentMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (XmlNamespaceView pNs in parent.EnumerateNamespaces())
+                parentMap[pNs.Prefix] = pNs.NamespaceUri;
+
+            foreach (XmlNamespaceView nsView in el.EnumerateNamespaces())
             {
-                foreach (XmlNamespaceView nsView in parent.EnumerateNamespaces())
+                if (string.Equals(nsView.Prefix, "xml", StringComparison.Ordinal))
+                    continue;
+                if (!parentMap.TryGetValue(nsView.Prefix, out string? prevUri) ||
+                    !string.Equals(prevUri, nsView.NamespaceUri, StringComparison.Ordinal))
                 {
-                    if (string.Equals(nsView.Prefix, el.Prefix, StringComparison.Ordinal) &&
-                        string.Equals(nsView.NamespaceUri, el.NamespaceUri, StringComparison.Ordinal))
-                    {
-                        parentHasSame = true;
-                        break;
-                    }
+                    if (nsView.Prefix.Length == 0)
+                        writer.Attribute("xmlns", nsView.NamespaceUri);
+                    else
+                        writer.Attribute($"xmlns:{nsView.Prefix}", nsView.NamespaceUri);
                 }
-            }
-            if (!parentHasSame)
-            {
-                if (el.Prefix.Length == 0)
-                    writer.Attribute("xmlns", el.NamespaceUri);
-                else
-                    writer.Attribute($"xmlns:{el.Prefix}", el.NamespaceUri);
             }
         }
 
