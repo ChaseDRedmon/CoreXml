@@ -604,7 +604,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                         continue;
                     }
 
-                    if (!singleSource)
+                    if (!singleSource || fusedDescendantChild)
                         DeduplicateAndSortNodes(stepNodes);
 
                     var wrapped = new XdmItem[stepNodes.Count];

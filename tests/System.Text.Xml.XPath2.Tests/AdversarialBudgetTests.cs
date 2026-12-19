@@ -343,6 +343,17 @@ public sealed class AdversarialBudgetTests
         var strictRx = new XmlXPath2Context { Options = new XmlXPath2Options { MaxRegexPatternLength = 3 } };
         Assert.Equal("STX_XPATH2_LIMIT_REGEX_PATTERN", Assert.Throws<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("matches('abc', 'a+b+c+')").EvaluateBoolean(doc, strictRx)).FailureCode);
+
+        // 7. Fused descendant-child with predicate (//step[pred]) must preserve document order even when current.Count == 1
+        using XmlDocument nestedPosDoc = XmlDocument.Parse("<root><a><item id=\"1\"/><item id=\"2\"/></a><item id=\"3\"/></root>");
+        Assert.Equal(
+            ["1", "3"],
+            XmlXPath2Expression.Compile("//item[1]").EvaluateNodes(nestedPosDoc).Select(n => n.EnumerateAttributes().First().StringValue).ToArray());
+
+        using XmlDocument nestedAttrDoc = XmlDocument.Parse("<root><item id=\"1\"><item id=\"2\"/></item><item id=\"3\"/></root>");
+        Assert.Equal(
+            ["1", "2", "3"],
+            XmlXPath2Expression.Compile("//item[@id]").EvaluateNodes(nestedAttrDoc).Select(n => n.EnumerateAttributes().First().StringValue).ToArray());
     }
 
     private sealed class ThrowingResolver : IXmlXPath2DocumentResolver
