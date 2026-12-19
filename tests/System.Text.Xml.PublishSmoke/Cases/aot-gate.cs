@@ -112,6 +112,7 @@ internal static class AotGateProgram
             VerifyPackagingZipRoundTrips();
             await AotGateXades.VerifyXadesRoundTripsAsync();
             Saml2AotGate.Run();
+            await AotGateAs4.VerifyAs4Async();
             await VerifyJsonAndAspNetCoreBridgeAsync();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
