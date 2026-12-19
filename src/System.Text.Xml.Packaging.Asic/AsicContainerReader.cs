@@ -677,14 +677,11 @@ public sealed class AsicContainerReader : IDisposable
 
     private static string BuildOrderKey(IReadOnlyList<XadesDetachedTargetReference> targetRefs)
     {
-        if (targetRefs.Count == 1)
-            return targetRefs[0].Uri;
         var sb = new StringBuilder();
         for (int i = 0; i < targetRefs.Count; i++)
         {
-            if (i > 0)
-                sb.Append('\0');
-            sb.Append(targetRefs[i].Uri);
+            string uri = targetRefs[i].Uri;
+            sb.Append(uri.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(uri).Append('|');
         }
         return sb.ToString();
     }

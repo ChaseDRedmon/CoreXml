@@ -119,12 +119,18 @@ public sealed record XadesLimits
     /// <summary>
     /// Gets the optional maximum permitted byte size for individual detached payload resources during signing
     /// while keeping <see cref="MaxInputBytes"/> bounded strictly to signature XML.
+    /// Applies directly when set (both tighter and looser than <see cref="MaxInputBytes"/>) and must be between <c>1</c> and <c>int.MaxValue - 1024</c>.
     /// When <see langword="null"/>, <see cref="MaxInputBytes"/> applies.
     /// </summary>
     public long? MaxDetachedPayloadBytes
     {
         get => _maxDetachedPayloadBytes;
-        init => _maxDetachedPayloadBytes = value is { } v ? RequirePositive(v, nameof(MaxDetachedPayloadBytes)) : null;
+        init
+        {
+            if (value is { } v && (v <= 0 || v > int.MaxValue - 1024))
+                throw new ArgumentOutOfRangeException(nameof(value), "MaxDetachedPayloadBytes must be between 1 and int.MaxValue - 1024.");
+            _maxDetachedPayloadBytes = value;
+        }
     }
 
     internal XmlSecurityLimits ToXmlSecurityLimits() => new()

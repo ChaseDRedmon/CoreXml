@@ -736,7 +736,7 @@ public static class XmlStreamingSignature
                 };
                 EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
                 XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, teeHashers: null, cancellationToken).ConfigureAwait(false);
-            byte[] digest = digestResult.Digest;
+                byte[] digest = digestResult.Digest;
                 string? resPrefixList = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
                     ? string.Join(' ', res.InclusiveNamespacePrefixes)
                     : null;
@@ -858,7 +858,7 @@ public static class XmlStreamingSignature
                 };
                 EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
                 XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, teeHashers: null, cancellationToken).ConfigureAwait(false);
-            byte[] digest = digestResult.Digest;
+                byte[] digest = digestResult.Digest;
                 string? resPrefixList = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
                     ? string.Join(' ', res.InclusiveNamespacePrefixes)
                     : null;

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace System.Text.Xml.Cryptography;
@@ -13,7 +14,7 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
     private const int DefaultBufferSize = 4096;
 
     private readonly IncrementalHash _primary;
-    private readonly IReadOnlyList<IncrementalHash>? _teeHashers;
+    private readonly IncrementalHash[]? _teeHashers;
     private byte[]? _buffer;
 
     /// <summary>Initializes a new <see cref="IncrementalHashBufferWriter"/> forwarding writes to <paramref name="primary"/>.</summary>
@@ -27,8 +28,24 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
     {
         ArgumentNullException.ThrowIfNull(primary);
         _primary = primary;
-        _teeHashers = teeHashers;
+        _teeHashers = ValidateAndSnapshotTeeHashers(teeHashers, nameof(teeHashers));
         _buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
+    }
+
+    internal static IncrementalHash[]? ValidateAndSnapshotTeeHashers(IReadOnlyList<IncrementalHash>? teeHashers, string paramName)
+    {
+        if (teeHashers is null || teeHashers.Count == 0)
+            return null;
+
+        var snapshot = new IncrementalHash[teeHashers.Count];
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            IncrementalHash? hasher = teeHashers[i];
+            if (hasher is null)
+                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Tee hasher at index {i} cannot be null."), paramName);
+            snapshot[i] = hasher;
+        }
+        return snapshot;
     }
 
     /// <inheritdoc />
@@ -45,7 +62,7 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
         _primary.AppendData(slice);
         if (_teeHashers is not null)
         {
-            for (int i = 0; i < _teeHashers.Count; i++)
+            for (int i = 0; i < _teeHashers.Length; i++)
                 _teeHashers[i].AppendData(slice);
         }
     }

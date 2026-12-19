@@ -383,6 +383,7 @@ public sealed class ZipSecurityAndLimitsTests
         using var ms = new MemoryStream(zipBytes);
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
         Assert.Equal(["META-INF/", "docs/"], reader.DirectoryEntries);
+        Assert.IsNotType<List<string>>(reader.DirectoryEntries);
         XmlZipEntryInfo file = Assert.Single(reader.Entries);
         Assert.Equal("docs/item.xml", file.NormalizedPath);
     }

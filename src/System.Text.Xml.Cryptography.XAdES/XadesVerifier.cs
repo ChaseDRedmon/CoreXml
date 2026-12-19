@@ -133,7 +133,14 @@ public static class XadesVerifier
                 ParsedReference parsed = ParseReference(siChild, effective, limits);
                 if (!string.Equals(parsed.Type, XadesConstants.SignedPropertiesReferenceType, StringComparison.Ordinal))
                 {
-                    if (parsed.Transforms.Count != 0)
+                    if (string.IsNullOrEmpty(parsed.Uri))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_INVALID_REF_URI", "Detached binary reference URI cannot be empty.");
+                    for (int c = 0; c < parsed.Uri.Length; c++)
+                    {
+                        if (char.IsControl(parsed.Uri[c]))
+                            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_INVALID_REF_URI", "Detached binary reference URI cannot contain control characters.");
+                    }
+                    if (parsed.HasTransformsElement || parsed.Transforms.Count != 0)
                         throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
                     if (!seenTargetUris.Add(parsed.Uri))
                         throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_REFERENCE", $"Duplicate target ds:Reference URI '{parsed.Uri}'.");
@@ -185,6 +192,21 @@ public static class XadesVerifier
         ArgumentNullException.ThrowIfNull(expectedUris);
         ArgumentNullException.ThrowIfNull(precomputedDigests);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        foreach (string expectedUri in expectedUris)
+        {
+            if (string.IsNullOrEmpty(expectedUri))
+                throw new ArgumentException("Expected URI entries cannot be null or empty.", nameof(expectedUris));
+        }
+
+        if (precomputedArchiveTimestampHashers is not null)
+        {
+            foreach (KeyValuePair<int, IncrementalHash> kvp in precomputedArchiveTimestampHashers)
+            {
+                if (kvp.Value is null)
+                    throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Archive timestamp hasher for child index {kvp.Key} cannot be null."), nameof(precomputedArchiveTimestampHashers));
+            }
+        }
 
         var digestMap = new Dictionary<(string Uri, XmlDigestAlgorithm Alg), ReadOnlyMemory<byte>>(precomputedDigests.Count);
         for (int i = 0; i < precomputedDigests.Count; i++)
@@ -1105,9 +1127,11 @@ public static class XadesVerifier
         string? type = refElem.GetAttribute("Type");
 
         var transforms = new List<XmlTransformAlgorithm>(2);
+        bool hasTransformsElement = false;
         IReadOnlyList<string>? inclusivePrefixes = null;
         if (XadesXmlHelpers.FindDirectChild(refElem, "Transforms", XadesConstants.XmlDsigNamespace) is { } transformsElem)
         {
+            hasTransformsElement = true;
             foreach (XmlElementView tElem in transformsElem.EnumerateElements())
             {
                 if (!tElem.NamespaceUriEquals(XadesConstants.XmlDsigNamespace) || !tElem.LocalNameEquals("Transform"))
@@ -1149,7 +1173,7 @@ public static class XadesVerifier
         if (digestBytes.Length != XadesConstants.GetDigestLength(dAlg))
             throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_BAD_DIGEST_LENGTH", "Reference DigestValue length does not match declared algorithm.");
 
-        return new ParsedReference(uri, type, transforms, dAlg, digestBytes, inclusivePrefixes);
+        return new ParsedReference(uri, type, transforms, dAlg, digestBytes, inclusivePrefixes, hasTransformsElement);
     }
 
     private static List<string> ParseInclusiveNamespacePrefixList(string? prefixListAttr)
@@ -1285,5 +1309,6 @@ public static class XadesVerifier
         IReadOnlyList<XmlTransformAlgorithm> Transforms,
         XmlDigestAlgorithm DigestAlgorithm,
         byte[] DigestBytes,
-        IReadOnlyList<string>? InclusiveNamespacePrefixes = null);
+        IReadOnlyList<string>? InclusiveNamespacePrefixes = null,
+        bool HasTransformsElement = false);
 }

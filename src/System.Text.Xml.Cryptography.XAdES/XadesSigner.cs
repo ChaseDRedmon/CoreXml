@@ -300,12 +300,14 @@ public static class XadesSigner
                     XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
                     if (limits.MaxDetachedPayloadBytes is { } payloadMax)
                     {
-                        int capped = (int)Math.Min(payloadMax, int.MaxValue - 1024);
+                        if (payloadMax <= 0 || payloadMax > int.MaxValue - 1024)
+                            throw new ArgumentOutOfRangeException(nameof(options), "Limits.MaxDetachedPayloadBytes must be between 1 and int.MaxValue - 1024.");
+                        int detachedMax = (int)payloadMax;
                         xmlLimits = xmlLimits with
                         {
-                            MaxInputBytes = Math.Max(xmlLimits.MaxInputBytes, capped),
-                            MaxDecodedBase64Bytes = Math.Max(xmlLimits.MaxDecodedBase64Bytes, capped),
-                            MaxExpandedCanonicalBytes = Math.Max(xmlLimits.MaxExpandedCanonicalBytes, capped),
+                            MaxInputBytes = detachedMax,
+                            MaxDecodedBase64Bytes = detachedMax,
+                            MaxExpandedCanonicalBytes = detachedMax,
                         };
                     }
                     IReadOnlyList<IncrementalHash>? tee = detachedAtsDataHasher is not null ? [detachedAtsDataHasher] : null;

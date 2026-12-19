@@ -141,7 +141,7 @@ public sealed record AsicLimits
     /// <summary>Gets the maximum permitted byte size of a single <c>META-INF/signatures*.xml</c> file (default 4 MiB).</summary>
     public int MaxSignatureFileBytes { get => _maxSignatureFileBytes; init => _maxSignatureFileBytes = RequirePositive(value, nameof(MaxSignatureFileBytes)); }
 
-    /// <summary>Gets the maximum permitted number of <c>META-INF/signatures*.xml</c> files (default 16).</summary>
+    /// <summary>Gets the maximum permitted number of <c>META-INF/signatures*.xml</c> files (default 16). Also bounds the maximum distinct non-canonical B-LTA reference orderings verified per container.</summary>
     public int MaxSignatureFiles { get => _maxSignatureFiles; init => _maxSignatureFiles = RequirePositive(value, nameof(MaxSignatureFiles)); }
 
     /// <summary>Gets the maximum permitted <c>ds:Signature</c> elements inside a single signature wrapper (default 16).</summary>

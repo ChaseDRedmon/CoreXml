@@ -1101,6 +1101,26 @@ public sealed class AsicContainerTests
         }
     }
 
+    [Fact]
+    public async Task Verify_RejectsEmptyReferenceUri_AsAsicException()
+    {
+        using var pki = new SyntheticPki();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([pki.SignerRsaCert], enforceValidityWindow: false);
+        byte[] validAsicE = await CreateValidAsicBytesAsync(AsicContainerKind.AsicE, creds);
+
+        byte[] tampered = RewriteRawZip(validAsicE, entries =>
+        {
+            string xml = Encoding.UTF8.GetString(entries[AsicConstants.DefaultSignaturesEntryPath]);
+            entries[AsicConstants.DefaultSignaturesEntryPath] = Encoding.UTF8.GetBytes(
+                xml.Replace("URI=\"invoice.xml\"", "URI=\"\"", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+
+        using var ms = new MemoryStream(tampered);
+        AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust));
+        Assert.Equal("STX_XADES_INVALID_REF_URI", ex.FailureCode);
+    }
+
     private static byte[] AppendStoredDirectoryEntries(byte[] sourceZip, params string[] dirNames)
     {
         // Parse original entries while preserving exact stored-first mimetype bytes and appending zero-byte stored dirs.

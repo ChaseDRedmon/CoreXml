@@ -21,7 +21,7 @@ public sealed class XmlZipPackageReader : IDisposable
     private readonly PackageByteBudget _budget;
     private readonly object _seekLock = new();
     private readonly List<XmlZipEntryInfo> _entries;
-    private readonly List<string> _directoryEntries;
+    private readonly System.Collections.ObjectModel.ReadOnlyCollection<string> _directoryEntries;
     private readonly Dictionary<string, XmlZipEntryInfo> _byNormalizedPath;
     private bool _disposed;
 
@@ -31,7 +31,8 @@ public sealed class XmlZipPackageReader : IDisposable
         _leaveOpen = leaveOpen;
         _limits = limits;
         _budget = new PackageByteBudget(limits.MaxTotalBytes);
-        _entries = ZipHeaderInspector.ReadAndValidateEntries(stream, limits, opcMode, out _directoryEntries);
+        _entries = ZipHeaderInspector.ReadAndValidateEntries(stream, limits, opcMode, out List<string> directoryEntries);
+        _directoryEntries = directoryEntries.AsReadOnly();
         _byNormalizedPath = new Dictionary<string, XmlZipEntryInfo>(_entries.Count, StringComparer.Ordinal);
         foreach (XmlZipEntryInfo entry in _entries)
         {

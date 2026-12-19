@@ -794,6 +794,40 @@ public sealed class XadesBaselineTests : IDisposable
             StringComparison.Ordinal);
         XmlSecurityException trEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withTransform)));
         Assert.Equal("STX_XADES_TRANSFORM_MISMATCH", trEx.FailureCode);
+
+        // Empty <Transforms/> element on detached binary reference
+        string withEmptyTransforms = xml.Replace(
+            "<DigestMethod ",
+            "<Transforms/><DigestMethod ",
+            StringComparison.Ordinal);
+        XmlSecurityException emptyTrEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyTransforms)));
+        Assert.Equal("STX_XADES_TRANSFORM_MISMATCH", emptyTrEx.FailureCode);
+
+        // Empty URI="" on detached binary reference must throw XmlSecurityException (not ArgumentException)
+        string withEmptyUri = xml.Replace("URI=\"doc.bin\"", "URI=\"\"", StringComparison.Ordinal);
+        XmlSecurityException emptyUriEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyUri)));
+        Assert.Equal("STX_XADES_INVALID_REF_URI", emptyUriEx.FailureCode);
+    }
+
+    [Fact]
+    public async Task SignDetachedAsync_EnforcesTighterMaxDetachedPayloadBytes_AndRejectsOutOfRange()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = -1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = int.MaxValue });
+
+        byte[] payload = new byte[64];
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        var opts = new XadesSigningOptions
+        {
+            Packaging = XadesPackaging.Detached,
+            SigningTimeUtc = _pki.BaseTimeUtc,
+            Limits = new XadesLimits { MaxInputBytes = 2 * 1024 * 1024, MaxDetachedPayloadBytes = 10 },
+        };
+
+        XmlSecurityException ex = await Assert.ThrowsAsync<XmlSecurityException>(() =>
+            XadesSigner.SignDetachedAsync("doc.bin", payload, XmlDetachedContentKind.BinaryOctets, creds, opts).AsTask());
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, ex.FailureKind);
     }
 
     [Fact]

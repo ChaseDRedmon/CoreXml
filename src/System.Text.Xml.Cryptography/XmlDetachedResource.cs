@@ -230,6 +230,7 @@ public sealed class XmlDetachedResource
         CancellationToken cancellationToken = default)
     {
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
+        IncrementalHash[]? validatedTeeHashers = IncrementalHashBufferWriter.ValidateAndSnapshotTeeHashers(teeHashers, nameof(teeHashers));
         if (IsStreamingSource && Interlocked.Exchange(ref _consumed, 1) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_STREAM_ALREADY_CONSUMED");
 
@@ -241,18 +242,18 @@ public sealed class XmlDetachedResource
             long consumed;
             if (_stream is not null)
             {
-                consumed = await HashBinaryStreamAsync(_stream, hasher, effectiveLimits.MaxInputBytes, teeHashers, cancellationToken).ConfigureAwait(false);
+                consumed = await HashBinaryStreamAsync(_stream, hasher, effectiveLimits.MaxInputBytes, validatedTeeHashers, cancellationToken).ConfigureAwait(false);
             }
             else if (_pipeReader is not null)
             {
-                consumed = await HashBinaryPipeAsync(_pipeReader, hasher, effectiveLimits.MaxInputBytes, teeHashers, cancellationToken).ConfigureAwait(false);
+                consumed = await HashBinaryPipeAsync(_pipeReader, hasher, effectiveLimits.MaxInputBytes, validatedTeeHashers, cancellationToken).ConfigureAwait(false);
             }
             else
             {
                 if (_memory.Length > effectiveLimits.MaxInputBytes)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
                 hasher.AppendData(_memory.Span);
-                AppendToTeeHashers(teeHashers, _memory.Span);
+                AppendToTeeHashers(validatedTeeHashers, _memory.Span);
                 consumed = _memory.Length;
             }
             return new XmlDetachedDigestResult(hasher.GetHashAndReset(), consumed);
@@ -261,7 +262,7 @@ public sealed class XmlDetachedResource
         if (ContentKind == XmlDetachedContentKind.Base64Text)
         {
             using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
-            var decoder = new IncrementalBase64Hasher(hasher, captureWriter: null, effectiveLimits.MaxDecodedBase64Bytes, teeHashers);
+            var decoder = new IncrementalBase64Hasher(hasher, captureWriter: null, effectiveLimits.MaxDecodedBase64Bytes, validatedTeeHashers);
             long consumed;
             try
             {
@@ -298,10 +299,10 @@ public sealed class XmlDetachedResource
             Limits = effectiveLimits,
         };
 
-        if (teeHashers is { Count: > 0 })
+        if (validatedTeeHashers is not null)
         {
             using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
-            using var teeWriter = new IncrementalHashBufferWriter(hasher, teeHashers);
+            using var teeWriter = new IncrementalHashBufferWriter(hasher, validatedTeeHashers);
             long consumed;
             if (_hasSequence)
             {
