@@ -95,6 +95,8 @@ System.Text.Xml.Packaging.Zip.XmlZipPackageFailureKind.NestedArchive = 6 -> Syst
 System.Text.Xml.Packaging.Zip.XmlZipPackageFailureKind.SymlinkEntry = 5 -> System.Text.Xml.Packaging.Zip.XmlZipPackageFailureKind
 System.Text.Xml.Packaging.Zip.XmlZipPackageFailureKind.UnsupportedFeature = 18 -> System.Text.Xml.Packaging.Zip.XmlZipPackageFailureKind
 System.Text.Xml.Packaging.Zip.XmlZipPackageLimits
+System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.AllowDirectoryEntries.get -> bool
+System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.AllowDirectoryEntries.set -> void
 System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.AllowNestedArchives.get -> bool
 System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.AllowNestedArchives.set -> void
 static System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.Default.get -> System.Text.Xml.Packaging.Zip.XmlZipPackageLimits!
@@ -111,6 +113,7 @@ System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.MaxTotalBytes.set -> void
 System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.Validate() -> void
 System.Text.Xml.Packaging.Zip.XmlZipPackageLimits.XmlZipPackageLimits() -> void
 System.Text.Xml.Packaging.Zip.XmlZipPackageReader
+System.Text.Xml.Packaging.Zip.XmlZipPackageReader.DirectoryEntries.get -> System.Collections.Generic.IReadOnlyList<string!>!
 System.Text.Xml.Packaging.Zip.XmlZipPackageReader.Dispose() -> void
 System.Text.Xml.Packaging.Zip.XmlZipPackageReader.Entries.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Packaging.Zip.XmlZipEntryInfo!>!
 System.Text.Xml.Packaging.Zip.XmlZipPackageReader.EntryExists(string! normalizedPath) -> bool

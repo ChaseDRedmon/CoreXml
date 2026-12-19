@@ -141,7 +141,7 @@ public sealed record AsicLimits
     /// <summary>Gets the maximum permitted byte size of a single <c>META-INF/signatures*.xml</c> file (default 4 MiB).</summary>
     public int MaxSignatureFileBytes { get => _maxSignatureFileBytes; init => _maxSignatureFileBytes = RequirePositive(value, nameof(MaxSignatureFileBytes)); }
 
-    /// <summary>Gets the maximum permitted number of <c>META-INF/signatures*.xml</c> files (default 16).</summary>
+    /// <summary>Gets the maximum permitted number of <c>META-INF/signatures*.xml</c> files (default 16). Also bounds the maximum distinct non-canonical B-LTA reference orderings verified per container.</summary>
     public int MaxSignatureFiles { get => _maxSignatureFiles; init => _maxSignatureFiles = RequirePositive(value, nameof(MaxSignatureFiles)); }
 
     /// <summary>Gets the maximum permitted <c>ds:Signature</c> elements inside a single signature wrapper (default 16).</summary>
@@ -167,11 +167,12 @@ public sealed record AsicLimits
         long zipMaxTotal = MaxTotalBytes;
         if (forReader)
         {
-            // Reserve room for 1 full payload verification pass + post-Verify() caller reads + metadata files;
-            // AsicContainerReader strictly enforces actual payload bytes <= MaxTotalBytes on the verification pass.
+            // Reserve room for 1 canonical payload verification pass + up to MaxSignatureFiles distinct
+            // non-canonical B-LTA ATS ordering passes (coalesced per distinct URI order) + 1 post-Verify()
+            // caller read pass + metadata files. AsicContainerReader enforces payload bytes <= MaxTotalBytes per pass.
+            long totalPasses = 2L + MaxSignatureFiles;
+            long reserve = MaxTotalBytes <= long.MaxValue / totalPasses ? MaxTotalBytes * totalPasses : long.MaxValue;
             long sigBudget = (long)MaxSignatureFiles * MaxSignatureFileBytes;
-            long reserve = MaxTotalBytes;
-            reserve = reserve <= long.MaxValue - MaxTotalBytes ? reserve + MaxTotalBytes : long.MaxValue;
             reserve = reserve <= long.MaxValue - MaxManifestBytes ? reserve + MaxManifestBytes : long.MaxValue;
             reserve = reserve <= long.MaxValue - sigBudget ? reserve + sigBudget : long.MaxValue;
             zipMaxTotal = reserve;
@@ -190,9 +191,9 @@ public sealed record AsicLimits
 
     internal XadesLimits ToXadesLimits()
     {
-        // Bound XML signature parsing strictly to MaxSignatureFileBytes (never inflated by MaxEntryBytes).
+        // Bound XML signature parsing and decoded character/Base64/canonical buffers strictly to MaxSignatureFileBytes.
         int maxXmlInput = MaxSignatureFileBytes;
-        int maxDecoded = Math.Max(2 * 1024 * 1024, MaxSignatureFileBytes);
+        int maxDecoded = MaxSignatureFileBytes;
         return new XadesLimits
         {
             MaxInputBytes = maxXmlInput,

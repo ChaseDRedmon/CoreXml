@@ -572,7 +572,8 @@ public static class XmlStreamingSignature
                 _ => throw new ArgumentOutOfRangeException(nameof(resources)),
             };
             EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
-            (byte[] digest, _) = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, cancellationToken).ConfigureAwait(false);
+            XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, teeHashers: null, cancellationToken).ConfigureAwait(false);
+            byte[] digest = digestResult.Digest;
             string? prefixList = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
                 ? string.Join(' ', res.InclusiveNamespacePrefixes)
                 : null;
@@ -734,7 +735,8 @@ public static class XmlStreamingSignature
                     _ => throw new ArgumentOutOfRangeException(nameof(detachedResources)),
                 };
                 EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
-                (byte[] digest, _) = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, cancellationToken).ConfigureAwait(false);
+                XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, teeHashers: null, cancellationToken).ConfigureAwait(false);
+                byte[] digest = digestResult.Digest;
                 string? resPrefixList = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
                     ? string.Join(' ', res.InclusiveNamespacePrefixes)
                     : null;
@@ -855,7 +857,8 @@ public static class XmlStreamingSignature
                     _ => throw new ArgumentOutOfRangeException(nameof(detachedResources)),
                 };
                 EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
-                (byte[] digest, _) = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, cancellationToken).ConfigureAwait(false);
+                XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, teeHashers: null, cancellationToken).ConfigureAwait(false);
+                byte[] digest = digestResult.Digest;
                 string? resPrefixList = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
                     ? string.Join(' ', res.InclusiveNamespacePrefixes)
                     : null;
@@ -1090,12 +1093,15 @@ public static class XmlStreamingSignature
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
                         }
 
-                        (byte[] computedDigest, long consumedBytes) = await expected.DetachedResource!.ComputeDigestAsync(
+                        XmlDetachedDigestResult digestResult = await expected.DetachedResource!.ComputeDigestAsync(
                             actual.DigestAlgorithm,
                             limits,
                             actual.PrefixList ?? [],
                             detachedC14nAlg,
+                            teeHashers: null,
                             cancellationToken).ConfigureAwait(false);
+                        byte[] computedDigest = digestResult.Digest;
+                        long consumedBytes = digestResult.ConsumedBytes;
 
                         if (!CryptographicOperations.FixedTimeEquals(computedDigest, actual.DeclaredDigestBytes))
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");

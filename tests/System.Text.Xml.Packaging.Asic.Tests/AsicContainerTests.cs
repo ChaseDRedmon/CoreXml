@@ -941,6 +941,298 @@ public sealed class AsicContainerTests
         return ms.ToArray();
     }
 
+    [Fact]
+    public async Task MultipleNonCanonicalOrder_BLTA_Signatures_VerifyWithoutExhaustingZipBudget()
+    {
+        using var pki = new SyntheticPki();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([pki.SignerRsaCert], enforceValidityWindow: false);
+        var tsaTrust = new PinnedCertificateTrustPolicy([pki.TsaCert], enforceValidityWindow: false);
+        var caTrust = new PinnedCertificateTrustPolicy([pki.CaCert], enforceValidityWindow: false);
+
+        byte[] mediumPayload = new byte[128 * 1024];
+        RandomNumberGenerator.Fill(mediumPayload);
+        AsicEntryInput[] entries =
+        [
+            new AsicEntryInput("invoice.xml", mediumPayload, "application/octet-stream", CompressionLevel.NoCompression),
+            new AsicEntryInput("attachments/receipt.pdf", SamplePdf, "application/pdf", CompressionLevel.NoCompression),
+        ];
+        byte[] manifestBytes = AsicManifestCodec.WriteManifest(entries, AsicConstants.AsicEMediaType, AsicLimits.Default);
+
+        XadesSigningOptions MakeSignOpts(string suffix) => new()
+        {
+            Level = XadesLevel.BaselineLTA,
+            Packaging = XadesPackaging.Detached,
+            SignatureId = "sig-" + suffix,
+            SignatureValueId = "sigval-" + suffix,
+            SignedPropertiesId = "sp-" + suffix,
+            SigningTimeUtc = pki.BaseTimeUtc,
+            TimestampClient = pki.CreateOfflineTsaClient(),
+            RevocationProvider = pki.CreateOfflineRevocationProvider(),
+        };
+
+        // Order A (non-canonical): receipt.pdf, invoice.xml, manifest.xml
+        byte[] sig1 = await XadesSigner.SignDetachedAsync(
+        [
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+        ], creds, MakeSignOpts("1"));
+
+        // Order B (distinct non-canonical): manifest.xml, receipt.pdf, invoice.xml
+        byte[] sig2 = await XadesSigner.SignDetachedAsync(
+        [
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+        ], creds, MakeSignOpts("2"));
+
+        // Order A again (coalesces with sig1 into a single pass)
+        byte[] sig3 = await XadesSigner.SignDetachedAsync(
+        [
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+        ], creds, MakeSignOpts("3"));
+
+        using var ms = new MemoryStream();
+        using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            writer.WriteStoredFirstEntry(AsicConstants.AsicEMediaType);
+            writer.AddEntry("invoice.xml", mediumPayload, CompressionLevel.NoCompression);
+            writer.AddEntry("attachments/receipt.pdf", SamplePdf, CompressionLevel.NoCompression);
+            writer.AddEntry(AsicConstants.ManifestEntryPath, manifestBytes, CompressionLevel.NoCompression);
+            writer.AddEntry("META-INF/signatures.xml", AsicSignaturesXmlCodec.WrapSignatures([sig1], AsicLimits.Default));
+            writer.AddEntry("META-INF/signatures-2.xml", AsicSignaturesXmlCodec.WrapSignatures([sig2], AsicLimits.Default));
+            writer.AddEntry("META-INF/signatures-3.xml", AsicSignaturesXmlCodec.WrapSignatures([sig3], AsicLimits.Default));
+            writer.Finish();
+        }
+        ms.Position = 0;
+
+        var tightLimits = new AsicLimits { MaxTotalBytes = 160 * 1024 };
+        using AsicContainerReader reader = AsicContainerReader.Open(
+            ms,
+            new AsicVerificationOptions
+            {
+                ExpectedKind = AsicContainerKind.AsicE,
+                MinimumLevel = XadesLevel.BaselineLTA,
+                TimestampTrustPolicy = tsaTrust,
+                RevocationTrustPolicy = caTrust,
+                EvaluationTimeUtc = pki.BaseTimeUtc,
+                Limits = tightLimits,
+            },
+            leaveOpen: true);
+
+        AsicVerificationResult result = reader.Verify(signerTrust);
+        Assert.Equal(3, result.SignatureResults.Count);
+        Assert.All(result.SignatureResults, r => Assert.Equal(XadesLevel.BaselineLTA, r.VerifiedLevel));
+        Assert.Equal(mediumPayload.Length, reader.ReadVerifiedEntryBytes("invoice.xml").Length);
+    }
+
+    [Fact]
+    public void AsicLimits_ToXadesLimits_AlignsMaxDecodedWithMaxSignatureFileBytes()
+    {
+        const int customSigLimit = 64 * 1024;
+        var asicLimits = new AsicLimits { MaxSignatureFileBytes = customSigLimit };
+        XadesLimits xadesLimits = asicLimits.ToXadesLimits();
+
+        Assert.Equal(customSigLimit, xadesLimits.MaxInputBytes);
+        Assert.Equal(customSigLimit, xadesLimits.MaxDecodedCharacters);
+        Assert.Equal(customSigLimit, xadesLimits.MaxDecodedBase64Bytes);
+        Assert.Equal(customSigLimit, xadesLimits.MaxExpandedCanonicalBytes);
+    }
+
+    [Fact]
+    public async Task DirectoryEntries_AllowMetaInfAndManifestParents_RejectUnexpectedDirectories()
+    {
+        using var pki = new SyntheticPki();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([pki.SignerRsaCert], enforceValidityWindow: false);
+
+        // ASiC-S: allow META-INF/, reject sub/
+        using var asicsMs = new MemoryStream();
+        await AsicContainerWriter.CreateAndSignAsync(
+            asicsMs,
+            [new AsicEntryInput("invoice.xml", SampleXml, "application/xml")],
+            creds,
+            new AsicSigningOptions { Kind = AsicContainerKind.AsicS, SigningTimeUtc = pki.BaseTimeUtc },
+            leaveOpen: true);
+        byte[] asicsBytes = asicsMs.ToArray();
+
+        byte[] asicsWithMetaInf = AppendStoredDirectoryEntries(asicsBytes, "META-INF/");
+        using (var ms = new MemoryStream(asicsWithMetaInf))
+        {
+            AsicVerificationResult ok = AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicS, EvaluationTimeUtc = pki.BaseTimeUtc });
+            Assert.Equal(AsicContainerKind.AsicS, ok.Kind);
+        }
+
+        byte[] asicsWithSub = AppendStoredDirectoryEntries(asicsBytes, "META-INF/", "sub/");
+        using (var ms = new MemoryStream(asicsWithSub))
+        {
+            AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicS, EvaluationTimeUtc = pki.BaseTimeUtc }));
+            Assert.Equal("STX_ASIC_UNEXPECTED_DIRECTORY", ex.FailureCode);
+        }
+
+        // ASiC-E: allow META-INF/ and parent dir of manifest entries, reject orphan dir
+        using var asiceMs = new MemoryStream();
+        await AsicContainerWriter.CreateAndSignAsync(
+            asiceMs,
+            [
+                new AsicEntryInput("invoice.xml", SampleXml, "application/xml"),
+                new AsicEntryInput("attachments/nested/receipt.pdf", SamplePdf, "application/pdf"),
+            ],
+            creds,
+            new AsicSigningOptions { Kind = AsicContainerKind.AsicE, SigningTimeUtc = pki.BaseTimeUtc },
+            leaveOpen: true);
+        byte[] asiceBytes = asiceMs.ToArray();
+
+        byte[] asiceValidDirs = AppendStoredDirectoryEntries(asiceBytes, "META-INF/", "attachments/", "attachments/nested/");
+        using (var ms = new MemoryStream(asiceValidDirs))
+        {
+            AsicVerificationResult ok = AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicE, EvaluationTimeUtc = pki.BaseTimeUtc });
+            Assert.Equal(AsicContainerKind.AsicE, ok.Kind);
+        }
+
+        byte[] asiceOrphanDir = AppendStoredDirectoryEntries(asiceBytes, "META-INF/", "orphan/");
+        using (var ms = new MemoryStream(asiceOrphanDir))
+        {
+            AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicE, EvaluationTimeUtc = pki.BaseTimeUtc }));
+            Assert.Equal("STX_ASIC_UNEXPECTED_DIRECTORY", ex.FailureCode);
+        }
+    }
+
+    [Fact]
+    public async Task Verify_RejectsEmptyReferenceUri_AsAsicException()
+    {
+        using var pki = new SyntheticPki();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([pki.SignerRsaCert], enforceValidityWindow: false);
+        byte[] validAsicE = await CreateValidAsicBytesAsync(AsicContainerKind.AsicE, creds);
+
+        byte[] tampered = RewriteRawZip(validAsicE, entries =>
+        {
+            string xml = Encoding.UTF8.GetString(entries[AsicConstants.DefaultSignaturesEntryPath]);
+            entries[AsicConstants.DefaultSignaturesEntryPath] = Encoding.UTF8.GetBytes(
+                xml.Replace("URI=\"invoice.xml\"", "URI=\"\"", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+
+        using var ms = new MemoryStream(tampered);
+        AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust));
+        Assert.Equal("STX_XADES_INVALID_REF_URI", ex.FailureCode);
+    }
+
+    private static byte[] AppendStoredDirectoryEntries(byte[] sourceZip, params string[] dirNames)
+    {
+        // Parse original entries while preserving exact stored-first mimetype bytes and appending zero-byte stored dirs.
+        var files = new List<(string Name, byte[] Data, CompressionLevel Level)>();
+        using (var srcMs = new MemoryStream(sourceZip))
+        using (var src = new ZipArchive(srcMs, ZipArchiveMode.Read))
+        {
+            foreach (ZipArchiveEntry e in src.Entries)
+            {
+                using Stream es = e.Open();
+                using var ems = new MemoryStream();
+                es.CopyTo(ems);
+                files.Add((e.FullName, ems.ToArray(), string.Equals(e.FullName, "mimetype", StringComparison.Ordinal) ? CompressionLevel.NoCompression : CompressionLevel.Fastest));
+            }
+        }
+
+        using var ms = new MemoryStream();
+        var cdRecords = new List<(byte[] NameBytes, uint CompSize, uint UncompSize, uint Crc32, ushort Method, uint LocalOffset)>();
+        Span<byte> lfh = stackalloc byte[30];
+        foreach ((string name, byte[] data, CompressionLevel level) in files)
+        {
+            byte[] nameBytes = Encoding.UTF8.GetBytes(name);
+            uint localOffset = (uint)ms.Position;
+            byte[] payload;
+            ushort method;
+            if (level == CompressionLevel.NoCompression)
+            {
+                payload = data;
+                method = 0;
+            }
+            else
+            {
+                using var cms = new MemoryStream();
+                using (var ds = new DeflateStream(cms, level, leaveOpen: true))
+                    ds.Write(data);
+                payload = cms.ToArray();
+                method = 8;
+            }
+
+            uint crc = ComputeCrc32(data);
+            lfh.Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(lfh[0..], 0x04034B50u);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[4..], 20);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[6..], 0x0800);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[8..], method);
+            BinaryPrimitives.WriteUInt32LittleEndian(lfh[14..], crc);
+            BinaryPrimitives.WriteUInt32LittleEndian(lfh[18..], (uint)payload.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(lfh[22..], (uint)data.Length);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[26..], (ushort)nameBytes.Length);
+            ms.Write(lfh);
+            ms.Write(nameBytes);
+            ms.Write(payload);
+            cdRecords.Add((nameBytes, (uint)payload.Length, (uint)data.Length, crc, method, localOffset));
+        }
+
+        foreach (string dir in dirNames)
+        {
+            byte[] nameBytes = Encoding.UTF8.GetBytes(dir);
+            uint localOffset = (uint)ms.Position;
+            lfh.Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(lfh[0..], 0x04034B50u);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[4..], 20);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[6..], 0x0800);
+            BinaryPrimitives.WriteUInt16LittleEndian(lfh[26..], (ushort)nameBytes.Length);
+            ms.Write(lfh);
+            ms.Write(nameBytes);
+            cdRecords.Add((nameBytes, 0u, 0u, 0u, 0, localOffset));
+        }
+
+        uint cdOffset = (uint)ms.Position;
+        Span<byte> cd = stackalloc byte[46];
+        foreach ((byte[] nameBytes, uint compSize, uint uncompSize, uint crc, ushort method, uint localOffset) in cdRecords)
+        {
+            cd.Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[0..], 0x02014B50u);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[4..], 20);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[6..], 20);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[8..], 0x0800);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[10..], method);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[14..], crc);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[20..], compSize);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[24..], uncompSize);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[28..], (ushort)nameBytes.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[42..], localOffset);
+            ms.Write(cd);
+            ms.Write(nameBytes);
+        }
+
+        uint cdSize = (uint)ms.Position - cdOffset;
+        Span<byte> eocd = stackalloc byte[22];
+        eocd.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[0..], 0x06054B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[8..], (ushort)cdRecords.Count);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[10..], (ushort)cdRecords.Count);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[12..], cdSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[16..], cdOffset);
+        ms.Write(eocd);
+        return ms.ToArray();
+    }
+
+    private static uint ComputeCrc32(ReadOnlySpan<byte> data)
+    {
+        uint crc = 0xFFFFFFFFu;
+        for (int i = 0; i < data.Length; i++)
+        {
+            crc ^= data[i];
+            for (int b = 0; b < 8; b++)
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+        }
+        return ~crc;
+    }
+
     private sealed class NonSeekableMemoryStream(byte[] data) : Stream
     {
         private int _pos;

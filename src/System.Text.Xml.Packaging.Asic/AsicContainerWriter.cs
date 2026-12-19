@@ -118,13 +118,13 @@ public static class AsicContainerWriter
             ArchiveTimestampDigestAlgorithm = effective.ArchiveTimestampDigestAlgorithm,
             RevocationProvider = effective.RevocationProvider,
             MinimumRsaKeySizeBits = effective.MinimumRsaKeySizeBits,
-            Limits = limits.ToXadesLimits(),
+            Limits = limits.ToXadesLimits() with { MaxDetachedPayloadBytes = limits.MaxEntryBytes },
         };
 
         byte[] signatureXml;
         try
         {
-            signatureXml = await XadesSigner.SignDetachedWithSeparatePayloadLimitAsync(resources, limits.MaxEntryBytes, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
+            signatureXml = await XadesSigner.SignDetachedAsync(resources, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
         }
         catch (XmlSecurityException ex)
         {
