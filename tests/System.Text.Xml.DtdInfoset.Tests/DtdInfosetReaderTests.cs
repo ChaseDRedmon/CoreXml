@@ -220,6 +220,15 @@ public sealed class DtdInfosetReaderTests
             DtdInfosetReader.Parse(utf32EmptySubset, new DtdInfosetOptions { AllowInternalSubset = false }));
         Assert.Equal(XmlProcessingFailureKind.DtdProhibited, utf32Ex.FailureKind);
 
+        // Multi-byte UTF-8 document within small MaxCharactersInDocument (100 chars, 278 UTF-8 bytes) succeeds with AllowInternalSubset = false.
+        byte[] cjkXml = Encoding.UTF8.GetBytes("<!--" + new string('\u4E2D', 89) + "--><r/>");
+        using (DtdInfosetDocument cjkDoc = DtdInfosetReader.Parse(
+            cjkXml,
+            new DtdInfosetOptions { AllowInternalSubset = false, MaxCharactersInDocument = 100 }))
+        {
+            Assert.Equal("r", cjkDoc.Document.RootElement.LocalName);
+        }
+
         // MaxOutputBytes enforced cleanly.
         Assert.ThrowsAny<Exception>(() =>
             DtdInfosetReader.Parse("<root>01234567890123456789</root>", new DtdInfosetOptions { MaxOutputBytes = 12 }));

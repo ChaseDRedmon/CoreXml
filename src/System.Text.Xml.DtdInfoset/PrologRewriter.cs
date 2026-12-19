@@ -23,8 +23,13 @@ internal static class PrologRewriter
         ExternalDoctypeInfo? WrappedExternalDoctype,
         bool OwnsInput);
 
-    private static int ComputeScanByteCap(long maxCharactersInDocument) =>
-        (int)Math.Min(MaxPrologScanBytes, Math.Max(4L, maxCharactersInDocument >= int.MaxValue / 2 ? MaxPrologScanBytes : maxCharactersInDocument * 2 + 4));
+    private static int ComputeScanByteCap(long maxCharactersInDocument)
+    {
+        long scaled = maxCharactersInDocument >= MaxPrologScanBytes / 4
+            ? MaxPrologScanBytes
+            : maxCharactersInDocument * 4 + 4;
+        return (int)Math.Min(MaxPrologScanBytes, Math.Max(4L, scaled));
+    }
 
     private static int ComputeScanCharCap(long maxCharactersInDocument) =>
         (int)Math.Min(MaxPrologScanChars, Math.Max(4L, maxCharactersInDocument));
