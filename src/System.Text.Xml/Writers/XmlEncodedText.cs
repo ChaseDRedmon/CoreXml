@@ -20,6 +20,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     private const byte FlagEscapedText = 1 << 4;
     private const byte FlagEscapedAttribute = 1 << 5;
     private const byte FlagIsAscii = 1 << 6;
+    private const byte FlagIsDeclaration = 1 << 7;
 
     private readonly byte[]? _utf8Value;
     private readonly string? _value;
@@ -46,6 +47,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     internal int ColonIndex => _colonIndex;
     internal int Utf16Length => _utf16Length;
     internal bool IsAscii => (_flags & FlagIsAscii) != 0;
+    internal bool IsDeclaration => (_flags & FlagIsDeclaration) != 0;
     internal bool IsPreEscapedText => (_flags & FlagEscapedText) != 0;
     internal bool IsPreEscapedAttribute => (_flags & FlagEscapedAttribute) != 0;
     internal bool IsValidNcName(bool fourthEdition) =>
@@ -79,6 +81,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         if (isAscii) flags |= FlagIsAscii | FlagValidFourthNcName | FlagValidFourthQName;
         else if (fourth || XmlNameCharacters.IsUtf8NCName(bytes, fourthEdition: true))
             flags |= FlagValidFourthNcName | FlagValidFourthQName;
+        if (utf8Value.SequenceEqual("xmlns"u8)) flags |= FlagIsDeclaration;
         return new XmlEncodedText(bytes, text, colonIndex: -1, text.Length, flags);
     }
 
@@ -117,6 +120,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             flags |= FlagValidFourthQName;
             if (charColon < 0) flags |= FlagValidFourthNcName;
         }
+        if (IsDeclarationUtf8(bytes)) flags |= FlagIsDeclaration;
         return new XmlEncodedText(bytes, text, charColon, text.Length, flags);
     }
 
@@ -164,6 +168,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         if (isAscii) flags |= FlagIsAscii | FlagValidFourthNcName | FlagValidFourthQName;
         else if (fourth || XmlNameCharacters.IsNCName(value, fourthEdition: true))
             flags |= FlagValidFourthNcName | FlagValidFourthQName;
+        if (value is "xmlns") flags |= FlagIsDeclaration;
         return new XmlEncodedText(bytes, text, colonIndex: -1, text.Length, flags);
     }
 
@@ -197,6 +202,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             flags |= FlagValidFourthQName;
             if (colon < 0) flags |= FlagValidFourthNcName;
         }
+        if (Utf8XmlNamespaceScope.IsDeclaration(text)) flags |= FlagIsDeclaration;
         return new XmlEncodedText(bytes, text, colon, text.Length, flags);
     }
 
@@ -330,6 +336,9 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         '\n' => "&#xA;"u8,
         _ => "&#x9;"u8
     };
+
+    private static bool IsDeclarationUtf8(ReadOnlySpan<byte> utf8) =>
+        utf8.Length == 5 ? utf8.SequenceEqual("xmlns"u8) : utf8.Length > 5 && utf8.StartsWith("xmlns:"u8);
 
     private static byte[] EncodeAscii(ReadOnlySpan<char> value)
     {

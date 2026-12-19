@@ -781,6 +781,7 @@ System.Text.Xml.Utf8XmlWriter.Attribute(System.Text.Xml.XmlEncodedText name, Sys
 System.Text.Xml.Utf8XmlWriter.Attribute(System.Text.Xml.XmlEncodedText name, string! value) -> void
 System.Text.Xml.Utf8XmlWriter.Attribute(string! name, string! value) -> void
 System.Text.Xml.Utf8XmlWriter.AttributeUtf8(System.ReadOnlySpan<byte> utf8Name, System.ReadOnlySpan<byte> utf8Value) -> void
+System.Text.Xml.Utf8XmlWriter.AttributeUtf8(System.Text.Xml.XmlEncodedText name, System.ReadOnlySpan<byte> utf8Value) -> void
 System.Text.Xml.Utf8XmlWriter.AttributeUtf8(string! name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.Base64Value(System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.BinHex(System.ReadOnlySpan<byte> value) -> void

@@ -233,7 +233,7 @@ and `net11.0` (`System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Ne
 - `System.Text.Xml.Json` (`XmlJsonTranscoder.FromContext<T>`, `ForFhirR4Directory`) and `System.Text.Xml.Json.AspNetCore` (`FhirDirectoryBridge`).
 - `System.Text.Xml.Compression` (`net11.0` only: `ZstandardPipeWriter`, `ZstandardPipeReader`, `ZstdXmlDirectoryBuilder<TKey>`, `ZstdXmlDirectoryStore<TKey>`).
 
-After the Release solution builds, publish and run both profiles on each framework using fresh output directories.
+After the Release solution builds, publish and run both profiles on each framework using fresh output directories. Self-contained `AotGate.csproj` pins `net10.0` runtime and ILCompiler to `10.0.16` (via `STX_AOT_GATE_NET10_16`), remediating `GHSA-p3jp-9v83-76w9` (`NU1903`) without `-p:NuGetAudit=false`, while framework-dependent `verify_packages.py` and `stx-workflow` stay pinned to host SDK `10.0.300` / runtime `10.0.8`.
 
 ```bash
 set -e
