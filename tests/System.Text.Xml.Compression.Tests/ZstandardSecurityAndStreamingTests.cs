@@ -594,6 +594,262 @@ public sealed class ZstandardSecurityAndStreamingTests
         Assert.Equal(expected, verifyWriter.ToArray());
     }
 
+    [Fact]
+    public async Task Concatenated_empty_frames_exceeding_cap_fail_deterministically()
+    {
+        byte[] emptyFrame = CompressWithoutChecksum([]);
+        Assert.Equal(9, emptyFrame.Length);
+
+        byte[] thousandEmpty = new byte[emptyFrame.Length * 1_000];
+        for (int i = 0; i < 1_000; i++)
+            emptyFrame.CopyTo(thousandEmpty, i * emptyFrame.Length);
+
+        using var timeout = new CancellationTokenSource(Timeout);
+        var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 128, resumeWriterThreshold: 64, useSynchronizationContext: false));
+        using var reader = new ZstandardPipeReader(pipe.Reader, leaveOpen: false, maxDecompressedBytes: 1024);
+
+        Task producer = Task.Run(async () =>
+        {
+            try
+            {
+                for (int off = 0; off < thousandEmpty.Length; off += 256)
+                {
+                    int len = Math.Min(256, thousandEmpty.Length - off);
+                    await pipe.Writer.WriteAsync(thousandEmpty.AsMemory(off, len), timeout.Token);
+                }
+                await pipe.Writer.CompleteAsync();
+            }
+            catch (Exception)
+            {
+                // Consumer completes pipe early on failure.
+            }
+        }, timeout.Token);
+
+        InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader));
+        Assert.Equal("Too many consecutive empty Zstandard frames.", ex.Message);
+        reader.Complete();
+        await producer.WaitAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task Large_skippable_frame_exceeding_zero_output_cap_fails_with_bounded_reads()
+    {
+        const int skippablePayloadSize = 1024 * 1024;
+        byte[] frame = BuildSkippableFrame(skippablePayloadSize);
+
+        using var timeout = new CancellationTokenSource(Timeout);
+        var countingReader = new ChunkedCountingPipeReader(frame, chunkSize: 1024);
+        using var reader = new ZstandardPipeReader(countingReader, leaveOpen: false, maxDecompressedBytes: 1024);
+
+        InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader));
+        Assert.Equal("Zero-output Zstandard input exceeded its byte limit.", ex.Message);
+        Assert.True(countingReader.BytesRead <= 8192, $"Expected bounded compressed consumption <= 8192, saw {countingReader.BytesRead}");
+    }
+
+    [Fact]
+    public async Task Alternating_valid_and_zero_output_frames_cannot_bypass_cap()
+    {
+        byte[] oneByteFrame = CompressWithoutChecksum([0x41]);
+        byte[] emptyFrame = CompressWithoutChecksum([]);
+        Assert.Equal(9, emptyFrame.Length);
+
+        // 1. Alternating 1-byte valid frames + 128 KiB skippable frames on 4-arg ctor (maxDecompressedBytes = 1 MiB)
+        byte[] skippable128K = BuildSkippableFrame(128 * 1024);
+        using var ms1 = new MemoryStream();
+        for (int i = 0; i < 12; i++)
+        {
+            ms1.Write(oneByteFrame);
+            ms1.Write(skippable128K);
+        }
+        using (var reader1 = new ZstandardPipeReader(
+            PipeReader.Create(Split(ms1.ToArray(), 4096)),
+            leaveOpen: false,
+            maxDecompressedBytes: 1024 * 1024))
+        {
+            InvalidDataException ex1 = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader1));
+            Assert.Equal("Zero-output Zstandard input exceeded its byte limit.", ex1.Message);
+        }
+
+        // 2. Alternating 1-byte valid frames + 16 empty frames (resets consecutive counter, caught by cumulative zero-output cap)
+        using var ms2 = new MemoryStream();
+        for (int i = 0; i < 40; i++)
+        {
+            ms2.Write(oneByteFrame);
+            for (int e = 0; e < 16; e++)
+                ms2.Write(emptyFrame);
+        }
+        using (var reader2 = new ZstandardPipeReader(
+            PipeReader.Create(Split(ms2.ToArray(), 128)),
+            leaveOpen: false,
+            maxDecompressedBytes: 4096))
+        {
+            InvalidDataException ex2 = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader2));
+            Assert.Equal("Zero-output Zstandard input exceeded its byte limit.", ex2.Message);
+        }
+    }
+
+    [Fact]
+    public async Task Explicit_maxCompressedBytes_overload_enforces_bounds_and_validates_arguments()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ZstandardPipeReader(PipeReader.Create(ReadOnlySequence<byte>.Empty), options: null, leaveOpen: true, maxDecompressedBytes: 1024, maxCompressedBytes: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ZstandardPipeReader(PipeReader.Create(ReadOnlySequence<byte>.Empty), options: null, leaveOpen: true, maxDecompressedBytes: 1024, maxCompressedBytes: long.MinValue));
+
+        byte[] payload = RandomBytes(8192, seed: 916);
+        byte[] compressed = Compress(payload);
+
+        using (var exactReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(compressed, 512)),
+            options: null,
+            leaveOpen: false,
+            maxDecompressedBytes: payload.Length,
+            maxCompressedBytes: compressed.Length))
+        {
+            Assert.Equal(payload, await DrainAsync(exactReader));
+        }
+
+        using (var tightReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(compressed, 512)),
+            options: null,
+            leaveOpen: false,
+            maxDecompressedBytes: payload.Length,
+            maxCompressedBytes: compressed.Length - 1))
+        {
+            InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(tightReader));
+            Assert.Equal("The compressed byte limit was exceeded.", ex.Message);
+        }
+    }
+
+    [Fact]
+    public async Task Reset_clears_empty_frame_compressed_and_zero_output_counters_cleanly()
+    {
+        byte[] emptyFrame = CompressWithoutChecksum([]);
+        byte[] payload = RandomBytes(64, seed: 42);
+        byte[] validFrame = Compress(payload);
+
+        // 16 empty frames (144 bytes) + validFrame (~77 bytes) = ~221 bytes < 300 maxCompressedBytes
+        using var ms = new MemoryStream();
+        for (int i = 0; i < 16; i++)
+            ms.Write(emptyFrame);
+        ms.Write(validFrame);
+        byte[] wire = ms.ToArray();
+        Assert.True(wire.Length is > 150 and <= 300);
+
+        using var reader = new ZstandardPipeReader(
+            PipeReader.Create(new ReadOnlySequence<byte>(wire)),
+            options: null,
+            leaveOpen: false,
+            maxDecompressedBytes: 4096,
+            maxCompressedBytes: 300);
+
+        Assert.Equal(payload, await DrainAsync(reader));
+        reader.Complete();
+
+        // After Reset, another 16 empty frames + validFrame (total across both runs > 300 and > 16 empty frames) MUST succeed.
+        reader.Reset(PipeReader.Create(new ReadOnlySequence<byte>(wire)));
+        Assert.Equal(payload, await DrainAsync(reader));
+        reader.Complete();
+    }
+
+    [Fact]
+    public async Task Positive_parity_empty_skippable_and_multi_megabyte_incompressible_small_chunks_succeed()
+    {
+        // 1. Single empty frame with maxDecompressedBytes: 0
+        byte[] emptyFrame = CompressWithoutChecksum([]);
+        using (var emptyReader = new ZstandardPipeReader(
+            PipeReader.Create(new ReadOnlySequence<byte>(emptyFrame)),
+            leaveOpen: false,
+            maxDecompressedBytes: 0))
+        {
+            Assert.Empty(await DrainAsync(emptyReader));
+        }
+
+        // 2. Normal multi-frame stream with <= 16 small metadata skippable frames
+        byte[] part1 = RandomBytes(4096, seed: 101);
+        byte[] part2 = RandomBytes(4096, seed: 102);
+        byte[] smallSkippable = BuildSkippableFrame(64);
+        using var multiMs = new MemoryStream();
+        for (int i = 0; i < 8; i++)
+            multiMs.Write(smallSkippable);
+        multiMs.Write(Compress(part1));
+        for (int i = 0; i < 8; i++)
+            multiMs.Write(smallSkippable);
+        multiMs.Write(Compress(part2));
+
+        byte[] expectedMulti = [.. part1, .. part2];
+        using (var multiReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(multiMs.ToArray(), 31)),
+            leaveOpen: false,
+            maxDecompressedBytes: 16 * 1024))
+        {
+            Assert.Equal(expectedMulti, await DrainAsync(multiReader));
+        }
+
+        // 3. > 1 MiB incompressible stream fed in small 4 KiB chunks succeeds cleanly
+        byte[] incompressible = RandomBytes((3 * 1024 * 1024) / 2, seed: 2026);
+        byte[] compressedIncompressible = Compress(incompressible);
+        Assert.True(compressedIncompressible.Length >= incompressible.Length);
+
+        using var largeReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(compressedIncompressible, 4096)),
+            leaveOpen: false,
+            maxDecompressedBytes: 4 * 1024 * 1024);
+        Assert.Equal(incompressible, await DrainAsync(largeReader));
+    }
+
+    private static byte[] BuildSkippableFrame(int payloadSize)
+    {
+        byte[] frame = new byte[8 + payloadSize];
+        frame[0] = 0x50;
+        frame[1] = 0x2A;
+        frame[2] = 0x4D;
+        frame[3] = 0x18;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(4, 4), (uint)payloadSize);
+        return frame;
+    }
+
+    private static byte[] CompressWithoutChecksum(byte[] input)
+    {
+        using var stream = new MemoryStream();
+        using (var encoder = new ZstandardStream(stream, new ZstandardCompressionOptions { AppendChecksum = false }, leaveOpen: true))
+            encoder.Write(input);
+        return stream.ToArray();
+    }
+
+    private sealed class ChunkedCountingPipeReader(byte[] data, int chunkSize) : PipeReader
+    {
+        private int _pos;
+        private int _exposedEnd;
+        internal int BytesRead => _exposedEnd;
+
+        public override void AdvanceTo(SequencePosition consumed) => AdvanceTo(consumed, consumed);
+        public override void AdvanceTo(SequencePosition consumed, SequencePosition examined)
+        {
+            _ = examined;
+            int count = (int)CurrentSequence().Slice(0, consumed).Length;
+            _pos += count;
+        }
+        public override void CancelPendingRead() { }
+        public override void Complete(Exception? exception = null) { }
+        public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            TryRead(out ReadResult result);
+            return ValueTask.FromResult(result);
+        }
+        public override bool TryRead(out ReadResult result)
+        {
+            if (_exposedEnd == _pos && _exposedEnd < data.Length)
+                _exposedEnd = Math.Min(data.Length, _exposedEnd + chunkSize);
+            ReadOnlySequence<byte> seq = CurrentSequence();
+            bool completed = _exposedEnd >= data.Length;
+            result = new ReadResult(seq, isCanceled: false, isCompleted: completed);
+            return true;
+        }
+        private ReadOnlySequence<byte> CurrentSequence() =>
+            _exposedEnd > _pos ? new ReadOnlySequence<byte>(data, _pos, _exposedEnd - _pos) : ReadOnlySequence<byte>.Empty;
+    }
+
     private static async Task<byte[]> DrainAsync(PipeReader reader)
     {
         using var timeout = new CancellationTokenSource(Timeout);
