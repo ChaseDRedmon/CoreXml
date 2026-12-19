@@ -1,0 +1,344 @@
+#nullable enable
+const System.Text.Xml.Linking.XLinkGraph.NamespaceUri = "http://www.w3.org/1999/xlink" -> string!
+override System.Text.Xml.Linking.XLinkArc.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkArc.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkArc.ToString() -> string!
+override System.Text.Xml.Linking.XLinkExtendedLink.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkExtendedLink.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkExtendedLink.ToString() -> string!
+override System.Text.Xml.Linking.XLinkLocator.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkLocator.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkLocator.ToString() -> string!
+override System.Text.Xml.Linking.XLinkResource.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkResource.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkResource.ToString() -> string!
+override System.Text.Xml.Linking.XLinkSimpleLink.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkSimpleLink.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkSimpleLink.ToString() -> string!
+override System.Text.Xml.Linking.XLinkTitle.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkTitle.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkTitle.ToString() -> string!
+override System.Text.Xml.Linking.XLinkTraversalResult.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkTraversalResult.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkTraversalResult.ToString() -> string!
+override System.Text.Xml.Linking.XLinkTraversalStep.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XLinkTraversalStep.GetHashCode() -> int
+override System.Text.Xml.Linking.XLinkTraversalStep.ToString() -> string!
+~override System.Text.Xml.Linking.XmlIpNetwork.Equals(object obj) -> bool
+override System.Text.Xml.Linking.XmlIpNetwork.GetHashCode() -> int
+~override System.Text.Xml.Linking.XmlIpNetwork.ToString() -> string
+override System.Text.Xml.Linking.XmlLinkOptions.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XmlLinkOptions.GetHashCode() -> int
+override System.Text.Xml.Linking.XmlLinkOptions.ToString() -> string!
+override System.Text.Xml.Linking.XmlLinkRequest.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XmlLinkRequest.GetHashCode() -> int
+override System.Text.Xml.Linking.XmlLinkRequest.ToString() -> string!
+override System.Text.Xml.Linking.XmlLinkUriDecision.Equals(object? obj) -> bool
+override System.Text.Xml.Linking.XmlLinkUriDecision.GetHashCode() -> int
+override System.Text.Xml.Linking.XmlLinkUriDecision.ToString() -> string!
+static System.Text.Xml.Linking.DenyAllLinkResolver.Instance.get -> System.Text.Xml.Linking.DenyAllLinkResolver!
+static System.Text.Xml.Linking.XLinkArc.operator !=(System.Text.Xml.Linking.XLinkArc? left, System.Text.Xml.Linking.XLinkArc? right) -> bool
+static System.Text.Xml.Linking.XLinkArc.operator ==(System.Text.Xml.Linking.XLinkArc? left, System.Text.Xml.Linking.XLinkArc? right) -> bool
+static System.Text.Xml.Linking.XLinkExtendedLink.operator !=(System.Text.Xml.Linking.XLinkExtendedLink? left, System.Text.Xml.Linking.XLinkExtendedLink? right) -> bool
+static System.Text.Xml.Linking.XLinkExtendedLink.operator ==(System.Text.Xml.Linking.XLinkExtendedLink? left, System.Text.Xml.Linking.XLinkExtendedLink? right) -> bool
+static System.Text.Xml.Linking.XLinkGraph.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Linking.XmlLinkOptions? options = null) -> System.Text.Xml.Linking.XLinkGraph!
+static System.Text.Xml.Linking.XLinkGraph.Parse(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Linking.XmlLinkOptions? options = null) -> System.Text.Xml.Linking.XLinkGraph!
+static System.Text.Xml.Linking.XLinkLocator.operator !=(System.Text.Xml.Linking.XLinkLocator? left, System.Text.Xml.Linking.XLinkLocator? right) -> bool
+static System.Text.Xml.Linking.XLinkLocator.operator ==(System.Text.Xml.Linking.XLinkLocator? left, System.Text.Xml.Linking.XLinkLocator? right) -> bool
+static System.Text.Xml.Linking.XLinkResource.operator !=(System.Text.Xml.Linking.XLinkResource? left, System.Text.Xml.Linking.XLinkResource? right) -> bool
+static System.Text.Xml.Linking.XLinkResource.operator ==(System.Text.Xml.Linking.XLinkResource? left, System.Text.Xml.Linking.XLinkResource? right) -> bool
+static System.Text.Xml.Linking.XLinkSimpleLink.operator !=(System.Text.Xml.Linking.XLinkSimpleLink? left, System.Text.Xml.Linking.XLinkSimpleLink? right) -> bool
+static System.Text.Xml.Linking.XLinkSimpleLink.operator ==(System.Text.Xml.Linking.XLinkSimpleLink? left, System.Text.Xml.Linking.XLinkSimpleLink? right) -> bool
+static System.Text.Xml.Linking.XLinkTitle.operator !=(System.Text.Xml.Linking.XLinkTitle? left, System.Text.Xml.Linking.XLinkTitle? right) -> bool
+static System.Text.Xml.Linking.XLinkTitle.operator ==(System.Text.Xml.Linking.XLinkTitle? left, System.Text.Xml.Linking.XLinkTitle? right) -> bool
+static System.Text.Xml.Linking.XLinkTraversalResult.operator !=(System.Text.Xml.Linking.XLinkTraversalResult? left, System.Text.Xml.Linking.XLinkTraversalResult? right) -> bool
+static System.Text.Xml.Linking.XLinkTraversalResult.operator ==(System.Text.Xml.Linking.XLinkTraversalResult? left, System.Text.Xml.Linking.XLinkTraversalResult? right) -> bool
+static System.Text.Xml.Linking.XLinkTraversalStep.operator !=(System.Text.Xml.Linking.XLinkTraversalStep? left, System.Text.Xml.Linking.XLinkTraversalStep? right) -> bool
+static System.Text.Xml.Linking.XLinkTraversalStep.operator ==(System.Text.Xml.Linking.XLinkTraversalStep? left, System.Text.Xml.Linking.XLinkTraversalStep? right) -> bool
+static System.Text.Xml.Linking.XmlFragmentResolver.BuildIdIndex(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Linking.XmlLinkOptions? options = null) -> System.Text.Xml.Linking.XmlFragmentResolver!
+static System.Text.Xml.Linking.XmlIpNetwork.operator !=(System.Text.Xml.Linking.XmlIpNetwork left, System.Text.Xml.Linking.XmlIpNetwork right) -> bool
+static System.Text.Xml.Linking.XmlIpNetwork.operator ==(System.Text.Xml.Linking.XmlIpNetwork left, System.Text.Xml.Linking.XmlIpNetwork right) -> bool
+static System.Text.Xml.Linking.XmlIpNetwork.Parse(string! cidr) -> System.Text.Xml.Linking.XmlIpNetwork
+static System.Text.Xml.Linking.XmlIpNetwork.TryParse(string? cidr, out System.Text.Xml.Linking.XmlIpNetwork network) -> bool
+static System.Text.Xml.Linking.XmlLinkOptions.Default.get -> System.Text.Xml.Linking.XmlLinkOptions!
+static System.Text.Xml.Linking.XmlLinkOptions.operator !=(System.Text.Xml.Linking.XmlLinkOptions? left, System.Text.Xml.Linking.XmlLinkOptions? right) -> bool
+static System.Text.Xml.Linking.XmlLinkOptions.operator ==(System.Text.Xml.Linking.XmlLinkOptions? left, System.Text.Xml.Linking.XmlLinkOptions? right) -> bool
+static System.Text.Xml.Linking.XmlLinkRequest.operator !=(System.Text.Xml.Linking.XmlLinkRequest? left, System.Text.Xml.Linking.XmlLinkRequest? right) -> bool
+static System.Text.Xml.Linking.XmlLinkRequest.operator ==(System.Text.Xml.Linking.XmlLinkRequest? left, System.Text.Xml.Linking.XmlLinkRequest? right) -> bool
+static System.Text.Xml.Linking.XmlLinkUriDecision.operator !=(System.Text.Xml.Linking.XmlLinkUriDecision? left, System.Text.Xml.Linking.XmlLinkUriDecision? right) -> bool
+static System.Text.Xml.Linking.XmlLinkUriDecision.operator ==(System.Text.Xml.Linking.XmlLinkUriDecision? left, System.Text.Xml.Linking.XmlLinkUriDecision? right) -> bool
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowedHosts.get -> System.Collections.Generic.IReadOnlySet<string!>!
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowedNetworks.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XmlIpNetwork>!
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowedSchemes.get -> System.Collections.Generic.IReadOnlySet<string!>!
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowLinkLocal.get -> bool
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowlistedLinkResolverPolicy(System.Collections.Generic.IEnumerable<string!>? allowedSchemes = null, System.Collections.Generic.IEnumerable<string!>? allowedHosts = null, System.Collections.Generic.IEnumerable<System.Text.Xml.Linking.XmlIpNetwork>? allowedNetworks = null, bool allowLoopback = false, bool allowPrivateNetworks = false, bool allowLinkLocal = false, bool allowMulticast = false, bool allowUnspecified = false, int maxRedirects = 3, System.TimeSpan? timeout = null, long maxResponseBytes = 4194304, System.Net.Http.HttpMessageHandler? httpMessageHandler = null) -> void
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowLoopback.get -> bool
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowMulticast.get -> bool
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowPrivateNetworks.get -> bool
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.AllowUnspecified.get -> bool
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.Dispose() -> void
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.EvaluateUri(System.Uri? uri) -> System.Text.Xml.Linking.XmlLinkUriDecision!
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.MaxRedirects.get -> int
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.MaxResponseBytes.get -> long
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.ResolveAsync(System.Text.Xml.Linking.XmlLinkRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Linking.XmlLinkResource?>
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.Timeout.get -> System.TimeSpan
+System.Text.Xml.Linking.AllowlistedLinkResolverPolicy.TryResolve(System.Text.Xml.Linking.XmlLinkRequest! request, out System.Text.Xml.Linking.XmlLinkResource? resource) -> bool
+System.Text.Xml.Linking.DenyAllLinkResolver
+System.Text.Xml.Linking.DenyAllLinkResolver.ResolveAsync(System.Text.Xml.Linking.XmlLinkRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Linking.XmlLinkResource?>
+System.Text.Xml.Linking.DenyAllLinkResolver.TryResolve(System.Text.Xml.Linking.XmlLinkRequest! request, out System.Text.Xml.Linking.XmlLinkResource? resource) -> bool
+System.Text.Xml.Linking.IXmlLinkResolver
+System.Text.Xml.Linking.IXmlLinkResolver.ResolveAsync(System.Text.Xml.Linking.XmlLinkRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Linking.XmlLinkResource?>
+System.Text.Xml.Linking.IXmlLinkResolver.TryResolve(System.Text.Xml.Linking.XmlLinkRequest! request, out System.Text.Xml.Linking.XmlLinkResource? resource) -> bool
+System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkActuate.None = 0 -> System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkActuate.OnLoad = 1 -> System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkActuate.OnRequest = 2 -> System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkActuate.Other = 3 -> System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkArc
+System.Text.Xml.Linking.XLinkArc.Actuate.get -> System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkArc.Actuate.init -> void
+System.Text.Xml.Linking.XLinkArc.ArcRole.get -> string?
+System.Text.Xml.Linking.XLinkArc.ArcRole.init -> void
+System.Text.Xml.Linking.XLinkArc.<Clone>$() -> System.Text.Xml.Linking.XLinkArc!
+System.Text.Xml.Linking.XLinkArc.Deconstruct(out string? From, out string? To, out string? ArcRole, out string? Title, out System.Text.Xml.Linking.XLinkShow Show, out System.Text.Xml.Linking.XLinkActuate Actuate, out int Order, out int ElementDocumentOrder, out int? Priority, out string? Use, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkArc.ElementDocumentOrder.get -> int
+System.Text.Xml.Linking.XLinkArc.ElementDocumentOrder.init -> void
+System.Text.Xml.Linking.XLinkArc.Equals(System.Text.Xml.Linking.XLinkArc? other) -> bool
+System.Text.Xml.Linking.XLinkArc.From.get -> string?
+System.Text.Xml.Linking.XLinkArc.From.init -> void
+System.Text.Xml.Linking.XLinkArc.Order.get -> int
+System.Text.Xml.Linking.XLinkArc.Order.init -> void
+System.Text.Xml.Linking.XLinkArc.Priority.get -> int?
+System.Text.Xml.Linking.XLinkArc.Priority.init -> void
+System.Text.Xml.Linking.XLinkArc.Show.get -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkArc.Show.init -> void
+System.Text.Xml.Linking.XLinkArc.Title.get -> string?
+System.Text.Xml.Linking.XLinkArc.Title.init -> void
+System.Text.Xml.Linking.XLinkArc.Titles.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>!
+System.Text.Xml.Linking.XLinkArc.Titles.init -> void
+System.Text.Xml.Linking.XLinkArc.To.get -> string?
+System.Text.Xml.Linking.XLinkArc.To.init -> void
+System.Text.Xml.Linking.XLinkArc.Use.get -> string?
+System.Text.Xml.Linking.XLinkArc.Use.init -> void
+System.Text.Xml.Linking.XLinkArc.XLinkArc(string? From, string? To, string? ArcRole, string? Title, System.Text.Xml.Linking.XLinkShow Show, System.Text.Xml.Linking.XLinkActuate Actuate, int Order, int ElementDocumentOrder, int? Priority, string? Use, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkExtendedLink
+System.Text.Xml.Linking.XLinkExtendedLink.Arcs.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Linking.XLinkExtendedLink.Arcs.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.<Clone>$() -> System.Text.Xml.Linking.XLinkExtendedLink!
+System.Text.Xml.Linking.XLinkExtendedLink.Deconstruct(out string? Role, out string? Title, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkLocator!>! Locators, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkResource!>! Resources, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>! Arcs, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles, out int ElementDocumentOrder) -> void
+System.Text.Xml.Linking.XLinkExtendedLink.ElementDocumentOrder.get -> int
+System.Text.Xml.Linking.XLinkExtendedLink.ElementDocumentOrder.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.Equals(System.Text.Xml.Linking.XLinkExtendedLink? other) -> bool
+System.Text.Xml.Linking.XLinkExtendedLink.Locators.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkLocator!>!
+System.Text.Xml.Linking.XLinkExtendedLink.Locators.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.ResolveArcOverrides(string? arcrole = null, System.Func<System.Text.Xml.Linking.XLinkArc!, int>? prioritySelector = null, System.Func<System.Text.Xml.Linking.XLinkArc!, bool>? isProhibited = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Linking.XLinkExtendedLink.Resources.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkResource!>!
+System.Text.Xml.Linking.XLinkExtendedLink.Resources.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.Role.get -> string?
+System.Text.Xml.Linking.XLinkExtendedLink.Role.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.Title.get -> string?
+System.Text.Xml.Linking.XLinkExtendedLink.Title.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.Titles.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>!
+System.Text.Xml.Linking.XLinkExtendedLink.Titles.init -> void
+System.Text.Xml.Linking.XLinkExtendedLink.XLinkExtendedLink(string? Role, string? Title, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkLocator!>! Locators, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkResource!>! Resources, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>! Arcs, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles, int ElementDocumentOrder) -> void
+System.Text.Xml.Linking.XLinkGraph
+System.Text.Xml.Linking.XLinkGraph.ArcCount.get -> int
+System.Text.Xml.Linking.XLinkGraph.ExtendedLinks.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkExtendedLink!>!
+System.Text.Xml.Linking.XLinkGraph.GetOutgoingArcs(string! label) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Linking.XLinkGraph.ResolveArcOverrides(string? arcrole = null, System.Func<System.Text.Xml.Linking.XLinkArc!, int>? prioritySelector = null, System.Func<System.Text.Xml.Linking.XLinkArc!, bool>? isProhibited = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Linking.XLinkGraph.ScannedNodeCount.get -> int
+System.Text.Xml.Linking.XLinkGraph.SimpleLinks.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkSimpleLink!>!
+System.Text.Xml.Linking.XLinkGraph.Traverse(string! startLabel, System.Text.Xml.Linking.XmlLinkOptions? options = null, string? arcrole = null, bool applyArcOverrides = false) -> System.Text.Xml.Linking.XLinkTraversalResult!
+System.Text.Xml.Linking.XLinkLocator
+System.Text.Xml.Linking.XLinkLocator.<Clone>$() -> System.Text.Xml.Linking.XLinkLocator!
+System.Text.Xml.Linking.XLinkLocator.Deconstruct(out string? Href, out string? ResolvedUri, out string? Label, out string? Role, out string? Title, out int ElementDocumentOrder, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkLocator.ElementDocumentOrder.get -> int
+System.Text.Xml.Linking.XLinkLocator.ElementDocumentOrder.init -> void
+System.Text.Xml.Linking.XLinkLocator.Equals(System.Text.Xml.Linking.XLinkLocator? other) -> bool
+System.Text.Xml.Linking.XLinkLocator.Href.get -> string?
+System.Text.Xml.Linking.XLinkLocator.Href.init -> void
+System.Text.Xml.Linking.XLinkLocator.Label.get -> string?
+System.Text.Xml.Linking.XLinkLocator.Label.init -> void
+System.Text.Xml.Linking.XLinkLocator.ResolvedUri.get -> string?
+System.Text.Xml.Linking.XLinkLocator.ResolvedUri.init -> void
+System.Text.Xml.Linking.XLinkLocator.Role.get -> string?
+System.Text.Xml.Linking.XLinkLocator.Role.init -> void
+System.Text.Xml.Linking.XLinkLocator.Title.get -> string?
+System.Text.Xml.Linking.XLinkLocator.Title.init -> void
+System.Text.Xml.Linking.XLinkLocator.Titles.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>!
+System.Text.Xml.Linking.XLinkLocator.Titles.init -> void
+System.Text.Xml.Linking.XLinkLocator.XLinkLocator(string? Href, string? ResolvedUri, string? Label, string? Role, string? Title, int ElementDocumentOrder, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkResource
+System.Text.Xml.Linking.XLinkResource.<Clone>$() -> System.Text.Xml.Linking.XLinkResource!
+System.Text.Xml.Linking.XLinkResource.Deconstruct(out string? Label, out string? Role, out string? Title, out string! TextContent, out int ElementDocumentOrder, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkResource.ElementDocumentOrder.get -> int
+System.Text.Xml.Linking.XLinkResource.ElementDocumentOrder.init -> void
+System.Text.Xml.Linking.XLinkResource.Equals(System.Text.Xml.Linking.XLinkResource? other) -> bool
+System.Text.Xml.Linking.XLinkResource.Label.get -> string?
+System.Text.Xml.Linking.XLinkResource.Label.init -> void
+System.Text.Xml.Linking.XLinkResource.Role.get -> string?
+System.Text.Xml.Linking.XLinkResource.Role.init -> void
+System.Text.Xml.Linking.XLinkResource.TextContent.get -> string!
+System.Text.Xml.Linking.XLinkResource.TextContent.init -> void
+System.Text.Xml.Linking.XLinkResource.Title.get -> string?
+System.Text.Xml.Linking.XLinkResource.Title.init -> void
+System.Text.Xml.Linking.XLinkResource.Titles.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>!
+System.Text.Xml.Linking.XLinkResource.Titles.init -> void
+System.Text.Xml.Linking.XLinkResource.XLinkResource(string? Label, string? Role, string? Title, string! TextContent, int ElementDocumentOrder, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkShow.Embed = 3 -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkShow.New = 1 -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkShow.None = 0 -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkShow.Other = 4 -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkShow.Replace = 2 -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkSimpleLink
+System.Text.Xml.Linking.XLinkSimpleLink.Actuate.get -> System.Text.Xml.Linking.XLinkActuate
+System.Text.Xml.Linking.XLinkSimpleLink.Actuate.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.ArcRole.get -> string?
+System.Text.Xml.Linking.XLinkSimpleLink.ArcRole.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.<Clone>$() -> System.Text.Xml.Linking.XLinkSimpleLink!
+System.Text.Xml.Linking.XLinkSimpleLink.Deconstruct(out string? Href, out string? ResolvedUri, out string? Role, out string? ArcRole, out string? Title, out System.Text.Xml.Linking.XLinkShow Show, out System.Text.Xml.Linking.XLinkActuate Actuate, out int ElementDocumentOrder, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkSimpleLink.ElementDocumentOrder.get -> int
+System.Text.Xml.Linking.XLinkSimpleLink.ElementDocumentOrder.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.Equals(System.Text.Xml.Linking.XLinkSimpleLink? other) -> bool
+System.Text.Xml.Linking.XLinkSimpleLink.Href.get -> string?
+System.Text.Xml.Linking.XLinkSimpleLink.Href.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.ResolvedUri.get -> string?
+System.Text.Xml.Linking.XLinkSimpleLink.ResolvedUri.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.Role.get -> string?
+System.Text.Xml.Linking.XLinkSimpleLink.Role.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.Show.get -> System.Text.Xml.Linking.XLinkShow
+System.Text.Xml.Linking.XLinkSimpleLink.Show.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.Title.get -> string?
+System.Text.Xml.Linking.XLinkSimpleLink.Title.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.Titles.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>!
+System.Text.Xml.Linking.XLinkSimpleLink.Titles.init -> void
+System.Text.Xml.Linking.XLinkSimpleLink.XLinkSimpleLink(string? Href, string? ResolvedUri, string? Role, string? ArcRole, string? Title, System.Text.Xml.Linking.XLinkShow Show, System.Text.Xml.Linking.XLinkActuate Actuate, int ElementDocumentOrder, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTitle!>! Titles) -> void
+System.Text.Xml.Linking.XLinkTitle
+System.Text.Xml.Linking.XLinkTitle.<Clone>$() -> System.Text.Xml.Linking.XLinkTitle!
+System.Text.Xml.Linking.XLinkTitle.Deconstruct(out string! Text, out string? Language, out int ElementDocumentOrder) -> void
+System.Text.Xml.Linking.XLinkTitle.ElementDocumentOrder.get -> int
+System.Text.Xml.Linking.XLinkTitle.ElementDocumentOrder.init -> void
+System.Text.Xml.Linking.XLinkTitle.Equals(System.Text.Xml.Linking.XLinkTitle? other) -> bool
+System.Text.Xml.Linking.XLinkTitle.Language.get -> string?
+System.Text.Xml.Linking.XLinkTitle.Language.init -> void
+System.Text.Xml.Linking.XLinkTitle.Text.get -> string!
+System.Text.Xml.Linking.XLinkTitle.Text.init -> void
+System.Text.Xml.Linking.XLinkTitle.XLinkTitle(string! Text, string? Language, int ElementDocumentOrder) -> void
+System.Text.Xml.Linking.XLinkTraversalResult
+System.Text.Xml.Linking.XLinkTraversalResult.<Clone>$() -> System.Text.Xml.Linking.XLinkTraversalResult!
+System.Text.Xml.Linking.XLinkTraversalResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTraversalStep!>! Steps, out int ExpandedLinks, out int MaxDepthReached, out System.Collections.Generic.IReadOnlySet<string!>! VisitedLabels) -> void
+System.Text.Xml.Linking.XLinkTraversalResult.Equals(System.Text.Xml.Linking.XLinkTraversalResult? other) -> bool
+System.Text.Xml.Linking.XLinkTraversalResult.ExpandedLinks.get -> int
+System.Text.Xml.Linking.XLinkTraversalResult.ExpandedLinks.init -> void
+System.Text.Xml.Linking.XLinkTraversalResult.MaxDepthReached.get -> int
+System.Text.Xml.Linking.XLinkTraversalResult.MaxDepthReached.init -> void
+System.Text.Xml.Linking.XLinkTraversalResult.Steps.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTraversalStep!>!
+System.Text.Xml.Linking.XLinkTraversalResult.Steps.init -> void
+System.Text.Xml.Linking.XLinkTraversalResult.VisitedLabels.get -> System.Collections.Generic.IReadOnlySet<string!>!
+System.Text.Xml.Linking.XLinkTraversalResult.VisitedLabels.init -> void
+System.Text.Xml.Linking.XLinkTraversalResult.XLinkTraversalResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkTraversalStep!>! Steps, int ExpandedLinks, int MaxDepthReached, System.Collections.Generic.IReadOnlySet<string!>! VisitedLabels) -> void
+System.Text.Xml.Linking.XLinkTraversalStep
+System.Text.Xml.Linking.XLinkTraversalStep.Arc.get -> System.Text.Xml.Linking.XLinkArc!
+System.Text.Xml.Linking.XLinkTraversalStep.Arc.init -> void
+System.Text.Xml.Linking.XLinkTraversalStep.<Clone>$() -> System.Text.Xml.Linking.XLinkTraversalStep!
+System.Text.Xml.Linking.XLinkTraversalStep.Deconstruct(out string! FromLabel, out string! ToLabel, out System.Text.Xml.Linking.XLinkArc! Arc, out int Depth) -> void
+System.Text.Xml.Linking.XLinkTraversalStep.Depth.get -> int
+System.Text.Xml.Linking.XLinkTraversalStep.Depth.init -> void
+System.Text.Xml.Linking.XLinkTraversalStep.Equals(System.Text.Xml.Linking.XLinkTraversalStep? other) -> bool
+System.Text.Xml.Linking.XLinkTraversalStep.FromLabel.get -> string!
+System.Text.Xml.Linking.XLinkTraversalStep.FromLabel.init -> void
+System.Text.Xml.Linking.XLinkTraversalStep.ToLabel.get -> string!
+System.Text.Xml.Linking.XLinkTraversalStep.ToLabel.init -> void
+System.Text.Xml.Linking.XLinkTraversalStep.XLinkTraversalStep(string! FromLabel, string! ToLabel, System.Text.Xml.Linking.XLinkArc! Arc, int Depth) -> void
+System.Text.Xml.Linking.XmlFragmentResolver
+System.Text.Xml.Linking.XmlFragmentResolver.IndexedIdCount.get -> int
+System.Text.Xml.Linking.XmlFragmentResolver.Resolve(string! fragmentOrPointer) -> System.Text.Xml.Dom.XmlElementView
+System.Text.Xml.Linking.XmlFragmentResolver.TryGetById(string! id, out System.Text.Xml.Dom.XmlElementView element) -> bool
+System.Text.Xml.Linking.XmlFragmentResolver.TryResolve(string! fragmentOrPointer, out System.Text.Xml.Dom.XmlElementView element) -> bool
+System.Text.Xml.Linking.XmlIpNetwork
+System.Text.Xml.Linking.XmlIpNetwork.Contains(System.Net.IPAddress! address) -> bool
+System.Text.Xml.Linking.XmlIpNetwork.Equals(System.Text.Xml.Linking.XmlIpNetwork other) -> bool
+System.Text.Xml.Linking.XmlIpNetwork.NetworkAddress.get -> System.Net.IPAddress!
+System.Text.Xml.Linking.XmlIpNetwork.PrefixLength.get -> int
+System.Text.Xml.Linking.XmlIpNetwork.XmlIpNetwork() -> void
+System.Text.Xml.Linking.XmlLinkingException
+System.Text.Xml.Linking.XmlLinkingException.FailureCode.get -> string!
+System.Text.Xml.Linking.XmlLinkingException.FailureKind.get -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingException.TargetUri.get -> string?
+System.Text.Xml.Linking.XmlLinkingException.XmlLinkingException(System.Text.Xml.Linking.XmlLinkingFailureKind failureKind, string! failureCode, string! message, string? targetUri = null, System.Exception? innerException = null) -> void
+System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.CycleDetected = 6 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.DuplicateId = 4 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.ExternalLinkDenied = 8 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.InvalidDocument = 9 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.InvalidLink = 1 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.InvalidXPointer = 2 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.LimitExceeded = 7 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.TargetNotFound = 5 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkingFailureKind.UnsupportedXPointerScheme = 3 -> System.Text.Xml.Linking.XmlLinkingFailureKind
+System.Text.Xml.Linking.XmlLinkOptions
+System.Text.Xml.Linking.XmlLinkOptions.AllowExternalLinks.get -> bool
+System.Text.Xml.Linking.XmlLinkOptions.AllowExternalLinks.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.ArcPrioritySelector.get -> System.Func<System.Text.Xml.Linking.XLinkArc!, int>?
+System.Text.Xml.Linking.XmlLinkOptions.ArcPrioritySelector.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.BaseUri.get -> string?
+System.Text.Xml.Linking.XmlLinkOptions.BaseUri.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.<Clone>$() -> System.Text.Xml.Linking.XmlLinkOptions!
+System.Text.Xml.Linking.XmlLinkOptions.CustomIdAttributes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>!
+System.Text.Xml.Linking.XmlLinkOptions.CustomIdAttributes.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.Equals(System.Text.Xml.Linking.XmlLinkOptions? other) -> bool
+System.Text.Xml.Linking.XmlLinkOptions.IsArcProhibited.get -> System.Func<System.Text.Xml.Linking.XLinkArc!, bool>?
+System.Text.Xml.Linking.XmlLinkOptions.IsArcProhibited.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.LinkResolver.get -> System.Text.Xml.Linking.IXmlLinkResolver?
+System.Text.Xml.Linking.XmlLinkOptions.LinkResolver.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.MaxArcs.get -> int
+System.Text.Xml.Linking.XmlLinkOptions.MaxArcs.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.MaxDocumentBytes.get -> int
+System.Text.Xml.Linking.XmlLinkOptions.MaxDocumentBytes.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.MaxExpandedLinks.get -> int
+System.Text.Xml.Linking.XmlLinkOptions.MaxExpandedLinks.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.MaxGraphNodes.get -> int
+System.Text.Xml.Linking.XmlLinkOptions.MaxGraphNodes.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.MaxLinkDepth.get -> int
+System.Text.Xml.Linking.XmlLinkOptions.MaxLinkDepth.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.MaxXPointerDepth.get -> int
+System.Text.Xml.Linking.XmlLinkOptions.MaxXPointerDepth.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.RejectDuplicateIds.get -> bool
+System.Text.Xml.Linking.XmlLinkOptions.RejectDuplicateIds.init -> void
+System.Text.Xml.Linking.XmlLinkOptions.XmlLinkOptions() -> void
+System.Text.Xml.Linking.XmlLinkRequest
+System.Text.Xml.Linking.XmlLinkRequest.ArcRole.get -> string?
+System.Text.Xml.Linking.XmlLinkRequest.ArcRole.init -> void
+System.Text.Xml.Linking.XmlLinkRequest.BaseUri.get -> string?
+System.Text.Xml.Linking.XmlLinkRequest.BaseUri.init -> void
+System.Text.Xml.Linking.XmlLinkRequest.<Clone>$() -> System.Text.Xml.Linking.XmlLinkRequest!
+System.Text.Xml.Linking.XmlLinkRequest.Deconstruct(out System.Uri! Uri, out string! RawHref, out string? BaseUri, out string? Role, out string? ArcRole, out string? MediaType) -> void
+System.Text.Xml.Linking.XmlLinkRequest.Equals(System.Text.Xml.Linking.XmlLinkRequest? other) -> bool
+System.Text.Xml.Linking.XmlLinkRequest.MediaType.get -> string?
+System.Text.Xml.Linking.XmlLinkRequest.MediaType.init -> void
+System.Text.Xml.Linking.XmlLinkRequest.RawHref.get -> string!
+System.Text.Xml.Linking.XmlLinkRequest.RawHref.init -> void
+System.Text.Xml.Linking.XmlLinkRequest.Role.get -> string?
+System.Text.Xml.Linking.XmlLinkRequest.Role.init -> void
+System.Text.Xml.Linking.XmlLinkRequest.Uri.get -> System.Uri!
+System.Text.Xml.Linking.XmlLinkRequest.Uri.init -> void
+System.Text.Xml.Linking.XmlLinkRequest.XmlLinkRequest(System.Uri! Uri, string! RawHref, string? BaseUri = null, string? Role = null, string? ArcRole = null, string? MediaType = null) -> void
+System.Text.Xml.Linking.XmlLinkResource
+System.Text.Xml.Linking.XmlLinkResource.Content.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Linking.XmlLinkResource.Dispose() -> void
+System.Text.Xml.Linking.XmlLinkResource.MediaType.get -> string?
+System.Text.Xml.Linking.XmlLinkResource.ResolvedUri.get -> System.Uri!
+System.Text.Xml.Linking.XmlLinkResource.XmlLinkResource(System.Uri! resolvedUri, System.ReadOnlyMemory<byte> content, string? mediaType = null) -> void
+System.Text.Xml.Linking.XmlLinkUriDecision
+System.Text.Xml.Linking.XmlLinkUriDecision.<Clone>$() -> System.Text.Xml.Linking.XmlLinkUriDecision!
+System.Text.Xml.Linking.XmlLinkUriDecision.Deconstruct(out bool IsAllowed, out string! ReasonCode, out string! Reason) -> void
+System.Text.Xml.Linking.XmlLinkUriDecision.Equals(System.Text.Xml.Linking.XmlLinkUriDecision? other) -> bool
+System.Text.Xml.Linking.XmlLinkUriDecision.IsAllowed.get -> bool
+System.Text.Xml.Linking.XmlLinkUriDecision.IsAllowed.init -> void
+System.Text.Xml.Linking.XmlLinkUriDecision.ReasonCode.get -> string!
+System.Text.Xml.Linking.XmlLinkUriDecision.ReasonCode.init -> void
+System.Text.Xml.Linking.XmlLinkUriDecision.Reason.get -> string!
+System.Text.Xml.Linking.XmlLinkUriDecision.Reason.init -> void
+System.Text.Xml.Linking.XmlLinkUriDecision.XmlLinkUriDecision(bool IsAllowed, string! ReasonCode, string! Reason) -> void
