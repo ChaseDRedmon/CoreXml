@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Globalization;
@@ -422,9 +423,19 @@ internal static class Program
 
     private static bool VerifyZipArchiveDetachedSignedXmlBaseline(byte[] zipBytes, X509Certificate2 cert)
     {
+        if (zipBytes.Length < 30 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(zipBytes.AsSpan(0, 4)) != 0x04034b50u ||
+            BinaryPrimitives.ReadUInt16LittleEndian(zipBytes.AsSpan(8, 2)) != 0)
+        {
+            return false;
+        }
+
         using var ms = new MemoryStream(zipBytes, writable: false);
         using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
-        if (zip.Entries.Count == 0 || !string.Equals(zip.Entries[0].FullName, "mimetype", StringComparison.Ordinal))
+        if (zip.Entries.Count != 5 || !string.Equals(zip.Entries[0].FullName, "mimetype", StringComparison.Ordinal))
+            return false;
+
+        if (zip.Entries[0].CompressedLength != zip.Entries[0].Length)
             return false;
 
         byte[] mimeBytes = ReadZipEntry(zip.Entries[0]);
@@ -471,6 +482,7 @@ internal static class Program
         {
             if (reference.Uri is null ||
                 !referencedUris.Add(reference.Uri) ||
+                reference.TransformChain.Count != 0 ||
                 !string.Equals(reference.DigestMethod, "http://www.w3.org/2001/04/xmlenc#sha256", StringComparison.Ordinal) ||
                 reference.DigestValue is null ||
                 !entryMap.TryGetValue(reference.Uri, out byte[]? entryBytes))

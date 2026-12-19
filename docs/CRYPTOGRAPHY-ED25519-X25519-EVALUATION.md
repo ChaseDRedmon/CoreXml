@@ -10,7 +10,7 @@ Inspected ref packs:
 - `/home/chase/.dotnet/packs/Microsoft.NETCore.App.Ref/10.0.16/ref/net10.0/System.Security.Cryptography.xml`
 - `/home/chase/.dotnet/packs/Microsoft.NETCore.App.Ref/11.0.1/ref/net11.0/System.Security.Cryptography.xml`
 
-Neither installed ref pack (`10.0.16` nor `11.0.1`) ships standalone `Ed25519` or `X25519` / `X25519DiffieHellman` types. In both ref packs, `Ed25519` appears only as `CompositeMLDsaAlgorithm.MLDsa44WithEd25519` and `CompositeMLDsaAlgorithm.MLDsa65WithEd25519` (6 line hits, 2 member declarations; `X25519` has 0 hits). Upstream tracking issue: [`dotnet/runtime#63174`](https://github.com/dotnet/runtime/issues/63174).
+Neither installed ref pack (`10.0.16` nor `11.0.1`) ships standalone `Ed25519` or `X25519` / `X25519DiffieHellman` types. In both ref packs, `Ed25519` appears only as `CompositeMLDsaAlgorithm.MLDsa44WithEd25519` and `CompositeMLDsaAlgorithm.MLDsa65WithEd25519` (6 line hits, 2 member declarations; `X25519` has 0 hits). Upstream tracking issues: `Ed25519` in [`dotnet/runtime#63174`](https://github.com/dotnet/runtime/issues/63174) (open: `[API Proposal]: Add support for Ed25519`) and `X25519` in [`dotnet/runtime#126206`](https://github.com/dotnet/runtime/issues/126206) (closed: `[API Proposal]: X25519DiffieHellman`, still absent in the installed `10.0.16` and `11.0.1` ref packs).
 
 | Primitive | .NET 10.0.16 (`net10.0`) | .NET 11.0.1 (`net11.0`) | Shipped Posture |
 | --- | --- | --- | --- |
@@ -68,4 +68,4 @@ Required gates before shipping any optional Curve25519 companion package:
 
 ## Follow-Up Trigger
 
-Revisit native `Ed25519` / `X25519` capability flags when a future .NET runtime ships standalone `Ed25519` and `X25519` types in `System.Security.Cryptography` (tracked by [`dotnet/runtime#63174`](https://github.com/dotnet/runtime/issues/63174)).
+Revisit native `Ed25519` / `X25519` capability flags when a future .NET runtime ships standalone `Ed25519` and `X25519` types in `System.Security.Cryptography` (see [`dotnet/runtime#63174`](https://github.com/dotnet/runtime/issues/63174) for `Ed25519` and [`dotnet/runtime#126206`](https://github.com/dotnet/runtime/issues/126206) for `X25519DiffieHellman`).

@@ -73,24 +73,23 @@ jobs:
           done
       - name: Build System.Text.Xml.slnx (Release) for AotGate references
         run: dotnet build System.Text.Xml.slnx -c Release --no-restore
-      - name: Publish and execute AotGate (PublishAot & PublishTrimmed on net10.0 and net11.0)
+      - name: Publish and execute AotGate (jit trimmed & native aot on net10.0 and net11.0)
         shell: bash
         run: |
           set -euo pipefail
-          # Keep NuGetAudit enabled (default) across all publishes.
+          # Keep NuGetAudit enabled (default) across all publishes and mirror tests/System.Text.Xml.PublishSmoke/README.md.
           for tfm in net10.0 net11.0; do
-            for mode in aot trimmed; do
+            for mode in jit aot; do
               out="$RUNNER_TEMP/aot-gate/$tfm-$mode"
+              publish_args=(-p:PublishTrimmed=true -p:TrimMode=full)
               if [ "$mode" = "aot" ]; then
                 publish_args=(-p:PublishAot=true)
-              else
-                publish_args=(-p:PublishTrimmed=true)
               fi
               echo "::group::AotGate $tfm ($mode)"
               dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
                 -c Release -f "$tfm" -r linux-x64 --self-contained true \
-                "${publish_args[@]}" -o "$out"
-              output="$("$out/AotGate")"
+                "${publish_args[@]}" --artifacts-path "$out/artifacts" -o "$out/run"
+              output="$("$out/run/AotGate" "$mode")"
               printf '%s\n' "$output"
               grep -Fxq "PASS aot-gate" <<< "$output"
               echo "::endgroup::"

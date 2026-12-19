@@ -110,6 +110,18 @@ jobs:
               errors.append(f"Expected 24 .nupkg files, found {len(nupkgs)}: {nupkgs}")
 
           expected_snupkgs = set()
+          seen_ids = set()
+          allowed_scheme_re = re.compile(r"^(https?://|mailto:|#)", re.IGNORECASE)
+          inline_link_re = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+          ref_link_def_re = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)", re.MULTILINE)
+          html_attr_re = re.compile(r"""(?:href|src)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+
+          def strip_code(text):
+              text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+              text = re.sub(r"~~~.*?~~~", "", text, flags=re.DOTALL)
+              text = re.sub(r"`[^`\n]*`", "", text)
+              return text
+
           for fname in nupkgs:
               path = os.path.join(out_dir, fname)
               with zipfile.ZipFile(path) as zf:
@@ -119,17 +131,29 @@ jobs:
                       errors.append(f"{fname}: expected 1 root .nuspec, found {nuspecs}")
                       continue
                   root = ET.fromstring(zf.read(nuspecs[0]))
-                  pkg_id = next((el.text for el in root.iter() if el.tag.endswith("id") and el.text), None)
+                  pkg_id = root.findtext("./{*}metadata/{*}id")
                   if not pkg_id:
-                      errors.append(f"{fname}: missing package id in {nuspecs[0]}")
+                      errors.append(f"{fname}: missing <metadata><id> in {nuspecs[0]}")
                       continue
+                  if pkg_id in seen_ids:
+                      errors.append(f"{fname}: duplicate package id {pkg_id}")
+                      continue
+                  seen_ids.add(pkg_id)
+
+                  readme_meta = root.findtext("./{*}metadata/{*}readme")
+                  if readme_meta != "README.md":
+                      errors.append(f"{fname}: expected <readme>README.md</readme>, got {readme_meta!r}")
 
                   if "README.md" not in names:
                       errors.append(f"{fname}: missing README.md")
                   else:
-                      readme = zf.read("README.md").decode("utf-8")
-                      links = re.findall(r"\[[^\]]*\]\(([^)]+)\)", readme)
-                      rel = [l for l in links if not re.match(r"^(https?://|mailto:|#)", l.strip())]
+                      readme = strip_code(zf.read("README.md").decode("utf-8"))
+                      candidates = (
+                          inline_link_re.findall(readme)
+                          + ref_link_def_re.findall(readme)
+                          + html_attr_re.findall(readme)
+                      )
+                      rel = [t.strip() for t in candidates if not allowed_scheme_re.match(t.strip())]
                       if rel:
                           errors.append(f"{fname}: README.md contains relative links: {rel}")
 
