@@ -156,7 +156,8 @@ internal static class WsSecurityXmlHelpers
         TimeSpan maxLifetime,
         TimeSpan clockSkew,
         DateTimeOffset nowUtc,
-        XmlSecurityLimits limits)
+        XmlSecurityLimits limits,
+        bool requireStrictBsp11Utc = false)
     {
         Span<byte> stackBytes = stackalloc byte[512];
         byte[]? rentedBytes = null;
@@ -268,8 +269,19 @@ internal static class WsSecurityXmlHelpers
                             ? overflowText.WrittenSpan
                             : activeBuf[..activeLen];
                         ReadOnlySpan<byte> trimmed = XmlWhitespace.Trim(rawText);
-                        if (trimmed.IsEmpty || !TryParseStrictUtcTimestamp(trimmed, out DateTimeOffset parsed))
+                        if (trimmed.IsEmpty)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_INVALID_TIMESTAMP");
+
+                        DateTimeOffset parsed;
+                        if (requireStrictBsp11Utc)
+                        {
+                            if (!TryParseBsp11UtcTimestamp(trimmed, out parsed))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_BSP11_TIMESTAMP_NOT_UTC");
+                        }
+                        else if (!TryParseStrictUtcTimestamp(trimmed, out parsed))
+                        {
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_INVALID_TIMESTAMP");
+                        }
 
                         if (activeKind == 1)
                         {
@@ -337,6 +349,46 @@ internal static class WsSecurityXmlHelpers
         bool hasZone = (utf8Trimmed.Length > 0 && utf8Trimmed[^1] is (byte)'Z' or (byte)'z') ||
             (utf8Trimmed.Length >= 6 && (utf8Trimmed[^6] is (byte)'+' or (byte)'-') && utf8Trimmed[^3] == (byte)':');
         if (!hasZone || !XmlScalar.TryParseDateTimeOffset(utf8Trimmed, out DateTimeOffset parsed))
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        valueUtc = parsed.ToUniversalTime();
+        return true;
+    }
+
+    internal static bool TryParseBsp11UtcTimestamp(ReadOnlySpan<byte> utf8Trimmed, out DateTimeOffset valueUtc)
+    {
+        // OASIS WS-I BSP 1.1 R3203/R3220/R3221/R3224:
+        // - MUST specify UTC using uppercase 'Z' (reject lowercase 'z' and +/-HH:MM offsets).
+        // - MUST NOT include fractional seconds beyond millisecond precision (1..3 digits after '.').
+        if (utf8Trimmed.Length < 20 || utf8Trimmed[^1] != (byte)'Z')
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        int dotIdx = utf8Trimmed.IndexOf((byte)'.');
+        if (dotIdx >= 0)
+        {
+            int fracDigits = utf8Trimmed.Length - 1 - (dotIdx + 1);
+            if (fracDigits < 1 || fracDigits > 3)
+            {
+                valueUtc = default;
+                return false;
+            }
+            for (int i = dotIdx + 1; i < utf8Trimmed.Length - 1; i++)
+            {
+                if ((uint)(utf8Trimmed[i] - (byte)'0') > 9)
+                {
+                    valueUtc = default;
+                    return false;
+                }
+            }
+        }
+
+        if (!XmlScalar.TryParseDateTimeOffset(utf8Trimmed, out DateTimeOffset parsed))
         {
             valueUtc = default;
             return false;

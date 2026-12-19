@@ -112,56 +112,60 @@ public static class WsSecuritySoapProtector
     internal const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
     internal const string Saml2Namespace = "urn:oasis:names:tc:SAML:2.0:assertion";
     private const string XmlEncContentType = "http://www.w3.org/2001/04/xmlenc#Content";
+    private const string ExcC14nUri = "http://www.w3.org/2001/10/xml-exc-c14n#";
 
-    private static readonly XmlExpandedName EnvelopeName = new("Envelope", Soap12Namespace);
-    private static readonly XmlExpandedName HeaderName = new("Header", Soap12Namespace);
-    private static readonly XmlExpandedName BodyName = new("Body", Soap12Namespace);
-    private static readonly XmlExpandedName SecurityName = new("Security", WsseNamespace);
-    private static readonly XmlExpandedName TimestampName = new("Timestamp", WsuNamespace);
-    private static readonly XmlExpandedName ActionName = new("Action", WsaNamespace);
-    private static readonly XmlExpandedName ToName = new("To", WsaNamespace);
-    private static readonly XmlExpandedName MessageIdName = new("MessageID", WsaNamespace);
-    private static readonly XmlExpandedName RelatesToName = new("RelatesTo", WsaNamespace);
-    private static readonly XmlExpandedName ReplyToName = new("ReplyTo", WsaNamespace);
-    private static readonly XmlExpandedName FaultToName = new("FaultTo", WsaNamespace);
-    private static readonly XmlExpandedName FromName = new("From", WsaNamespace);
-    private static readonly XmlExpandedName AssertionName = new("Assertion", Saml2Namespace);
+    private sealed class SoapTargetSelectors
+    {
+        internal readonly XmlExpandedName EnvelopeName;
+        internal readonly XmlExpandedName HeaderName;
+        internal readonly XmlExpandedName BodyName;
+        internal readonly XmlTargetSelector SecurityParentSelector;
+        internal readonly XmlTargetSelector TimestampTargetSelector;
+        internal readonly XmlTargetSelector BodyTargetSelector;
+        internal readonly XmlTargetSelector ActionTargetSelector;
+        internal readonly XmlTargetSelector ToTargetSelector;
+        internal readonly XmlTargetSelector MessageIdTargetSelector;
+        internal readonly XmlTargetSelector RelatesToTargetSelector;
+        internal readonly XmlTargetSelector ReplyToTargetSelector;
+        internal readonly XmlTargetSelector FaultToTargetSelector;
+        internal readonly XmlTargetSelector FromTargetSelector;
+        internal readonly XmlTargetSelector AssertionTargetSelector;
+        internal readonly XmlTargetSelector AssertionParentSelector;
 
-    private static readonly XmlTargetSelector SecurityParentSelector =
-        XmlTargetSelector.ForElement(SecurityName, [EnvelopeName, HeaderName]);
+        internal SoapTargetSelectors(string soapNamespace)
+        {
+            EnvelopeName = new("Envelope", soapNamespace);
+            HeaderName = new("Header", soapNamespace);
+            BodyName = new("Body", soapNamespace);
 
-    private static readonly XmlTargetSelector TimestampTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(TimestampName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName, SecurityName]);
+            var securityName = new XmlExpandedName("Security", WsseNamespace);
+            var timestampName = new XmlExpandedName("Timestamp", WsuNamespace);
+            var actionName = new XmlExpandedName("Action", WsaNamespace);
+            var toName = new XmlExpandedName("To", WsaNamespace);
+            var messageIdName = new XmlExpandedName("MessageID", WsaNamespace);
+            var relatesToName = new XmlExpandedName("RelatesTo", WsaNamespace);
+            var replyToName = new XmlExpandedName("ReplyTo", WsaNamespace);
+            var faultToName = new XmlExpandedName("FaultTo", WsaNamespace);
+            var fromName = new XmlExpandedName("From", WsaNamespace);
+            var assertionName = new XmlExpandedName("Assertion", Saml2Namespace);
 
-    private static readonly XmlTargetSelector BodyTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(BodyName, XmlIdAttributeRule.WsuId, [EnvelopeName]);
+            SecurityParentSelector = XmlTargetSelector.ForElement(securityName, [EnvelopeName, HeaderName]);
+            TimestampTargetSelector = XmlTargetSelector.ForIdentifiedElement(timestampName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName, securityName]);
+            BodyTargetSelector = XmlTargetSelector.ForIdentifiedElement(BodyName, XmlIdAttributeRule.WsuId, [EnvelopeName]);
+            ActionTargetSelector = XmlTargetSelector.ForIdentifiedElement(actionName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            ToTargetSelector = XmlTargetSelector.ForIdentifiedElement(toName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            MessageIdTargetSelector = XmlTargetSelector.ForIdentifiedElement(messageIdName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            RelatesToTargetSelector = XmlTargetSelector.ForIdentifiedElement(relatesToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            ReplyToTargetSelector = XmlTargetSelector.ForIdentifiedElement(replyToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            FaultToTargetSelector = XmlTargetSelector.ForIdentifiedElement(faultToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            FromTargetSelector = XmlTargetSelector.ForIdentifiedElement(fromName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+            AssertionTargetSelector = XmlTargetSelector.ForIdentifiedElement(assertionName, XmlIdAttributeRule.SamlId, [EnvelopeName, HeaderName, securityName]);
+            AssertionParentSelector = XmlTargetSelector.ForElement(assertionName, [EnvelopeName, HeaderName, securityName]);
+        }
+    }
 
-    private static readonly XmlTargetSelector ActionTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(ActionName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector ToTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(ToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector MessageIdTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(MessageIdName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector RelatesToTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(RelatesToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector ReplyToTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(ReplyToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector FaultToTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(FaultToName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector FromTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(FromName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
-
-    private static readonly XmlTargetSelector AssertionTargetSelector =
-        XmlTargetSelector.ForIdentifiedElement(AssertionName, XmlIdAttributeRule.SamlId, [EnvelopeName, HeaderName, SecurityName]);
-
-    private static readonly XmlTargetSelector AssertionParentSelector =
-        XmlTargetSelector.ForElement(AssertionName, [EnvelopeName, HeaderName, SecurityName]);
+    private static readonly SoapTargetSelectors s_soap12 = new(Soap12Namespace);
+    private static readonly SoapTargetSelectors s_soap11 = new(Soap11Namespace);
 
     /// <summary>
     /// Protects an outbound SOAP 1.2 UTF-8 envelope according to <paramref name="options"/>:
@@ -196,11 +200,16 @@ public static class WsSecuritySoapProtector
         SoapEnvelopeLayout layout = InspectSoapEnvelope(
             soap12EnvelopeUtf8.Span,
             options.Limits,
+            options.Profile.AllowedSoapVersions,
+            Bsp11ComplianceChecks.None,
             requireMustUnderstand: false,
             expectedSecurityHeaderRole: options.Profile.ExpectedSecurityHeaderRole,
             enforceSecurityHeaderRules: false,
             forProtection: true,
             cancellationToken);
+
+        bool isSoap11 = layout.DetectedSoapVersion == SoapEnvelopeVersions.Soap11;
+        SoapTargetSelectors selectors = isSoap11 ? s_soap11 : s_soap12;
 
         if (layout.DirectSecuritySignatureCount > 0 || layout.UnexpectedSignatureCount > 0)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_ALREADY_SIGNED");
@@ -306,6 +315,7 @@ public static class WsSecuritySoapProtector
                 layout.EnvelopePrefix,
                 soapPrefix,
                 wsuPrefix,
+                isSoap11,
                 options.Profile.ExpectedSecurityHeaderRole,
                 timestampUtf8);
             ReadOnlySpan<byte> secElementUtf8 = secScratch.WrittenSpan;
@@ -329,7 +339,7 @@ public static class WsSecuritySoapProtector
             else
             {
                 int off = arena.WrittenCount;
-                WriteHeaderElementFragmentUtf8(arena, layout.EnvelopePrefix, soapPrefix, wsuPrefix, secElementUtf8);
+                WriteHeaderElementFragmentUtf8(arena, layout.EnvelopePrefix, soapPrefix, wsuPrefix, isSoap11, secElementUtf8);
                 RecordEdit(bodySpan.StartOffset, bodySpan.StartOffset, off, arena.WrittenCount - off, stackEdits, ref editCount, ref overflowEdits);
             }
         }
@@ -354,23 +364,23 @@ public static class WsSecuritySoapProtector
 
             var targets = new XmlTargetSelector[targetCount];
             int tIdx = 0;
-            targets[tIdx++] = TimestampTargetSelector;
-            targets[tIdx++] = BodyTargetSelector;
-            if (coverAction && layout.Action is not null) targets[tIdx++] = ActionTargetSelector;
-            if (coverTo && layout.To is not null) targets[tIdx++] = ToTargetSelector;
-            if (coverMessageId && layout.MessageId is not null) targets[tIdx++] = MessageIdTargetSelector;
-            if (coverRelatesTo && layout.RelatesTo is not null) targets[tIdx++] = RelatesToTargetSelector;
-            if (coverReplyTo && layout.ReplyTo is not null) targets[tIdx++] = ReplyToTargetSelector;
-            if (coverFaultTo && layout.FaultTo is not null) targets[tIdx++] = FaultToTargetSelector;
-            if (coverFrom && layout.From is not null) targets[tIdx++] = FromTargetSelector;
+            targets[tIdx++] = selectors.TimestampTargetSelector;
+            targets[tIdx++] = selectors.BodyTargetSelector;
+            if (coverAction && layout.Action is not null) targets[tIdx++] = selectors.ActionTargetSelector;
+            if (coverTo && layout.To is not null) targets[tIdx++] = selectors.ToTargetSelector;
+            if (coverMessageId && layout.MessageId is not null) targets[tIdx++] = selectors.MessageIdTargetSelector;
+            if (coverRelatesTo && layout.RelatesTo is not null) targets[tIdx++] = selectors.RelatesToTargetSelector;
+            if (coverReplyTo && layout.ReplyTo is not null) targets[tIdx++] = selectors.ReplyToTargetSelector;
+            if (coverFaultTo && layout.FaultTo is not null) targets[tIdx++] = selectors.FaultToTargetSelector;
+            if (coverFrom && layout.From is not null) targets[tIdx++] = selectors.FromTargetSelector;
             if (coverRefParams)
             {
                 List<RefParamSpan> refParams = layout.ReferenceParameters!;
                 for (int i = 0; i < refParams.Count; i++)
-                    targets[tIdx++] = XmlTargetSelector.ForIdentifiedElement(refParams[i].ExpandedName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]);
+                    targets[tIdx++] = XmlTargetSelector.ForIdentifiedElement(refParams[i].ExpandedName, XmlIdAttributeRule.WsuId, [selectors.EnvelopeName, selectors.HeaderName]);
             }
             if (coverSamlAssertion)
-                targets[tIdx++] = AssertionTargetSelector;
+                targets[tIdx++] = selectors.AssertionTargetSelector;
 
             var signOptions = new XmlSigningOptions
             {
@@ -379,7 +389,7 @@ public static class WsSecuritySoapProtector
                 IncludeKeyInfoCertificate = options.IncludeKeyInfoCertificate,
                 KeyName = options.KeyName,
                 AllowedNestedSignatureParent = coverSamlAssertion && layout.DirectAssertionHasNestedSignature
-                    ? AssertionParentSelector
+                    ? selectors.AssertionParentSelector
                     : null,
             };
 
@@ -405,7 +415,7 @@ public static class WsSecuritySoapProtector
                     signedWithoutAssertion = await XmlStreamingSignature.SignMultiReferenceAsync(
                         withoutAssertion,
                         targets,
-                        SecurityParentSelector,
+                        selectors.SecurityParentSelector,
                         options.SigningCredentials,
                         detachedResources: null,
                         signOptions,
@@ -425,7 +435,7 @@ public static class WsSecuritySoapProtector
                 signed = await XmlStreamingSignature.SignMultiReferenceAsync(
                     prepared,
                     targets,
-                    SecurityParentSelector,
+                    selectors.SecurityParentSelector,
                     options.SigningCredentials,
                     detachedResources: null,
                     signOptions,
@@ -448,7 +458,7 @@ public static class WsSecuritySoapProtector
 
             return XmlEncryption.Encrypt(
                 signed,
-                BodyTargetSelector,
+                selectors.BodyTargetSelector,
                 XmlEncryptionMode.Content,
                 options.EncryptionRecipient!,
                 encOptions,
@@ -500,15 +510,20 @@ public static class WsSecuritySoapProtector
 
         try
         {
-            // Stage 1: Strict SOAP 1.2 + WS-Security wire structure & protection-order check.
+            // Stage 1: Strict SOAP (1.2 default or opt-in 1.1) + WS-Security wire structure & protection-order check.
             SoapEnvelopeLayout wireLayout = InspectSoapEnvelope(
                 soap12EnvelopeUtf8.Span,
                 options.Limits,
+                options.Profile.AllowedSoapVersions,
+                options.Profile.Bsp11Checks,
                 options.Profile.RequireMustUnderstand,
                 options.Profile.ExpectedSecurityHeaderRole,
                 enforceSecurityHeaderRules: true,
                 forProtection: false,
                 cancellationToken);
+
+            SoapEnvelopeVersions detectedSoapVersion = wireLayout.DetectedSoapVersion;
+            SoapTargetSelectors selectors = detectedSoapVersion == SoapEnvelopeVersions.Soap11 ? s_soap11 : s_soap12;
 
             if (wireLayout.Security is null)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SECURITY_HEADER");
@@ -558,7 +573,7 @@ public static class WsSecuritySoapProtector
                 };
                 using DecryptedXmlResult decrypted = XmlEncryption.Decrypt(
                     soap12EnvelopeUtf8.Span,
-                    BodyTargetSelector,
+                    selectors.BodyTargetSelector,
                     options.DecryptionKeyResolver!,
                     decOptions,
                     cancellationToken);
@@ -571,11 +586,16 @@ public static class WsSecuritySoapProtector
                 plainLayout = InspectSoapEnvelope(
                     decryptedEnvelope,
                     options.Limits,
+                    options.Profile.AllowedSoapVersions,
+                    options.Profile.Bsp11Checks,
                     options.Profile.RequireMustUnderstand,
                     options.Profile.ExpectedSecurityHeaderRole,
                     enforceSecurityHeaderRules: true,
                     forProtection: false,
                     cancellationToken);
+
+                if (plainLayout.DetectedSoapVersion != detectedSoapVersion)
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_SOAP_VERSION_MISMATCH");
 
                 if (plainLayout.TotalEncryptedDataCount > 0 || plainLayout.TotalEncryptedKeyCount > 0)
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_RESIDUAL_ENCRYPTION");
@@ -620,50 +640,50 @@ public static class WsSecuritySoapProtector
 
             var expectedRefs = new XmlExpectedReference[expectedRefCount];
             int refIdx = 0;
-            expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(TimestampTargetSelector);
-            expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(BodyTargetSelector);
+            expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.TimestampTargetSelector);
+            expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.BodyTargetSelector);
 
             if (expectAction)
             {
                 if (plainLayout.Action is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_ACTION");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(ActionTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.ActionTargetSelector);
             }
             if (expectTo)
             {
                 if (plainLayout.To is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_TO");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(ToTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.ToTargetSelector);
             }
             if (expectMessageId)
             {
                 if (plainLayout.MessageId is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_MESSAGE_ID");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(MessageIdTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.MessageIdTargetSelector);
             }
             if (expectRelatesTo)
             {
                 if (plainLayout.RelatesTo is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_RELATES_TO");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(RelatesToTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.RelatesToTargetSelector);
             }
             if (expectReplyTo)
             {
                 if (plainLayout.ReplyTo is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_REPLY_TO");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(ReplyToTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.ReplyToTargetSelector);
             }
             if (expectFaultTo)
             {
                 if (plainLayout.FaultTo is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_FAULT_TO");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(FaultToTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.FaultToTargetSelector);
             }
             if (expectFrom)
             {
                 if (plainLayout.From is not { WsuId.Length: > 0 })
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_FROM");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(FromTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.FromTargetSelector);
             }
             if (expectRefParams)
             {
@@ -674,14 +694,14 @@ public static class WsSecuritySoapProtector
                     if (string.IsNullOrEmpty(rp.Span.WsuId))
                         throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_REF_PARAM");
                     expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(
-                        XmlTargetSelector.ForIdentifiedElement(rp.ExpandedName, XmlIdAttributeRule.WsuId, [EnvelopeName, HeaderName]));
+                        XmlTargetSelector.ForIdentifiedElement(rp.ExpandedName, XmlIdAttributeRule.WsuId, [selectors.EnvelopeName, selectors.HeaderName]));
                 }
             }
             if (expectSignedAssertion)
             {
                 if (string.IsNullOrEmpty(plainLayout.DirectAssertionSamlId))
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_ASSERTION_ID");
-                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(AssertionTargetSelector);
+                expectedRefs[refIdx++] = XmlExpectedReference.ForIdentifiedElement(selectors.AssertionTargetSelector);
             }
 
             // Stage 3: Verify multi-reference WS-Security <ds:Signature> over plaintext (decrypted) envelope.
@@ -691,7 +711,7 @@ public static class WsSecuritySoapProtector
                 Profile = options.Profile.SignatureProfile,
                 Limits = options.Limits,
                 AllowedNestedSignatureParent = expectSignedAssertion && plainLayout.DirectAssertionHasNestedSignature
-                    ? AssertionParentSelector
+                    ? selectors.AssertionParentSelector
                     : null,
             };
 
@@ -708,7 +728,7 @@ public static class WsSecuritySoapProtector
                     bundle = await XmlStreamingSignature.VerifyMultiReferenceAsync(
                         rentedWithout.AsMemory(0, withoutLen),
                         expectedRefs,
-                        SecurityParentSelector,
+                        selectors.SecurityParentSelector,
                         options.SignerTrustPolicy,
                         verifyOptions,
                         cancellationToken).ConfigureAwait(false);
@@ -724,7 +744,7 @@ public static class WsSecuritySoapProtector
                 bundle = await XmlStreamingSignature.VerifyMultiReferenceAsync(
                     plaintextMemory,
                     expectedRefs,
-                    SecurityParentSelector,
+                    selectors.SecurityParentSelector,
                     options.SignerTrustPolicy,
                     verifyOptions,
                     cancellationToken).ConfigureAwait(false);
@@ -744,7 +764,8 @@ public static class WsSecuritySoapProtector
                     options.Profile.MaxTimestampLifetime,
                     options.ClockSkew,
                     nowUtc,
-                    options.Limits);
+                    options.Limits,
+                    requireStrictBsp11Utc: options.Profile.Bsp11Checks.HasFlag(Bsp11ComplianceChecks.TimestampSingleAndUtc));
 
                 string? verifiedAction = expectAction
                     ? WsSecurityXmlHelpers.ReadVerifiedLeafElementText(FindVerifiedReferenceById(bundle, plainLayout.Action!.Value.WsuId!).XmlSelection!, options.Limits, "STX_WSSEC_INVALID_ACTION")
@@ -863,7 +884,8 @@ public static class WsSecuritySoapProtector
                     xuaContext,
                     verifiedReplyToAddress,
                     verifiedFaultToAddress,
-                    verifiedFromAddress);
+                    verifiedFromAddress,
+                    detectedSoapVersion);
 
                 byte[] ownedEnvelope;
                 if (decryptedEnvelope is not null)
@@ -953,12 +975,20 @@ public static class WsSecuritySoapProtector
     private static SoapEnvelopeLayout InspectSoapEnvelope(
         ReadOnlySpan<byte> utf8,
         XmlSecurityLimits limits,
+        SoapEnvelopeVersions allowedSoapVersions,
+        Bsp11ComplianceChecks bsp11Checks,
         bool requireMustUnderstand,
         string? expectedSecurityHeaderRole,
         bool enforceSecurityHeaderRules,
         bool forProtection,
         CancellationToken cancellationToken)
     {
+        bool bspMustUnderstandNumeric = enforceSecurityHeaderRules && bsp11Checks.HasFlag(Bsp11ComplianceChecks.MustUnderstandNumeric);
+        bool bspTransformAndC14n = enforceSecurityHeaderRules && bsp11Checks.HasFlag(Bsp11ComplianceChecks.TransformAndC14nAllowlist);
+        bool bspStrValueType = enforceSecurityHeaderRules && bsp11Checks.HasFlag(Bsp11ComplianceChecks.SecurityTokenReferenceValueType);
+
+        SoapEnvelopeVersions detectedSoapVersion = SoapEnvelopeVersions.Soap12;
+        bool isSoap11 = false;
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
         {
             MaxDepth = limits.MaxDepth,
@@ -1054,11 +1084,15 @@ public static class WsSecuritySoapProtector
 
                     string? wsuId = null;
                     string? samlId = null;
+                    bool hasMustUnderstand = false;
                     bool mustUnderstandOk = false;
+                    bool mustUnderstandInvalidNumeric = false;
                     ReadOnlySpan<byte> soapRoleUtf8 = default;
                     bool hasSoapRole = false;
                     string? typeAttr = null;
                     bool isReferenceParameter = false;
+                    ReadOnlySpan<byte> algorithmAttrUtf8 = default;
+                    bool hasNonEmptyValueType = false;
 
                     for (int i = 0; i < attrCount; i++)
                     {
@@ -1106,13 +1140,33 @@ public static class WsSecuritySoapProtector
                             if (aVal.SequenceEqual("1"u8) || Ascii.EqualsIgnoreCase(aVal, "true"u8))
                                 isReferenceParameter = true;
                         }
-                        else if (aNs.SequenceEqual(Soap12NamespaceUtf8))
+                        else if (!isSoap11 && aNs.SequenceEqual(Soap12NamespaceUtf8))
                         {
                             if (aLocal.SequenceEqual("mustUnderstand"u8))
                             {
-                                mustUnderstandOk = aVal.SequenceEqual("1"u8) || aVal.SequenceEqual("true"u8);
+                                hasMustUnderstand = true;
+                                bool isOne = aVal.SequenceEqual("1"u8);
+                                bool isZero = aVal.SequenceEqual("0"u8);
+                                mustUnderstandInvalidNumeric = !isOne && !isZero;
+                                mustUnderstandOk = isOne || aVal.SequenceEqual("true"u8);
                             }
                             else if (aLocal.SequenceEqual("role"u8))
+                            {
+                                soapRoleUtf8 = aVal;
+                                hasSoapRole = true;
+                            }
+                        }
+                        else if (isSoap11 && aNs.SequenceEqual(Soap11NamespaceUtf8))
+                        {
+                            if (aLocal.SequenceEqual("mustUnderstand"u8))
+                            {
+                                hasMustUnderstand = true;
+                                bool isOne = aVal.SequenceEqual("1"u8);
+                                bool isZero = aVal.SequenceEqual("0"u8);
+                                mustUnderstandInvalidNumeric = !isOne && !isZero;
+                                mustUnderstandOk = isOne;
+                            }
+                            else if (aLocal.SequenceEqual("actor"u8))
                             {
                                 soapRoleUtf8 = aVal;
                                 hasSoapRole = true;
@@ -1122,6 +1176,14 @@ public static class WsSecuritySoapProtector
                         {
                             typeAttr = Encoding.UTF8.GetString(aVal);
                         }
+                        else if (bspTransformAndC14n && aNs.IsEmpty && aLocal.SequenceEqual("Algorithm"u8))
+                        {
+                            algorithmAttrUtf8 = aVal;
+                        }
+                        else if (bspStrValueType && aNs.IsEmpty && aLocal.SequenceEqual("ValueType"u8))
+                        {
+                            hasNonEmptyValueType = !IsAllXmlWhitespace(aVal);
+                        }
                     }
 
                     SlotKind slot = SlotKind.None;
@@ -1130,16 +1192,36 @@ public static class WsSecuritySoapProtector
 
                     if (depth == 1)
                     {
-                        if (ns.SequenceEqual(Soap11NamespaceUtf8) && elemLocalSpan.SequenceEqual("Envelope"u8))
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_SOAP11_UNSUPPORTED");
-                        if (!ns.SequenceEqual(Soap12NamespaceUtf8) || !elemLocalSpan.SequenceEqual("Envelope"u8))
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_NOT_SOAP12_ENVELOPE");
+                        if (ns.SequenceEqual(Soap12NamespaceUtf8) && elemLocalSpan.SequenceEqual("Envelope"u8))
+                        {
+                            if (!allowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap12))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_SOAP_VERSION_MISMATCH");
+                            detectedSoapVersion = SoapEnvelopeVersions.Soap12;
+                            isSoap11 = false;
+                        }
+                        else if (ns.SequenceEqual(Soap11NamespaceUtf8) && elemLocalSpan.SequenceEqual("Envelope"u8))
+                        {
+                            if (allowedSoapVersions == SoapEnvelopeVersions.Soap12)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_SOAP11_UNSUPPORTED");
+                            if (!allowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap11))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_SOAP_VERSION_MISMATCH");
+                            detectedSoapVersion = SoapEnvelopeVersions.Soap11;
+                            isSoap11 = true;
+                        }
+                        else
+                        {
+                            throw SecurityFailures.Create(
+                                XmlSecurityFailureKind.ProfileMismatch,
+                                allowedSoapVersions == SoapEnvelopeVersions.Soap12
+                                    ? "STX_WSSEC_NOT_SOAP12_ENVELOPE"
+                                    : "STX_WSSEC_NOT_SOAP_ENVELOPE");
+                        }
 
                         if (forProtection)
                             envelopePrefix = elemPrefixSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemPrefixSpan);
                         envelopeNameEnd = elemNameEnd;
                     }
-                    else if (depth == 2 && ns.SequenceEqual(Soap12NamespaceUtf8))
+                    else if (depth == 2 && ns.SequenceEqual(isSoap11 ? Soap11NamespaceUtf8 : Soap12NamespaceUtf8))
                     {
                         if (elemLocalSpan.SequenceEqual("Header"u8))
                         {
@@ -1167,6 +1249,9 @@ public static class WsSecuritySoapProtector
                     }
                     else if (depth == 3 && parentSlot == SlotKind.Header)
                     {
+                        if (bspMustUnderstandNumeric && hasMustUnderstand && mustUnderstandInvalidNumeric)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_BSP11_MUST_UNDERSTAND_NOT_NUMERIC");
+
                         if (ns.SequenceEqual(WsseNamespaceUtf8) && elemLocalSpan.SequenceEqual("Security"u8))
                         {
                             securityCount++;
@@ -1274,13 +1359,70 @@ public static class WsSecuritySoapProtector
                         }
                     }
 
+                    // Track BSP 1.1 SignedInfo transform/C14N and STR/EncryptedKey structure checks.
+                    if (bspTransformAndC14n)
+                    {
+                        if (parentSlot == SlotKind.DirectSignature && ns.SequenceEqual(XmlDsigNamespaceUtf8) && elemLocalSpan.SequenceEqual("SignedInfo"u8))
+                        {
+                            slot = SlotKind.DirectSignedInfo;
+                        }
+                        else if (parentSlot == SlotKind.DirectSignedInfo && ns.SequenceEqual(XmlDsigNamespaceUtf8))
+                        {
+                            if (elemLocalSpan.SequenceEqual("CanonicalizationMethod"u8))
+                            {
+                                if (!algorithmAttrUtf8.SequenceEqual(ExcC14nUriUtf8))
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_WSSEC_BSP11_C14N_NOT_ALLOWED");
+                            }
+                            else if (elemLocalSpan.SequenceEqual("Reference"u8))
+                            {
+                                slot = SlotKind.DirectReference;
+                            }
+                        }
+                        else if (parentSlot == SlotKind.DirectReference && ns.SequenceEqual(XmlDsigNamespaceUtf8) && elemLocalSpan.SequenceEqual("Transforms"u8))
+                        {
+                            slot = SlotKind.DirectTransforms;
+                        }
+                        else if (parentSlot == SlotKind.DirectTransforms && ns.SequenceEqual(XmlDsigNamespaceUtf8) && elemLocalSpan.SequenceEqual("Transform"u8))
+                        {
+                            if (!algorithmAttrUtf8.SequenceEqual(ExcC14nUriUtf8))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_WSSEC_BSP11_TRANSFORM_NOT_ALLOWED");
+                        }
+                    }
+
+                    if (bspStrValueType)
+                    {
+                        if (parentSlot == SlotKind.EncryptedKey && ns.SequenceEqual(XmlDsigNamespaceUtf8) && elemLocalSpan.SequenceEqual("KeyInfo"u8))
+                        {
+                            slot = SlotKind.EncryptedKeyKeyInfo;
+                        }
+                        else if (ns.SequenceEqual(WsseNamespaceUtf8) && elemLocalSpan.SequenceEqual("SecurityTokenReference"u8))
+                        {
+                            if (parentSlot == SlotKind.EncryptedKeyKeyInfo && stackDepth > 0)
+                                stack[stackDepth - 1] = stack[stackDepth - 1] with { HasStrChild = true };
+                            slot = SlotKind.SecurityTokenReference;
+                        }
+                        else if (parentSlot == SlotKind.SecurityTokenReference &&
+                            ns.SequenceEqual(WsseNamespaceUtf8) &&
+                            (elemLocalSpan.SequenceEqual("Reference"u8) || elemLocalSpan.SequenceEqual("KeyIdentifier"u8)))
+                        {
+                            if (!hasNonEmptyValueType)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_BSP11_STR_VALUE_TYPE_REQUIRED");
+                        }
+                    }
+
                     // Track global encryption / misplaced signature / misplaced assertion occurrences.
                     if (ns.SequenceEqual(XmlEncNamespaceUtf8))
                     {
                         if (elemLocalSpan.SequenceEqual("EncryptedData"u8))
+                        {
                             totalEncDataCount++;
+                        }
                         else if (elemLocalSpan.SequenceEqual("EncryptedKey"u8))
+                        {
                             totalEncKeyCount++;
+                            if (bspStrValueType && slot == SlotKind.None)
+                                slot = SlotKind.EncryptedKey;
+                        }
                     }
                     else if (ns.SequenceEqual(XmlDsigNamespaceUtf8) &&
                         elemLocalSpan.SequenceEqual("Signature"u8) &&
@@ -1341,6 +1483,9 @@ public static class WsSecuritySoapProtector
 
                         if (frame.Slot != SlotKind.None)
                         {
+                            if (frame.Slot == SlotKind.EncryptedKeyKeyInfo && bspStrValueType && !frame.HasStrChild)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED");
+
                             int endOff = checked((int)reader.BytesConsumed);
                             bool isSelfClosing = endOff >= 2 && utf8[endOff - 2] == (byte)'/' && utf8[endOff - 1] == (byte)'>';
                             var span = new ElementSpan(frame.StartOffset, frame.NameEndOffset, endOff, isSelfClosing, frame.RawQName, frame.WsuId);
@@ -1405,6 +1550,7 @@ public static class WsSecuritySoapProtector
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_OR_AMBIGUOUS_BODY");
 
         return new SoapEnvelopeLayout(
+            detectedSoapVersion,
             envelopePrefix,
             envelopeWsuPrefix,
             envelopeBoundPrefixes,
@@ -1695,6 +1841,7 @@ public static class WsSecuritySoapProtector
     private static ReadOnlySpan<byte> Saml2NamespaceUtf8 => "urn:oasis:names:tc:SAML:2.0:assertion"u8;
     private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     private static ReadOnlySpan<byte> XmlEncNamespaceUtf8 => "http://www.w3.org/2001/04/xmlenc#"u8;
+    private static ReadOnlySpan<byte> ExcC14nUriUtf8 => "http://www.w3.org/2001/10/xml-exc-c14n#"u8;
 
     private static string ChooseUnusedPrefix(string preferred, HashSet<string>? usedPrefixes)
     {
@@ -1759,9 +1906,11 @@ public static class WsSecuritySoapProtector
         string envelopePrefix,
         string soapPrefix,
         string wsuPrefix,
+        bool isSoap11,
         string? expectedRole,
         ReadOnlySpan<byte> timestampUtf8)
     {
+        string soapNs = isSoap11 ? Soap11Namespace : Soap12Namespace;
         using var writer = new Utf8XmlWriter(
             buffer,
             new XmlWriterOptions
@@ -1774,16 +1923,16 @@ public static class WsSecuritySoapProtector
                 FragmentMode = true,
             });
         if (envelopePrefix.Length > 0)
-            writer.AddInheritedNamespace(envelopePrefix, Soap12Namespace);
+            writer.AddInheritedNamespace(envelopePrefix, soapNs);
         writer.AddInheritedNamespace(wsuPrefix, WsuNamespace);
 
         writer.StartElement("wsse:Security");
         writer.Attribute("xmlns:wsse", WsseNamespace);
         if (envelopePrefix.Length == 0)
-            writer.Attribute("xmlns:s", Soap12Namespace);
+            writer.Attribute("xmlns:s", soapNs);
         writer.Attribute(soapPrefix + ":mustUnderstand", "1");
         if (expectedRole is not null)
-            writer.Attribute(soapPrefix + ":role", expectedRole);
+            writer.Attribute(soapPrefix + (isSoap11 ? ":actor" : ":role"), expectedRole);
         writer.WriteRawUtf8(timestampUtf8);
         writer.EndElement();
         writer.Complete();
@@ -1794,8 +1943,10 @@ public static class WsSecuritySoapProtector
         string envelopePrefix,
         string soapPrefix,
         string wsuPrefix,
+        bool isSoap11,
         ReadOnlySpan<byte> securityElementUtf8)
     {
+        string soapNs = isSoap11 ? Soap11Namespace : Soap12Namespace;
         using var writer = new Utf8XmlWriter(
             buffer,
             new XmlWriterOptions
@@ -1808,7 +1959,7 @@ public static class WsSecuritySoapProtector
                 FragmentMode = true,
             });
         if (envelopePrefix.Length > 0)
-            writer.AddInheritedNamespace(envelopePrefix, Soap12Namespace);
+            writer.AddInheritedNamespace(envelopePrefix, soapNs);
         writer.AddInheritedNamespace(wsuPrefix, WsuNamespace);
 
         if (envelopePrefix.Length > 0)
@@ -1818,7 +1969,7 @@ public static class WsSecuritySoapProtector
         else
         {
             writer.StartElement("Header");
-            writer.Attribute("xmlns", Soap12Namespace);
+            writer.Attribute("xmlns", soapNs);
         }
         writer.WriteRawUtf8(securityElementUtf8);
         writer.EndElement();
@@ -1851,6 +2002,12 @@ public static class WsSecuritySoapProtector
         ReferenceParameter,
         DirectSignature,
         DirectAssertion,
+        DirectSignedInfo,
+        DirectReference,
+        DirectTransforms,
+        EncryptedKey,
+        EncryptedKeyKeyInfo,
+        SecurityTokenReference,
     }
 
     private struct SmallOrdinalSet
@@ -1898,7 +2055,8 @@ public static class WsSecuritySoapProtector
         string? WsuId,
         SlotKind Slot,
         bool InsideAssertion,
-        XmlExpandedName? ExpandedName = null);
+        XmlExpandedName? ExpandedName = null,
+        bool HasStrChild = false);
 
     private readonly record struct ElementSpan(
         int StartOffset,
@@ -1911,6 +2069,7 @@ public static class WsSecuritySoapProtector
     private readonly record struct RefParamSpan(XmlExpandedName ExpandedName, ElementSpan Span);
 
     private readonly record struct SoapEnvelopeLayout(
+        SoapEnvelopeVersions DetectedSoapVersion,
         string EnvelopePrefix,
         string? EnvelopeWsuPrefix,
         HashSet<string>? EnvelopeBoundPrefixes,

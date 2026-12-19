@@ -460,3 +460,23 @@ System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.HolderOfKeyMatchMode.g
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.HolderOfKeyMatchMode.init -> void
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesAttestingEntityTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy?
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesAttestingEntityTrustPolicy.init -> void
+System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.DetectedSoapVersion.get -> System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.All = System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.TimestampSingleAndUtc | System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.MustUnderstandNumeric | System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.TransformAndC14nAllowlist | System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.SecurityTokenReferenceValueType -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.MustUnderstandNumeric = 2 -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.None = 0 -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.SecurityTokenReferenceValueType = 8 -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.TimestampSingleAndUtc = 1 -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks.TransformAndC14nAllowlist = 4 -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions
+System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions.Soap11 = 2 -> System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions
+System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions.Soap11AndSoap12 = System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions.Soap12 | System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions.Soap11 -> System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions
+System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions.Soap12 = 1 -> System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.AllowedSoapVersions.get -> System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Bsp11Checks.get -> System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WithAllowedSoapVersions(System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions allowedSoapVersions) -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WithBsp11Compliance(System.Text.Xml.CoreWCF.Security.Bsp11ComplianceChecks checks) -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11ReplySignedAndEncryptedBodyV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!

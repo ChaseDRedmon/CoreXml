@@ -23,9 +23,72 @@ public enum WsSecurityProtectionMode
 }
 
 /// <summary>
-/// Immutable, versioned WS-Security 1.1.1 SOAP 1.2 + WS-Addressing 1.0 protection profile defining
-/// exact covered parts, cryptographic algorithms, header requirements, and timestamp bounds.
-/// SOAP 1.1 is intentionally excluded from this profile and rejected fail-closed.
+/// Supported SOAP envelope versions for WS-Security message protection and validation.
+/// Default profiles permit <see cref="Soap12"/> only; <see cref="Soap11"/> is strictly opt-in.
+/// </summary>
+[Flags]
+public enum SoapEnvelopeVersions
+{
+    /// <summary>SOAP 1.2 envelope (<c>http://www.w3.org/2003/05/soap-envelope</c>).</summary>
+    Soap12 = 1,
+
+    /// <summary>SOAP 1.1 envelope (<c>http://schemas.xmlsoap.org/soap/envelope/</c>).</summary>
+    Soap11 = 2,
+
+    /// <summary>Both SOAP 1.1 and SOAP 1.2 envelopes (explicit dual-mode opt-in).</summary>
+    Soap11AndSoap12 = Soap12 | Soap11,
+}
+
+/// <summary>
+/// Opt-in compliance checks from the OASIS WS-I Basic Security Profile 1.1
+/// (Committee Specification approved October 22, 2014).
+/// </summary>
+[Flags]
+public enum Bsp11ComplianceChecks
+{
+    /// <summary>No additional BSP 1.1 checks beyond standard WS-Security profile rules.</summary>
+    None = 0,
+
+    /// <summary>
+    /// Enforces a single <c>wsu:Timestamp</c> per <c>wsse:Security</c> header (R3227) and strict UTC <c>Z</c>
+    /// formatting with at most millisecond precision on <c>wsu:Created</c>/<c>wsu:Expires</c> (R3203/R3220/R3221/R3224).
+    /// </summary>
+    TimestampSingleAndUtc = 1,
+
+    /// <summary>
+    /// Enforces numeric <c>"1"</c> or <c>"0"</c> literals only for SOAP <c>mustUnderstand</c> attributes,
+    /// rejecting <c>"true"</c> and <c>"false"</c> (R3209).
+    /// </summary>
+    MustUnderstandNumeric = 2,
+
+    /// <summary>
+    /// Enforces strict transform and canonicalization algorithm allowlisting on <c>ds:SignedInfo</c>,
+    /// permitting only Exclusive C14N 1.0 without comments (R5404/R5411/R5423).
+    /// </summary>
+    TransformAndC14nAllowlist = 4,
+
+    /// <summary>
+    /// Enforces non-empty <c>ValueType</c> attributes on <c>wsse:SecurityTokenReference/wsse:Reference</c> and
+    /// <c>wsse:KeyIdentifier</c> (R3063), and requires a <c>wsse:SecurityTokenReference</c> child inside
+    /// <c>xenc:EncryptedKey/ds:KeyInfo</c> (R5426).
+    /// </summary>
+    /// <remarks>
+    /// Because <see cref="XmlEncryption"/> emits <c>ds:X509Data</c>/<c>ds:KeyName</c> (not <c>wsse:SecurityTokenReference</c>)
+    /// inside <c>xenc:EncryptedKey/ds:KeyInfo</c>, this flag is enabled on signed-only SOAP 1.1 presets and omitted by default
+    /// on <see cref="WsSecurityProtectionMode.SignThenEncrypt"/> SOAP 1.1 presets so self-protected envelopes round-trip cleanly.
+    /// Enabling it on encrypted messages strictly enforces R5426 on inbound <c>xenc:EncryptedKey/ds:KeyInfo</c>.
+    /// </remarks>
+    SecurityTokenReferenceValueType = 8,
+
+    /// <summary>All BSP 1.1 compliance checks enabled.</summary>
+    All = TimestampSingleAndUtc | MustUnderstandNumeric | TransformAndC14nAllowlist | SecurityTokenReferenceValueType,
+}
+
+/// <summary>
+/// Immutable, versioned WS-Security 1.1.1 + WS-Addressing 1.0 protection profile defining
+/// exact covered parts, cryptographic algorithms, header requirements, timestamp bounds,
+/// permitted SOAP envelope versions, and optional OASIS WS-I Basic Security Profile 1.1 checks.
+/// Existing presets default strictly to <see cref="SoapEnvelopeVersions.Soap12"/> and reject SOAP 1.1 fail-closed.
 /// </summary>
 public sealed class WsSecuritySoapProfile
 {
@@ -98,6 +161,82 @@ public sealed class WsSecuritySoapProfile
         requireRelatesToHeader: true,
         signRelatesToWhenPresent: true);
 
+    /// <summary>
+    /// Opt-in SOAP 1.1 request profile with <see cref="Bsp11ComplianceChecks.All"/> enabled, signing
+    /// <c>wsu:Timestamp</c>, <c>soap:Body</c>, <c>a:Action</c>, <c>a:To</c>, and <c>a:MessageID</c>
+    /// (plus <c>a:RelatesTo</c> when present), without encryption.
+    /// </summary>
+    public static WsSecuritySoapProfile Soap11SignedBodyAndTimestampV1 { get; } = new WsSecuritySoapProfile(
+        name: "stx-wssec-soap11-signed-body-ts/v1",
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true)
+        .WithAllowedSoapVersions(SoapEnvelopeVersions.Soap11)
+        .WithBsp11Compliance(Bsp11ComplianceChecks.All);
+
+    /// <summary>
+    /// Opt-in SOAP 1.1 request profile using sign-then-encrypt over <c>wsu:Timestamp</c>, <c>soap:Body</c>
+    /// (<c>#Content</c> AES-256-GCM), <c>a:Action</c>, <c>a:To</c>, and <c>a:MessageID</c> (plus <c>a:RelatesTo</c> when present).
+    /// Enables BSP 1.1 <see cref="Bsp11ComplianceChecks.TimestampSingleAndUtc"/>,
+    /// <see cref="Bsp11ComplianceChecks.MustUnderstandNumeric"/>, and
+    /// <see cref="Bsp11ComplianceChecks.TransformAndC14nAllowlist"/> so <see cref="XmlEncryption"/> output round-trips cleanly.
+    /// Opt into <see cref="Bsp11ComplianceChecks.SecurityTokenReferenceValueType"/> explicitly to enforce R5426 on inbound external messages.
+    /// </summary>
+    public static WsSecuritySoapProfile Soap11SignedAndEncryptedBodyV1 { get; } = new WsSecuritySoapProfile(
+        name: "stx-wssec-soap11-sign-then-encrypt-body-ts/v1",
+        protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true)
+        .WithAllowedSoapVersions(SoapEnvelopeVersions.Soap11)
+        .WithBsp11Compliance(
+            Bsp11ComplianceChecks.TimestampSingleAndUtc |
+            Bsp11ComplianceChecks.MustUnderstandNumeric |
+            Bsp11ComplianceChecks.TransformAndC14nAllowlist);
+
+    /// <summary>
+    /// Opt-in SOAP 1.1 reply/fault profile with <see cref="Bsp11ComplianceChecks.All"/> enabled, signing
+    /// <c>wsu:Timestamp</c>, <c>soap:Body</c>, <c>a:Action</c>, and <c>a:RelatesTo</c>
+    /// (plus <c>a:To</c> and <c>a:MessageID</c> when present), without encryption.
+    /// </summary>
+    public static WsSecuritySoapProfile Soap11ReplySignedBodyAndTimestampV1 { get; } = new WsSecuritySoapProfile(
+        name: "stx-wssec-soap11-reply-signed-body-ts/v1",
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        requireActionHeader: true,
+        requireToHeader: false,
+        requireMessageIdHeader: false,
+        requireRelatesToHeader: true,
+        signRelatesToWhenPresent: true)
+        .WithAllowedSoapVersions(SoapEnvelopeVersions.Soap11)
+        .WithBsp11Compliance(Bsp11ComplianceChecks.All);
+
+    /// <summary>
+    /// Opt-in SOAP 1.1 reply/fault profile using sign-then-encrypt over <c>wsu:Timestamp</c>, <c>soap:Body</c>
+    /// (<c>#Content</c> AES-256-GCM), <c>a:Action</c>, and <c>a:RelatesTo</c> (plus <c>a:To</c> and <c>a:MessageID</c> when present).
+    /// Enables BSP 1.1 <see cref="Bsp11ComplianceChecks.TimestampSingleAndUtc"/>,
+    /// <see cref="Bsp11ComplianceChecks.MustUnderstandNumeric"/>, and
+    /// <see cref="Bsp11ComplianceChecks.TransformAndC14nAllowlist"/> so <see cref="XmlEncryption"/> output round-trips cleanly.
+    /// Opt into <see cref="Bsp11ComplianceChecks.SecurityTokenReferenceValueType"/> explicitly to enforce R5426 on inbound external messages.
+    /// </summary>
+    public static WsSecuritySoapProfile Soap11ReplySignedAndEncryptedBodyV1 { get; } = new WsSecuritySoapProfile(
+        name: "stx-wssec-soap11-reply-sign-then-encrypt-body-ts/v1",
+        protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
+        requireActionHeader: true,
+        requireToHeader: false,
+        requireMessageIdHeader: false,
+        requireRelatesToHeader: true,
+        signRelatesToWhenPresent: true)
+        .WithAllowedSoapVersions(SoapEnvelopeVersions.Soap11)
+        .WithBsp11Compliance(
+            Bsp11ComplianceChecks.TimestampSingleAndUtc |
+            Bsp11ComplianceChecks.MustUnderstandNumeric |
+            Bsp11ComplianceChecks.TransformAndC14nAllowlist);
+
     /// <summary>Gets the immutable versioned profile identifier.</summary>
     public string Name { get; }
 
@@ -149,6 +288,12 @@ public sealed class WsSecuritySoapProfile
     /// <summary>Gets the maximum permitted <c>wsu:Timestamp</c> lifetime (<c>Expires - Created</c>, default 10 minutes).</summary>
     public TimeSpan MaxTimestampLifetime { get; }
 
+    /// <summary>Gets the permitted SOAP envelope versions (defaults strictly to <see cref="SoapEnvelopeVersions.Soap12"/>).</summary>
+    public SoapEnvelopeVersions AllowedSoapVersions { get; } = SoapEnvelopeVersions.Soap12;
+
+    /// <summary>Gets the enabled OASIS WS-I Basic Security Profile 1.1 checks (defaults to <see cref="Bsp11ComplianceChecks.None"/>).</summary>
+    public Bsp11ComplianceChecks Bsp11Checks { get; } = Bsp11ComplianceChecks.None;
+
     /// <summary>Initializes an immutable WS-Security 1.1.1 SOAP 1.2 protection profile.</summary>
     public WsSecuritySoapProfile(
         string name,
@@ -198,7 +343,9 @@ public sealed class WsSecuritySoapProfile
         bool signFaultToWhenPresent,
         bool signFromWhenPresent,
         bool signReferenceParametersWhenPresent,
-        bool signSamlAssertionWhenPresent)
+        bool signSamlAssertionWhenPresent,
+        SoapEnvelopeVersions allowedSoapVersions,
+        Bsp11ComplianceChecks bsp11Checks)
     {
         Name = source.Name;
         ProtectionMode = source.ProtectionMode;
@@ -219,6 +366,8 @@ public sealed class WsSecuritySoapProfile
         RequireMustUnderstand = source.RequireMustUnderstand;
         ExpectedSecurityHeaderRole = source.ExpectedSecurityHeaderRole;
         MaxTimestampLifetime = source.MaxTimestampLifetime;
+        AllowedSoapVersions = allowedSoapVersions;
+        Bsp11Checks = bsp11Checks;
     }
 
     /// <summary>
@@ -238,7 +387,47 @@ public sealed class WsSecuritySoapProfile
             signFaultToWhenPresent,
             signFromWhenPresent,
             signReferenceParametersWhenPresent,
-            signSamlAssertionWhenPresent);
+            signSamlAssertionWhenPresent,
+            AllowedSoapVersions,
+            Bsp11Checks);
+
+    /// <summary>
+    /// Returns a new <see cref="WsSecuritySoapProfile"/> permitting the specified SOAP envelope versions.
+    /// </summary>
+    public WsSecuritySoapProfile WithAllowedSoapVersions(SoapEnvelopeVersions allowedSoapVersions)
+    {
+        if (allowedSoapVersions == default || (allowedSoapVersions & ~SoapEnvelopeVersions.Soap11AndSoap12) != default)
+            throw new ArgumentOutOfRangeException(nameof(allowedSoapVersions), "At least one supported SOAP envelope version must be specified.");
+
+        return new(
+            this,
+            SignReplyToWhenPresent,
+            SignFaultToWhenPresent,
+            SignFromWhenPresent,
+            SignReferenceParametersWhenPresent,
+            SignSamlAssertionWhenPresent,
+            allowedSoapVersions,
+            Bsp11Checks);
+    }
+
+    /// <summary>
+    /// Returns a new <see cref="WsSecuritySoapProfile"/> with the specified OASIS WS-I Basic Security Profile 1.1 checks.
+    /// </summary>
+    public WsSecuritySoapProfile WithBsp11Compliance(Bsp11ComplianceChecks checks)
+    {
+        if ((checks & ~Bsp11ComplianceChecks.All) != Bsp11ComplianceChecks.None)
+            throw new ArgumentOutOfRangeException(nameof(checks), "Unknown BSP 1.1 compliance check flags.");
+
+        return new(
+            this,
+            SignReplyToWhenPresent,
+            SignFaultToWhenPresent,
+            SignFromWhenPresent,
+            SignReferenceParametersWhenPresent,
+            SignSamlAssertionWhenPresent,
+            AllowedSoapVersions,
+            checks);
+    }
 }
 
 /// <summary>Options for protecting outbound SOAP 1.2 envelopes with WS-Security signatures and optional encryption.</summary>
@@ -435,6 +624,9 @@ public sealed class AuthenticatedWsSecurityContext
     /// <summary>Gets the optional verified IHE XUA SAML 2.0 assertion context when combined XUA + WS-Security protection was verified.</summary>
     public AuthenticatedXuaContext? XuaContext { get; }
 
+    /// <summary>Gets the SOAP envelope version verified for this message.</summary>
+    public SoapEnvelopeVersions DetectedSoapVersion { get; }
+
     internal AuthenticatedWsSecurityContext(
         string profileName,
         bool wasEncrypted,
@@ -450,7 +642,8 @@ public sealed class AuthenticatedWsSecurityContext
         AuthenticatedXuaContext? xuaContext,
         string? verifiedReplyToAddress = null,
         string? verifiedFaultToAddress = null,
-        string? verifiedFromAddress = null)
+        string? verifiedFromAddress = null,
+        SoapEnvelopeVersions detectedSoapVersion = SoapEnvelopeVersions.Soap12)
     {
         ProfileName = profileName;
         WasEncrypted = wasEncrypted;
@@ -467,5 +660,6 @@ public sealed class AuthenticatedWsSecurityContext
         TimestampExpiresUtc = timestampExpiresUtc;
         ReplayKeyHashSha256 = replayKeyHashSha256;
         XuaContext = xuaContext;
+        DetectedSoapVersion = detectedSoapVersion;
     }
 }

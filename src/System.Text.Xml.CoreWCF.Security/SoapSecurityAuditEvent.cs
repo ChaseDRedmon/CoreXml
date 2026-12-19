@@ -143,3 +143,49 @@ internal static class Soap12FaultWriter
         await response.Body.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
     }
 }
+
+internal static class Soap11FaultWriter
+{
+    private const string Soap11ContentType = "text/xml; charset=utf-8";
+
+    private static readonly ReadOnlyMemory<byte> s_versionMismatchFaultUtf8 =
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>soap:VersionMismatch</faultcode><faultstring>SOAP envelope version is not permitted by this endpoint.</faultstring><detail>STX_WSSEC_SOAP_VERSION_MISMATCH</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_authFailedFaultUtf8 =
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>wsse:FailedAuthentication</faultcode><faultstring>The security token could not be authenticated or authorized.</faultstring><detail>STX_WSSEC_AUTH_FAILED</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_limitExceededFaultUtf8 =
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>wsse:InvalidSecurity</faultcode><faultstring>The SOAP security header exceeded configured resource limits.</faultstring><detail>STX_WSSEC_LIMIT_EXCEEDED</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_concurrencyFaultUtf8 =
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>wsse:InvalidSecurity</faultcode><faultstring>The SOAP security validator is temporarily unavailable.</faultstring><detail>STX_WSSEC_UNAVAILABLE</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_badRequestFaultUtf8 =
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>wsse:InvalidSecurity</faultcode><faultstring>An error was discovered processing the WS-Security header.</faultstring><detail>STX_WSSEC_INVALID_SECURITY</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
+
+    internal static async ValueTask WriteSecurityFaultAsync(
+        HttpResponse response,
+        XmlSecurityFailureKind failureKind,
+        bool isVersionMismatch,
+        CancellationToken cancellationToken)
+    {
+        (int statusCode, ReadOnlyMemory<byte> bytes) = isVersionMismatch
+            ? (StatusCodes.Status400BadRequest, s_versionMismatchFaultUtf8)
+            : failureKind switch
+            {
+                XmlSecurityFailureKind.AuthenticationFailed or XmlSecurityFailureKind.UntrustedSigner =>
+                    (StatusCodes.Status401Unauthorized, s_authFailedFaultUtf8),
+                XmlSecurityFailureKind.LimitExceeded =>
+                    (StatusCodes.Status413PayloadTooLarge, s_limitExceededFaultUtf8),
+                XmlSecurityFailureKind.ConcurrencyLimitExceeded =>
+                    (StatusCodes.Status503ServiceUnavailable, s_concurrencyFaultUtf8),
+                _ =>
+                    (StatusCodes.Status400BadRequest, s_badRequestFaultUtf8),
+            };
+
+        response.StatusCode = statusCode;
+        response.ContentType = Soap11ContentType;
+        response.ContentLength = bytes.Length;
+        await response.Body.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+    }
+}
