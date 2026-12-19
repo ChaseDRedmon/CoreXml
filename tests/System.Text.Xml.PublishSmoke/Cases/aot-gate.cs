@@ -444,14 +444,14 @@ internal static partial class AotGateProgram
         Require(!s_compiledSchema.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"not-an-int\">x</d:item></d:catalog>").IsValid, "XSD invalid document accepted");
 
         // 3. System.Text.Xml.Schematron (XPath 1.0)
-        Require(s_compiledSchematron.Validate(catalogXml).IsValid, "Schematron valid document rejected");
+        Require(s_compiledSchematron.Validate(doc).IsValid, "Schematron valid document rejected");
         SchematronReport badSch = s_compiledSchematron.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
         // 4. System.Text.Xml.XPath2 + Schematron xpath2
         decimal x2Sum = s_xpath2SumExpr.EvaluateDecimal(xdoc.RootNode);
         Require(x2Sum == 40m, $"XPath2 decimal sum mismatch: {x2Sum}");
-        Require(s_compiledSchematronXPath2.Validate(catalogXml).IsValid, "Schematron xpath2 valid document rejected");
+        Require(s_compiledSchematronXPath2.Validate(doc).IsValid, "Schematron xpath2 valid document rejected");
         SchematronReport badSch2 = s_compiledSchematronXPath2.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
         Require(!badSch2.IsValid && badSch2.Findings.Count == 1 && string.Equals(badSch2.Findings[0].AssertionId, "a-total-ok", StringComparison.Ordinal), "Schematron xpath2 failed assert mismatch");
 
