@@ -105,6 +105,7 @@ internal static partial class AotGateProgram
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
             VerifyXPath2AndSchematron();
+            VerifyRelaxNgAndNvdl();
             VerifyLinkingAndXPointer();
             VerifyCatalogsOfflineSchema();
             VerifySvgSanitizer();
