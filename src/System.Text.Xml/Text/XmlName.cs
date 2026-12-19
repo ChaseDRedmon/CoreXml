@@ -11,6 +11,8 @@ public static class XmlName
 {
     private static readonly SearchValues<char> s_asciiNameChars =
         SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._:");
+    private static readonly SearchValues<byte> s_asciiNameBytes =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._:"u8);
     /// <summary>
     /// Returns <see langword="true"/> if <paramref name="name"/> is a valid XML NCName (non-colonized name)
     /// under the specified XML 1.0 <paramref name="edition"/> (Fifth Edition by default).
@@ -85,6 +87,81 @@ public static class XmlName
                 !XmlNameCharacters.IsCharacter(next.Value, fourth))
                 return false;
             offset += c;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> if <paramref name="utf8Name"/> is a valid UTF-8 XML Name (colons permitted)
+    /// under the specified XML 1.0 <paramref name="edition"/> (Fifth Edition by default) and XML <paramref name="version"/>
+    /// (XML 1.0 by default).
+    /// </summary>
+    /// <remarks>
+    /// Rejects empty spans, invalid, truncated, overlong, or surrogate UTF-8 sequences, and disallowed start or
+    /// continuation characters. XML 1.1 (Second Edition) and XML 1.0 Fifth Edition share identical
+    /// <c>NameStartChar</c> and <c>NameChar</c> productions; combining <see cref="Xml10Edition.Fourth"/> with
+    /// <see cref="XmlVersion.Xml11"/> throws <see cref="ArgumentException"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="edition"/> or <paramref name="version"/> is not a defined enum value.</exception>
+    /// <exception cref="ArgumentException"><paramref name="edition"/> is <see cref="Xml10Edition.Fourth"/> while <paramref name="version"/> is <see cref="XmlVersion.Xml11"/>.</exception>
+    public static bool IsValidName(
+        ReadOnlySpan<byte> utf8Name,
+        Xml10Edition edition = Xml10Edition.Fifth,
+        XmlVersion version = XmlVersion.Xml10)
+    {
+        bool fourth = ValidateEdition(edition);
+        bool xml11 = version switch
+        {
+            XmlVersion.Xml10 => false,
+            XmlVersion.Xml11 => true,
+            _ => throw new ArgumentOutOfRangeException(nameof(version)),
+        };
+        if (fourth && xml11)
+            throw new ArgumentException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.", nameof(edition));
+
+        if (utf8Name.IsEmpty)
+            return false;
+
+        int offset;
+        byte firstByte = utf8Name[0];
+        if (firstByte < 128)
+        {
+            if (!XmlNameCharacters.IsAsciiStartByte(firstByte))
+                return false;
+            offset = 1;
+        }
+        else
+        {
+            if (Rune.DecodeFromUtf8(utf8Name, out Rune first, out int consumed) != OperationStatus.Done ||
+                !XmlNameCharacters.IsStart(first.Value, fourth))
+                return false;
+            offset = consumed;
+        }
+
+        if (offset < utf8Name.Length)
+        {
+            int bad = utf8Name[offset..].IndexOfAnyExcept(s_asciiNameBytes);
+            if (bad < 0)
+                return true;
+            offset += bad;
+        }
+
+        while (offset < utf8Name.Length)
+        {
+            byte b = utf8Name[offset];
+            if (b < 128)
+            {
+                if (!XmlNameCharacters.IsAsciiCharacterByte(b))
+                    return false;
+                offset++;
+            }
+            else
+            {
+                if (Rune.DecodeFromUtf8(utf8Name[offset..], out Rune next, out int c) != OperationStatus.Done ||
+                    !XmlNameCharacters.IsCharacter(next.Value, fourth))
+                    return false;
+                offset += c;
+            }
         }
         return true;
     }

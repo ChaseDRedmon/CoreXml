@@ -296,8 +296,12 @@ internal static class XmlNameCharacters
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static bool IsPotentialUtf8NameByte(byte b) => b >= 128 || IsCharacterTable[b] != 0;
 
-    internal static bool IsUtf8NCName(System.ReadOnlySpan<byte> utf8, bool fourthEdition)
+    internal static bool IsUtf8NCName(System.ReadOnlySpan<byte> utf8, bool fourthEdition) =>
+        IsUtf8NCName(utf8, fourthEdition, out _);
+
+    internal static bool IsUtf8NCName(System.ReadOnlySpan<byte> utf8, bool fourthEdition, out bool isAscii)
     {
+        isAscii = true;
         if (utf8.IsEmpty) return false;
         int i = utf8.Length >= 8 && IsAsciiNcNameStartByte(utf8[0])
             ? 1 + CountAsciiNameChars(utf8[1..]) : 0;
@@ -308,11 +312,15 @@ internal static class XmlNameCharacters
             if (b < 128)
             {
                 if (b == (byte)':' || (start ? IsStartTable[b] == 0 : IsCharacterTable[b] == 0))
+                {
+                    if (isAscii) isAscii = IsAllAscii(utf8[(i + 1)..]);
                     return false;
+                }
                 i++;
             }
             else
             {
+                isAscii = false;
                 if (System.Text.Rune.DecodeFromUtf8(utf8[i..], out System.Text.Rune rune, out int consumed) != System.Buffers.OperationStatus.Done)
                     return false;
                 if (!(start ? IsStart(rune.Value, fourthEdition) : IsCharacter(rune.Value, fourthEdition)))
@@ -323,16 +331,40 @@ internal static class XmlNameCharacters
         return true;
     }
 
-    internal static bool TryValidateUtf8QName(System.ReadOnlySpan<byte> utf8, bool fourthEdition, out int colonIndex)
+    internal static bool TryValidateUtf8QName(System.ReadOnlySpan<byte> utf8, bool fourthEdition, out int colonIndex) =>
+        TryValidateUtf8QName(utf8, fourthEdition, out colonIndex, out _);
+
+    internal static bool TryValidateUtf8QName(System.ReadOnlySpan<byte> utf8, bool fourthEdition, out int colonIndex, out bool isAscii)
     {
         colonIndex = -1;
+        isAscii = true;
         if (utf8.IsEmpty) return false;
         int colon = utf8.IndexOf((byte)':');
-        if (colon < 0) return IsUtf8NCName(utf8, fourthEdition);
-        if (colon == 0 || colon == utf8.Length - 1) return false;
-        if (!IsUtf8NCName(utf8[..colon], fourthEdition) || !IsUtf8NCName(utf8[(colon + 1)..], fourthEdition))
+        if (colon < 0) return IsUtf8NCName(utf8, fourthEdition, out isAscii);
+        if (colon == 0 || colon == utf8.Length - 1)
+        {
+            isAscii = IsAllAscii(utf8);
             return false;
+        }
+        if (!IsUtf8NCName(utf8[..colon], fourthEdition, out bool prefixAscii))
+        {
+            isAscii = prefixAscii && IsAllAscii(utf8[(colon + 1)..]);
+            return false;
+        }
+        if (!IsUtf8NCName(utf8[(colon + 1)..], fourthEdition, out bool localAscii))
+        {
+            isAscii = prefixAscii && localAscii;
+            return false;
+        }
+        isAscii = prefixAscii && localAscii;
         colonIndex = colon;
+        return true;
+    }
+
+    private static bool IsAllAscii(System.ReadOnlySpan<byte> utf8)
+    {
+        for (int i = 0; i < utf8.Length; i++)
+            if (utf8[i] >= 128) return false;
         return true;
     }
 }
