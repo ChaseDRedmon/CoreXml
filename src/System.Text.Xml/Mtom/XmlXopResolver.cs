@@ -66,6 +66,8 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
     private readonly XmlXopLimits _limits;
     private readonly Dictionary<string, (ReadOnlyMemory<byte> Data, string ContentType)> _attachments = new(StringComparer.Ordinal);
     private long _totalBytes;
+    private long _resolvedBytes;
+    private long _resolvedReferences;
     private int _sequence;
 
     /// <summary>Initializes a new <see cref="XmlInMemoryXopResolver"/> with optional resource limits.</summary>
@@ -134,6 +136,7 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
         ArgumentNullException.ThrowIfNull(contentId);
         if (_attachments.TryGetValue(contentId, out var entry))
         {
+            ChargeResolved(entry.Data.Length);
             if (MemoryMarshal.TryGetArray(entry.Data, out ArraySegment<byte> segment) && segment.Array is not null)
                 stream = new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false, publiclyVisible: false);
             else
@@ -150,10 +153,40 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
         ArgumentNullException.ThrowIfNull(contentId);
         if (_attachments.TryGetValue(contentId, out var entry))
         {
+            ChargeResolved(entry.Data.Length);
             bytes = entry.Data;
             return true;
         }
         bytes = default;
         return false;
+    }
+
+    private void ChargeResolved(long entryLength)
+    {
+        long maxReferences = Math.Max(65_536L, (long)_limits.MaxParts * 64L);
+        long refs = Interlocked.Increment(ref _resolvedReferences);
+        if (refs > maxReferences)
+        {
+            Interlocked.Decrement(ref _resolvedReferences);
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"XOP attachment reference count exceeds limit ({maxReferences})."),
+                XmlProcessingFailureKind.MaxSizeExceeded);
+        }
+
+        long maxBytes = _limits.MaxTotalResolvedBytes;
+        while (true)
+        {
+            long current = Volatile.Read(ref _resolvedBytes);
+            if (entryLength > maxBytes - current)
+            {
+                Interlocked.Decrement(ref _resolvedReferences);
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"Total resolved XOP attachment bytes exceed MaxTotalResolvedBytes limit ({maxBytes})."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+            long next = current + entryLength;
+            if (Interlocked.CompareExchange(ref _resolvedBytes, next, current) == current)
+                return;
+        }
     }
 }

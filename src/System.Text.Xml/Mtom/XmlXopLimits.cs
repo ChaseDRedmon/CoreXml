@@ -10,6 +10,7 @@ public sealed class XmlXopLimits
     private int _maxHeaderBytes = 16 * 1024;
     private long _maxPartBytes = 256L * 1024 * 1024;
     private long _maxTotalAttachmentBytes = 512L * 1024 * 1024;
+    private long? _maxTotalResolvedBytes;
     private int _maxInMemoryPartBytes = 1024 * 1024;
     private int _maxRootXmlBytes = 16 * 1024 * 1024;
 
@@ -58,6 +59,20 @@ public sealed class XmlXopLimits
     }
 
     /// <summary>
+    /// Gets or sets the maximum cumulative size in bytes resolved across all <c>&lt;xop:Include&gt;</c>
+    /// attachment references. When unset, defaults to <see cref="MaxTotalAttachmentBytes"/> (512 MiB by default).
+    /// </summary>
+    public long MaxTotalResolvedBytes
+    {
+        get => _maxTotalResolvedBytes ?? _maxTotalAttachmentBytes;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxTotalResolvedBytes = value;
+        }
+    }
+
+    /// <summary>
     /// Gets or sets the maximum size in bytes of an attachment part kept in managed memory before
     /// spilling to a temporary <see cref="FileOptions.DeleteOnClose"/> file. Defaults to 1 MiB.
     /// </summary>
@@ -89,6 +104,7 @@ public sealed class XmlXopLimits
         MaxHeaderBytes = _maxHeaderBytes,
         MaxPartBytes = _maxPartBytes,
         MaxTotalAttachmentBytes = _maxTotalAttachmentBytes,
+        _maxTotalResolvedBytes = _maxTotalResolvedBytes,
         MaxInMemoryPartBytes = _maxInMemoryPartBytes,
         MaxRootXmlBytes = _maxRootXmlBytes
     };

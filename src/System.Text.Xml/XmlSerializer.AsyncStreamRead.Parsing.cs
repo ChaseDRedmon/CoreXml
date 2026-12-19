@@ -381,33 +381,21 @@ public static partial class XmlSerializer
         {
             if (prefix.Length == 0)
             {
-                for (int i = _nsBindings.Count - 1; i >= 0; i--)
+                if (_nsPrefixIndex.TryGetValue(string.Empty, out int defaultIdx))
                 {
-                    if (_nsBindings[i].PrefixUtf8.Length == 0)
-                        return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
+                    byte[] uri = _nsBindings[defaultIdx].UriUtf8;
+                    return uri.Length == 0 ? string.Empty : Encoding.UTF8.GetString(uri);
                 }
                 return string.Empty;
             }
             if (string.Equals(prefix, "xml", StringComparison.Ordinal))
                 return XmlNamespace;
-            int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
-            byte[]? rented = maxBytes > 256 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
-            Span<byte> prefixBuf = rented is not null ? rented.AsSpan(0, maxBytes) : stackalloc byte[maxBytes];
-            try
+            if (_nsPrefixIndex.TryGetValue(prefix, out int idx))
             {
-                int prefixLen = Encoding.UTF8.GetBytes(prefix, prefixBuf);
-                ReadOnlySpan<byte> prefixUtf8 = prefixBuf[..prefixLen];
-                for (int i = _nsBindings.Count - 1; i >= 0; i--)
-                {
-                    if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
-                        return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
-                }
-                return null;
+                byte[] uri = _nsBindings[idx].UriUtf8;
+                return uri.Length == 0 ? string.Empty : Encoding.UTF8.GetString(uri);
             }
-            finally
-            {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-            }
+            return null;
         }
 
         private readonly object ParseQualifiedNameStreaming(string lexical, Type targetType)
@@ -474,26 +462,54 @@ public static partial class XmlSerializer
                     _ = ResolveAttributeNamespaceUtf8(scratch.Slice(a.PrefixOff, a.PrefixLen));
                 return;
             }
+
+            _resolvedAttrs.Clear();
             for (int i = 0; i < count; i++)
             {
-                PendingAttrSlice a = _pendingAttrs[i];
-                if (a.IsXmlns) continue;
-                ReadOnlySpan<byte> aNs = a.PrefixLen == 0
-                    ? ReadOnlySpan<byte>.Empty
-                    : ResolveAttributeNamespaceUtf8(scratch.Slice(a.PrefixOff, a.PrefixLen));
-                ReadOnlySpan<byte> aLocal = scratch.Slice(a.LocalOff, a.LocalLen);
-                for (int j = i + 1; j < count; j++)
+                PendingAttrSlice attr = _pendingAttrs[i];
+                if (attr.IsXmlns) continue;
+                byte[] nsUri = attr.PrefixLen == 0
+                    ? []
+                    : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
+                _resolvedAttrs.Add((nsUri, i));
+            }
+
+            int ordinaryCount = _resolvedAttrs.Count;
+            if (ordinaryCount <= 1)
+                return;
+
+            if (ordinaryCount <= 16)
+            {
+                for (int i = 0; i < ordinaryCount; i++)
                 {
-                    PendingAttrSlice b = _pendingAttrs[j];
-                    if (b.IsXmlns) continue;
-                    ReadOnlySpan<byte> bNs = b.PrefixLen == 0
-                        ? ReadOnlySpan<byte>.Empty
-                        : ResolveAttributeNamespaceUtf8(scratch.Slice(b.PrefixOff, b.PrefixLen));
-                    if (aLocal.Length == b.LocalLen && aNs.Length == bNs.Length &&
-                        aLocal.SequenceEqual(scratch.Slice(b.LocalOff, b.LocalLen)) &&
-                        aNs.SequenceEqual(bNs))
-                        ThrowHelper.ThrowXmlProcessingException($"Duplicate expanded attribute '{{{Encoding.UTF8.GetString(aNs)}}}{Encoding.UTF8.GetString(aLocal)}'.");
+                    (byte[] aNs, int aIdx) = _resolvedAttrs[i];
+                    PendingAttrSlice a = _pendingAttrs[aIdx];
+                    ReadOnlySpan<byte> aLocal = scratch.Slice(a.LocalOff, a.LocalLen);
+                    for (int j = i + 1; j < ordinaryCount; j++)
+                    {
+                        (byte[] bNs, int bIdx) = _resolvedAttrs[j];
+                        PendingAttrSlice b = _pendingAttrs[bIdx];
+                        if (aLocal.Length == b.LocalLen && aNs.Length == bNs.Length &&
+                            aLocal.SequenceEqual(scratch.Slice(b.LocalOff, b.LocalLen)) &&
+                            aNs.AsSpan().SequenceEqual(bNs))
+                        {
+                            ThrowHelper.ThrowXmlProcessingException($"Duplicate expanded attribute '{{{Encoding.UTF8.GetString(aNs)}}}{Encoding.UTF8.GetString(aLocal)}'.");
+                        }
+                    }
                 }
+                return;
+            }
+
+            HashSet<(string Ns, string Local)> dupSet = _workspace.DuplicateAttributeSet ??= new HashSet<(string Ns, string Local)>();
+            dupSet.Clear();
+            for (int i = 0; i < ordinaryCount; i++)
+            {
+                (byte[] nsBytes, int idx) = _resolvedAttrs[i];
+                PendingAttrSlice a = _pendingAttrs[idx];
+                string ns = nsBytes.Length == 0 ? string.Empty : Encoding.UTF8.GetString(nsBytes);
+                string local = Encoding.UTF8.GetString(scratch.Slice(a.LocalOff, a.LocalLen));
+                if (!dupSet.Add((ns, local)))
+                    ThrowHelper.ThrowXmlProcessingException($"Duplicate expanded attribute '{{{ns}}}{local}'.");
             }
         }
 
@@ -521,21 +537,92 @@ public static partial class XmlSerializer
             return false;
         }
 
-        private readonly byte[] ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        private readonly void PushPrefixBinding(ReadOnlySpan<byte> prefixUtf8, byte[] prefixBytes, byte[] uriBytes)
         {
-            if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
-                return s_xmlNamespaceUtf8;
-            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            int newIndex = _nsBindings.Count;
+            char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
+            Span<char> chars = rented is not null ? rented : stackalloc char[256];
+            try
             {
-                if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
+                int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
+                var lookup = _nsPrefixIndex.GetAlternateLookup<ReadOnlySpan<char>>();
+                ReadOnlySpan<char> key = chars[..written];
+                int prevIndex = lookup.TryGetValue(key, out int existingIdx) ? existingIdx : -1;
+                _nsBindings.Add((prefixBytes, uriBytes, prevIndex));
+                lookup[key] = newIndex;
+            }
+            finally
+            {
+                if (rented is not null)
+                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            }
+        }
+
+        private readonly void PopNamespaceBindings(int watermark)
+        {
+            if (_nsBindings.Count <= watermark) return;
+            Span<char> stackChars = stackalloc char[256];
+            var lookup = _nsPrefixIndex.GetAlternateLookup<ReadOnlySpan<char>>();
+            for (int i = _nsBindings.Count - 1; i >= watermark; i--)
+            {
+                (byte[] prefixUtf8, _, int prevIndex) = _nsBindings[i];
+                if (prefixUtf8.Length == 0)
                 {
-                    byte[] uri = _nsBindings[i].UriUtf8;
-                    if (_options.IsXml11 && !prefixUtf8.IsEmpty && uri.Length == 0)
-                        ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
-                    return uri;
+                    if (prevIndex < 0) _nsPrefixIndex.Remove(string.Empty);
+                    else _nsPrefixIndex[string.Empty] = prevIndex;
+                    continue;
+                }
+
+                char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
+                Span<char> chars = rented is not null ? rented : stackChars;
+                try
+                {
+                    int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
+                    ReadOnlySpan<char> key = chars[..written];
+                    if (prevIndex < 0) lookup.Remove(key);
+                    else lookup[key] = prevIndex;
+                }
+                finally
+                {
+                    if (rented is not null)
+                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
                 }
             }
-            if (prefixUtf8.IsEmpty) return [];
+            _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
+        }
+
+        private readonly bool TryLookupBindingIndex(ReadOnlySpan<byte> prefixUtf8, out int index)
+        {
+            if (prefixUtf8.IsEmpty)
+                return _nsPrefixIndex.TryGetValue(string.Empty, out index);
+
+            char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
+            Span<char> chars = rented is not null ? rented : stackalloc char[256];
+            try
+            {
+                int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
+                return _nsPrefixIndex.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(chars[..written], out index);
+            }
+            finally
+            {
+                if (rented is not null)
+                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            }
+        }
+
+        private readonly byte[] ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        {
+            if (prefixUtf8.IsEmpty)
+                return _nsPrefixIndex.TryGetValue(string.Empty, out int defaultIdx) ? _nsBindings[defaultIdx].UriUtf8 : [];
+            if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
+                return s_xmlNamespaceUtf8;
+            if (TryLookupBindingIndex(prefixUtf8, out int idx))
+            {
+                byte[] uri = _nsBindings[idx].UriUtf8;
+                if (_options.IsXml11 && uri.Length == 0)
+                    ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+                return uri;
+            }
             ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
             return [];
         }
@@ -547,15 +634,12 @@ public static partial class XmlSerializer
                 return s_xmlNamespaceUtf8;
             if (prefixUtf8.Length == 5 && prefixUtf8.SequenceEqual("xmlns"u8))
                 return s_xmlnsUtf8;
-            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            if (TryLookupBindingIndex(prefixUtf8, out int idx))
             {
-                if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
-                {
-                    byte[] uri = _nsBindings[i].UriUtf8;
-                    if (_options.IsXml11 && uri.Length == 0)
-                        ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
-                    return uri;
-                }
+                byte[] uri = _nsBindings[idx].UriUtf8;
+                if (_options.IsXml11 && uri.Length == 0)
+                    ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+                return uri;
             }
             ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
             return [];
