@@ -69,12 +69,41 @@ public sealed class WsSecuritySoapMiddleware
             maxBytes: _options.Limits.MaxInputBytes);
 
         ValidatedSoapEnvelope validated;
+        bool allowSoap11 = _options.Profile.AllowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap11);
+        bool allowSoap12 = _options.Profile.AllowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap12);
+        bool soap11Only = allowSoap11 && !allowSoap12;
+        bool requestIsSoap11 = soap11Only || (allowSoap11 && IsTextXmlContentType(context.Request.ContentType));
 
         try
         {
-            string? httpAction = ExtractSoap12ContentTypeAction(
-                context.Request.ContentType,
-                _options.RequireHttpContentTypeActionMatch);
+            string? httpAction = null;
+            string? soap11Action = null;
+            XmlSecurityException? soap11ActionError = null;
+
+            if (soap11Only)
+            {
+                soap11Action = ExtractSoap11ActionHeader(context.Request.Headers["SOAPAction"], _options.RequireHttpContentTypeActionMatch);
+            }
+            else if (allowSoap11)
+            {
+                // Dual-mode: extract both headers and bind SOAPAction whenever the detected envelope is SOAP 1.1,
+                // preventing SOAPAction bypass via non-text/xml Content-Type.
+                httpAction = ExtractSoap12ContentTypeAction(context.Request.ContentType, _options.RequireHttpContentTypeActionMatch);
+                try
+                {
+                    soap11Action = ExtractSoap11ActionHeader(context.Request.Headers["SOAPAction"], _options.RequireHttpContentTypeActionMatch);
+                }
+                catch (XmlSecurityException ex)
+                {
+                    soap11ActionError = ex;
+                }
+                if (requestIsSoap11 && soap11ActionError is not null)
+                    throw soap11ActionError;
+            }
+            else
+            {
+                httpAction = ExtractSoap12ContentTypeAction(context.Request.ContentType, _options.RequireHttpContentTypeActionMatch);
+            }
 
             if (!await bodyBuffer.TryReadFromAsync(context.Request.Body, context.RequestAborted).ConfigureAwait(false))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
@@ -84,7 +113,9 @@ public sealed class WsSecuritySoapMiddleware
                 _options,
                 httpAction,
                 context.RequestAborted,
-                context.Connection.ClientCertificate).ConfigureAwait(false);
+                context.Connection.ClientCertificate,
+                soap11Action,
+                soap11ActionError).ConfigureAwait(false);
         }
         catch (WsSecurityStageException stageEx)
         {
@@ -97,19 +128,43 @@ public sealed class WsSecuritySoapMiddleware
                 stageEx.ReplayKeyHash,
                 null,
                 startTs);
-            await Soap12FaultWriter.WriteSecurityFaultAsync(
-                context.Response,
-                stageEx.InnerSecurityException.FailureKind,
-                context.RequestAborted).ConfigureAwait(false);
+            bool isVersionMismatch = string.Equals(stageEx.InnerSecurityException.FailureCode, "STX_WSSEC_SOAP_VERSION_MISMATCH", StringComparison.Ordinal);
+            bool faultAsSoap11 = allowSoap11 && (soap11Only || requestIsSoap11 || stageEx.DetectedSoapVersion == SoapEnvelopeVersions.Soap11);
+            if (faultAsSoap11)
+            {
+                await Soap11FaultWriter.WriteSecurityFaultAsync(
+                    context.Response,
+                    stageEx.InnerSecurityException.FailureKind,
+                    isVersionMismatch,
+                    context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                await Soap12FaultWriter.WriteSecurityFaultAsync(
+                    context.Response,
+                    stageEx.InnerSecurityException.FailureKind,
+                    context.RequestAborted).ConfigureAwait(false);
+            }
             return;
         }
         catch (XmlSecurityException ex)
         {
             EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
-            await Soap12FaultWriter.WriteSecurityFaultAsync(
-                context.Response,
-                ex.FailureKind,
-                context.RequestAborted).ConfigureAwait(false);
+            if (allowSoap11 && (soap11Only || requestIsSoap11))
+            {
+                await Soap11FaultWriter.WriteSecurityFaultAsync(
+                    context.Response,
+                    ex.FailureKind,
+                    isVersionMismatch: false,
+                    context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                await Soap12FaultWriter.WriteSecurityFaultAsync(
+                    context.Response,
+                    ex.FailureKind,
+                    context.RequestAborted).ConfigureAwait(false);
+            }
             return;
         }
 
@@ -162,7 +217,7 @@ public sealed class WsSecuritySoapMiddleware
                     if (capturedResp.Length > respProtection.Limits.MaxInputBytes)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
-                    if (capturedResp.Length > 0 && IsSoap12ResponseContentType(context.Response.ContentType))
+                    if (capturedResp.Length > 0 && IsSoapResponseContentType(context.Response.ContentType, respProtection.Profile.AllowedSoapVersions))
                     {
                         ReadOnlyMemory<byte> plainResp = capturedResp.TryGetBuffer(out ArraySegment<byte> respSeg)
                             ? respSeg.AsMemory()
@@ -279,9 +334,50 @@ public sealed class WsSecuritySoapMiddleware
         return foundAction;
     }
 
-    private static bool IsSoap12ResponseContentType(string? contentType) =>
+    private static bool IsTextXmlContentType(string? contentType) =>
         !string.IsNullOrEmpty(contentType) &&
-        contentType.Contains("application/soap+xml", StringComparison.OrdinalIgnoreCase);
+        MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? parsed) &&
+        parsed.MediaType.Equals("text/xml", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ExtractSoap11ActionHeader(Microsoft.Extensions.Primitives.StringValues soapActionValues, bool strict)
+    {
+        if (soapActionValues.Count == 0)
+            return null;
+        if (soapActionValues.Count > 1)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
+
+        string? raw = soapActionValues[0];
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        ReadOnlySpan<char> trimmed = raw.AsSpan().Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+        {
+            trimmed = trimmed[1..^1];
+        }
+        else if (trimmed.StartsWith('"') || trimmed.EndsWith('"'))
+        {
+            if (strict)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_WSSEC_HTTP_ACTION_MISMATCH");
+            return null;
+        }
+
+        trimmed = trimmed.Trim();
+        return trimmed.IsEmpty ? null : trimmed.ToString();
+    }
+
+    private static bool IsSoapResponseContentType(string? contentType, SoapEnvelopeVersions allowedSoapVersions)
+    {
+        if (string.IsNullOrEmpty(contentType))
+            return false;
+        if (allowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap12) &&
+            contentType.Contains("application/soap+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return allowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap11) &&
+            IsTextXmlContentType(contentType);
+    }
 
     private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
     {

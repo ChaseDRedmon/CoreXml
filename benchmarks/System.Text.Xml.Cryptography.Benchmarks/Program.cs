@@ -10,7 +10,9 @@ string? stageCsv = null;
 string? e2eCsv = null;
 bool runStages = true;
 bool runE2E = true;
+bool runSoap11 = false;
 bool verifyOnly = false;
+string? soap11Csv = null;
 
 for (int i = 0; i < args.Length; i++)
 {
@@ -25,11 +27,21 @@ for (int i = 0; i < args.Length; i++)
         case "--e2e-csv" when i + 1 < args.Length:
             e2eCsv = args[++i];
             break;
+        case "--soap11-csv" when i + 1 < args.Length:
+            soap11Csv = args[++i];
+            break;
         case "--stages-only":
             runE2E = false;
+            runSoap11 = false;
             break;
         case "--e2e-only":
             runStages = false;
+            runSoap11 = false;
+            break;
+        case "--soap11-only":
+            runStages = false;
+            runE2E = false;
+            runSoap11 = true;
             break;
         case "--verify":
             verifyOnly = true;
@@ -38,13 +50,13 @@ for (int i = 0; i < args.Length; i++)
 }
 
 fixturesDir ??= Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/XuaVerification/fixtures"));
-if (!Directory.Exists(fixturesDir))
+if ((runStages || runE2E) && !Directory.Exists(fixturesDir))
     throw new DirectoryNotFoundException($"XUA fixture directory not found: {fixturesDir}");
 
 Console.WriteLine($"Runtime={Environment.Version} OS={RuntimeInformation.OSDescription} Arch={RuntimeInformation.ProcessArchitecture} CPUs={Environment.ProcessorCount}");
 Console.WriteLine($"SignedXml={typeof(SignedXml).Assembly.GetName().Version} IdentityModel={typeof(Saml2SecurityTokenHandler).Assembly.GetName().Version}");
 
-if (verifyOnly)
+if (verifyOnly && !runSoap11)
 {
     StageBenchmarks.VerifyModernAlgorithms();
     Console.WriteLine("PASS modern-algorithm-verify");
@@ -112,5 +124,39 @@ if (runE2E)
                 m.TotalP50Ms, m.TotalP95Ms, m.TotalP99Ms, m.VerifyP50Ms, m.AllocBytesPerReq, m.PeakManagedMiB, m.PeakRssMiB));
         }
         File.WriteAllText(e2eCsv, sb.ToString());
+    }
+}
+
+if (runSoap11)
+{
+    List<Soap11BenchMetric> soap11Results = await Soap11E2EBenchmarks.RunAllAsync(verifyOnly);
+    if (!verifyOnly)
+    {
+        Console.WriteLine();
+        Console.WriteLine("=== COREWCF SOAP 1.1 VS SOAP 1.2 LOOPBACK RESULTS ===");
+        Console.WriteLine("variant | mode | payload_KiB | wire_B | req/s | p50_ms | p95_ms | B/req | gen0/1/2 | rss_MiB");
+        foreach (Soap11BenchMetric m in soap11Results)
+        {
+            Console.WriteLine(string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} | {1} | {2} | {3} | {4:F1} | {5:F3} | {6:F3} | {7} | {8}/{9}/{10} | {11:F1}",
+                m.Variant, m.Mode, m.PayloadKiB, m.WireBytes, m.ReqPerSec, m.P50Ms, m.P95Ms, m.AllocBytesPerReq, m.Gen0, m.Gen1, m.Gen2, m.PeakRssMiB));
+        }
+
+        if (soap11Csv is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(soap11Csv))!);
+            var sb = new StringBuilder();
+            sb.AppendLine("runtime,variant,mode,payload_kib,wire_bytes,requests,req_per_sec,p50_ms,p95_ms,alloc_bytes_per_req,gen0,gen1,gen2,peak_rss_mib");
+            foreach (Soap11BenchMetric m in soap11Results)
+            {
+                sb.AppendLine(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0},{1},{2},{3},{4},{5},{6:F2},{7:F4},{8:F4},{9},{10},{11},{12},{13:F2}",
+                    Environment.Version, m.Variant, m.Mode, m.PayloadKiB, m.WireBytes, m.Requests, m.ReqPerSec,
+                    m.P50Ms, m.P95Ms, m.AllocBytesPerReq, m.Gen0, m.Gen1, m.Gen2, m.PeakRssMiB));
+            }
+            File.WriteAllText(soap11Csv, sb.ToString());
+        }
     }
 }
