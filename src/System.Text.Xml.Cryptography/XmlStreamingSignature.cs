@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -9,6 +10,80 @@ using System.Text;
 using System.Text.Xml.Serialization;
 
 namespace System.Text.Xml.Cryptography;
+
+/// <summary>
+/// Describes an additional <c>&lt;ds:Object&gt;</c> element to embed inside <c>&lt;ds:Signature&gt;</c> during multi-reference signing
+/// (for example, XAdES <c>&lt;xades:QualifyingProperties&gt;</c>).
+/// </summary>
+public sealed class XmlSignatureObjectSpec
+{
+    /// <summary>Gets the optional NCName <c>Id</c> attribute emitted on <c>&lt;ds:Object&gt;</c>.</summary>
+    public string? Id { get; }
+
+    /// <summary>Gets the well-formed UTF-8 XML content placed inside <c>&lt;ds:Object&gt;...&lt;/ds:Object&gt;</c>.</summary>
+    public ReadOnlyMemory<byte> InnerXmlUtf8 { get; }
+
+    /// <summary>Initializes a new <see cref="XmlSignatureObjectSpec"/>.</summary>
+    public XmlSignatureObjectSpec(ReadOnlyMemory<byte> innerXmlUtf8, string? id = null)
+    {
+        if (innerXmlUtf8.IsEmpty)
+            throw new ArgumentException("Object inner XML cannot be empty.", nameof(innerXmlUtf8));
+        if (id is not null)
+            XmlExpectedReference.ValidateNcNameId(id, nameof(id));
+        InnerXmlUtf8 = innerXmlUtf8;
+        Id = id;
+    }
+}
+
+/// <summary>
+/// Describes an additional pre-digested <c>&lt;ds:Reference&gt;</c> (for example, a XAdES <c>SignedProperties</c> reference
+/// targeting an element embedded via <see cref="XmlSignatureObjectSpec"/>) for multi-reference signing.
+/// </summary>
+public sealed class XmlAdditionalReference
+{
+    /// <summary>Gets the <c>URI</c> attribute value.</summary>
+    public string Uri { get; }
+
+    /// <summary>Gets the optional <c>Type</c> attribute URI (for example, <c>http://uri.etsi.org/01903#SignedProperties</c>).</summary>
+    public string? ReferenceType { get; }
+
+    /// <summary>Gets the digest bytes matching the signing options' <see cref="XmlDigestAlgorithm"/>.</summary>
+    public ReadOnlyMemory<byte> DigestBytes { get; }
+
+    /// <summary>Gets the transform sequence declared on the reference.</summary>
+    public IReadOnlyList<XmlTransformAlgorithm> Transforms => _transforms;
+
+    /// <summary>Gets optional Exclusive C14N <c>InclusiveNamespaces PrefixList</c> string.</summary>
+    public string? InclusivePrefixes { get; }
+
+    private readonly ImmutableArray<XmlTransformAlgorithm> _transforms;
+
+    /// <summary>Initializes a new <see cref="XmlAdditionalReference"/>.</summary>
+    public XmlAdditionalReference(
+        string uri,
+        ReadOnlyMemory<byte> digestBytes,
+        IEnumerable<XmlTransformAlgorithm> transforms,
+        string? referenceType = null,
+        string? inclusivePrefixes = null)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+        ArgumentNullException.ThrowIfNull(transforms);
+        if (digestBytes.IsEmpty)
+            throw new ArgumentException("Digest bytes cannot be empty.", nameof(digestBytes));
+        if (referenceType is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(referenceType);
+            if (referenceType.Length > 2048 || referenceType.AsSpan().ContainsAny(XmlSecurityPreflight.WhitespaceOrControlChars))
+                throw new ArgumentException("Reference Type URI must be a non-empty URI without whitespace or control characters.", nameof(referenceType));
+        }
+
+        Uri = uri;
+        ReferenceType = referenceType;
+        DigestBytes = digestBytes.ToArray();
+        _transforms = XmlSignatureProfile.SnapshotEnums(transforms, nameof(transforms), allowEmpty: true);
+        InclusivePrefixes = string.IsNullOrWhiteSpace(inclusivePrefixes) ? null : inclusivePrefixes;
+    }
+}
 
 /// <summary>
 /// Bounded streaming and multi-layout XMLDSig signing and verification supporting:
@@ -602,6 +677,7 @@ public static class XmlStreamingSignature
             RejectExistingSignature = true,
             ExtraTargets = xmlTargets,
             AllowedNestedSignatureParent = effective.AllowedNestedSignatureParent,
+            CustomSignatureProvider = effective.CustomSignatureProvider ?? credentials.CustomSignatureProvider,
         };
         _ = XmlSecurityPreflight.AnalyzeCore(
             utf8XmlDocument.Span,
@@ -668,6 +744,185 @@ public static class XmlStreamingSignature
         }
 
         byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: default, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement);
+        return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
+    }
+
+    /// <summary>
+    /// Signs one or more same-document <c>#ID</c> XML targets, optional caller-bound detached resources,
+    /// optional additional <c>&lt;ds:Object&gt;</c> elements, and optional additional <c>&lt;ds:Reference&gt;</c> entries
+    /// (supporting <c>Type</c> attributes such as XAdES <c>SignedProperties</c>) with a single <c>ds:Signature</c>.
+    /// </summary>
+    public static async ValueTask<byte[]> SignMultiReferenceAsync(
+        ReadOnlyMemory<byte> utf8XmlDocument,
+        IReadOnlyList<XmlTargetSelector> xmlTargets,
+        XmlTargetSelector signaturePlacementParent,
+        XmlSigningCredentials credentials,
+        IReadOnlyList<XmlDetachedResource>? detachedResources,
+        IReadOnlyList<XmlSignatureObjectSpec>? additionalObjects,
+        IReadOnlyList<XmlAdditionalReference>? additionalReferences,
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(xmlTargets);
+        ArgumentNullException.ThrowIfNull(signaturePlacementParent);
+        ArgumentNullException.ThrowIfNull(credentials);
+
+        XmlSigningOptions effective = options ?? new XmlSigningOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
+        ValidateMultiSigningOptions(effective);
+        ValidateAllowedNestedSignatureParent(effective.AllowedNestedSignatureParent, signaturePlacementParent, nameof(options));
+
+        int totalRefs = xmlTargets.Count + (detachedResources?.Count ?? 0) + (additionalReferences?.Count ?? 0);
+        if (totalRefs == 0)
+            throw new ArgumentException("At least one XML target, detached resource, or additional reference is required.", nameof(xmlTargets));
+        if (totalRefs > effective.Limits.MaxReferences)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_REFERENCES");
+        if (totalRefs > 1 && !effective.Profile.AllowMultipleReferences)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MULTIPLE_REFERENCES_DISALLOWED");
+        if (utf8XmlDocument.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8XmlDocument.Length > effective.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        for (int i = 0; i < xmlTargets.Count; i++)
+        {
+            XmlTargetSelector target = xmlTargets[i] ?? throw new ArgumentException("XML targets cannot contain null entries.", nameof(xmlTargets));
+            if (target.IsWholeDocument || target.IdAttributeRule is null)
+                throw new ArgumentException("Multi-reference XML targets must select identified elements (#ID) via XmlTargetSelector.ForIdentifiedElement.", nameof(xmlTargets));
+            if (!effective.Profile.AllowSameDocumentIdReference)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
+        }
+
+        var extraction = new PreflightExtractionState
+        {
+            Mode = PreflightMode.MultiSignatureSign,
+            RejectExistingSignature = true,
+            ExtraTargets = xmlTargets,
+            AllowedNestedSignatureParent = effective.AllowedNestedSignatureParent,
+            CustomSignatureProvider = effective.CustomSignatureProvider ?? credentials.CustomSignatureProvider,
+        };
+        _ = XmlSecurityPreflight.AnalyzeCore(
+            utf8XmlDocument.Span,
+            signaturePlacementParent,
+            signatureProfile: effective.Profile,
+            encryptionProfile: null,
+            effective.Limits,
+            requireTargetReferenceMatch: false,
+            ref extraction,
+            cancellationToken);
+
+        var placement = new SpliceTarget(
+            extraction.TargetQNameUtf8!,
+            extraction.IsEmptyElement,
+            extraction.SpliceOffset,
+            extraction.SignedInfoOrdinal);
+
+        var builtRefs = new BuiltReference[totalRefs];
+        int builtCount = 0;
+        var seenUris = new HashSet<string>(StringComparer.Ordinal);
+        string? prefixList = effective.InclusiveNamespacePrefixes.Count > 0 ? string.Join(' ', effective.InclusiveNamespacePrefixes) : null;
+
+        BuildXmlReferenceDigests(
+            utf8XmlDocument.Span,
+            xmlTargets,
+            extraction.ResolvedExtraTargets!,
+            effective,
+            placement,
+            prefixList,
+            seenUris,
+            builtRefs,
+            ref builtCount,
+            cancellationToken);
+
+        if (detachedResources is not null)
+        {
+            if (detachedResources.Count > 0 && !effective.Profile.AllowDetachedReferences)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_REFERENCE");
+
+            for (int i = 0; i < detachedResources.Count; i++)
+            {
+                XmlDetachedResource res = detachedResources[i] ?? throw new ArgumentException("Detached resources cannot contain null entries.", nameof(detachedResources));
+                if (res.ReferenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) && !effective.Profile.AllowContentIdReferences)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
+                if (!seenUris.Add(res.ReferenceUri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_REFERENCE_URI");
+
+                XmlTransformAlgorithm detachedC14nTransform = XmlSecurityAlgorithmUris.MapCanonicalizationToTransform(effective.CanonicalizationAlgorithm);
+                XmlTransformAlgorithm[] transforms = res.ContentKind switch
+                {
+                    XmlDetachedContentKind.BinaryOctets => [],
+                    XmlDetachedContentKind.Base64Text => [XmlTransformAlgorithm.Base64],
+                    XmlDetachedContentKind.CanonicalizedXml => [detachedC14nTransform],
+                    _ => throw new ArgumentOutOfRangeException(nameof(detachedResources)),
+                };
+                EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
+                (byte[] digest, _) = await res.ComputeDigestAsync(effective.DigestAlgorithm, effective.Limits, overrideInclusivePrefixes: null, effective.CanonicalizationAlgorithm, cancellationToken).ConfigureAwait(false);
+                string? resPrefixList = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
+                    ? string.Join(' ', res.InclusiveNamespacePrefixes)
+                    : null;
+
+                builtRefs[builtCount++] = new BuiltReference(res.ReferenceUri, digest, transforms, resPrefixList);
+            }
+        }
+
+        if (additionalReferences is not null)
+        {
+            _ = Utf8Canonicalizer.GetHashAlgorithmName(effective.DigestAlgorithm, out int expectedDigestLen);
+            for (int i = 0; i < additionalReferences.Count; i++)
+            {
+                XmlAdditionalReference addRef = additionalReferences[i] ?? throw new ArgumentException("Additional references cannot contain null entries.", nameof(additionalReferences));
+                if (!seenUris.Add(addRef.Uri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_DUPLICATE_REFERENCE_URI");
+                if (addRef.DigestBytes.Length != expectedDigestLen)
+                    throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Additional reference digest length must be {expectedDigestLen} bytes for {effective.DigestAlgorithm}."), nameof(additionalReferences));
+
+                XmlTransformAlgorithm[] transforms = [.. addRef.Transforms];
+                EnsureProfileRequiredTransformsMatch(effective.Profile, transforms);
+                builtRefs[builtCount++] = new BuiltReference(addRef.Uri, addRef.DigestBytes.ToArray(), transforms, addRef.InclusivePrefixes, addRef.ReferenceType);
+            }
+        }
+
+        using var objectsWriter = new XmlPooledBufferWriter(additionalObjects is { Count: > 0 } ? 1024 : 0, zeroBuffersOnDispose: true);
+        if (additionalObjects is { Count: > 0 })
+        {
+            for (int i = 0; i < additionalObjects.Count; i++)
+            {
+                XmlSignatureObjectSpec objSpec = additionalObjects[i] ?? throw new ArgumentException("Additional objects cannot contain null entries.", nameof(additionalObjects));
+                ReadOnlySpan<byte> bodyWithoutDecl = StripLeadingBomAndXmlDeclaration(objSpec.InnerXmlUtf8.Span);
+                byte[] wrappedForPreflight = objSpec.Id is not null
+                    ? WrapInDsObjectElement(objSpec.Id, bodyWithoutDecl)
+                    : WrapInDsObjectElementNoId(bodyWithoutDecl);
+                try
+                {
+                    _ = XmlSecurityPreflight.Analyze(
+                        wrappedForPreflight,
+                        XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Object", XmlSecurityAlgorithmUris.XmlDsigNamespace)),
+                        signatureProfile: null,
+                        encryptionProfile: null,
+                        effective.Limits,
+                        cancellationToken);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(wrappedForPreflight);
+                }
+
+                if (objSpec.Id is not null)
+                {
+                    objectsWriter.Write("<Object Id=\""u8);
+                    byte[] idUtf8 = Encoding.UTF8.GetBytes(objSpec.Id);
+                    objectsWriter.Write(idUtf8);
+                    objectsWriter.Write("\">"u8);
+                }
+                else
+                {
+                    objectsWriter.Write("<Object>"u8);
+                }
+                objectsWriter.Write(bodyWithoutDecl);
+                objectsWriter.Write("</Object>"u8);
+            }
+        }
+
+        byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, objectsWriter.WrittenSpan, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement);
         return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
     }
 
@@ -769,6 +1024,7 @@ public static class XmlStreamingSignature
             trustPolicy,
             profile,
             limits,
+            effective.CustomSignatureProvider,
             cancellationToken,
             out verifiedSigner,
             out matchedPairs,
@@ -818,7 +1074,8 @@ public static class XmlStreamingSignature
                             actual.DeclaredDigestBytes,
                             binSel.Length,
                             null,
-                            binSel));
+                            binSel,
+                            actual.ReferenceType));
                         break;
                     }
 
@@ -850,7 +1107,8 @@ public static class XmlStreamingSignature
                             actual.DeclaredDigestBytes,
                             consumedBytes,
                             null,
-                            null));
+                            null,
+                            actual.ReferenceType));
                         break;
                     }
                 }
@@ -877,6 +1135,7 @@ public static class XmlStreamingSignature
         IXmlSignerTrustPolicy trustPolicy,
         XmlSignatureProfile profile,
         XmlSecurityLimits limits,
+        IXmlCustomSignatureProvider? customSignatureProvider,
         CancellationToken cancellationToken,
         out XmlVerifiedSigner verifiedSigner,
         out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
@@ -885,10 +1144,13 @@ public static class XmlStreamingSignature
         XmlTargetSelector preflightSelector = expectedSignatureParent
             ?? XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Signature", XmlSecurityAlgorithmUris.XmlDsigNamespace));
 
+        bool allowRefTypeAttr = false;
         List<XmlTargetSelector>? sameDocTargets = null;
         for (int i = 0; i < expectedReferences.Count; i++)
         {
             XmlExpectedReference exp = expectedReferences[i] ?? throw new ArgumentException("Expected references cannot contain null entries.", nameof(expectedReferences));
+            if (exp.ReferenceType is not null)
+                allowRefTypeAttr = true;
             if (exp.Kind == XmlReferenceKind.SameDocumentXml)
                 (sameDocTargets ??= new List<XmlTargetSelector>(expectedReferences.Count)).Add(exp.TargetSelector!);
             else if (exp.Kind is XmlReferenceKind.DetachedBinary or XmlReferenceKind.DetachedBase64 or XmlReferenceKind.DetachedXml)
@@ -905,6 +1167,8 @@ public static class XmlStreamingSignature
             HasSignatureParentSelector = expectedSignatureParent is not null,
             ExtraTargets = sameDocTargets,
             AllowedNestedSignatureParent = allowedNestedSignatureParent,
+            AllowReferenceTypeAttribute = allowRefTypeAttr,
+            CustomSignatureProvider = customSignatureProvider,
         };
         XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
             xmlSpan,
@@ -969,6 +1233,9 @@ public static class XmlStreamingSignature
             if (!expectedByUri.TryGetValue(actual.Uri, out var match))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_REFERENCE_URI");
 
+            if (!string.Equals(actual.ReferenceType, match.Expected.ReferenceType, StringComparison.Ordinal))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_REFERENCE_TYPE");
+
             ValidateReferenceTransformsForKind(actual, match.Expected.Kind, profile);
             matchedPairs[i] = (actual, match.Expected, match.ResolvedSelector, match.ResolvedObjectId);
         }
@@ -1012,18 +1279,15 @@ public static class XmlStreamingSignature
                     },
                     cancellationToken);
 
-                HashAlgorithmName sigHashName = GetSignatureHashAlgorithmName(extraction.SignatureAlgorithm);
                 for (int i = 0; i < trustedCandidates.Count; i++)
                 {
-                    using RSA? rsa = trustedCandidates[i].Cert.GetRSAPublicKey();
-                    if (rsa is null || rsa.KeySize < profile.MinimumRsaKeySizeBits)
-                        continue;
-
-                    bool valid;
-                    try { valid = rsa.VerifyData(signedInfoWriter.WrittenSpan, extraction.SignatureValueBytes!, sigHashName, RSASignaturePadding.Pkcs1); }
-                    catch (CryptographicException) { valid = false; }
-
-                    if (valid)
+                    if (XmlSignatureCrypto.Verify(
+                        signedInfoWriter.WrittenSpan,
+                        extraction.SignatureValueBytes!,
+                        extraction.SignatureAlgorithm,
+                        trustedCandidates[i].Cert,
+                        profile.MinimumRsaKeySizeBits,
+                        customSignatureProvider))
                     {
                         resolvedSigner = trustedCandidates[i].Decision.Signer!;
                         break;
@@ -1092,7 +1356,8 @@ public static class XmlStreamingSignature
                 actual.DeclaredDigestBytes,
                 canonWriter.WrittenSpan.Length,
                 sel,
-                null);
+                null,
+                actual.ReferenceType);
         }
         finally
         {
@@ -1158,7 +1423,8 @@ public static class XmlStreamingSignature
                 actual.DeclaredDigestBytes,
                 canonWriter.WrittenSpan.Length,
                 sel,
-                null);
+                null,
+                actual.ReferenceType);
         }
         finally
         {
@@ -1215,9 +1481,7 @@ public static class XmlStreamingSignature
         string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
         if (!profile.IsSignatureAlgorithmAllowed(sigUri, out XmlSignatureAlgorithm sigAlg))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-        if (sigAlg is not (XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-        XmlCryptoProviderCapabilities.EnsureSupported(sigAlg);
+        XmlSignatureCrypto.EnsureAlgorithmSupported(sigAlg, options.CustomSignatureProvider);
 
         string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
         if (!profile.IsDigestAlgorithmAllowed(digestUri, out XmlDigestAlgorithm digestAlg))
@@ -1229,19 +1493,15 @@ public static class XmlStreamingSignature
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
         }
+        if (options.SignatureId is not null)
+            XmlExpectedReference.ValidateNcNameId(options.SignatureId, nameof(options));
+        if (options.SignatureValueId is not null)
+            XmlExpectedReference.ValidateNcNameId(options.SignatureValueId, nameof(options));
         if (options.InclusiveNamespacePrefixes.Count > 0 && !XmlSecurityAlgorithmUris.IsExclusive(c14nAlg))
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCLUSIVE_PREFIXES_FOR_INCLUSIVE_C14N");
         }
     }
-
-    private static HashAlgorithmName GetSignatureHashAlgorithmName(XmlSignatureAlgorithm algorithm) => algorithm switch
-    {
-        XmlSignatureAlgorithm.RsaSha256 => HashAlgorithmName.SHA256,
-        XmlSignatureAlgorithm.RsaSha384 => HashAlgorithmName.SHA384,
-        XmlSignatureAlgorithm.RsaSha512 => HashAlgorithmName.SHA512,
-        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG"),
-    };
 
     private static void ValidateReferenceTransformsForKind(MultiInspectedRef actual, XmlReferenceKind expectedKind, XmlSignatureProfile profile)
     {
@@ -1340,32 +1600,16 @@ public static class XmlStreamingSignature
                 });
         }
 
-        int sigCapacity = 512;
-        byte[] sigBuf = ArrayPool<byte>.Shared.Rent(sigCapacity);
-        int sigLen = 0;
-        RSA signingKey = credentials.AcquireRsaHandle(out bool shouldDisposeKey);
+        byte[]? sigBytes = null;
         try
         {
-            if (signingKey.KeySize < options.Profile.MinimumRsaKeySizeBits)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_KEY_SIZE_TOO_SMALL");
-
-            int neededSigBytes = signingKey.KeySize / 8;
-            if (neededSigBytes > sigBuf.Length)
-            {
-                ArrayPool<byte>.Shared.Return(sigBuf);
-                sigBuf = ArrayPool<byte>.Shared.Rent(neededSigBytes);
-            }
-
-            HashAlgorithmName sigHashName = GetSignatureHashAlgorithmName(options.SignatureAlgorithm);
-            try
-            {
-                if (!signingKey.TrySignData(canonicalSignedInfoWriter.WrittenSpan, sigBuf, sigHashName, RSASignaturePadding.Pkcs1, out sigLen))
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGN_FAILED");
-            }
-            catch (CryptographicException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGN_FAILED", ex);
-            }
+            IXmlCustomSignatureProvider? customProvider = options.CustomSignatureProvider ?? credentials.CustomSignatureProvider;
+            sigBytes = XmlSignatureCrypto.Sign(
+                canonicalSignedInfoWriter.WrittenSpan,
+                options.SignatureAlgorithm,
+                credentials,
+                options.Profile,
+                customProvider);
 
             bool emitCert = options.IncludeKeyInfoCertificate && credentials.Certificate is not null;
             bool emitKeyName = !string.IsNullOrWhiteSpace(options.KeyName);
@@ -1378,7 +1622,14 @@ public static class XmlStreamingSignature
             int writerMaxAttrs = Math.Max(64, options.Limits.MaxAttributesPerElement);
 
             using var sigSink = new XmlPooledBufferWriter(signedInfoSink.WrittenCount + extraLen + 2048, zeroBuffersOnDispose: true);
-            sigSink.Write("<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\">"u8);
+            sigSink.Write("<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\""u8);
+            if (options.SignatureId is not null)
+            {
+                sigSink.Write(" Id=\""u8);
+                sigSink.Write(Encoding.UTF8.GetBytes(options.SignatureId));
+                sigSink.Write("\""u8);
+            }
+            sigSink.Write(">"u8);
 
             var fragOpts = new XmlWriterOptions
             {
@@ -1394,7 +1645,9 @@ public static class XmlStreamingSignature
                 writer.AddInheritedNamespaceUtf8(""u8, XmlDsigNamespaceUtf8);
                 WriteMultiRefSignedInfo(writer, includeXmlns: false, c14nUri, sigUri, digestUri, references);
                 writer.StartElement("SignatureValue");
-                writer.Base64Value(sigBuf.AsSpan(0, sigLen));
+                if (options.SignatureValueId is not null)
+                    writer.Attribute("Id", options.SignatureValueId);
+                writer.Base64Value(sigBytes);
                 writer.EndElement();
 
                 if (emitCert || emitKeyName)
@@ -1428,10 +1681,8 @@ public static class XmlStreamingSignature
         }
         finally
         {
-            if (shouldDisposeKey)
-                signingKey.Dispose();
-            CryptographicOperations.ZeroMemory(sigBuf);
-            ArrayPool<byte>.Shared.Return(sigBuf);
+            if (sigBytes is not null)
+                CryptographicOperations.ZeroMemory(sigBytes);
         }
     }
 
@@ -1458,6 +1709,8 @@ public static class XmlStreamingSignature
             BuiltReference r = references[i];
             writer.StartElement("Reference");
             writer.Attribute("URI", r.Uri);
+            if (r.ReferenceType is not null)
+                writer.Attribute("Type", r.ReferenceType);
             if (r.Transforms.Length > 0)
             {
                 writer.StartElement("Transforms");
@@ -1716,6 +1969,17 @@ public static class XmlStreamingSignature
         return buf;
     }
 
+    private static byte[] WrapInDsObjectElementNoId(ReadOnlySpan<byte> innerUtf8)
+    {
+        ReadOnlySpan<byte> open = "<Object xmlns=\"http://www.w3.org/2000/09/xmldsig#\">"u8;
+        ReadOnlySpan<byte> close = "</Object>"u8;
+        byte[] buf = new byte[open.Length + innerUtf8.Length + close.Length];
+        open.CopyTo(buf);
+        innerUtf8.CopyTo(buf.AsSpan(open.Length));
+        close.CopyTo(buf.AsSpan(open.Length + innerUtf8.Length));
+        return buf;
+    }
+
     private static byte[] WrapInDsObjectElementNoXmlns(string objectId, ReadOnlySpan<byte> innerUtf8)
     {
         ReadOnlySpan<byte> openPrefix = "<Object Id=\""u8;
@@ -1778,7 +2042,7 @@ public static class XmlStreamingSignature
         }));
 
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct BuiltReference(string Uri, byte[] DigestBytes, XmlTransformAlgorithm[] Transforms, string? InclusivePrefixes);
+    private readonly record struct BuiltReference(string Uri, byte[] DigestBytes, XmlTransformAlgorithm[] Transforms, string? InclusivePrefixes, string? ReferenceType = null);
 
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct SpliceTarget(byte[] QualifiedNameUtf8, bool IsEmptyElement, int Offset, int SignedInfoOrdinal);

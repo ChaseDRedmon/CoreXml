@@ -545,3 +545,120 @@ System.Text.Xml.Cryptography.XmlSignatureProfile.IsIdAttributeRuleAllowed(System
 System.Text.Xml.Cryptography.XmlSignatureProfile.WithAdditionalIdAttributeRules(System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlIdAttributeRule!>! additionalIdAttributeRules) -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 System.Text.Xml.Cryptography.XmlVerifiedSigner.SubjectKeyIdentifier.get -> System.ReadOnlyMemory<byte>
 System.Text.Xml.Cryptography.XmlVerifiedSigner.SubjectPublicKeyInfo.get -> System.ReadOnlyMemory<byte>
+
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.KeyManagementAlgorithm.get -> System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.OriginatorCurveOid.get -> string?
+System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor.OriginatorPublicKey.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.IXmlCustomSignatureProvider
+System.Text.Xml.Cryptography.IXmlCustomSignatureProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, System.Text.Xml.Cryptography.XmlSignatureAlgorithm algorithm, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials) -> byte[]!
+System.Text.Xml.Cryptography.IXmlCustomSignatureProvider.Supports(System.Text.Xml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+System.Text.Xml.Cryptography.IXmlCustomSignatureProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, System.Text.Xml.Cryptography.XmlSignatureAlgorithm algorithm, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate) -> bool
+System.Text.Xml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver
+System.Text.Xml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver.TryResolveKey(System.Text.Xml.Cryptography.XmlEncryptedKeyHint hint, out System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey resolvedKey) -> bool
+System.Text.Xml.Cryptography.IXmlKeyAgreementProvider
+System.Text.Xml.Cryptography.IXmlKeyAgreementProvider.DeriveRecipientSecret(System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm algorithm, System.ReadOnlySpan<byte> originatorPublicKey, string? originatorCurveOid, System.Text.Xml.Cryptography.XmlEncryptedKeyHint recipientHint) -> byte[]!
+System.Text.Xml.Cryptography.IXmlKeyAgreementProvider.DeriveSenderSecret(System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm algorithm, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient) -> (byte[]! SharedSecret, byte[]! OriginatorPublicKey, string! NamedCurveOid)
+System.Text.Xml.Cryptography.IXmlKeyAgreementProvider.Supports(System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver
+System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver.TryResolveKey(System.Text.Xml.Cryptography.XmlEncryptedKeyHint hint, out System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey resolvedKey) -> bool
+System.Text.Xml.Cryptography.VerifiedXmlReference.ReferenceType.get -> string?
+System.Text.Xml.Cryptography.XmlAdditionalReference
+System.Text.Xml.Cryptography.XmlAdditionalReference.DigestBytes.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlAdditionalReference.InclusivePrefixes.get -> string?
+System.Text.Xml.Cryptography.XmlAdditionalReference.ReferenceType.get -> string?
+System.Text.Xml.Cryptography.XmlAdditionalReference.Transforms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlTransformAlgorithm>!
+System.Text.Xml.Cryptography.XmlAdditionalReference.Uri.get -> string!
+System.Text.Xml.Cryptography.XmlAdditionalReference.XmlAdditionalReference(string! uri, System.ReadOnlyMemory<byte> digestBytes, System.Collections.Generic.IEnumerable<System.Text.Xml.Cryptography.XmlTransformAlgorithm>! transforms, string? referenceType = null, string? inclusivePrefixes = null) -> void
+System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments = 6 -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm
+System.Text.Xml.Cryptography.XmlDecryptionOptions.KeyAgreementProvider.get -> System.Text.Xml.Cryptography.IXmlKeyAgreementProvider?
+System.Text.Xml.Cryptography.XmlDecryptionOptions.KeyAgreementProvider.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionOptions.KeyAgreementProvider.get -> System.Text.Xml.Cryptography.IXmlKeyAgreementProvider?
+System.Text.Xml.Cryptography.XmlEncryptionOptions.KeyAgreementProvider.init -> void
+System.Text.Xml.Cryptography.XmlEncryptionProfile.IsKeyAgreementAlgorithmAllowed(string? agreementUri, string? keyDerivationUri, string? digestMethodUri, string? keyWrapUri, out System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+System.Text.Xml.Cryptography.XmlEncryptionRecipient.EcdhPublicKey.get -> System.Security.Cryptography.ECDiffieHellman?
+System.Text.Xml.Cryptography.XmlExpectedReference.ReferenceType.get -> string?
+System.Text.Xml.Cryptography.XmlExpectedReference.WithReferenceType(string! referenceType) -> System.Text.Xml.Cryptography.XmlExpectedReference!
+System.Text.Xml.Cryptography.XmlHmacAlgorithm
+System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha256 = 1 -> System.Text.Xml.Cryptography.XmlHmacAlgorithm
+System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha384 = 2 -> System.Text.Xml.Cryptography.XmlHmacAlgorithm
+System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha512 = 3 -> System.Text.Xml.Cryptography.XmlHmacAlgorithm
+System.Text.Xml.Cryptography.XmlHmacLauAuthenticator
+System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap = 2 -> System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm
+System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap = 3 -> System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm
+System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap = 4 -> System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.Equals(System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey other) -> bool
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.KeyId.get -> string!
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.OwnsKey.get -> bool
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.PrivateKey.get -> System.Security.Cryptography.ECDiffieHellman!
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.XmlResolvedKeyAgreementKey() -> void
+System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.XmlResolvedKeyAgreementKey(string! keyId, System.Security.Cryptography.ECDiffieHellman! privateKey, bool ownsKey = false) -> void
+System.Text.Xml.Cryptography.XmlSignatureAlgorithm.Ed25519 = 10 -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XmlSignatureAlgorithm.RsaPssSha256 = 7 -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XmlSignatureAlgorithm.RsaPssSha384 = 8 -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XmlSignatureAlgorithm.RsaPssSha512 = 9 -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XmlSignatureObjectSpec
+System.Text.Xml.Cryptography.XmlSignatureObjectSpec.Id.get -> string?
+System.Text.Xml.Cryptography.XmlSignatureObjectSpec.InnerXmlUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XmlSignatureObjectSpec.XmlSignatureObjectSpec(System.ReadOnlyMemory<byte> innerXmlUtf8, string? id = null) -> void
+System.Text.Xml.Cryptography.XmlSigningCredentials.CustomSignatureProvider.get -> System.Text.Xml.Cryptography.IXmlCustomSignatureProvider?
+System.Text.Xml.Cryptography.XmlSigningCredentials.EcdsaPrivateKey.get -> System.Security.Cryptography.ECDsa?
+System.Text.Xml.Cryptography.XmlSigningOptions.CustomSignatureProvider.get -> System.Text.Xml.Cryptography.IXmlCustomSignatureProvider?
+System.Text.Xml.Cryptography.XmlSigningOptions.CustomSignatureProvider.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.SignatureId.get -> string?
+System.Text.Xml.Cryptography.XmlSigningOptions.SignatureId.init -> void
+System.Text.Xml.Cryptography.XmlSigningOptions.SignatureValueId.get -> string?
+System.Text.Xml.Cryptography.XmlSigningOptions.SignatureValueId.init -> void
+System.Text.Xml.Cryptography.XmlTransformAlgorithm.InclusiveC14n10WithComments = 9 -> System.Text.Xml.Cryptography.XmlTransformAlgorithm
+System.Text.Xml.Cryptography.XmlVerificationOptions.CustomSignatureProvider.get -> System.Text.Xml.Cryptography.IXmlCustomSignatureProvider?
+System.Text.Xml.Cryptography.XmlVerificationOptions.CustomSignatureProvider.init -> void
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.Aes128KeyWrap = "http://www.w3.org/2001/04/xmlenc#kw-aes128" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.Aes256KeyWrap = "http://www.w3.org/2001/04/xmlenc#kw-aes256" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.EcdhEs = "http://www.w3.org/2009/xmlenc11#ECDH-ES" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.Ed25519 = "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.Hkdf = "http://www.w3.org/2021/04/xmldsig-more#hkdf" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.HmacSha256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.HmacSha384 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.HmacSha512 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha512" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.InclusiveC14n10WithComments = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.RsaPssSha256 = "http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.RsaPssSha384 = "http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.RsaPssSha512 = "http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.X25519 = "http://www.w3.org/2021/04/xmldsig-more#x25519" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlDsig11Namespace = "http://www.w3.org/2009/xmldsig11#" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigMore2021Namespace = "http://www.w3.org/2021/04/xmldsig-more#" -> string!
+const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigMoreNamespace = "http://www.w3.org/2007/05/xmldsig-more#" -> string!
+override System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.Equals(object? obj) -> bool
+override System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.GetHashCode() -> int
+static System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyId = null) -> System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver!
+static System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver.FromEcdh(System.Security.Cryptography.ECDiffieHellman! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver!
+static System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver.FromKeyRing(System.Collections.Generic.IEnumerable<(string! KeyId, System.Security.Cryptography.ECDiffieHellman! PrivateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate)>! keys, bool allowFallbackToFirstKey = false) -> System.Text.Xml.Cryptography.StaticEcdhDecryptionKeyResolver!
+static System.Text.Xml.Cryptography.XmlEncryption.Decrypt(System.ReadOnlySpan<byte> xmlBytes, System.Text.Xml.Cryptography.XmlTargetSelector! encryptedDataSelector, System.Text.Xml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver! keyAgreementKeyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Cryptography.DecryptedXmlResult!
+static System.Text.Xml.Cryptography.XmlEncryption.DecryptDetachedBinary(System.ReadOnlySpan<byte> cipherPayload, System.Text.Xml.Cryptography.DetachedEncryptedDataDescriptor! descriptor, System.Text.Xml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver! keyAgreementKeyResolver, System.Text.Xml.Cryptography.XmlDecryptionOptions? options = null) -> System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.Aes128GcmEcdhEsHkdfV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.EnvelopedEcdsaSha256ExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.EnvelopedRsaPssSha256ExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.XmlEncryptionProfile.MultiReferenceModernExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromEcdhCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyName = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
+static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromEcdhPublicKey(System.Security.Cryptography.ECDiffieHellman! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.ComputeCanonicalMac(System.ReadOnlySpan<byte> utf8Xml, System.ReadOnlySpan<byte> key, System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm = System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha256, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.ComputeMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm = System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha256) -> byte[]!
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.GetTagByteLength(System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm) -> int
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.TryComputeMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.Span<byte> destination, out int bytesWritten, System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm = System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha256) -> bool
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.VerifyCanonicalMac(System.ReadOnlySpan<byte> utf8Xml, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm = System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha256, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> bool
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.VerifyCanonicalMac(System.ReadOnlySpan<byte> utf8Xml, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, string! algorithmUri, System.Text.Xml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> bool
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.VerifyMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm = System.Text.Xml.Cryptography.XmlHmacAlgorithm.HmacSha256) -> bool
+static System.Text.Xml.Cryptography.XmlHmacLauAuthenticator.VerifyMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, string! algorithmUri) -> bool
+static System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.operator !=(System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey left, System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey right) -> bool
+static System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey.operator ==(System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey left, System.Text.Xml.Cryptography.XmlResolvedKeyAgreementKey right) -> bool
+static System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.GetUri(System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm) -> string!
+static System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.TryParseHmacAlgorithm(string? uri, out System.Text.Xml.Cryptography.XmlHmacAlgorithm algorithm) -> bool
+static System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.TryParseKeyAgreementAlgorithm(string? agreementUri, string? keyDerivationUri, string? digestMethodUri, string? keyWrapUri, out System.Text.Xml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+static System.Text.Xml.Cryptography.XmlSignatureProfile.EnvelopedEcdsaSha256ExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.XmlSignatureProfile.MultiReferenceModernExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.XmlSigningCredentials.FromCustomProvider(System.Text.Xml.Cryptography.IXmlCustomSignatureProvider! provider, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+static System.Text.Xml.Cryptography.XmlSigningCredentials.FromEcdsa(System.Security.Cryptography.ECDsa! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+static System.Text.Xml.Cryptography.XmlStreamingSignature.SignMultiReferenceAsync(System.ReadOnlyMemory<byte> utf8XmlDocument, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlTargetSelector!>! xmlTargets, System.Text.Xml.Cryptography.XmlTargetSelector! signaturePlacementParent, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDetachedResource!>? detachedResources, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlSignatureObjectSpec!>? additionalObjects, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlAdditionalReference!>? additionalReferences, System.Text.Xml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>

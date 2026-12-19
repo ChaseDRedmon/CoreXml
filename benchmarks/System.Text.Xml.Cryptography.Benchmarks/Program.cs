@@ -10,6 +10,7 @@ string? stageCsv = null;
 string? e2eCsv = null;
 bool runStages = true;
 bool runE2E = true;
+bool verifyOnly = false;
 
 for (int i = 0; i < args.Length; i++)
 {
@@ -30,6 +31,9 @@ for (int i = 0; i < args.Length; i++)
         case "--e2e-only":
             runStages = false;
             break;
+        case "--verify":
+            verifyOnly = true;
+            break;
     }
 }
 
@@ -40,18 +44,26 @@ if (!Directory.Exists(fixturesDir))
 Console.WriteLine($"Runtime={Environment.Version} OS={RuntimeInformation.OSDescription} Arch={RuntimeInformation.ProcessArchitecture} CPUs={Environment.ProcessorCount}");
 Console.WriteLine($"SignedXml={typeof(SignedXml).Assembly.GetName().Version} IdentityModel={typeof(Saml2SecurityTokenHandler).Assembly.GetName().Version}");
 
+if (verifyOnly)
+{
+    StageBenchmarks.VerifyModernAlgorithms();
+    Console.WriteLine("PASS modern-algorithm-verify");
+    return;
+}
+
 if (runStages)
 {
     List<StageMetric> stageResults = await StageBenchmarks.RunAllAsync(fixturesDir);
     Console.WriteLine();
     Console.WriteLine("=== STAGE BASELINE RESULTS ===");
-    Console.WriteLine("suite | workload | stage | enc | wire_B | mean_us | p50_us | p95_us | alloc_B/op | gen0/1k | peak_MiB | rss_MiB");
+    Console.WriteLine("suite | workload | stage | enc | wire_B | mean_us | MiB/s | p50_us | p95_us | alloc_B/op | gen0/1k | peak_MiB | rss_MiB");
     foreach (StageMetric m in stageResults)
     {
+        double mibPerSec = m.MeanUs > 0 ? (m.WireBytes / (1024.0 * 1024.0)) / (m.MeanUs / 1_000_000.0) : 0.0;
         Console.WriteLine(string.Format(
             CultureInfo.InvariantCulture,
-            "{0} | {1} | {2} | {3} | {4} | {5:F1} | {6:F1} | {7:F1} | {8} | {9:F1} | {10:F1} | {11:F1}",
-            m.Suite, m.Workload, m.Stage, m.EncodingName, m.WireBytes, m.MeanUs, m.P50Us, m.P95Us, m.AllocBytesPerOp, m.Gen0Per1k, m.PeakManagedMiB, m.PeakRssMiB));
+            "{0} | {1} | {2} | {3} | {4} | {5:F1} | {6:F1} | {7:F1} | {8:F1} | {9} | {10:F1} | {11:F1} | {12:F1}",
+            m.Suite, m.Workload, m.Stage, m.EncodingName, m.WireBytes, m.MeanUs, mibPerSec, m.P50Us, m.P95Us, m.AllocBytesPerOp, m.Gen0Per1k, m.PeakManagedMiB, m.PeakRssMiB));
     }
 
     if (stageCsv is not null)

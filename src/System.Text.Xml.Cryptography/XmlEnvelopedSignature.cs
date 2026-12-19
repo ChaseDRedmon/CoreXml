@@ -61,6 +61,7 @@ public static class XmlEnvelopedSignature
             {
                 Mode = PreflightMode.EnvelopedSign,
                 RejectExistingSignature = true,
+                CustomSignatureProvider = effectiveOptions.CustomSignatureProvider ?? credentials.CustomSignatureProvider,
             };
             XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
                 utf8,
@@ -104,53 +105,23 @@ public static class XmlEnvelopedSignature
                 referenceUri,
                 digestBytes);
 
-            byte[]? rentedSig = null;
-            Span<byte> sigStack = stackalloc byte[512];
-            int sigLen;
-            RSA signingKey = credentials.AcquireRsaHandle(out bool shouldDisposeKey);
+            byte[]? signatureBytes = null;
             try
             {
-                if (signingKey.KeySize < profile.MinimumRsaKeySizeBits)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_KEY_SIZE_TOO_SMALL");
-
-                HashAlgorithmName sigHashName = GetSignatureHashAlgorithmName(effectiveOptions.SignatureAlgorithm);
-                int maxSigBytes = (signingKey.KeySize + 7) >> 3;
-                Span<byte> sigDest = maxSigBytes <= sigStack.Length
-                    ? sigStack
-                    : (rentedSig = ArrayPool<byte>.Shared.Rent(maxSigBytes));
-
-                try
-                {
-                    if (!signingKey.TrySignData(signedInfoCanonical, sigDest, sigHashName, RSASignaturePadding.Pkcs1, out sigLen))
-                    {
-                        byte[] fallbackSig = signingKey.SignData(signedInfoCanonical, sigHashName, RSASignaturePadding.Pkcs1);
-                        if (fallbackSig.Length > sigDest.Length)
-                        {
-                            if (rentedSig is not null)
-                                ArrayPool<byte>.Shared.Return(rentedSig, clearArray: true);
-                            rentedSig = fallbackSig;
-                            sigDest = rentedSig;
-                            sigLen = fallbackSig.Length;
-                        }
-                        else
-                        {
-                            fallbackSig.CopyTo(sigDest);
-                            sigLen = fallbackSig.Length;
-                            CryptographicOperations.ZeroMemory(fallbackSig);
-                        }
-                    }
-                }
-                catch (CryptographicException ex)
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGN_FAILED", ex);
-                }
+                IXmlCustomSignatureProvider? customProvider = effectiveOptions.CustomSignatureProvider ?? credentials.CustomSignatureProvider;
+                signatureBytes = XmlSignatureCrypto.Sign(
+                    signedInfoCanonical,
+                    effectiveOptions.SignatureAlgorithm,
+                    credentials,
+                    profile,
+                    customProvider);
 
                 // Stage 4: Assemble <Signature> and splice directly before target closing tag (or expand self-closing tag).
                 byte[] signatureElementUtf8 = BuildSignatureElementUtf8(
                     effectiveOptions,
                     referenceUri,
                     digestBytes,
-                    sigDest[..sigLen],
+                    signatureBytes,
                     credentials);
 
                 byte[] signedUtf8 = SpliceSignatureIntoUtf8(utf8, targetLoc, signatureElementUtf8);
@@ -175,15 +146,9 @@ public static class XmlEnvelopedSignature
             }
             finally
             {
-                if (shouldDisposeKey)
-                    signingKey.Dispose();
                 CryptographicOperations.ZeroMemory(signedInfoCanonical);
-                CryptographicOperations.ZeroMemory(sigStack);
-                if (rentedSig is not null)
-                {
-                    CryptographicOperations.ZeroMemory(rentedSig);
-                    ArrayPool<byte>.Shared.Return(rentedSig);
-                }
+                if (signatureBytes is not null)
+                    CryptographicOperations.ZeroMemory(signatureBytes);
             }
         }
     }
@@ -304,7 +269,11 @@ public static class XmlEnvelopedSignature
         {
 
             // Stage 1: Single-pass bounded UTF-8 preflight + structural signature inspection (zero DOM, zero StringBuilder Base64).
-            var extraction = new PreflightExtractionState { Mode = PreflightMode.EnvelopedVerify };
+            var extraction = new PreflightExtractionState
+            {
+                Mode = PreflightMode.EnvelopedVerify,
+                CustomSignatureProvider = effectiveOptions.CustomSignatureProvider,
+            };
             XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
                 utf8,
                 targetSelector,
@@ -359,28 +328,19 @@ public static class XmlEnvelopedSignature
                         signedInfoWriter,
                         signedInfoC14nOptions);
 
-                    HashAlgorithmName sigHashName = GetSignatureHashAlgorithmName(extraction.SignatureAlgorithm);
                     ReadOnlySpan<byte> canonicalSignedInfo = signedInfoWriter.WrittenSpan;
                     ReadOnlySpan<byte> sigValueBytes = extraction.SignatureValueBytes!;
 
                     for (int i = 0; i < trustedCandidates.Count; i++)
                     {
                         (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
-                        using RSA? rsa = cert.GetRSAPublicKey();
-                        if (rsa is null || rsa.KeySize < profile.MinimumRsaKeySizeBits)
-                            continue;
-
-                        bool valid;
-                        try
-                        {
-                            valid = rsa.VerifyData(canonicalSignedInfo, sigValueBytes, sigHashName, RSASignaturePadding.Pkcs1);
-                        }
-                        catch (CryptographicException)
-                        {
-                            valid = false;
-                        }
-
-                        if (valid)
+                        if (XmlSignatureCrypto.Verify(
+                            canonicalSignedInfo,
+                            sigValueBytes,
+                            extraction.SignatureAlgorithm,
+                            cert,
+                            profile.MinimumRsaKeySizeBits,
+                            effectiveOptions.CustomSignatureProvider))
                         {
                             verifiedSigner = decision.Signer!;
                             break;
@@ -478,8 +438,7 @@ public static class XmlEnvelopedSignature
         string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
         if (!profile.IsSignatureAlgorithmAllowed(sigUri, out XmlSignatureAlgorithm sigAlg))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-        EnsureSupportedEnvelopedRsaAlgorithm(sigAlg);
-        XmlCryptoProviderCapabilities.EnsureSupported(sigAlg);
+        XmlSignatureCrypto.EnsureAlgorithmSupported(sigAlg, options.CustomSignatureProvider);
 
         string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
         if (!profile.IsDigestAlgorithmAllowed(digestUri, out XmlDigestAlgorithm digestAlg))
@@ -491,6 +450,11 @@ public static class XmlEnvelopedSignature
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
         }
+
+        if (options.SignatureId is not null)
+            XmlExpectedReference.ValidateNcNameId(options.SignatureId, nameof(options));
+        if (options.SignatureValueId is not null)
+            XmlExpectedReference.ValidateNcNameId(options.SignatureValueId, nameof(options));
 
         if (options.InclusiveNamespacePrefixes.Count > 0 &&
             !XmlSecurityAlgorithmUris.IsExclusiveTransform(profile.RequiredTransforms[1]))
@@ -517,20 +481,6 @@ public static class XmlEnvelopedSignature
         }
     }
 
-    private static void EnsureSupportedEnvelopedRsaAlgorithm(XmlSignatureAlgorithm algorithm)
-    {
-        if (algorithm is not (XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-    }
-
-    private static HashAlgorithmName GetSignatureHashAlgorithmName(XmlSignatureAlgorithm algorithm) => algorithm switch
-    {
-        XmlSignatureAlgorithm.RsaSha256 => HashAlgorithmName.SHA256,
-        XmlSignatureAlgorithm.RsaSha384 => HashAlgorithmName.SHA384,
-        XmlSignatureAlgorithm.RsaSha512 => HashAlgorithmName.SHA512,
-        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG"),
-    };
-
     private static string GetWholeDocumentUnsignedScope(XmlCanonicalizationAlgorithm algorithm) => algorithm switch
     {
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments =>
@@ -539,6 +489,8 @@ public static class XmlEnvelopedSignature
             "None (whole document root and comments covered; XML declaration excluded by Exclusive C14N with comments)",
         XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments =>
             "None (whole document root covered; XML declaration and comments excluded by Inclusive C14N 1.0 without comments)",
+        XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments =>
+            "None (whole document root and comments covered; XML declaration excluded by Inclusive C14N 1.0 with comments)",
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments =>
             "None (whole document root covered; XML declaration and comments excluded by Canonical XML 1.1 without comments)",
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments =>
@@ -686,8 +638,12 @@ public static class XmlEnvelopedSignature
         {
             writer.StartElement("Signature");
             writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
+            if (options.SignatureId is not null)
+                writer.Attribute("Id", options.SignatureId);
             WriteSignedInfoElement(writer, includeXmlns: false, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes);
             writer.StartElement("SignatureValue");
+            if (options.SignatureValueId is not null)
+                writer.Attribute("Id", options.SignatureValueId);
             writer.Base64Value(signatureBytes);
             writer.EndElement();
 

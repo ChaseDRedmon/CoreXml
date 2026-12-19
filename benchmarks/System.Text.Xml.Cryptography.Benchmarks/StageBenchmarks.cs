@@ -191,6 +191,10 @@ internal static class StageBenchmarks
         await MeasureSoapAttachmentWorkloadsAsync(cert2048, rsa2048, results).ConfigureAwait(false);
         CompactHeap();
 
+        // 8. Modern algorithms (#955): ECDSA-SHA256/384/512, RSA-PSS, HMAC-SHA256 LAU, ECDH-ES+HKDF, InclusiveC14n10WithComments.
+        MeasureModernAlgorithmWorkloads(cert2048, rsa2048, results);
+        CompactHeap();
+
         {
             await MeasureSignedWorkloadAsync("clinical-16mb", CreateSignedDocument(BuildClinicalXml(16 * 1024 * 1024), rsa2048, cert2048), unsignedXml: null, rsa2048, cert2048, cek32, includeUtf16: false, isSoapBody: false, iters: 3, results).ConfigureAwait(false);
         }
@@ -1452,6 +1456,214 @@ internal static class StageBenchmarks
         await BenchPairAsync("mtom-2doc-2mb-signed-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 3, 10, 2 * 1024 * 1024).ConfigureAwait(false);
         await BenchPairAsync("mtom-2doc-2mb-sign-then-encrypt-inmem", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1, 3, 10, 2 * 1024 * 1024).ConfigureAwait(false);
         await BenchPairAsync("mtom-2doc-2mb-signed-diskspill", large1, large2, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, 2, 8, 256 * 1024).ConfigureAwait(false);
+    }
+
+    internal static void VerifyModernAlgorithms()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        byte[] sample = Encoding.UTF8.GetBytes("<!--bench-comment-->" + BuildClinicalXml(4096));
+        var target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("ClinicalDocument", "urn:hl7-org:v3"));
+
+        foreach ((ECCurve curve, XmlSignatureAlgorithm sigAlg, XmlDigestAlgorithm digestAlg, HashAlgorithmName hashName) in new[]
+        {
+            (ECCurve.NamedCurves.nistP256, XmlSignatureAlgorithm.EcdsaSha256, XmlDigestAlgorithm.Sha256, HashAlgorithmName.SHA256),
+            (ECCurve.NamedCurves.nistP384, XmlSignatureAlgorithm.EcdsaSha384, XmlDigestAlgorithm.Sha384, HashAlgorithmName.SHA384),
+            (ECCurve.NamedCurves.nistP521, XmlSignatureAlgorithm.EcdsaSha512, XmlDigestAlgorithm.Sha512, HashAlgorithmName.SHA512),
+        })
+        {
+            using ECDsa ec = ECDsa.Create(curve);
+            var req = new CertificateRequest($"CN=verify-{sigAlg}.example.invalid", ec, hashName);
+            using X509Certificate2 cert = req.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+            var profile = new XmlSignatureProfile(
+                $"verify-{sigAlg}", [sigAlg], [digestAlg],
+                [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+                [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+                XmlIdAttributeRule.Id);
+            byte[] signed = XmlEnvelopedSignature.Sign(sample, target, XmlSigningCredentials.FromEcdsa(ec, cert),
+                new XmlSigningOptions { Profile = profile, SignatureAlgorithm = sigAlg, DigestAlgorithm = digestAlg });
+            using VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(signed, target, new PinnedCertificateTrustPolicy([cert]),
+                new XmlVerificationOptions { Profile = profile });
+            if (ver.VerifiedUtf8Length == 0)
+                throw new InvalidOperationException($"ECDSA verify failed for {sigAlg}.");
+        }
+
+        using (RSA rsa = RSA.Create(2048))
+        {
+            var req = new CertificateRequest("CN=verify-pss.example.invalid", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+            using X509Certificate2 cert = req.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+            byte[] signed = XmlEnvelopedSignature.Sign(sample, target, XmlSigningCredentials.FromCertificate(cert),
+                new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1, SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha256 });
+            using VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(signed, target, new PinnedCertificateTrustPolicy([cert]),
+                new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1 });
+            if (ver.VerifiedUtf8Length == 0)
+                throw new InvalidOperationException("RSA-PSS verify failed.");
+        }
+
+        byte[] lauKey = RandomNumberGenerator.GetBytes(32);
+        var c14nWithComments = new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments };
+        byte[] mac = XmlHmacLauAuthenticator.ComputeCanonicalMac(sample, lauKey, XmlHmacAlgorithm.HmacSha256, c14nWithComments);
+        if (!XmlHmacLauAuthenticator.VerifyCanonicalMac(sample, lauKey, mac, XmlHmacAlgorithm.HmacSha256, c14nWithComments))
+            throw new InvalidOperationException("HMAC-SHA256 LAU verify failed.");
+
+        using (ECDiffieHellman ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256))
+        {
+            var encOpts = new XmlEncryptionOptions
+            {
+                Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1,
+                ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+                KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+            };
+            var decOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1 };
+            byte[] enc = XmlEncryption.Encrypt(sample, target, XmlEncryptionMode.Element, XmlEncryptionRecipient.FromEcdhPublicKey(ecdh, "k1"), encOpts);
+            using DecryptedXmlResult dec = XmlEncryption.Decrypt(enc, XmlTargetSelector.ForWholeDocument(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace)),
+                StaticEcdhDecryptionKeyResolver.FromEcdh(ecdh, "k1"), decOpts);
+            if (dec.DecryptedUtf8Length == 0)
+                throw new InvalidOperationException("ECDH-ES decrypt failed.");
+        }
+    }
+
+    private static void MeasureModernAlgorithmWorkloads(X509Certificate2 rsaCert, RSA rsaKey, List<StageMetric> results)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using ECDsa p256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        using ECDsa p521 = ECDsa.Create(ECCurve.NamedCurves.nistP521);
+        using X509Certificate2 ec256Cert = new CertificateRequest("CN=bench-p256.example.invalid", p256, HashAlgorithmName.SHA256).CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        using X509Certificate2 ec384Cert = new CertificateRequest("CN=bench-p384.example.invalid", p384, HashAlgorithmName.SHA384).CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        using X509Certificate2 ec521Cert = new CertificateRequest("CN=bench-p521.example.invalid", p521, HashAlgorithmName.SHA512).CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+        using ECDiffieHellman ecdhP256 = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        byte[] lauKey = RandomNumberGenerator.GetBytes(32);
+
+        var rsaTrust = new PinnedCertificateTrustPolicy([rsaCert]);
+        var ec256Trust = new PinnedCertificateTrustPolicy([ec256Cert]);
+        var ec384Trust = new PinnedCertificateTrustPolicy([ec384Cert]);
+        var ec521Trust = new PinnedCertificateTrustPolicy([ec521Cert]);
+        var ecdhResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(ecdhP256, "bench-ecdh");
+        var ecdhRecipient = XmlEncryptionRecipient.FromEcdhPublicKey(ecdhP256, "bench-ecdh");
+
+        var ec384Profile = new XmlSignatureProfile("bench-ec384", [XmlSignatureAlgorithm.EcdsaSha384], [XmlDigestAlgorithm.Sha384],
+            [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments], XmlIdAttributeRule.Id);
+        var ec521Profile = new XmlSignatureProfile("bench-ec521", [XmlSignatureAlgorithm.EcdsaSha512], [XmlDigestAlgorithm.Sha512],
+            [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments], XmlIdAttributeRule.Id);
+        var encDataRootTarget = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace));
+        var docRootTarget = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("ClinicalDocument", "urn:hl7-org:v3"));
+        var rsaCreds = XmlSigningCredentials.FromRsa(rsaKey, rsaCert);
+        var p256Creds = XmlSigningCredentials.FromEcdsa(p256, ec256Cert);
+        var p384Creds = XmlSigningCredentials.FromEcdsa(p384, ec384Cert);
+        var p521Creds = XmlSigningCredentials.FromEcdsa(p521, ec521Cert);
+        var c14nCommentsOpts = new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments };
+
+        foreach ((string label, int size, int warmup, int iters) in new[]
+        {
+            ("4k", 4 * 1024, 5, 25),
+            ("64k", 64 * 1024, 3, 15),
+            ("1mb", 1 * 1024 * 1024, 2, 6),
+            ("16mb", 16 * 1024 * 1024, 1, 2),
+        })
+        {
+            string xmlText = "<!--hdr-->" + BuildClinicalXml(size);
+            byte[] utf8 = Encoding.UTF8.GetBytes(xmlText);
+            string hash = Sha256Hex(utf8);
+            var limits = new XmlSecurityLimits { MaxInputBytes = Math.Max(utf8.Length * 2, 64 * 1024 * 1024), MaxExpandedCanonicalBytes = Math.Max(utf8.Length * 2, 64 * 1024 * 1024), MaxDecodedCharacters = Math.Max(utf8.Length * 2, 64 * 1024 * 1024), MaxDecodedBase64Bytes = Math.Max(utf8.Length * 2, 64 * 1024 * 1024), MaxAggregateWorkUnits = Math.Max((long)utf8.Length * 4, 200_000_000L) };
+            var c14nLimOpts = new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments, Limits = limits };
+
+            // InclusiveC14n10WithComments (STX vs SignedXml transform for <= 1 MiB)
+            results.Add(Measure("modern-955", $"c14n10-comments-{label}", "stx-c14n10-comments-sha256", "utf-8", utf8.Length, warmup, iters, hash, () =>
+            {
+                _ = Utf8Canonicalizer.ComputeDigest(utf8, XmlDigestAlgorithm.Sha256, c14nLimOpts);
+            }));
+            if (size <= 1 * 1024 * 1024)
+            {
+                results.Add(Measure("modern-955", $"c14n10-comments-{label}", "bcl-c14n10-comments-sha256", "utf-8", utf8.Length, warmup, iters, hash, () =>
+                {
+                    var doc = new XmlDocument { PreserveWhitespace = true };
+                    using var ms = new MemoryStream(utf8, writable: false);
+                    doc.Load(ms);
+                    var tx = new XmlDsigC14NWithCommentsTransform();
+                    tx.LoadInput(doc);
+                    using var sha = SHA256.Create();
+                    _ = tx.GetDigestedOutput(sha);
+                }));
+            }
+
+            // HMAC-SHA256 LAU (streaming canonical MAC)
+            byte[] mac = XmlHmacLauAuthenticator.ComputeCanonicalMac(utf8, lauKey, XmlHmacAlgorithm.HmacSha256, c14nLimOpts);
+            results.Add(Measure("modern-955", $"hmac-lau-{label}", "stx-hmac-sha256-lau-verify", "utf-8", utf8.Length, warmup, iters, hash, () =>
+            {
+                if (!XmlHmacLauAuthenticator.VerifyCanonicalMac(utf8, lauKey, mac, XmlHmacAlgorithm.HmacSha256, c14nLimOpts))
+                    throw new InvalidOperationException("HMAC LAU verify failed.");
+            }));
+
+            // ECDSA P-256 / P-384 / P-521
+            var ec256SignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedEcdsaSha256ExcC14nV1, SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256, Limits = limits };
+            var ec256VerOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedEcdsaSha256ExcC14nV1, Limits = limits };
+            byte[] ec256Signed = XmlEnvelopedSignature.Sign(utf8, docRootTarget, p256Creds, ec256SignOpts);
+            results.Add(Measure("modern-955", $"ecdsa-p256-{label}", "stx-ecdsa-sha256-sign", "utf-8", ec256Signed.Length, warmup, iters, hash, () =>
+            {
+                _ = XmlEnvelopedSignature.Sign(utf8, docRootTarget, p256Creds, ec256SignOpts);
+            }));
+            results.Add(Measure("modern-955", $"ecdsa-p256-{label}", "stx-ecdsa-sha256-verify", "utf-8", ec256Signed.Length, warmup, iters, hash, () =>
+            {
+                using VerifiedXmlSelection v = XmlEnvelopedSignature.Verify(ec256Signed, docRootTarget, ec256Trust, ec256VerOpts);
+            }));
+
+            if (size <= 1 * 1024 * 1024)
+            {
+                var ec384SignOpts = new XmlSigningOptions { Profile = ec384Profile, SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha384, DigestAlgorithm = XmlDigestAlgorithm.Sha384, Limits = limits };
+                var ec384VerOpts = new XmlVerificationOptions { Profile = ec384Profile, Limits = limits };
+                byte[] ec384Signed = XmlEnvelopedSignature.Sign(utf8, docRootTarget, p384Creds, ec384SignOpts);
+                results.Add(Measure("modern-955", $"ecdsa-p384-{label}", "stx-ecdsa-sha384-verify", "utf-8", ec384Signed.Length, warmup, iters, hash, () =>
+                {
+                    using VerifiedXmlSelection v = XmlEnvelopedSignature.Verify(ec384Signed, docRootTarget, ec384Trust, ec384VerOpts);
+                }));
+
+                var ec521SignOpts = new XmlSigningOptions { Profile = ec521Profile, SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha512, DigestAlgorithm = XmlDigestAlgorithm.Sha512, Limits = limits };
+                var ec521VerOpts = new XmlVerificationOptions { Profile = ec521Profile, Limits = limits };
+                byte[] ec521Signed = XmlEnvelopedSignature.Sign(utf8, docRootTarget, p521Creds, ec521SignOpts);
+                results.Add(Measure("modern-955", $"ecdsa-p521-{label}", "stx-ecdsa-sha512-verify", "utf-8", ec521Signed.Length, warmup, iters, hash, () =>
+                {
+                    using VerifiedXmlSelection v = XmlEnvelopedSignature.Verify(ec521Signed, docRootTarget, ec521Trust, ec521VerOpts);
+                }));
+            }
+
+            // RSA-PSS-SHA256
+            var pssSignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1, SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha256, Limits = limits };
+            var pssVerOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1, Limits = limits };
+            byte[] pssSigned = XmlEnvelopedSignature.Sign(utf8, docRootTarget, rsaCreds, pssSignOpts);
+            results.Add(Measure("modern-955", $"rsa-pss-{label}", "stx-rsa-pss-sha256-sign", "utf-8", pssSigned.Length, warmup, iters, hash, () =>
+            {
+                _ = XmlEnvelopedSignature.Sign(utf8, docRootTarget, rsaCreds, pssSignOpts);
+            }));
+            results.Add(Measure("modern-955", $"rsa-pss-{label}", "stx-rsa-pss-sha256-verify", "utf-8", pssSigned.Length, warmup, iters, hash, () =>
+            {
+                using VerifiedXmlSelection v = XmlEnvelopedSignature.Verify(pssSigned, docRootTarget, rsaTrust, pssVerOpts);
+            }));
+
+            // ECDH-ES + HKDF-SHA256 + AES-256-KW + AES-256-GCM
+            var ecdhEncOpts = new XmlEncryptionOptions
+            {
+                Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1,
+                ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+                KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+                Limits = limits,
+            };
+            var ecdhDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1, Limits = limits };
+            byte[] ecdhEnc = XmlEncryption.Encrypt(utf8, docRootTarget, XmlEncryptionMode.Element, ecdhRecipient, ecdhEncOpts);
+            results.Add(Measure("modern-955", $"ecdh-es-hkdf-{label}", "stx-ecdh-es-hkdf-encrypt", "utf-8", ecdhEnc.Length, warmup, iters, hash, () =>
+            {
+                _ = XmlEncryption.Encrypt(utf8, docRootTarget, XmlEncryptionMode.Element, ecdhRecipient, ecdhEncOpts);
+            }));
+            results.Add(Measure("modern-955", $"ecdh-es-hkdf-{label}", "stx-ecdh-es-hkdf-decrypt", "utf-8", ecdhEnc.Length, warmup, iters, hash, () =>
+            {
+                using DecryptedXmlResult d = XmlEncryption.Decrypt(ecdhEnc, encDataRootTarget, ecdhResolver, ecdhDecOpts);
+            }));
+
+            // Keep c14nCommentsOpts referenced only in debug-free path
+            _ = c14nCommentsOpts;
+            CompactHeap();
+        }
     }
 
     private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int chunkSize)

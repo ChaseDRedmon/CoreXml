@@ -5,21 +5,45 @@ using System.Security.Cryptography.X509Certificates;
 namespace System.Text.Xml.Cryptography;
 
 /// <summary>
+/// Opt-in extensibility hook for non-BCL XML signature algorithms (such as Ed25519).
+/// Implementations must enforce strict key/signature validation and never weaken profile allowlists.
+/// </summary>
+public interface IXmlCustomSignatureProvider
+{
+    /// <summary>Returns <see langword="true"/> when this provider implements <paramref name="algorithm"/>.</summary>
+    bool Supports(XmlSignatureAlgorithm algorithm);
+
+    /// <summary>Signs canonical <c>ds:SignedInfo</c> UTF-8 bytes using <paramref name="algorithm"/> and <paramref name="credentials"/>.</summary>
+    byte[] Sign(ReadOnlySpan<byte> canonicalSignedInfo, XmlSignatureAlgorithm algorithm, XmlSigningCredentials credentials);
+
+    /// <summary>Verifies <paramref name="signatureBytes"/> over canonical <c>ds:SignedInfo</c> UTF-8 bytes against <paramref name="signerCertificate"/>.</summary>
+    bool Verify(ReadOnlySpan<byte> canonicalSignedInfo, ReadOnlySpan<byte> signatureBytes, XmlSignatureAlgorithm algorithm, X509Certificate2 signerCertificate);
+}
+
+/// <summary>
 /// Borrowed signing credentials for XMLDSig generation.
-/// Caller-supplied <see cref="RSA"/> keys and <see cref="X509Certificate2"/> instances are never exported or disposed by this library.
+/// Caller-supplied <see cref="RSA"/>, <see cref="ECDsa"/> keys and <see cref="X509Certificate2"/> instances are never exported or disposed by this library.
 /// </summary>
 public sealed class XmlSigningCredentials
 {
     /// <summary>Gets the borrowed RSA private key, if supplied directly.</summary>
     public RSA? RsaPrivateKey { get; }
 
+    /// <summary>Gets the borrowed ECDSA private key, if supplied directly.</summary>
+    public ECDsa? EcdsaPrivateKey { get; }
+
     /// <summary>Gets the optional borrowed X.509 certificate associated with the signing key.</summary>
     public X509Certificate2? Certificate { get; }
 
-    private XmlSigningCredentials(RSA? rsaPrivateKey, X509Certificate2? certificate)
+    /// <summary>Gets the optional opt-in custom signature provider (for example, Ed25519).</summary>
+    public IXmlCustomSignatureProvider? CustomSignatureProvider { get; }
+
+    private XmlSigningCredentials(RSA? rsaPrivateKey, ECDsa? ecdsaPrivateKey, X509Certificate2? certificate, IXmlCustomSignatureProvider? customSignatureProvider)
     {
         RsaPrivateKey = rsaPrivateKey;
+        EcdsaPrivateKey = ecdsaPrivateKey;
         Certificate = certificate;
+        CustomSignatureProvider = customSignatureProvider;
     }
 
     /// <summary>
@@ -29,7 +53,27 @@ public sealed class XmlSigningCredentials
     public static XmlSigningCredentials FromRsa(RSA privateKey, X509Certificate2? certificate = null)
     {
         ArgumentNullException.ThrowIfNull(privateKey);
-        return new XmlSigningCredentials(privateKey, certificate);
+        return new XmlSigningCredentials(privateKey, ecdsaPrivateKey: null, certificate, customSignatureProvider: null);
+    }
+
+    /// <summary>
+    /// Creates signing credentials backed by a borrowed <see cref="ECDsa"/> handle (NIST P-256/P-384/P-521)
+    /// and an optional public <see cref="X509Certificate2"/> for <c>ds:KeyInfo</c> emission.
+    /// </summary>
+    public static XmlSigningCredentials FromEcdsa(ECDsa privateKey, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(privateKey);
+        return new XmlSigningCredentials(rsaPrivateKey: null, privateKey, certificate, customSignatureProvider: null);
+    }
+
+    /// <summary>
+    /// Creates signing credentials backed by an opt-in <see cref="IXmlCustomSignatureProvider"/> (for example, Ed25519)
+    /// and an optional public <see cref="X509Certificate2"/> for <c>ds:KeyInfo</c> emission.
+    /// </summary>
+    public static XmlSigningCredentials FromCustomProvider(IXmlCustomSignatureProvider provider, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return new XmlSigningCredentials(rsaPrivateKey: null, ecdsaPrivateKey: null, certificate, provider);
     }
 
     /// <summary>
@@ -41,7 +85,7 @@ public sealed class XmlSigningCredentials
         ArgumentNullException.ThrowIfNull(certificate);
         if (!certificate.HasPrivateKey)
             throw new ArgumentException("Signing certificate must have an associated private key.", nameof(certificate));
-        return new XmlSigningCredentials(rsaPrivateKey: null, certificate);
+        return new XmlSigningCredentials(rsaPrivateKey: null, ecdsaPrivateKey: null, certificate, customSignatureProvider: null);
     }
 
     internal RSA AcquireRsaHandle(out bool shouldDispose)
@@ -53,6 +97,22 @@ public sealed class XmlSigningCredentials
         }
 
         RSA? key = Certificate?.GetRSAPrivateKey();
+        if (key is null)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_SIGNING_KEY_UNAVAILABLE");
+
+        shouldDispose = true;
+        return key;
+    }
+
+    internal ECDsa AcquireEcdsaHandle(out bool shouldDispose)
+    {
+        if (EcdsaPrivateKey is not null)
+        {
+            shouldDispose = false;
+            return EcdsaPrivateKey;
+        }
+
+        ECDsa? key = Certificate?.GetECDsaPrivateKey();
         if (key is null)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_SIGNING_KEY_UNAVAILABLE");
 
@@ -138,6 +198,15 @@ public sealed class XmlSigningOptions
     /// <summary>Gets or initializes an optional non-empty <c>ds:KeyName</c> hint to embed in <c>ds:KeyInfo</c>.</summary>
     public string? KeyName { get; init; }
 
+    /// <summary>Gets or initializes an optional NCName <c>Id</c> attribute to emit on <c>ds:Signature</c>.</summary>
+    public string? SignatureId { get; init; }
+
+    /// <summary>Gets or initializes an optional NCName <c>Id</c> attribute to emit on <c>ds:SignatureValue</c>.</summary>
+    public string? SignatureValueId { get; init; }
+
+    /// <summary>Gets or initializes an optional opt-in custom signature provider (for example, Ed25519).</summary>
+    public IXmlCustomSignatureProvider? CustomSignatureProvider { get; init; }
+
     /// <summary>
     /// Gets or initializes an optional parent element selector whose direct child <c>ds:Signature</c>
     /// (e.g., an enveloped signature inside <c>wsse:Security/saml:Assertion</c>) is tolerated during
@@ -203,6 +272,9 @@ public sealed class XmlVerificationOptions
 
     /// <summary>Gets or initializes an optional bounded concurrent admission gate.</summary>
     public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
+
+    /// <summary>Gets or initializes an optional opt-in custom signature provider (for example, Ed25519).</summary>
+    public IXmlCustomSignatureProvider? CustomSignatureProvider { get; init; }
 
     /// <summary>
     /// Gets or initializes an optional parent element selector whose direct child <c>ds:Signature</c>

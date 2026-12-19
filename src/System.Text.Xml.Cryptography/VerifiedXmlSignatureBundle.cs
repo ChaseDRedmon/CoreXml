@@ -157,6 +157,9 @@ public sealed class VerifiedXmlReference
     /// <summary>Gets the owned authenticated binary selection when <see cref="Kind"/> is <see cref="XmlReferenceKind.EnvelopingBase64Object"/>, or <see langword="null"/> otherwise.</summary>
     public VerifiedBinarySelection? BinarySelection { get; }
 
+    /// <summary>Gets the optional verified <c>ds:Reference</c> <c>Type</c> URI when explicitly required and matched.</summary>
+    public string? ReferenceType { get; }
+
     internal VerifiedXmlReference(
         string referenceUri,
         XmlReferenceKind kind,
@@ -164,7 +167,8 @@ public sealed class VerifiedXmlReference
         byte[] digestBytes,
         long consumedBytes,
         VerifiedXmlSelection? xmlSelection,
-        VerifiedBinarySelection? binarySelection)
+        VerifiedBinarySelection? binarySelection,
+        string? referenceType = null)
     {
         ReferenceUri = referenceUri;
         Kind = kind;
@@ -173,6 +177,7 @@ public sealed class VerifiedXmlReference
         ConsumedBytes = consumedBytes;
         XmlSelection = xmlSelection;
         BinarySelection = binarySelection;
+        ReferenceType = referenceType;
     }
 }
 
