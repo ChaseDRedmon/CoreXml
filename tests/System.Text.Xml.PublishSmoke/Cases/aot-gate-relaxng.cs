@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Xml.Catalogs;
 using System.Text.Xml.RelaxNg;
 using System.Text.Xml.RelaxNg.Nvdl;
 
@@ -5,6 +7,50 @@ namespace SystemTextXml.PublishSmoke;
 
 internal static partial class AotGateProgram
 {
+    private const string RelaxNgCatalogXml = """
+        <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+          <uri name="http://example.invalid/rng/cat-include.rng" uri="schemas/cat-include.rng"/>
+        </catalog>
+        """;
+
+    private const string RelaxNgCatalogInclude = """
+        <grammar xmlns="http://relaxng.org/ns/structure/1.0"
+                 datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes"
+                 ns="urn:stx:cat">
+          <define name="itemPrice">
+            <attribute name="price"><data type="positiveInteger"/></attribute>
+          </define>
+        </grammar>
+        """;
+
+    private static readonly RelaxNgSchema s_compiledCatalogRng = RelaxNgSchema.CompileXml(
+        """
+        <grammar xmlns="http://relaxng.org/ns/structure/1.0" ns="urn:stx:cat">
+          <include href="http://example.invalid/rng/cat-include.rng"/>
+          <start>
+            <element name="catalog">
+              <oneOrMore>
+                <element name="item">
+                  <ref name="itemPrice"/>
+                  <text/>
+                </element>
+              </oneOrMore>
+            </element>
+          </start>
+        </grammar>
+        """,
+        new RelaxNgCompilationOptions
+        {
+            ResourceResolver = new CatalogRelaxNgResourceResolver(
+                XmlCatalog.Parse(RelaxNgCatalogXml),
+                static key =>
+                {
+                    if (string.Equals(key, "schemas/cat-include.rng", StringComparison.Ordinal))
+                        return Encoding.UTF8.GetBytes(RelaxNgCatalogInclude);
+                    return null;
+                }),
+        });
+
     private static readonly RelaxNgSchema s_compiledRng = RelaxNgSchema.CompileXml(
         """
         <grammar xmlns="http://relaxng.org/ns/structure/1.0"
@@ -72,7 +118,9 @@ internal static partial class AotGateProgram
         Require(s_compiledNvdl.Validate(catalogXml).IsValid, "NVDL valid doc rejected");
         NvdlValidationResult nvdlBad = s_compiledNvdl.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
         Require(!nvdlBad.IsValid && nvdlBad.Diagnostics.Count >= 2, "NVDL invalid doc did not surface multi-validator diagnostics");
+        Require(s_compiledCatalogRng.Validate(catalogXml).IsValid, "CatalogRelaxNgResourceResolver valid doc rejected");
+        Require(!s_compiledCatalogRng.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>").IsValid, "CatalogRelaxNgResourceResolver invalid doc accepted");
 
-        Console.WriteLine("  OK System.Text.Xml.RelaxNg + NVDL");
+        Console.WriteLine("  OK System.Text.Xml.RelaxNg + NVDL + CatalogRelaxNgResourceResolver");
     }
 }

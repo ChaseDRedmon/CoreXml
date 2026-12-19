@@ -1,11 +1,11 @@
 # System.Text.Xml.RelaxNg
 
-Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) ISO/IEC 19757-2 RELAX NG (XML `.rng` and Compact `.rnc` syntax) schema compiler and validator, plus ISO/IEC 19757-4 NVDL multi-namespace dispatcher, built directly over `Utf8XmlReader`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron`, targeting `net10.0` and `net11.0`.
+Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) ISO/IEC 19757-2 RELAX NG (XML `.rng` and Compact `.rnc` syntax) schema compiler and validator, plus ISO/IEC 19757-4 NVDL multi-namespace dispatcher, built directly over `Utf8XmlReader`, `System.Text.Xml.Catalogs`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron`, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies
 
 - **Target Frameworks:** `net10.0`, `net11.0`
-- **Runtime Dependencies:** `System.Text.Xml`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron`
+- **Runtime Dependencies:** `System.Text.Xml`, `System.Text.Xml.Catalogs`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron`
 
 ## Usage
 
@@ -32,7 +32,7 @@ NvdlValidationResult nvdlResult = await nvdl.ValidateAsync(pipeReader, cancellat
 ## Highlights
 
 - Immutable, thread-safe compiled RELAX NG schemas supporting both XML syntax (`http://relaxng.org/ns/structure/1.0`) and Compact syntax (ISO/IEC 19757-2 Annex C) compiled into a single canonical grammar AST.
-- Secure-by-default resolution (`ResourceResolver = null` fails closed with zero ambient filesystem or network I/O) with explicit allowlisted `IRelaxNgResourceResolver` / `DictionaryRelaxNgResourceResolver`, cyclic reference detection, and include depth/document/byte quotas.
+- Secure-by-default resolution (`ResourceResolver = null` fails closed with zero ambient filesystem or network I/O) with explicit allowlisted `IRelaxNgResourceResolver`, `DictionaryRelaxNgResourceResolver`, and OASIS catalog-backed `CatalogRelaxNgResourceResolver` (fail-closed on `NotMapped` and `MappedNotFound`, propagating `XmlCatalogException` policy/cycle failures), cyclic reference detection, and include depth/document/byte quotas.
 - Hash-consed Brzozowski derivative engine streaming synchronously (`ReadOnlySpan<byte>`, `ReadOnlyMemory<byte>`, `string`, `Stream`, `ref Utf8XmlReader`) and asynchronously (`Stream`, `PipeReader`) with strict `MaxActiveDerivativeStates`, `MaxDerivativeSteps` (charged on uncached transitions and branching/combinator work; memoized tag-transition hits are bounded by `MaxActiveDerivativeStates`), `MaxDepth`, `MaxDocumentBytes`, `MaxDiagnostics`, and `CancellationToken` bounds.
 - Built-in RELAX NG datatypes (`string`, `token`) and W3C XSD datatypes (`http://www.w3.org/2001/XMLSchema-datatypes`) with linear-time `RegexOptions.NonBacktracking | RegexOptions.CultureInvariant` pattern enforcement that fails closed on unsupported constructs.
 - Compile-time ISO/IEC 19757-2 §7 restriction checks, optional ambiguity warnings (`CompileDiagnostics`), and opt-in `a:defaultValue` infoset annotation reporting.

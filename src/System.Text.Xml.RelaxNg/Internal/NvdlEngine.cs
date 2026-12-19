@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Text.Xml.Dom;
@@ -11,68 +10,6 @@ namespace System.Text.Xml.RelaxNg.Internal;
 internal static class NvdlEngine
 {
     private const int DefaultBufferSize = 16 * 1024;
-
-    private sealed class ProjectedBufferWriter(long maxSectionBytes, long maxRemainingCumulativeBytes) : IBufferWriter<byte>, IDisposable
-    {
-        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(1024);
-        private int _written;
-        private readonly long _limit = Math.Min(maxSectionBytes, maxRemainingCumulativeBytes);
-
-        internal ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
-        internal int WrittenCount => _written;
-
-        public void Advance(int count)
-        {
-            if (count < 0 || (long)_written + count > _limit)
-                throw new ProjectedLimitException();
-            _written += count;
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            EnsureCapacity(ComputeHint(sizeHint));
-            return _buffer.AsMemory(_written);
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0)
-        {
-            EnsureCapacity(ComputeHint(sizeHint));
-            return _buffer.AsSpan(_written);
-        }
-
-        private int ComputeHint(int sizeHint)
-        {
-            if (sizeHint > 0)
-                return sizeHint;
-            long remaining = _limit - _written;
-            if (remaining <= 0)
-                throw new ProjectedLimitException();
-            return (int)Math.Min(256L, remaining);
-        }
-
-        private void EnsureCapacity(int needed)
-        {
-            long required = (long)_written + needed;
-            if (required > _limit)
-                throw new ProjectedLimitException();
-            if (required <= _buffer.Length)
-                return;
-            int nextSize = (int)Math.Min(_limit, Math.Max(required, (long)_buffer.Length * 2));
-            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-            _buffer.AsSpan(0, _written).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
-            _buffer = grown;
-        }
-
-        public void Dispose()
-        {
-            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
-            _buffer = [];
-            _written = 0;
-        }
-    }
-
-    private sealed class ProjectedLimitException : Exception;
 
     internal static NvdlValidationResult ValidateSpan(
         CompiledNvdlSchema schema,
@@ -125,38 +62,15 @@ internal static class NvdlEngine
         if (options.CancellationToken.IsCancellationRequested)
             return CancelledResult();
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int length = 0;
-        try
-        {
-            while (true)
-            {
-                if (options.CancellationToken.IsCancellationRequested)
-                    return CancelledResult();
-                if (length == buffer.Length)
-                {
-                    if (buffer.Length >= options.MaxDocumentBytes)
-                        return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
-                    int next = (int)Math.Min(options.MaxDocumentBytes, (long)buffer.Length * 2);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                    buffer.AsSpan(0, length).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-                    buffer = grown;
-                }
-                int read = utf8Xml.Read(buffer, length, buffer.Length - length);
-                if (read == 0)
-                    break;
-                length += read;
-                if (length > options.MaxDocumentBytes)
-                    return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
-            }
+        int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
+        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: false, maxBytes);
+        if (!buffer.TryReadFrom(utf8Xml))
+            return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
 
-            return ValidateSpan(schema, buffer.AsSpan(0, length), options);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-        }
+        if (options.CancellationToken.IsCancellationRequested)
+            return CancelledResult();
+
+        return ValidateSpan(schema, buffer.WrittenSpan, options);
     }
 
     internal static async ValueTask<NvdlValidationResult> ValidateStreamAsync(
@@ -174,46 +88,22 @@ internal static class NvdlEngine
             : null;
         CancellationToken ct = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int length = 0;
+        int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
+        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: false, maxBytes);
         try
         {
-            while (true)
-            {
-                if (options.CancellationToken.IsCancellationRequested)
-                    return CancelledResult();
-                if (length == buffer.Length)
-                {
-                    if (buffer.Length >= options.MaxDocumentBytes)
-                        return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
-                    int next = (int)Math.Min(options.MaxDocumentBytes, (long)buffer.Length * 2);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                    buffer.AsSpan(0, length).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-                    buffer = grown;
-                }
-                int read;
-                try
-                {
-                    read = await utf8Xml.ReadAsync(buffer.AsMemory(length, buffer.Length - length), ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
-                {
-                    return CancelledResult();
-                }
-                if (read == 0)
-                    break;
-                length += read;
-                if (length > options.MaxDocumentBytes)
-                    return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
-            }
-
-            return ValidateSpan(schema, buffer.AsSpan(0, length), options);
+            if (!await buffer.TryReadFromAsync(utf8Xml, ct).ConfigureAwait(false))
+                return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
         }
-        finally
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            return CancelledResult();
         }
+
+        if (options.CancellationToken.IsCancellationRequested)
+            return CancelledResult();
+
+        return ValidateSpan(schema, buffer.WrittenSpan, options);
     }
 
     internal static async ValueTask<NvdlValidationResult> ValidatePipeReaderAsync(
@@ -231,57 +121,22 @@ internal static class NvdlEngine
             : null;
         CancellationToken ct = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int length = 0;
+        int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
+        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: false, maxBytes);
         try
         {
-            while (true)
-            {
-                if (options.CancellationToken.IsCancellationRequested)
-                    return CancelledResult();
-                ReadResult result;
-                try
-                {
-                    result = await utf8Xml.ReadAsync(ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
-                {
-                    return CancelledResult();
-                }
-
-                ReadOnlySequence<byte> seq = result.Buffer;
-                if (length + seq.Length > options.MaxDocumentBytes)
-                {
-                    utf8Xml.AdvanceTo(seq.End);
-                    return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
-                }
-
-                int needed = length + (int)seq.Length;
-                if (needed > buffer.Length)
-                {
-                    int next = (int)Math.Min(options.MaxDocumentBytes, Math.Max(needed, (long)buffer.Length * 2));
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                    buffer.AsSpan(0, length).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-                    buffer = grown;
-                }
-
-                foreach (ReadOnlyMemory<byte> seg in seq)
-                {
-                    seg.Span.CopyTo(buffer.AsSpan(length));
-                    length += seg.Length;
-                }
-                utf8Xml.AdvanceTo(seq.End);
-                if (result.IsCompleted)
-                    break;
-            }
-
-            return ValidateSpan(schema, buffer.AsSpan(0, length), options);
+            if (!await buffer.TryReadFromAsync(utf8Xml, ct).ConfigureAwait(false))
+                return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
         }
-        finally
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            return CancelledResult();
         }
+
+        if (options.CancellationToken.IsCancellationRequested)
+            return CancelledResult();
+
+        return ValidateSpan(schema, buffer.WrittenSpan, options);
     }
 
     private sealed class DispatchState
@@ -397,7 +252,8 @@ internal static class NvdlEngine
                 return;
             }
 
-            using var writerBuf = new ProjectedBufferWriter(_options.MaxDocumentBytes, remaining);
+            int limit = (int)Math.Min(Math.Min(_options.MaxDocumentBytes, remaining), int.MaxValue);
+            using var writerBuf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: false, limit);
             try
             {
                 var activeNs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -405,7 +261,7 @@ internal static class NvdlEngine
                 WriteProjectedElement(writer, sectionRoot, sectionRoot.NamespaceUri, childMode, contextOverrides, docPath, relativePath: sectionRoot.LocalName, isSectionRoot: true, depth, dispatchChildren, activeNs, suppressedNs);
                 writer.Complete();
             }
-            catch (ProjectedLimitException)
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
             {
                 Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, sectionRoot.NamespaceUri, "stx-limit-max-projected-bytes", string.Create(CultureInfo.InvariantCulture, $"NVDL projected section bytes exceeded MaxDocumentBytes ({_options.MaxDocumentBytes}) or cumulative limit."), docPath);
                 _truncated = true;
@@ -765,7 +621,8 @@ internal static class NvdlEngine
                         _truncated = true;
                         return;
                     }
-                    using var buf = new ProjectedBufferWriter(_options.MaxDocumentBytes, remaining);
+                    int limit = (int)Math.Min(Math.Min(_options.MaxDocumentBytes, remaining), int.MaxValue);
+                    using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: false, limit);
                     try
                     {
                         using var writer = new Utf8XmlWriter(buf, new XmlWriterOptions { MaxDepth = 64, NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) });
@@ -787,7 +644,7 @@ internal static class NvdlEngine
                         writer.EndElement();
                         writer.Complete();
                     }
-                    catch (ProjectedLimitException)
+                    catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
                     {
                         Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, attrNs, "stx-limit-max-projected-bytes", "NVDL projected attribute section exceeded byte limit.", docPath);
                         _truncated = true;

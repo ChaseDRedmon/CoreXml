@@ -1,4 +1,10 @@
 #nullable enable
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.CatalogRelaxNgResourceResolver(System.Text.Xml.Catalogs.CatalogRestrictedResolver! resolver) -> void
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.CatalogRelaxNgResourceResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.CatalogRelaxNgResourceResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.ResolveResource(string! href, string? baseUri) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.RelaxNg.CatalogRelaxNgResourceResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
 System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver
 System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver.Add(string! href, System.ReadOnlyMemory<byte> utf8Content) -> System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver!
 System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver.Add(string! href, string! content) -> System.Text.Xml.RelaxNg.DictionaryRelaxNgResourceResolver!

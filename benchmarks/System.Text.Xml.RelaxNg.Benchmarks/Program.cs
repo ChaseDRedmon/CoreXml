@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Xml.RelaxNg;
 using System.Text.Xml.RelaxNg.Nvdl;
@@ -26,37 +30,112 @@ if (args is ["--verify"])
 
 if (args is ["--run"])
 {
+    string tfm = Assembly.GetEntryAssembly()?.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName ?? RuntimeInformation.FrameworkDescription;
+    Console.WriteLine(string.Create(
+        CultureInfo.InvariantCulture,
+        $"Runtime={Environment.Version} TFM=\"{tfm}\" OS=\"{RuntimeInformation.OSDescription}\" Arch={RuntimeInformation.ProcessArchitecture} CPUs={Environment.ProcessorCount}"));
+    Console.WriteLine("case | payload_B | iters | MiB/s | ops/s | p50_ms | p95_ms | alloc_B_per_op | gen0 | gen1 | gen2 | peak_rss_mb");
+
     foreach (int size in new[] { 4 * 1024, 256 * 1024, 10 * 1024 * 1024 })
     {
         var bench = new RelaxNgBench { TargetBytes = size };
         bench.Setup();
-        Console.WriteLine($"=== Size {size} bytes ===");
-        Measure("RNG", bench.ValidateRng);
-        Measure("RNC", bench.ValidateRnc);
-        Measure("MixedInterleave", bench.ValidateMixedInterleave);
-        Measure("NVDL", bench.ValidateNvdl);
-        Measure("XSD_Baseline", bench.ValidateXsdBaseline);
+        string tag = size >= 1024 * 1024 ? $"{size / (1024 * 1024)}MiB" : $"{size / 1024}KiB";
+        Measure($"RNG_{tag}", bench.PayloadBytes, bench.ValidateRng);
+        Measure($"RNC_{tag}", bench.PayloadBytes, bench.ValidateRnc);
+        Measure($"MixedInterleave_{tag}", bench.MixedPayloadBytes, bench.ValidateMixedInterleave);
+        Measure($"NVDL_{tag}", bench.PayloadBytes, bench.ValidateNvdl);
+        Measure($"XSD_Baseline_{tag}", bench.PayloadBytes, bench.ValidateXsdBaseline);
     }
     return;
 }
 
 BenchmarkSwitcher.FromAssembly(typeof(RelaxNgBench).Assembly).Run(args);
 
-static void Measure(string name, Func<bool> action)
+static void Measure(string name, int payloadBytes, Func<bool> action)
 {
-    // Warmup
-    if (!action())
-        throw new InvalidOperationException($"{name} warmup failed.");
-    double[] trialsMs = new double[3];
-    for (int t = 0; t < 3; t++)
+    // Tier-1 Dynamic PGO warmup (>= 500 ms per case)
+    long warmupStart = Stopwatch.GetTimestamp();
+    int warmupIters = 0;
+    do
+    {
+        if (!action())
+            throw new InvalidOperationException($"{name} warmup failed.");
+        warmupIters++;
+    }
+    while (Stopwatch.GetElapsedTime(warmupStart).TotalMilliseconds < 500.0 || warmupIters < 3);
+
+    double avgWarmupMs = Stopwatch.GetElapsedTime(warmupStart).TotalMilliseconds / warmupIters;
+    int iterations = avgWarmupMs <= 0.001
+        ? 1000
+        : Math.Clamp((int)Math.Ceiling(500.0 / avgWarmupMs), 5, 1000);
+
+    GC.Collect();
+    GC.WaitForPendingFinalizers();
+    GC.Collect();
+
+    double[] samplesMs = new double[iterations];
+    int g0Before = GC.CollectionCount(0);
+    int g1Before = GC.CollectionCount(1);
+    int g2Before = GC.CollectionCount(2);
+    long allocBefore = GC.GetTotalAllocatedBytes(precise: false);
+    long batchStart = Stopwatch.GetTimestamp();
+
+    for (int i = 0; i < iterations; i++)
     {
         long start = Stopwatch.GetTimestamp();
         if (!action())
-            throw new InvalidOperationException($"{name} trial {t} failed.");
-        trialsMs[t] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            throw new InvalidOperationException($"{name} iteration {i} failed.");
+        samplesMs[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
     }
-    Array.Sort(trialsMs);
-    Console.WriteLine($"  {name,-16} median={trialsMs[1]:F3} ms (trials: {trialsMs[0]:F3}, {trialsMs[1]:F3}, {trialsMs[2]:F3})");
+
+    double totalSec = Stopwatch.GetElapsedTime(batchStart).TotalSeconds;
+    long allocDelta = GC.GetTotalAllocatedBytes(precise: false) - allocBefore;
+    int g0 = GC.CollectionCount(0) - g0Before;
+    int g1 = GC.CollectionCount(1) - g1Before;
+    int g2 = GC.CollectionCount(2) - g2Before;
+
+    Array.Sort(samplesMs);
+    double p50 = Percentile(samplesMs, 0.50);
+    double p95 = Percentile(samplesMs, 0.95);
+    double opsPerSec = totalSec > 0 ? iterations / totalSec : 0;
+    double mibPerSec = (payloadBytes / (1024.0 * 1024.0)) * opsPerSec;
+    long allocPerOp = allocDelta / iterations;
+    double peakRssMb = GetPeakRssMiB();
+
+    Console.WriteLine(string.Format(
+        CultureInfo.InvariantCulture,
+        "{0} | {1} | {2} | {3:F2} | {4:F2} | {5:F3} | {6:F3} | {7} | {8} | {9} | {10} | {11:F1}",
+        name, payloadBytes, iterations, mibPerSec, opsPerSec, p50, p95, allocPerOp, g0, g1, g2, peakRssMb));
+}
+
+static double Percentile(double[] sorted, double p)
+{
+    if (sorted.Length == 0)
+        return 0;
+    double idx = p * (sorted.Length - 1);
+    int lo = (int)Math.Floor(idx);
+    int hi = (int)Math.Ceiling(idx);
+    if (lo == hi)
+        return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+
+static double GetPeakRssMiB()
+{
+    if (File.Exists("/proc/self/status"))
+    {
+        foreach (string line in File.ReadLines("/proc/self/status"))
+        {
+            if (line.StartsWith("VmHWM:", StringComparison.Ordinal))
+            {
+                string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double kb))
+                    return kb / 1024.0;
+            }
+        }
+    }
+    return Process.GetCurrentProcess().WorkingSet64 / (1024.0 * 1024.0);
 }
 
 [MemoryDiagnoser]
@@ -151,6 +230,9 @@ public class RelaxNgBench
 
     private byte[] _payload = [];
     private byte[] _mixedPayload = [];
+
+    public int PayloadBytes => _payload.Length;
+    public int MixedPayloadBytes => _mixedPayload.Length;
 
     [Params(4 * 1024, 256 * 1024, 10 * 1024 * 1024)]
     public int TargetBytes { get; set; }
