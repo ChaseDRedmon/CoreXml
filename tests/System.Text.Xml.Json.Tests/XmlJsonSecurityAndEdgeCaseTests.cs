@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Text;
@@ -647,6 +648,167 @@ public sealed class XmlJsonSecurityAndEdgeCaseTests
             result = default;
             return false;
         }
+    }
+
+    [Fact]
+    public void H12_DeepSingletonTower_WithJsonExpandingLeaf_HasBoundedMemoryAndExecution()
+    {
+        var map = new XmlJsonTranscoder(new() { MaxDepth = 4096 });
+        string leafPlus = new('+', 170_000);
+
+        // 1. 64-deep singleton tower with 170 KB '+' (~1.02 MB JSON-escaped <= MaxBufferedBytes 1 MiB,
+        //    63 replays ~= 64 MB < default MaxDocumentBytes * 2 = 128 MiB): completes cleanly with bounded allocations.
+        byte[] tower64 = BuildSingletonTowerUtf8(64, leafPlus);
+        var sink = new CountingBufferWriter();
+
+        // Warmup small call
+        map.XmlToJson("<a><b>+</b></a>"u8, sink);
+        sink.Reset();
+
+        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        var sw = Stopwatch.StartNew();
+        map.XmlToJson(tower64, sink);
+        sw.Stop();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+
+        Assert.True(sink.WrittenBytes > 1_000_000, $"Expected > 1 MB JSON output, got {sink.WrittenBytes}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"64-deep tower took {sw.Elapsed}");
+        // Pooled ByteStore buffers > 4 KB are returned on Reset(), keeping GC heap allocations small.
+        Assert.True(allocated < 16L * 1024 * 1024, $"Expected bounded GC allocations (< 16 MiB), got {allocated:N0} bytes.");
+
+        // 2. 512-deep singleton tower under MaxDepth = 4096 with 170 KB '+' (~520 MB cumulative replay > 128 MiB):
+        //    deterministically stops cleanly with InvalidDataException without OOM or multi-GB pool retention.
+        byte[] tower512 = BuildSingletonTowerUtf8(512, leafPlus);
+        sink.Reset();
+        beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        sw.Restart();
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => map.XmlToJson(tower512, sink));
+        sw.Stop();
+        allocated = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
+
+        Assert.Contains("Cumulative convention replay", ex.Message, StringComparison.Ordinal);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"512-deep tower rejection took {sw.Elapsed}");
+        Assert.True(allocated < 16L * 1024 * 1024, $"Expected bounded GC allocations (< 16 MiB), got {allocated:N0} bytes.");
+    }
+
+    [Fact]
+    public void H12_RepeatedSiblingTowers_CumulativeReplayBomb_ThrowsInvalidDataExceptionFast()
+    {
+        var map = new XmlJsonTranscoder(new() { MaxDepth = 4096 });
+        string leafPlus = new('+', 170_000);
+        byte[] singleTower = BuildSingletonTowerUtf8(64, leafPlus);
+
+        // 63 repeated 64-deep sibling towers (~10.7 MB XML): ~4 GiB pre-fix replay amplification.
+        var xmlBuilder = new ArrayBufferWriter<byte>(singleTower.Length * 63 + 16);
+        xmlBuilder.Write("<root>"u8);
+        for (int i = 0; i < 63; i++)
+            xmlBuilder.Write(singleTower);
+        xmlBuilder.Write("</root>"u8);
+
+        var sink = new CountingBufferWriter();
+        var sw = Stopwatch.StartNew();
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => map.XmlToJson(xmlBuilder.WrittenSpan, sink));
+        sw.Stop();
+
+        Assert.Contains("Cumulative convention replay", ex.Message, StringComparison.Ordinal);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"63-tower replay bomb rejection took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void H12_AggregateActiveBufferingCeiling_EnforcedAcrossNestedLevels()
+    {
+        // Aggregate ceiling = ((long)MaxBufferedBytes + MaxTokenBytes) * 2 = (4096 + 4096) * 2 = 16,384 bytes.
+        // At each level, <p/><p> switches the writer out of _first staging directly to Output, and a 3,500-byte
+        // sibling <n.../> keeps 3,500 bytes in that level's active _nameBytes (< MaxBufferedBytes = 4096).
+        // 4 open levels = ~14,020 active bytes (<= 16,384) succeeds; 5 open levels = ~17,525 (> 16,384) fails.
+        var map = new XmlJsonTranscoder(new()
+        {
+            MaxDepth = 64,
+            MaxBufferedBytes = 4096,
+            MaxTokenBytes = 4096,
+        });
+
+        string bigName = new('n', 3500);
+        string BuildDirectChain(int depth)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < depth; i++)
+                sb.Append("<p/><p><").Append(bigName).Append("/>");
+            sb.Append("<leaf>ok</leaf>");
+            for (int i = 0; i < depth; i++)
+                sb.Append("</p>");
+            return "<r>" + sb + "</r>";
+        }
+
+        string okJson = Wire.ToJson(map, BuildDirectChain(4));
+        Assert.Contains("\"leaf\":\"ok\"", okJson, StringComparison.Ordinal);
+
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => Wire.ToJson(map, BuildDirectChain(5)));
+        Assert.Contains("Aggregate convention buffering", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void H12_LegitimateDeepAndWideConventionXml_StillTranscodesAccurately()
+    {
+        var map = new XmlJsonTranscoder(new() { MaxDepth = 128 });
+
+        // 1. 64-deep nested singleton object with attributes + moderate text + sibling array
+        var sb = new StringBuilder();
+        sb.Append("<Root id=\"0\">");
+        for (int i = 1; i <= 62; i++)
+            sb.AppendFormat(CultureInfo.InvariantCulture, "<L{0} depth=\"{0}\">", i);
+        sb.Append("<Items><Item>one</Item><Item>two</Item></Items>");
+        for (int i = 62; i >= 1; i--)
+            sb.AppendFormat(CultureInfo.InvariantCulture, "</L{0}>", i);
+        sb.Append("</Root>");
+
+        string deepJson = Wire.ToJson(map, sb.ToString());
+        using (var doc = JsonDocument.Parse(deepJson, new JsonDocumentOptions { MaxDepth = 128 }))
+        {
+            JsonElement cur = doc.RootElement.GetProperty("Root");
+            Assert.Equal("0", cur.GetProperty("@id").GetString());
+            for (int i = 1; i <= 62; i++)
+            {
+                cur = cur.GetProperty(string.Create(CultureInfo.InvariantCulture, $"L{i}"));
+                Assert.Equal(i.ToString(CultureInfo.InvariantCulture), cur.GetProperty("@depth").GetString());
+            }
+            JsonElement items = cur.GetProperty("Items").GetProperty("Item");
+            Assert.Equal(JsonValueKind.Array, items.ValueKind);
+            Assert.Equal("one", items[0].GetString());
+            Assert.Equal("two", items[1].GetString());
+        }
+
+        // 2. Wide convention document with single-child replay, arrays, and mixed content
+        const string WideXml = "<Catalog store=\"main\"><Book id=\"1\"><Title>A</Title></Book><Note>hi<Em>!</Em>end</Note></Catalog>";
+        string wideJson = Wire.ToJson(map, WideXml);
+        Assert.Equal("""{"Catalog":{"@store":"main","Book":{"@id":"1","Title":"A"},"Note":{"#text":["hi",{"Em":"!"},"end"]}}}""", wideJson);
+        Assert.Equal(WideXml, Wire.ToXml(map, wideJson));
+    }
+
+    private static byte[] BuildSingletonTowerUtf8(int depth, string leafText)
+    {
+        var sb = new StringBuilder(depth * 9 + leafText.Length + 16);
+        for (int i = 0; i < depth; i++)
+            sb.Append("<a>");
+        sb.Append(leafText);
+        for (int i = 0; i < depth; i++)
+            sb.Append("</a>");
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    private sealed class CountingBufferWriter : IBufferWriter<byte>
+    {
+        private byte[] _scratch = new byte[64 * 1024];
+        public long WrittenBytes { get; private set; }
+        public void Reset() => WrittenBytes = 0;
+        public void Advance(int count) => WrittenBytes += count;
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            if (sizeHint > _scratch.Length)
+                _scratch = new byte[sizeHint];
+            return _scratch;
+        }
+        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
     }
 }
 
