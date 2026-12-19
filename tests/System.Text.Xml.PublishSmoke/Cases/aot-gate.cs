@@ -18,6 +18,7 @@ using System.Text.Xml.Cryptography;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Json;
 using System.Text.Xml.Json.AspNetCore;
+using System.Text.Xml.Packaging.Zip;
 using System.Text.Xml.Schema;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
@@ -106,6 +107,7 @@ internal static class AotGateProgram
             VerifySvgSanitizer();
             VerifyTriviaRoundTripAndPatch();
             VerifyCryptographyRoundTrips();
+            VerifyPackagingZipRoundTrips();
             await VerifyJsonAndAspNetCoreBridgeAsync();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
@@ -506,6 +508,78 @@ internal static class AotGateProgram
         }
 
         Console.WriteLine("  OK System.Text.Xml.Cryptography (C14N + Preflight + XMLDSig + XMLEnc)");
+    }
+
+    private static void VerifyPackagingZipRoundTrips()
+    {
+        // 1. OCF stored-first mimetype + streaming XML entry round-trip
+        using (var ocfStream = new MemoryStream())
+        {
+            using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ocfStream, leaveOpen: true))
+            {
+                writer.WriteStoredFirstEntry("application/epub+zip");
+                using XmlZipXmlPartWriter xmlWriter = writer.OpenXmlWriter("META-INF/container.xml");
+                xmlWriter.XmlDeclaration();
+                xmlWriter.StartElement("container");
+                xmlWriter.Attribute("version", "1.0");
+                xmlWriter.StartElement("rootfiles");
+                xmlWriter.StartElement("rootfile");
+                xmlWriter.Attribute("full-path", "content.opf");
+                xmlWriter.EndElement();
+                xmlWriter.EndElement();
+                xmlWriter.EndElement();
+                xmlWriter.Complete();
+            }
+
+            ocfStream.Position = 0;
+            using XmlZipPackageReader reader = XmlZipPackageReader.Open(ocfStream, leaveOpen: true);
+            reader.ValidateStoredFirstEntry("application/epub+zip");
+            using XmlDocument container = reader.ReadXmlDocument("META-INF/container.xml");
+            Require(container.RootElement.LocalNameEquals("container"u8), "OCF container root mismatch");
+        }
+
+        // 2. OPC [Content_Types].xml + _rels/.rels + per-part .rels + streaming part write/read
+        using (var opcStream = new MemoryStream())
+        {
+            using (OpcPackageWriter writer = OpcPackageWriter.Create(opcStream, leaveOpen: true))
+            {
+                writer.AddPackageRelationship("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "xl/workbook.xml");
+                writer.AddPartRelationship("xl/workbook.xml", "rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", "worksheets/sheet1.xml");
+                using (XmlZipXmlPartWriter wb = writer.OpenPartXmlWriter("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"))
+                {
+                    wb.XmlDeclaration();
+                    wb.StartElement("workbook");
+                    wb.EndElement();
+                }
+                using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))
+                {
+                    ws.XmlDeclaration();
+                    ws.StartElement("worksheet");
+                    ws.StartElement("t");
+                    ws.Attribute("xml:space", "preserve");
+                    ws.Text("  hello  ");
+                    ws.EndElement();
+                    ws.EndElement();
+                }
+            }
+
+            opcStream.Position = 0;
+            using OpcPackageReader reader = OpcPackageReader.Open(opcStream, leaveOpen: true);
+            Require(reader.PackageRelationships.Count == 1
+                && string.Equals(reader.PackageRelationships[0].ResolvedTarget, "xl/workbook.xml", StringComparison.Ordinal),
+                "OPC package relationship mismatch");
+            Require(reader.GetPartRelationships("xl/workbook.xml").Count == 1, "OPC part relationship mismatch");
+            using XmlZipXmlPartReader partReader = reader.OpenPartXmlReader("xl/worksheets/sheet1.xml");
+            bool sawText = false;
+            while (partReader.Read())
+            {
+                if (partReader.TokenType == XmlTokenType.Text && string.Equals(partReader.GetString(), "  hello  ", StringComparison.Ordinal))
+                    sawText = true;
+            }
+            Require(sawText, "OPC streaming xml:space=preserve text mismatch");
+        }
+
+        Console.WriteLine("  OK System.Text.Xml.Packaging.Zip (OCF mimetype-first + OPC + streaming XML)");
     }
 
     private static async Task VerifyJsonAndAspNetCoreBridgeAsync()
