@@ -1,6 +1,6 @@
 # Bounded processor-obligation evidence, 453d668
 
-Issue #4. This ledger identifies **retained positive execution**, not a new
+This ledger identifies **retained positive execution**, not a new
 qualification or a complete validating/nonvalidating processor assessment. Both
 witnesses identify revision `453d668a43e9bfb4a02110a83d2447814c0f5a92`, tree
 `a1498a2635d936215a5e8fe79a15875e2cb94354`, .NET 10.0.8 and Core SHA-256

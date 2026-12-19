@@ -1,6 +1,6 @@
-# XSD suite provenance and bounded semantic controls (#152)
+# XSD suite provenance and bounded semantic controls
 
-> **Current Status Note:** This document records historical P2/P3 W3C `xsdtests` provenance and `System.Xml.Schema` synthetic semantic controls. For shipping streaming schema validation, use the dedicated companion package **[`System.Text.Xml.Schema`](../src/System.Text.Xml.Schema/README.md)** (added in P19), which provides bounded-memory, NativeAOT-compatible **W3C XSD 1.0** schema compilation and streaming validation over `Utf8XmlReader` (**XSD 1.0 only; no XSD 1.1 support**). Core `XmlSchemaProjection.Export` remains scoped to flat single-namespace write contracts.
+> **Current Status Note:** This document records historical W3C `xsdtests` provenance and `System.Xml.Schema` synthetic semantic controls. For shipping streaming schema validation, use the dedicated companion package **[`System.Text.Xml.Schema`](../src/System.Text.Xml.Schema/README.md)**, which provides bounded-memory, NativeAOT-compatible **W3C XSD 1.0** schema compilation and streaming validation over `Utf8XmlReader` (**XSD 1.0 only; no XSD 1.1 support**). Core `XmlSchemaProjection.Export` remains scoped to flat single-namespace write contracts.
 
 This is source provenance, not executed conformance evidence. Machine-readable
 URLs, raw byte counts, SHA-256 digests, original test identifiers and selection
@@ -86,7 +86,7 @@ These are two positive/negative instance pairs, not observed backend outcomes.
 
 ## Acquisition and retained limits
 
-Evidence: `/var/tmp/stx-p3-xsd-acquisition01`. `acquire.py` and `finalize.py`
+Local acquisition capture: `acquire.py` and `finalize.py`
 record acquisition/selection; `pre-read-*.json` captures original archive digests
 before tar members are opened. `members-*.json` inventories archive names/types
 without extraction. `historical-wording.json` retains complete selected historical
@@ -147,7 +147,7 @@ not because missing version/edition attributes imply universal applicability.
 First Edition, XSD 1.1, other groups and other edition-sensitive expectations
 remain unsupported/unadjudicated.
 
-Fresh evidence: `/var/tmp/stx-p3-xsd-ms01/acquire.py`, `receipts.json`,
+Local MS acquisition capture: `acquire.py`, `receipts.json`,
 `historical-comparison.json`, `finalize.py`, and `source-checks.json`.
 The embedded provenance retains four MS URL/size/hash receipts and the selected
 historic/current comparisons, without fixture bytes. Each raw HTTPS request was
@@ -162,8 +162,8 @@ execution remain outstanding.
 `tests/System.Text.Xml.Tests/XsdSemanticControlsTests.cs` adds independent,
 hand-written normative controls, **NOT original W3C cases**, copied suite
 fixtures, or additional historical edition adjudications. This tranche starts
-from `92285080fb31050a258fa4915aabeeff9203c93e` and is separate from frozen
-PR #161. The existing provenance records and original-case oracles are unchanged.
+from `92285080fb31050a258fa4915aabeeff9203c93e` and is separate from the earlier
+schema-provenance commit. The existing provenance records and original-case oracles are unchanged.
 
 Normative basis is W3C XML Schema 1.0 **Second Edition** (28 October 2004):
 [Part 1: Structures](https://www.w3.org/TR/2004/REC-xmlschema-1-20041028/)

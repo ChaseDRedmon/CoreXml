@@ -1,6 +1,0 @@
-generated/unknown-mandatory text/xml; charset=utf-8 SOAPAction: "urn:example:directory:probe"
- <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:p="urn:example:directory">
-  <s:Header><p:Route s:actor="urn:example:receiver" s:mustUnderstand="1"><p:Code>42</p:Code></p:Route><p:Unrecognized s:mustUnderstand="1"/></s:Header>
-  <s:Body><p:Probe>round-trip</p:Probe></s:Body>
-</s:Envelope>
-500 text/xml; charset=utf-8 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:MustUnderstand</faultcode><faultstring>The header 'Unrecognized' from the namespace 'urn:example:directory' was not understood by the recipient of this message, causing the message to not be processed.  This error typically indicates that the sender of this message has enabled a communication protocol that the receiver cannot process.  Please ensure that the configuration of the client's binding is consistent with the service's binding. </faultstring></s:Fault></s:Body></s:Envelope>

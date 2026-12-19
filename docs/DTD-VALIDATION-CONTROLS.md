@@ -1,6 +1,6 @@
-# Finite DTD validation controls (#4)
+# Finite DTD validation controls
 
-> **Current Status Note:** The sections below preserve the historical `#4` / P2–P3 source-authorship and `XmlConformance` DTD validation audit specifications. Current shipping `System.Text.Xml` enforces `AllowDtd = false` by default, supports opt-in bounded external DTDs via `XmlSerializerOptions.ExternalDtdResolver` (`IXmlExternalResourceResolver` + `XmlExternalDtdLimits`, P21), and executes automated DTD & W3C conformance tests in `tests/System.Text.Xml.Conformance.Tests` (`318/318`) and `tests/System.Text.Xml.Tests` (`10,349/10,349` `net10.0`, `10,391/10,391` `net11.0` in P29 Gate 1).
+> **Current Status Note:** The sections below preserve the historical source-authorship and `XmlConformance` DTD validation audit specifications. Current shipping `System.Text.Xml` enforces `AllowDtd = false` by default, supports opt-in bounded external DTDs via `XmlSerializerOptions.ExternalDtdResolver` (`IXmlExternalResourceResolver` + `XmlExternalDtdLimits`), and executes automated DTD & W3C conformance tests in `tests/System.Text.Xml.Conformance.Tests` (`318/318`) and `tests/System.Text.Xml.Tests` (`10,349/10,349` `net10.0`, `10,391/10,391` `net11.0`).
 
 Independent fixture oracle: `tools/XmlConformance/DtdValidationOracle.cs`.
 Twenty-two previously verified originals plus `valid-sa-069`, `rmt-e2e-24`,
@@ -276,8 +276,7 @@ the existing exact canonical misc path correction through bounded, manifest-boun
 expected outcomes, metadata fingerprint or applicability is changed. Missing paths
 or other inventory failures still fail this gate.
 
-The retained ordinary report at
-`/var/tmp/stx-p3-final-0edd78b-normative01/production/e13-ordinary.json` has the
+The retained ordinary report (`e13-ordinary.json` from the un-overlaid `0edd78b` production run) has the
 single XML10-ed5 E13 pass/true EOF and NS10-ed3 not-applicable, but lacks the overlay
 and has 108 unrelated path harness errors. Its producer exit is 1 and the retained
 comparison fails `event unexpected execution/error` after ProductionQualified=true.
@@ -342,8 +341,7 @@ positive diagnostic-location credit. Raw report text and coordinates are neither
 rewritten nor synthesized; paired validating originals must still exactly equal
 the legacy validating rows. The strict report oracle and all syntax/repair controls
 retain the existing strict positive-location requirement, as do all other original
-rows. The current retained native `validation.json` under
-`/var/tmp/stx-p3-final-0edd78b-normative01/native/` confirms this exact scalar state;
+rows. The current retained native `validation.json` (from the `0edd78b` native run) confirms this exact scalar state;
 the task also identifies the same historical `d877620` dtd32 observation. No parser,
 original XML, expected errors or native-miss allowances change. This source-only
 correction has not been executed; fresh independent review and coordinator-authorized
@@ -391,7 +389,7 @@ are generated. The former native Python verifier and its metadata selftests have
 been retired with their duplicate CI invocations. Native comparison never
 substitutes for production validation or normative acceptance.
 
-## Separate Required Attribute local-rule cohort (#4/#148; source only)
+## Separate Required Attribute local-rule cohort (source only)
 
 `XmlConformance --validate-dtd --probe-required-attribute-rule <pinned-archive> <new-report.json>`
 selects only the following two unchanged originals, positive then negative. This
@@ -497,7 +495,7 @@ and h's entity replacement text containing a character reference do not match S.
 This distinction was checked against the local REC
 `/var/tmp/stx-rule-registry-evidence-20261126T051046Z/xml.html`.
 
-### Finite candidate children-content observation (#4/#148; source only)
+### Finite candidate children-content observation (source only)
 
 `CandidateXmlReader.EnableChildrenContentObservation()` is internal, opt-in,
 XML 1.0 `allowDtd:true` only, and callable only before the first `Read`.
@@ -751,7 +749,7 @@ external-default cases. Compare each original's resolver log independently.
 
 ## Original archive and catalog provenance
 
-Inspected archive: `/var/tmp/stx-p3-corpuszip01/original.zip`, 1,574,648 bytes,
+Inspected archive: `corpus/w3c-20130923/original.zip` (pinned W3C `original.zip` archive), 1,574,648 bytes,
 SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
 This pins the supplied original W3C corpus archive bytes, not remote authenticity
 or a fresh download. ZIP member paths below are exact, case-sensitive names.
@@ -878,7 +876,7 @@ existing valid-original eligibility pins and all report checks remain unchanged.
 
 The validating tool explicitly selects `ProcessIdentityConstraints` alongside `ReportValidationWarnings`. With only the warning flag, both dangling-reference originals reached EOF **without** a validation error. With identity processing enabled, each produced one error; each unmodified nonvalidating control and separately repaired validating control reached EOF without diagnostics. This changes the tool’s validating profile, not production serializer settings.
 
-### ID lexical and uniqueness controls (#4/#148)
+### ID lexical and uniqueness controls
 
 XML 1.0 §3.3.1 [VC: ID](https://www.w3.org/TR/2008/REC-xml-20081126/#id)
 requires ID values to match Name and to be unique throughout the document.
@@ -905,7 +903,7 @@ Third Form remains excluded for all three IBM originals, including the positive
 because it has no authorized finite model, and for every derived control.
 Existing eligibility pins, ordinals and controls remain unchanged.
 
-## Ninth original: Sun sa01 (#4/#148)
+## Ninth original: Sun sa01
 
 Appended after all eight unchanged rows: `sa01`, TYPE `valid`, SECTIONS
 `2.9 [32]`, URI `valid/sa01.xml`, OUTPUT `valid/out/sa01.xml` and no OUTPUT3.
@@ -1293,7 +1291,7 @@ A source/pin consistency check (no SDK, extraction or subject-parser run):
 ```sh
 rtk proxy python3 - <<'PY'
 import hashlib, pathlib, re, zipfile
-archive = pathlib.Path('/var/tmp/stx-p3-corpuszip01/original.zip')
+archive = pathlib.Path('corpus/w3c-20130923/original.zip')
 assert archive.stat().st_size == 1574648
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 source = pathlib.Path('tools/XmlConformance/DtdValidationOracle.cs').read_text()

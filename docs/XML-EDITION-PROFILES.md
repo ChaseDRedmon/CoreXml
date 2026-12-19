@@ -1,6 +1,6 @@
-# Edition registry and catalog selection (#147 / #149 / #150)
+# Edition registry and catalog selection
 
-> **Current Status Note:** The registry and `System.Xml`-era notes below are retained as historical P2/P3 `XmlConformance` provenance (`eef2e37c` / `62d5b816` / `4d9d2451` / `8970856a`). `System.Text.Xml` now runs `XmlSerializer`, `Utf8XmlReader`/`Writer`, and `Dom.XmlDocument` on **owned XML engines** (`#491`) supporting both **XML 1.0 (Fourth & Fifth Editions, `Xml10Edition`)** and **XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`, P21)**, with `System.Text.Xml.Conformance.Tests` (`318/318`) and `System.Text.Xml.Tests` (`10,349` `net10.0` / `10,391` `net11.0`) passing in P29 Gate 1. See [CONFORMANCE.md](CONFORMANCE.md).
+> **Current Status Note:** The registry and `System.Xml`-era notes below are retained as historical `XmlConformance` provenance (`eef2e37c` / `62d5b816` / `4d9d2451` / `8970856a`). `System.Text.Xml` now runs `XmlSerializer`, `Utf8XmlReader`/`Writer`, and `Dom.XmlDocument` on **owned XML engines** supporting both **XML 1.0 (Fourth & Fifth Editions, `Xml10Edition`)** and **XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`)**, with `System.Text.Xml.Conformance.Tests` (`318/318`) and `System.Text.Xml.Tests` (`10,349` `net10.0` / `10,391` `net11.0`) passing locally. See [CONFORMANCE.md](CONFORMANCE.md).
 
 Source-only contract, based on `eef2e37c28da35377d92a566b64d1294d2d4bfb7`.
 This is not a conformance result, processor certification or execution approval.
@@ -144,7 +144,7 @@ complete edition conformance. The standalone Fourth verifier/index CLI and its
 metadata/negative preflight tests remain; a metadata-only live-table guard checks
 the frozen C# fixture projection while that tool is retained.
 
-## Machine-readable support and compatibility disposition (#149 / #150)
+## Machine-readable support and compatibility disposition
 
 The table below describes the unchanged registry/default invocation. The explicit
 Fourth invocation above projects availability without mutating that registry.
@@ -250,7 +250,7 @@ per-result `EventEvaluation`; it deliberately omits complete-value
 `ProductionPolicy`. Without this flag these fields are removed and existing
 complete-value, native and private decoded report schemas/behavior are unchanged.
 No golden, expectation or historical oracle changes are made. The failed ordinary
-report at `/var/tmp/stx-p3-final-0edd78b-normative01/production/e13-ordinary.json`
+report (`e13-ordinary.json` from the un-overlaid production run)
 retains one actual XML10-ed5 E13 pass at true EOF; NS10-ed3 is not applicable.
 Its omitted overlay caused nine unrelated catalog path errors in each of twelve
 rows (108 total), not event-parser failures. The launcher now supplies the fixed
@@ -262,7 +262,7 @@ is not a corrected execution result. No corpus/payload content access, test auth
 SDK/build/test/verifier execution or network use was performed for this correction.
 Coordinator-authorized verification and fresh independent review remain required.
 
-## Public production routing (#4 / #148, source only)
+## Public production routing (source only)
 
 This routing update is authored against `8970856adb3ffe364be5765dc97d34c71a268b07`
 and depends on the sibling Core change adding public `UseNativeReader` (default
@@ -386,7 +386,7 @@ a pass threshold nor conformance, certification or milestone closure evidence.
 Source authorship is not execution/readiness approval; independent review and the
 coordinator-authorized verification gate remain required.
 
-### Production policy classification (#4 / #7 / #148, source only)
+### Production policy classification (source only)
 
 `Selection.PolicyReason(XmlException)` also recognizes the finite diagnostics
 emitted by the decoded candidate behind public `CreateReader(TextReader)` with
@@ -421,7 +421,7 @@ and locations, and verify unchanged native/default/strict reports and the separa
 status-location policy comparison. Fresh independent review and authorized
 regression/corpus execution remain required before acceptance.
 
-### Opt-in status/location equivalence (#148, source only)
+### Opt-in status/location equivalence (source only)
 
 Add `--production-structured-outcomes` to **both** production matrix invocations:
 
@@ -688,24 +688,24 @@ unsupported profiles, skipped cases and absent execution evidence remain visible
 limits, never inferred successes. Existing legacy selection and old oracles are
 unchanged by this new helper; integration is a separate owned change.
 
-## Outstanding full processor-class obligations (#4)
+## Outstanding full processor-class obligations
 
 Current merged contract at `0b3501b4`: the identified ordinary positive work for the
 admitted internal-only profile is complete. This is neither certification of either
-edition nor closure of #4/#7. DTD admission, external-resource denial and finite
+edition nor full processor-class closure. DTD admission, external-resource denial and finite
 resource limits are unchanged. The following clause anchors refer to the dated
 [Fourth Edition](https://www.w3.org/TR/2006/REC-xml-20060816/) and
 [Fifth Edition](https://www.w3.org/TR/2008/REC-xml-20081126/) Recommendations.
 
 | Obligation | Remaining scope |
 |---|---|
-| Full validating processing, §5.1 `#proc-types`, `#dt-validating`; §4.4.3 `#include-if-valid` | `ValidateInternalDtd` reports bounded internal-profile validity, not full validating processor status. The class requires processing the entire DTD and all referenced external parsed entities, and reporting declaration constraints and validity violations at the user's option. External retrieval remains denied; #259 requires a separate approved contract. |
+| Full validating processing, §5.1 `#proc-types`, `#dt-validating`; §4.4.3 `#include-if-valid` | `ValidateInternalDtd` reports bounded internal-profile validity, not full validating processor status. The class requires processing the entire DTD and all referenced external parsed entities, and reporting declaration constraints and validity violations at the user's option. External retrieval remains denied; full external validation requires a separate approved contract. |
 | Full nonvalidating processing, §5.1 `#proc-types`, `#dt-use-mdecl`; §5.2 `#safe-behavior` | Well-formedness checking and actual declarations read for normalization, internal replacement and defaults have bounded evidence. Unread-PE continuation has distinct declaration-processing rules, including the standalone exception. Terminal policy refusal is not continuation or a pass. |
 | Recognized but unread external parsed entities, §4.4.3 `#include-if-valid` | A nonvalidating processor may omit external replacement text but must notify the application when it recognizes and does not read the entity. Denial is not a qualified skip-and-notify implementation. |
 | Conditional sections, §3.4 `#sec-condition-sect`, VC `#condsec-nesting` | INCLUDE/IGNORE, nesting, PE-derived keywords and Proper Conditional Section/PE Nesting remain excluded external grammar. Internal-subset prohibition does not establish external support. |
 | Unresolved references and provenance, §4.1 `#wf-entdeclared`, `#vc-entdeclared`; §2.9 `#sec-rmd`, `#vc-check-rmd`; §§4.4–4.5 `#entproc`, `#inliteral`, `#as-PE`, `#intern-replacement` | Admitted internal first-binding and origin cases are bounded. Comprehensive within-PE/relayed provenance and unrestricted replacement contexts remain unqualified. Event evidence supplies neither replacement text nor complete values; complete-value refusal and incomplete validity remain visible. |
 | Namespace-disabled processing, §2.3 `#sec-common-syn` | An unsupported processing axis, not a requirement for a namespace-disable switch. XML Name grammar and namespace-aware QName policy differ. `NAMESPACE="no"` corpus exclusions are not normative inapplicability or successful rejections. |
-| Encoding and external contexts, §2.2 `#charsets`; §4.3.1 `#sec-TextDecl`; §4.3.3 `#charencoding` | Mandatory UTF-8/UTF-16 have finite original-byte evidence. Other encodings are optional (#249/#250); the document-byte options opt-in `AllowLatin1AndWindows1252` selects the fixed ISO-8859-1 and Windows-1252 codecs only. The admitted declaration names are `iso-8859-1`, `latin1`, `windows-1252`, `cp1252` (case-insensitive); default UTF-8/UTF-16 policy, token APIs, decoded text, writing and historical profiles are unchanged. Unsupported-encoding reporting is distinct from decoding; no arbitrary provider support is implied. External TextDecl, transport encoding context and Fifth's external replacement-leading-U+FEFF BOM requirement remain outside the admitted profile. TextReader supplies no original-byte evidence. |
+| Encoding and external contexts, §2.2 `#charsets`; §4.3.1 `#sec-TextDecl`; §4.3.3 `#charencoding` | Mandatory UTF-8/UTF-16 have finite original-byte evidence. Other encodings are optional; the document-byte options opt-in `AllowLatin1AndWindows1252` selects the fixed ISO-8859-1 and Windows-1252 codecs only. The admitted declaration names are `iso-8859-1`, `latin1`, `windows-1252`, `cp1252` (case-insensitive); default UTF-8/UTF-16 policy, token APIs, decoded text, writing and historical profiles are unchanged. Unsupported-encoding reporting is distinct from decoding; no arbitrary provider support is implied. External TextDecl, transport encoding context and Fifth's external replacement-leading-U+FEFF BOM requirement remain outside the admitted profile. TextReader supplies no original-byte evidence. |
 | Complete normative evidence, §1.2 `#dt-fatal`; §5.1 `#proc-types` | Fourth's 122 and Fifth's 117 named productions/WFC/VC entries inventory rules, not all processor prose or proof. Representative validity dispositions, finite observations and structural invariants do not establish every combination, exhaustive fatal detection or full processor-class compliance. Preserve corpus/canonical mismatches and exclusions. |
 
 `XmlDtdValidationResult` keeps validity, EOF and evidence completeness distinct;
@@ -713,7 +713,7 @@ resource limits are unchanged. The following clause anchors refer to the dated
 `XmlDtdMetadata` is inert declaration and PI information, not resolved resources
 or a validity verdict. These contracts do not relax any admission policy.
 
-## Optional document-byte encodings — bounded qualification (#249 / #4)
+## Optional document-byte encodings — bounded qualification
 
 The runtime-only `XmlSerializerOptions.AllowLatin1AndWindows1252` setting is
 false by default, copied and frozen with operation options. Its finite admission
@@ -731,7 +731,7 @@ candidates, not general optional-encoding or processor-class certification.
   editions, four names) and 40 public reader/event/stream/span/awaited scalar
   routes, with independent literal payload bytes and expected Unicode values,
   the actual option copy/freeze contract and borrowed ownership. Local full
-  7,583 tests per configuration, separate clean builds; [PR301](https://github.com/ChaseDRedmon/System.Text.Xml/pull/301)
+  7,583 tests per configuration, separate clean builds;
   integrated on `5c28a525` after [hosted verification](https://github.com/ChaseDRedmon/System.Text.Xml/actions/runs/47278054015).
   The preceding `08d99d8` regression remains red (7,582 pass and one failure
   per configuration: the existing frozen-options test lacked the new setter
@@ -762,7 +762,7 @@ candidates, not general optional-encoding or processor-class certification.
   zero diagnostics); no framework edition-selector claim. It references
   framework XML directly, not the owned library; its graph is 52 nodes/259
   edges. No shipping changes or earlier owned-producer replay. Local full
-  7,587 tests per configuration, separate clean builds; [PR302](https://github.com/ChaseDRedmon/System.Text.Xml/pull/302)
+  7,587 tests per configuration, separate clean builds;
   integrated on `318f291` after [hosted verification](https://github.com/ChaseDRedmon/System.Text.Xml/actions/runs/47284321578).
 
 The coordinator's retained evidence is identified below by root under
@@ -810,7 +810,7 @@ originals passed. The three-member evidence at
 and `observations.json` SHA-256
 `be000408e8e9b0551bcbb40343cbac9992823e130539354d5000e76353b28d23`.
 
-Follow-up qualification under #249 (`OptionalByteEncodingQualificationTests`)
+Follow-up qualification (`OptionalByteEncodingQualificationTests`)
 now covers the four admitted case-insensitive declaration names (`iso-8859-1`,
 `latin1`, `windows-1252`, `cp1252`) across public reader, event, serializer,
 async enumerable and internal-DTD validation routes; declaration/BOM/signature
@@ -821,7 +821,7 @@ parity against `System.Xml.XmlReader`; 1-byte/3-byte split declarations,
 multi-chunk buffering (>4 KiB), exact fault locations and terminal diagnostic
 stability; Fourth vs Fifth Edition name/version rules; non-seekable borrowed
 stream ownership; and unchanged default UTF-8/UTF-16 policy. Other/custom
-encodings (#250), external-context processor requirements (#259) and the
+encodings, external-context processor requirements and the
 unrestricted processor classes above remain open.
 The historical XML 1.1/Namespaces 1.1 checklist item is separate: the public
 options and factories select only XML 1.0 Fourth/Fifth with Namespaces 1.0 Third
@@ -830,7 +830,7 @@ uses XML 1.0. A distinct public XML 1.1 edition/API contract and matching reader
 writer and conformance qualification are still required; no reinterpretation
 of a Fifth Edition declaration or complete XML 1.1 support is implied.
 
-## Bounded all-applicable behavior (#147)
+## Bounded all-applicable behavior
 
 Source change atop `aa3e8b4a783d540a1e6cf09bcfc8f2fdfcefc3d2`:
 
@@ -883,7 +883,7 @@ comparison, duplicate/metadata/URI and budget-exhaustion controls, old-oracle
 regression and fresh independent review. This source handoff runs no SDK or tests;
 corpus budget suitability is not yet execution evidence.
 
-## Retained historical catalog identity (#147)
+## Retained historical catalog identity
 
 Opt in with `--baseline-report <file>` on `--edition-matrix`. Only these two
 named retained artifacts are admitted (SHA-256 over exact bytes):
@@ -930,7 +930,7 @@ verification remains a separate, consumed-files-only claim. Fresh independent
 review and coordinator-authorized behavioral tests remain required; this addition
 has not run an SDK/build/test gate.
 
-## Historical observation transition ledger (#147)
+## Historical observation transition ledger
 
 The existing `--baseline-report` option additionally writes
 `Baseline.TransitionLedger` (schema version 1); there is no second tracker or
@@ -981,7 +981,7 @@ cover both scenarios, inventory and selected/all-applicable runs, histogram and
 attempt reconciliation, wrong scenario/ID/attribute rejection, old-field/oracle
 regressions, and unchanged limits before execution acceptance.
 
-## Archive-bound consumed snapshot provenance (#147)
+## Archive-bound consumed snapshot provenance
 
 `--edition-matrix ... --archive <xmlts20130923.zip>` now requires the pinned
 SHA-256 above before constructing a ZIP reader. The archive is read once into a
@@ -1021,7 +1021,7 @@ An unselected case mutation must not be presented as verified: it is outside the
 reported consumed scope. Overlay changes remain separately attributed, and old
 behavior/status and historical oracle regressions must remain unchanged.
 
-## Separate decoded engine (#4 / #7 / #147)
+## Separate decoded engine
 
 Source addition at `f1726be161fc4f221986fff43c319da803c758df`:
 
@@ -1064,7 +1064,7 @@ and unresolved references in content and attribute values (including later error
 Run the pinned corpus and old-engine regression independently; this source change
 is not execution approval, certification, backend adoption or XML 1.1 support.
 
-## Decoded missing-binding attribution (#148)
+## Decoded missing-binding attribution
 
 Only `MalformedSubset` with an attached missing-reference occurrence can establish
 this rejection: no earlier unresolved observation, no PE-reference history at the
@@ -1103,7 +1103,7 @@ PE-history and bypass negatives, declaration-order controls, each missing-eviden
 guard and external denial. Source-only: no SDK/build/test execution; fresh review,
 corpus/E13 comparison and unchanged old-oracle regression remain coordinator gates.
 
-## Exact authenticated historical attribution (#147 / #149)
+## Exact authenticated historical attribution
 
 ```text
 --edition-matrix <manifest> <new-report.json> --archive <xmlts20130923.zip> --authenticated-historical-editions
@@ -1160,7 +1160,7 @@ metadata and ancestor drift, duplicate IDs, preserved policy/optional outcomes,
 all twelve original/adjudicated coverage rows, and unchanged old oracles. Fresh
 independent source review and authorized execution remain required.
 
-## Offline hosted CI smoke (#147)
+## Offline hosted CI smoke
 
 The manual workflow runs `CorpusEditionAuditTests` as part of the C# regression.
 Run the same check locally after staging the pinned original fixture and building:
@@ -1315,7 +1315,7 @@ values remain unchanged. No complete profile or broader conformance follows.
 Source authorship only: no SDK, test, harness or engine execution was performed.
 Fresh independent review and coordinator-authorized verification remain pending.
 
-## Public production decoded TextReader opt-in (#4 / #7 / #148, source only)
+## Public production decoded TextReader opt-in (source only)
 
 ```text
 --edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-archive.zip> --case <exact-id> --production-decoded-text-reader
@@ -1393,7 +1393,7 @@ roles, comparator refusal and unchanged default schemas, exits and old oracles.
 This is ordinary bounded conformance observation tooling, not certification,
 backend adoption, broader encoding support or execution/readiness approval.
 
-## Selected public-candidate diagnostics (#4 / #7 / #148, source only)
+## Selected public-candidate diagnostics (source only)
 
 ```text
 --diagnostics <manifest> <new-report.json> --case <exact-original-id> [--overlay <local-json> | --canonical-overlay] --public-candidate [--transport-parity]
@@ -1429,7 +1429,7 @@ categories. Zero coordinates and empty URIs are retained as supplied.
 Policy classification uses the existing `Selection.PolicyReason` first, including
 strict encoding exclusions, unresolved values/context, bounded standalone/PE DTD
 exclusions and quotas. Exposed unresolved EntityReference nodes are also policy
-exclusions, never EOF acceptance. Unsupported families #249/#250 and unresolved
+exclusions, never EOF acceptance. Unsupported encoding families and unresolved
 DTD policy do not earn syntax credit. Unknown diagnostics remain unclassified.
 A category is recorded only for a finite exact owned rule message, either raw or
 its standard XmlException rendering with the actual coordinates. No prefix or
@@ -1500,7 +1500,7 @@ exploit reproduction were performed; this is not execution/readiness approval.
 ## Ordinary candidate rule-index admission (S-rule-index-fix, source only)
 
 Authored against `8cda060b92a40435e0b9886f61fdc2a4fa90aea1`. The inspected
-`/var/tmp/stx-p3-final-8cda060-corpus01/ordinary.json` has exact-byte SHA-256
+ordinary edition-matrix report (`ordinary.json` at `8cda060`) has exact-byte SHA-256
 `f344b03cc3af0823ba6943603c5b2614065a690d45be4b51b550b47cab0edacb`.
 It is an edition-matrix report, not the two-positional-argument runner's schema.
 This pin identifies the inspected report only; it does not authenticate its run.
@@ -1558,8 +1558,7 @@ behavioral classification checks and fresh independent review remain coordinator
 
 ## Async byte admission
 
-For [#611](https://github.com/ChaseDRedmon/System.Text.Xml/issues/611) the public
-document byte profile applies to owned synchronous reads and asynchronous
+For the public document byte profile, owned synchronous reads and asynchronous
 `Stream` and `PipeReader` reads, including generated contexts and explicit
 metadata. It follows the physical signatures in [XML 1.0 Appendix F](https://www.w3.org/TR/xml/#sec-guessing)
 and the encoding rules in [section 4.3.3](https://www.w3.org/TR/xml/#charencoding).

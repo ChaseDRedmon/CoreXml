@@ -1,17 +1,17 @@
 # XML Conformance Status & Historical Corpus Baseline
 
-> **Current Shipping Engine Status (post-`#491` / P21 / P28 / P29):**
-> `XmlSerializer`, `Utf8XmlReader` / `Utf8XmlWriter` / `Utf8XmlStreamWriter`, and `System.Text.Xml.Dom.XmlDocument` now run on **`System.Text.Xml`'s owned XML engines** (zero `System.Xml` / `SignedXml` runtime delegations). Both **XML 1.0 (Fourth & Fifth Editions, `Xml10Edition`)** and **XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`, P21)** are supported, along with opt-in bounded external DTDs (`ExternalDtdResolver`), `EncodingProvider` encodings, `xml:id` / `xml:base`, and opt-in XInclude 1.0/1.1.
+> **Current Shipping Engine Status:**
+> `XmlSerializer`, `Utf8XmlReader` / `Utf8XmlWriter` / `Utf8XmlStreamWriter`, and `System.Text.Xml.Dom.XmlDocument` now run on **`System.Text.Xml`'s owned XML engines** (zero `System.Xml` / `SignedXml` runtime delegations). Both **XML 1.0 (Fourth & Fifth Editions, `Xml10Edition`)** and **XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`)** are supported, along with opt-in bounded external DTDs (`ExternalDtdResolver`), `EncodingProvider` encodings, `xml:id` / `xml:base`, and opt-in XInclude 1.0/1.1.
 >
 > Current automated conformance coverage executes in:
-> - `tests/System.Text.Xml.Conformance.Tests` (**318/318** passing on `net10.0` & `net11.0`, P29 `2020cc54`)
-> - `tests/System.Text.Xml.Tests` (unfiltered **10,349/10,349** on `net10.0` and **10,391/10,391** on `net11.0` against pinned `corpus/w3c-20130923/xmlconf`, P29 `2020cc54`)
+> - `tests/System.Text.Xml.Conformance.Tests` (**318/318** passing on `net10.0` & `net11.0`, `2020cc54`)
+> - `tests/System.Text.Xml.Tests` (unfiltered **10,349/10,349** on `net10.0` and **10,391/10,391** on `net11.0` against pinned `corpus/w3c-20130923/xmlconf`, `2020cc54`)
 >
-> The historical P2/P3 sections below document the earlier `xmlts20130923.zip` / `System.Xml` comparison baseline (`conformance-step2-summary.json`, `1398 pass / 320 mismatch / 867 not-run`) and initial parser-independence design notes prior to `#491` and P21.
+> The historical sections below document the earlier `xmlts20130923.zip` / `System.Xml` comparison baseline (`conformance-step2-summary.json`, `1398 pass / 320 mismatch / 867 not-run`) and initial parser-independence design notes prior to the owned-engine migration and XML 1.1 support.
 
-## Historical Specification Profiles (P2/P3 Baseline Context)
+## Historical Specification Profiles (Baseline Context)
 
-Target research in the initial P2/P3 baseline focused on XML 1.0 Fifth Edition and Namespaces in XML 1.0 Third Edition, at a time when XML 1.1/Namespaces 1.1 were separate unsupported profiles prior to P21 (`XmlVersion.Xml11`).
+Target research in the initial baseline focused on XML 1.0 Fifth Edition and Namespaces in XML 1.0 Third Edition, at a time when XML 1.1/Namespaces 1.1 were separate unsupported profiles prior to `XmlVersion.Xml11`.
 The library's default remains a secure, nonvalidating, namespace-aware document reader.
 The conformance runner opts into internal DTD processing to exercise more grammar; external access remains denied by default.
 
@@ -90,8 +90,8 @@ inputs. The new `WideBomDeclarationTests` case requires the guard-specific diagn
 on the reader, sync serializer, async serializer and async-enumerable routes using
 the same byte construction (a List/Item body for enumeration). Repository test
 execution and independent review remain pending; this finite native observation
-is not broader encoding conformance. Probe source, exact argv and results are retained
-at `/var/tmp/stx-p3-widebom-probe01/` (`Program.cs`, `argv-results.txt`).
+is not broader encoding conformance. Probe source, exact argv and results were retained
+from the local wide-BOM verification probe (`Program.cs`, `argv-results.txt`).
 
 The current wide-mark and no-BOM-signature width-conflict policy treats `ucs-2`
 and `iso-10646-ucs-2` like generic `utf-16`, and `ucs-4` and
@@ -110,7 +110,7 @@ names stay native without a folded-string allocation. Declaration syntax checks
 still precede either BOM policy, and UTF-8 names are scanned only once.
 These are source changes, not executed test or readiness evidence.
 
-## No-BOM wide signature declaration guard (#148, source only)
+## No-BOM wide signature declaration guard (source only)
 
 When native System.Xml exposes an `XmlDeclaration` event, the production Stream
 paths also apply the same finite wide conflict table to the exact initial bytes
@@ -128,7 +128,7 @@ TextReader input has no transport observer and gains no byte-encoding constraint
 This is production source only: no tests, SDK execution, independent acceptance,
 broader encoding conformance or readiness evidence is asserted.
 
-## Finite native DTD declaration-name guard (#148)
+## Finite native DTD declaration-name guard
 
 The production synchronous Stream and TextReader factories explicitly enable this
 check only with `AllowDtd=true`, on their own native reader's real DocumentType
@@ -594,7 +594,7 @@ Missing/invalid catalog data and missing test files are harness errors, never pa
 Catalog entity resolution is local-file-only, contained beneath the corpus root, with symlinks rejected.
 This assumes trusted, stable local corpus files: it is NOT a race-proof filesystem sandbox.
 
-## Opt-in experimental canonical comparison (#153)
+## Opt-in experimental canonical comparison
 
 The separate CLI mode requires exact catalog ID/output-attribute pairs; it never scans for
 eligible cases or substitutes OUTPUT for OUTPUT3. Existing syntax-runner invocations and
@@ -649,7 +649,7 @@ This tool-only experiment reference does not change the production backend or es
 canonical certification, validating-profile support or parser adoption. Independent source review,
 hand-pinned golden/traversal/quota controls and coordinator-authorized execution remain required.
 
-## Finite DTD-aware canonical OUTPUT (#148)
+## Finite DTD-aware canonical OUTPUT
 
 Separate source-only opt-in mode (no execution or pass claim):
 
@@ -660,7 +660,7 @@ dotnet run --project tools/XmlConformance -c Release -- --canonical-dtd \
 ```
 
 This mode retains the exact selection, snapshot, raw-byte comparison, report and exit
-contracts above. `--canonical` (#153) remains the DTD-free token route. The new mode
+contracts above. `--canonical` remains the DTD-free token route. The new mode
 uses the actual experimental `CandidateXmlReader(Stream)` decoder, not System.Xml
 for candidate input. Only the catalog uses the existing contained local resolver;
 candidate DTD/entity processing has no external resolver or external I/O.
@@ -725,14 +725,14 @@ The inspected `sun/cxml.html` is 5683 bytes, SHA-256
 These are file identities, not evaluator passes. Notation output uses the same byte-capped
 writer as every other emitted byte (4 MiB/file and 64 MiB aggregate in the harness;
 64 MiB direct-render input cap). Decoded limits remain 16 Mi document / 1 Mi entity
-characters and depth 64. OUTPUT3 remains unrun and #153 UTF8 emission is unchanged.
+characters and depth 64. OUTPUT3 remains unrun and UTF8 emission (`--canonical`) is unchanged.
 
 No SDK, test, build or candidate execution evidence is asserted here. Fresh independent
 source review and coordinator-authorized verification remain required, including
 unresolved content/attribute references, defaults, quotas, PI ordering, sorting,
 identifier normalization and explicit unsupported identifier controls.
 
-## Opt-in edition matrix (#147)
+## Opt-in edition matrix
 
 Source-only CLI (execution gates pending):
 
@@ -783,7 +783,7 @@ to that archive. Manifest/overlay hash agreement alone does not verify included 
 provenance. `ExtractedCorpusVerified` remains false. The 2585 baseline comparison is explicitly
 count-only, separate from historical syntax outcomes; a matching count is not identity verification.
 
-## Opt-in finite schema validation (#152)
+## Opt-in finite schema validation
 
 Source-only implementation; no SDK execution or acceptance evidence is asserted:
 
@@ -809,8 +809,8 @@ The MS and SUN metadata and all six selected fixture files use SHA-256
 identities from the embedded `schema-suite-provenance.json`, selected by exact pinned
 upstream URL. There is no separate manual hash inventory to drift. Missing/duplicate pins,
 invalid digests or a different upstream commit fail closed. The four MS files were
-reacquired over immutable raw HTTPS; receipts and historical comparisons are retained
-in `/var/tmp/stx-p3-xsd-ms01` and summarized in that embedded provenance record.
+reacquired over immutable raw HTTPS; receipts and historical comparisons were retained
+from local MS acquisition and summarized in that embedded provenance record.
 Arbitrary local XML or caller-supplied digests cannot impersonate pinned metadata.
 This authenticates only selected files, not the entire extraction.
 
@@ -859,7 +859,7 @@ command/authentication/catalog/report failure. No schema-export, full W3C suite,
 invalid-instance execution evidence or readiness claim follows from this source.
 Fresh independent source review and coordinator-authorized execution remain required.
 
-## Opt-in original selected diagnostics (#4/#148)
+## Opt-in original selected diagnostics
 
 Run the original seven-case diagnostic comparison against a fresh report path (the eighth and ninth, 007/008, require the explicit overlay below):
 
@@ -1012,7 +1012,7 @@ The previous nine oracles and explicit CI selections are unchanged.
 
 ### Eighth original: hst-lhs-007
 
-The original `/var/tmp/stx-p3-corpuszip01/original.zip` was authenticated as SHA-256
+The pinned W3C `original.zip` archive (`corpus/w3c-20130923/original.zip`) was authenticated as SHA-256
 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
 Its `xmlconf/eduni/misc/ht-bh.xml` catalog has SHA-256
 `ef18c32b7867c63ab08caf6e8fd6ce7cad08939378b3fc161443b6e34ae986c3`.
@@ -1198,7 +1198,7 @@ coordinates are not the declaration token location. These additions preserve the
 previous four oracles and observation/report schema; no new execution is claimed.
 The seventh original, `rmt-ns10-012`, is authenticated from the pinned W3C
 `https://www.w3.org/XML/Test/xmlts20130923.zip` (SHA-256 above), inspected locally
-at `/var/tmp/stx-p3-corpuszip01/original.zip`. Its catalog pin is
+from `corpus/w3c-20130923/original.zip`. Its catalog pin is
 `c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e`;
 effective TEST attributes are ID=rmt-ns10-012, URI=012.xml, RECOMMENDATION=NS1.0,
 SECTIONS=1, TYPE=not-wf, ENTITIES=none and NAMESPACE=yes, with no VERSION/EDITION.
@@ -1299,9 +1299,9 @@ eduni/misc/ files. No silent path repair was applied. The later opt-in overlay a
 A supplemental run against eduni/misc/ht-bh.xml resolves those files directly:
 **8 pass, 1 mismatch**. It is separate evidence, not added to the primary counts.
 
-## Experimental Stream start-tag boundary proof (#9)
+## Experimental Stream start-tag boundary proof
 
-The [loop-11 criterion](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9#issuecomment-6932764990)
+The boundary test criterion
 adds an independent expected-output matrix for the existing `CandidateXmlReader(Stream)` path:
 complete start-element/attribute publication, literal-versus-reference whitespace normalization,
 namespace rebinding/reset/restoration, malformed input, UTF-16 quotas and terminal I/O ownership.
@@ -1317,4 +1317,4 @@ counts above are upgraded (historical boundary evidence is preserved in git hist
 
 The `XmlConformance` CLI harness (`1398 pass / 320 mismatch / 867 not-run` in `evidence/conformance-step2-summary.json`) is a historical syntax accept/reject baseline against `xmlts20130923.zip`, not full W3C XML certification:
 - Full canonical OUTPUT/OUTPUT3 conformance, arbitrary external-entity DTD validity checking, and complete recommendation-rule traceability remain bounded to the documented profiles.
-- **Historical Blocker #7 Resolution:** In the pre-`#491` baseline, native `System.Xml` alone could not meet the Fifth-Edition goal (`#7`). That blocker was subsequently resolved by migrating `XmlSerializer`, `Utf8XmlReader`/`Writer`, and `Dom.XmlDocument` onto `System.Text.Xml`'s owned XML engines (`#491`) and adding `XmlVersion.Xml11` (P21) and zero `System.Xml` runtime delegations (P28).
+- **Historical Blocker Resolution:** In the initial baseline, native `System.Xml` alone could not meet the Fifth-Edition goal. That blocker was subsequently resolved by migrating `XmlSerializer`, `Utf8XmlReader`/`Writer`, and `Dom.XmlDocument` onto `System.Text.Xml`'s owned XML engines, adding `XmlVersion.Xml11`, and eliminating all `System.Xml` runtime delegations.
