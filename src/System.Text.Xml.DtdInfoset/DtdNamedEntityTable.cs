@@ -280,7 +280,7 @@ public sealed class DtdNamedEntityTable
             new("sigma", "\u03C3"),
             new("tau", "\u03C4"),
             new("upsilon", "\u03C5"),
-            new("phi", "\u03C6"),
+            new("phi", "\u03D5"),
             new("varphi", "\u03C6"),
             new("chi", "\u03C7"),
             new("psi", "\u03C8"),

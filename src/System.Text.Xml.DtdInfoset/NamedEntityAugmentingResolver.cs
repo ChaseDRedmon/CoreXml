@@ -16,11 +16,14 @@ internal sealed class NamedEntityAugmentingResolver(
 {
     internal const string VirtualSubsetUri = "urn:stx:dtd-infoset:named-entities";
     internal const string WrappedRootSubsetUri = "urn:stx:dtd-infoset:wrapped-external-subset";
-    private const string WrappedPeName = "__stx_dtd_infoset_orig_subset";
-    private const string AsciiPeReferenceTrailer =
-        "\n<!ENTITY % __stx_dtd_infoset_ne_ref SYSTEM \"" + VirtualSubsetUri + "\">%__stx_dtd_infoset_ne_ref;\n";
 
+    // Per-instance unguessable NCName suffixes prevent internal-subset shadowing / hijacking.
+    private readonly string _wrappedPeName = "__stx_orig_" + Guid.NewGuid().ToString("N");
+    private readonly string _neRefPeName = "__stx_ne_" + Guid.NewGuid().ToString("N");
     private int _augmented;
+
+    internal string NeRefPeName => _neRefPeName;
+    internal string WrappedPeName => _wrappedPeName;
 
     public XmlExternalResource? Resolve(XmlExternalResourceRequest request)
     {
@@ -43,7 +46,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
         if (ShouldAppendToCatalogSubset(request) && inner is CatalogJailedDtdResolver jailed)
         {
-            return jailed.ResolveWithTrailingEntities(request, table);
+            return jailed.ResolveWithTrailingEntities(request, table, _neRefPeName);
         }
 
         return inner.Resolve(request);
@@ -75,7 +78,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
         if (ShouldAppendToCatalogSubset(request) && inner is CatalogJailedDtdResolver jailed)
         {
-            return new ValueTask<XmlExternalResource?>(jailed.ResolveWithTrailingEntities(request, table));
+            return new ValueTask<XmlExternalResource?>(jailed.ResolveWithTrailingEntities(request, table, _neRefPeName));
         }
 
         return inner.ResolveAsync(request, cancellationToken);
@@ -98,6 +101,16 @@ internal sealed class NamedEntityAugmentingResolver(
             return true;
         }
 
+        if (request.Kind == XmlExternalResourceKind.ExternalParameterEntity &&
+            string.Equals(request.EntityName, _neRefPeName, StringComparison.Ordinal) &&
+            string.Equals(request.SystemId, VirtualSubsetUri, StringComparison.Ordinal))
+        {
+            resource = isStandaloneYes || table.Count == 0
+                ? null
+                : XmlExternalResource.FromBytes(table.ExternalSubsetUtf8Bytes, VirtualSubsetUri);
+            return true;
+        }
+
         if (request.Kind == XmlExternalResourceKind.ExternalDtdSubset &&
             string.Equals(request.SystemId, WrappedRootSubsetUri, StringComparison.Ordinal))
         {
@@ -109,7 +122,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
             var sb = new StringBuilder();
             sb.Append("<!ENTITY % ");
-            sb.Append(WrappedPeName);
+            sb.Append(_wrappedPeName);
             sb.Append(' ');
             if (wrappedExternalDoctype.PublicId is not null)
             {
@@ -124,7 +137,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
             AppendQuotedLiteral(sb, wrappedExternalDoctype.SystemId, wrappedExternalDoctype.SystemQuote);
             sb.Append(">\n%");
-            sb.Append(WrappedPeName);
+            sb.Append(_wrappedPeName);
             sb.Append(";\n");
             sb.Append(table.ExternalSubsetText);
 
@@ -142,7 +155,7 @@ internal sealed class NamedEntityAugmentingResolver(
     {
         if (wrappedExternalDoctype is not null &&
             request.Kind == XmlExternalResourceKind.ExternalParameterEntity &&
-            string.Equals(request.EntityName, WrappedPeName, StringComparison.Ordinal) &&
+            string.Equals(request.EntityName, _wrappedPeName, StringComparison.Ordinal) &&
             string.Equals(request.BaseUri, WrappedRootSubsetUri, StringComparison.Ordinal))
         {
             unwrappedRequest = new XmlExternalResourceRequest(
@@ -165,22 +178,21 @@ internal sealed class NamedEntityAugmentingResolver(
         sb.Append(quote);
     }
 
-    internal static Stream CreateAppendedStream(ReadOnlyMemory<byte> prefix, DtdNamedEntityTable table) =>
-        new TrailerAppendingStream(inner: null, prefix, table);
+    internal static Stream CreateAppendedStream(ReadOnlyMemory<byte> prefix, DtdNamedEntityTable table, string neRefPeName) =>
+        new TrailerAppendingStream(inner: null, prefix, table, neRefPeName);
 
-    internal static Stream CreateAppendedStream(Stream inner, DtdNamedEntityTable table) =>
-        new TrailerAppendingStream(inner, ReadOnlyMemory<byte>.Empty, table);
+    internal static Stream CreateAppendedStream(Stream inner, DtdNamedEntityTable table, string neRefPeName) =>
+        new TrailerAppendingStream(inner, ReadOnlyMemory<byte>.Empty, table, neRefPeName);
 
-    private static byte[] EncodeTrailer(ReadOnlySpan<byte> headerBytes, DtdNamedEntityTable table)
+    private static byte[] EncodeTrailer(ReadOnlySpan<byte> headerBytes, DtdNamedEntityTable table, string neRefPeName)
     {
         string trailerText = "\n" + table.ExternalSubsetText;
 
-        // EBCDIC "<?xml" signature (0x4C 0x6F 0xA7 0x94): fall back to ASCII PE reference in UTF-8 external resource?
-        // EBCDIC cannot directly append UTF-8/ASCII bytes without matching EBCDIC encoding.
+        // EBCDIC "<?xml" signature (0x4C 0x6F 0xA7 0x94): fail loudly instead of silently dropping entities.
         if (headerBytes.Length >= 4 &&
             headerBytes[0] == 0x4C && headerBytes[1] == 0x6F && headerBytes[2] == 0xA7 && headerBytes[3] == 0x94)
         {
-            return [];
+            throw new XmlProcessingException("DtdNamedEntityTable cannot be combined with an EBCDIC external DTD subset.");
         }
 
         // UTF-32BE BOM or "<"
@@ -218,7 +230,8 @@ internal sealed class NamedEntityAugmentingResolver(
         // ASCII-compatible stream (UTF-8 / US-ASCII / ISO-8859-1 / Windows-1252).
         if (!table.IsAsciiOnly && HasNonUtf8TextDeclEncoding(headerBytes))
         {
-            return Encoding.ASCII.GetBytes(AsciiPeReferenceTrailer);
+            string peTrailer = "\n<!ENTITY % " + neRefPeName + " SYSTEM \"" + VirtualSubsetUri + "\">%" + neRefPeName + ";\n";
+            return Encoding.ASCII.GetBytes(peTrailer);
         }
 
         return Encoding.UTF8.GetBytes(trailerText);
@@ -254,6 +267,7 @@ internal sealed class NamedEntityAugmentingResolver(
         private Stream? _inner;
         private readonly ReadOnlyMemory<byte> _memoryPrefix;
         private readonly DtdNamedEntityTable _table;
+        private readonly string _neRefPeName;
         private int _memoryOffset;
         private byte[]? _sniffer;
         private int _snifferLength;
@@ -262,15 +276,16 @@ internal sealed class NamedEntityAugmentingResolver(
         private byte[]? _trailer;
         private int _trailerOffset;
 
-        public TrailerAppendingStream(Stream? inner, ReadOnlyMemory<byte> memoryPrefix, DtdNamedEntityTable table)
+        public TrailerAppendingStream(Stream? inner, ReadOnlyMemory<byte> memoryPrefix, DtdNamedEntityTable table, string neRefPeName)
         {
             _inner = inner;
             _memoryPrefix = memoryPrefix;
             _table = table;
+            _neRefPeName = neRefPeName;
             if (inner is null)
             {
                 _innerEof = true;
-                _trailer = EncodeTrailer(memoryPrefix.Span, table);
+                _trailer = EncodeTrailer(memoryPrefix.Span, table, neRefPeName);
             }
         }
 
@@ -324,7 +339,7 @@ internal sealed class NamedEntityAugmentingResolver(
                 }
 
                 _snifferLength = filled;
-                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table);
+                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table, _neRefPeName);
             }
 
             if (_snifferOffset < _snifferLength)
@@ -382,7 +397,7 @@ internal sealed class NamedEntityAugmentingResolver(
                 }
 
                 _snifferLength = filled;
-                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table);
+                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table, _neRefPeName);
             }
 
             if (_snifferOffset < _snifferLength)

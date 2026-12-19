@@ -190,6 +190,88 @@ public sealed class CatalogJailedDtdResolverTests
     }
 
     [Fact]
+    public void LeadingWhitespaceScheme_FailsClosed()
+    {
+        byte[] catalog = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>"u8.ToArray();
+        CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromInMemoryCatalog(
+            catalog,
+            new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal));
+
+        Assert.Throws<XmlProcessingException>(() =>
+            resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, " http://example.invalid/evil.dtd")));
+    }
+
+    [Fact]
+    public void SharedSubCatalog_DelegateSystemMiss_StillAllowsDelegatePublicMatch()
+    {
+        byte[] rootCatalog = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <delegateSystem systemIdStartString="http://shared.invalid/" catalog="shared.xml"/>
+              <delegatePublic publicIdStartString="-//SHARED//" catalog="shared.xml"/>
+            </catalog>
+            """u8.ToArray();
+        byte[] sharedCatalog = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <public publicId="-//SHARED//DTD Topic//EN" uri="topic.dtd"/>
+            </catalog>
+            """u8.ToArray();
+
+        CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromInMemoryCatalog(
+            rootCatalog,
+            new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+            {
+                ["shared.xml"] = sharedCatalog,
+                ["topic.dtd"] = "<!ATTLIST r k CDATA \"shared-hit\">"u8.ToArray(),
+            });
+
+        Assert.Equal("shared-hit", ResolveAttr(resolver, "-//SHARED//DTD Topic//EN", "http://shared.invalid/missing.dtd"));
+    }
+
+    [Fact]
+    public void MutuallyRecursiveDirectorySymlinks_ThrowXmlProcessingException()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "stx-dtd-symloop-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            File.WriteAllText(
+                Path.Combine(tempRoot, "catalog.xml"),
+                """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <system systemId="urn:loop" uri="a/file.dtd"/>
+                </catalog>
+                """,
+                Encoding.UTF8);
+
+            bool created = false;
+            try
+            {
+                Directory.CreateSymbolicLink(Path.Combine(tempRoot, "a"), Path.Combine(tempRoot, "b", "sub"));
+                Directory.CreateSymbolicLink(Path.Combine(tempRoot, "b"), Path.Combine(tempRoot, "a", "sub"));
+                created = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+            }
+
+            if (created)
+            {
+                CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromCatalogFile(tempRoot, "catalog.xml", redactFilePaths: true);
+                var ex = Assert.Throws<XmlProcessingException>(() =>
+                    resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:loop")));
+                Assert.DoesNotContain(tempRoot, ex.Message, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void CyclicNextCatalogAndCatalogLimits_FailClosed()
     {
         byte[] catA = """
@@ -285,6 +367,22 @@ public sealed class CatalogJailedDtdResolverTests
             Assert.Equal("other", ResolveAttr(direct, null, "other.dtd"));
             Assert.Throws<XmlProcessingException>(() =>
                 direct.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "../other.dtd")));
+
+            // Duplicate keys throw ArgumentException, matching FromInMemoryCatalog.
+            Assert.Throws<ArgumentException>(() => CatalogJailedDtdResolver.FromDirectory(
+                tempDir,
+                systemMappings:
+                [
+                    new KeyValuePair<string, string>("urn:dup", "allowed.dtd"),
+                    new KeyValuePair<string, string>("urn:dup", "other.dtd"),
+                ]));
+            Assert.Throws<ArgumentException>(() => CatalogJailedDtdResolver.FromDirectory(
+                tempDir,
+                publicMappings:
+                [
+                    new KeyValuePair<string, string>("-//A//B//EN", "allowed.dtd"),
+                    new KeyValuePair<string, string>(" -//A//B//EN ", "other.dtd"),
+                ]));
         }
         finally
         {

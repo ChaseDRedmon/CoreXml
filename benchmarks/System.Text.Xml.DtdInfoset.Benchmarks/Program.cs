@@ -17,15 +17,15 @@ if (args is ["--verify"])
     {
         var bench = new DtdInfosetBench { TargetBytes = targetBytes };
         bench.Setup();
-        int stx = bench.StxDtdInfoset();
+        (int stxDefaults, int stxUnparsed) = bench.StxDtdInfosetCounts();
         int legacy = bench.LegacySystemXml();
         int coreNoDtd = bench.CoreAllowDtdFalseControl();
-        if (stx != legacy + 1)
+        if (stxDefaults != legacy || stxUnparsed != 1)
         {
-            throw new InvalidDataException($"Mismatch at {targetBytes}B: StxDtdInfoset={stx}, LegacySystemXml+1={legacy + 1}");
+            throw new InvalidDataException($"Mismatch at {targetBytes}B: StxDefaults={stxDefaults} (expected {legacy}), StxUnparsed={stxUnparsed} (expected 1)");
         }
 
-        Console.WriteLine($"Verified target={targetBytes}B: StxDtdInfoset={stx}, LegacySystemXml={legacy}, CoreAllowDtdFalse={coreNoDtd}");
+        Console.WriteLine($"Verified target={targetBytes}B: StxDefaults={stxDefaults}, StxUnparsed={stxUnparsed}, LegacySystemXml={legacy}, CoreAllowDtdFalse={coreNoDtd}");
     }
 
     return;
@@ -142,11 +142,17 @@ public class DtdInfosetBench
         _xmlNoDtd = Encoding.UTF8.GetBytes(noDtd.ToString());
     }
 
+    internal (int Defaulted, int Unparsed) StxDtdInfosetCounts()
+    {
+        using DtdInfosetDocument doc = DtdInfosetReader.Parse(_xmlWithDtd, _options);
+        return (doc.DefaultedAttributes.Count, doc.UnparsedEntities.Count);
+    }
+
     [Benchmark]
     public int StxDtdInfoset()
     {
-        using DtdInfosetDocument doc = DtdInfosetReader.Parse(_xmlWithDtd, _options);
-        return doc.DefaultedAttributes.Count + doc.UnparsedEntities.Count;
+        (int defaulted, int unparsed) = StxDtdInfosetCounts();
+        return defaulted + unparsed;
     }
 
     [Benchmark]

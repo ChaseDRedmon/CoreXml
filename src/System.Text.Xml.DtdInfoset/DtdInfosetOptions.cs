@@ -29,7 +29,17 @@ public sealed class DtdInfosetOptions
         }
     }
 
-    /// <summary>Gets or initializes an optional bounded allowlist of named character entities.</summary>
+    /// <summary>
+    /// Gets or initializes an optional bounded allowlist of named character entities.
+    /// </summary>
+    /// <remarks>
+    /// Pairing a non-empty table with an opaque custom <see cref="IXmlExternalResourceResolver"/> (other than
+    /// <see cref="CatalogJailedDtdResolver"/>) uses an in-memory wrapper subset, requiring
+    /// <see cref="XmlExternalDtdLimits.MaxExternalResources"/> &gt;= 2 and
+    /// <see cref="XmlExternalDtdLimits.MaxExternalEntityDepth"/> &gt;= 2.
+    /// Pairing a non-ASCII custom table with a non-UTF-8 ASCII-compatible external DTD uses the same extra
+    /// resource slot and nesting depth via a parameter-entity fallback.
+    /// </remarks>
     public DtdNamedEntityTable? NamedEntityTable { get; init; }
 
     /// <summary>Gets or initializes whether internal DTD subsets (<c>[...]</c>) are permitted. Defaults to <see langword="true"/>.</summary>

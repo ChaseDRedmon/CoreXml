@@ -40,7 +40,8 @@ public static class DtdInfosetReader
                 stream,
                 options.AllowInternalSubset,
                 hasNamedEntities,
-                wrapCustomExternal);
+                wrapCustomExternal,
+                options.MaxCharactersInDocument);
             effectiveStream = rewrite.Input;
             ownsStream = rewrite.OwnsInput;
             isStandaloneYes = rewrite.IsStandaloneYes;
@@ -92,7 +93,8 @@ public static class DtdInfosetReader
                 reader,
                 options.AllowInternalSubset,
                 hasNamedEntities,
-                wrapCustomExternal);
+                wrapCustomExternal,
+                options.MaxCharactersInDocument);
             effectiveReader = rewrite.Input;
             ownsReader = rewrite.OwnsInput;
             isStandaloneYes = rewrite.IsStandaloneYes;
@@ -141,7 +143,8 @@ public static class DtdInfosetReader
                 utf8Xml,
                 options.AllowInternalSubset,
                 hasNamedEntities,
-                wrapCustomExternal);
+                wrapCustomExternal,
+                options.MaxCharactersInDocument);
             sourceBytes = rewrite.Input;
             isStandaloneYes = rewrite.IsStandaloneYes;
             wrappedDoctype = rewrite.WrappedExternalDoctype;
@@ -181,7 +184,8 @@ public static class DtdInfosetReader
                 xml,
                 options.AllowInternalSubset,
                 hasNamedEntities,
-                wrapCustomExternal);
+                wrapCustomExternal,
+                options.MaxCharactersInDocument);
             sourceXml = rewrite.Input;
             isStandaloneYes = rewrite.IsStandaloneYes;
             wrappedDoctype = rewrite.WrappedExternalDoctype;
@@ -235,6 +239,7 @@ public static class DtdInfosetReader
                 options.AllowInternalSubset,
                 hasNamedEntities,
                 wrapCustomExternal,
+                options.MaxCharactersInDocument,
                 cancellationToken).ConfigureAwait(false);
             effectiveStream = rewrite.Input;
             ownsStream = rewrite.OwnsInput;

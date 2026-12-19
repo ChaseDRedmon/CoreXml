@@ -197,6 +197,29 @@ public sealed class DtdInfosetReaderTests
                 DtdInfosetReader.CreateReader(sr, new DtdInfosetOptions { AllowInternalSubset = false }));
         }
 
+        // AllowInternalSubset = false fails closed past prolog scan cap (even for empty internal subset) and for UTF-32.
+        string paddedEmptySubset = "<!--" + new string('a', 300 * 1024) + "--><!DOCTYPE root []><root/>";
+        var padStrEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(paddedEmptySubset, new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, padStrEx.FailureKind);
+
+        byte[] paddedBytes = Encoding.UTF8.GetBytes(paddedEmptySubset);
+        var padByteEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(paddedBytes, new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, padByteEx.FailureKind);
+
+        using (var paddedStream = new MemoryStream(paddedBytes))
+        {
+            var padStreamEx = Assert.Throws<XmlProcessingException>(() =>
+                DtdInfosetReader.Parse(paddedStream, new DtdInfosetOptions { AllowInternalSubset = false }));
+            Assert.Equal(XmlProcessingFailureKind.DtdProhibited, padStreamEx.FailureKind);
+        }
+
+        byte[] utf32EmptySubset = [.. Encoding.UTF32.GetPreamble(), .. Encoding.UTF32.GetBytes("<?xml version=\"1.0\" encoding=\"utf-32\"?><!DOCTYPE root []><root/>")];
+        var utf32Ex = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(utf32EmptySubset, new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, utf32Ex.FailureKind);
+
         // MaxOutputBytes enforced cleanly.
         Assert.ThrowsAny<Exception>(() =>
             DtdInfosetReader.Parse("<root>01234567890123456789</root>", new DtdInfosetOptions { MaxOutputBytes = 12 }));

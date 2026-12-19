@@ -111,7 +111,10 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 }
 
                 string normalizedTarget = NormalizeRelativePath(pair.Value, redactFilePaths, "system mapping target");
-                sysMap[pair.Key] = normalizedTarget;
+                if (!sysMap.TryAdd(pair.Key, normalizedTarget))
+                {
+                    throw new ArgumentException($"Duplicate system mapping key '{pair.Key}'.", nameof(systemMappings));
+                }
             }
         }
 
@@ -126,7 +129,11 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 }
 
                 string normalizedTarget = NormalizeRelativePath(pair.Value, redactFilePaths, "public mapping target");
-                pubMap[NormalizePublicId(pair.Key)] = normalizedTarget;
+                string normalizedKey = NormalizePublicId(pair.Key);
+                if (!pubMap.TryAdd(normalizedKey, normalizedTarget))
+                {
+                    throw new ArgumentException($"Duplicate normalized public mapping key '{normalizedKey}'.", nameof(publicMappings));
+                }
             }
         }
 
@@ -187,16 +194,18 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
 
     /// <inheritdoc />
     public XmlExternalResource? Resolve(XmlExternalResourceRequest request) =>
-        ResolveCore(request, trailingEntities: null);
+        ResolveCore(request, trailingEntities: null, neRefPeName: null);
 
     internal XmlExternalResource? ResolveWithTrailingEntities(
         XmlExternalResourceRequest request,
-        DtdNamedEntityTable trailingEntities) =>
-        ResolveCore(request, trailingEntities);
+        DtdNamedEntityTable trailingEntities,
+        string neRefPeName) =>
+        ResolveCore(request, trailingEntities, neRefPeName);
 
     private XmlExternalResource? ResolveCore(
         XmlExternalResourceRequest request,
-        DtdNamedEntityTable? trailingEntities)
+        DtdNamedEntityTable? trailingEntities,
+        string? neRefPeName)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -250,7 +259,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             if (trailingEntities is { Count: > 0 })
             {
                 return XmlExternalResource.FromStream(
-                    NamedEntityAugmentingResolver.CreateAppendedStream(bytes, trailingEntities),
+                    NamedEntityAugmentingResolver.CreateAppendedStream(bytes, trailingEntities, neRefPeName ?? string.Empty),
                     virtualUri,
                     leaveOpen: false);
             }
@@ -258,7 +267,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             return XmlExternalResource.FromBytes(bytes, virtualUri);
         }
 
-        return OpenJailedFileResource(normalizedTarget, virtualUri, trailingEntities);
+        return OpenJailedFileResource(normalizedTarget, virtualUri, trailingEntities, neRefPeName);
     }
 
     private string? ResolveFromDirectMappings(string systemId, string? normalizedPublicId)
@@ -280,103 +289,112 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
 
     private static string? ResolveFromCatalog(CatalogNode root, string systemId, string? normalizedPublicId)
     {
-        var visited = new HashSet<CatalogNode>(ReferenceEqualityComparer.Instance);
-        return ResolveFromCatalogCore(root, systemId, normalizedPublicId, visited);
+        var activeStack = new HashSet<CatalogNode>(ReferenceEqualityComparer.Instance);
+        var memoMisses = new HashSet<(CatalogNode Node, string SystemId, string? PublicId)>();
+        return ResolveFromCatalogCore(root, systemId, normalizedPublicId, activeStack, memoMisses);
     }
 
     private static string? ResolveFromCatalogCore(
         CatalogNode catalog,
         string systemId,
         string? normalizedPublicId,
-        HashSet<CatalogNode> visited)
+        HashSet<CatalogNode> activeStack,
+        HashSet<(CatalogNode Node, string SystemId, string? PublicId)> memoMisses)
     {
-        if (!visited.Add(catalog))
+        var memoKey = (catalog, systemId, normalizedPublicId);
+        if (memoMisses.Contains(memoKey) || !activeStack.Add(catalog))
         {
             return null;
         }
 
-        bool hasSystemId = systemId.Length != 0;
-        bool delegatedMatched = false;
-
-        // OASIS XML Catalogs 1.1 §7.1.2: system -> rewriteSystem -> delegateSystem
-        if (hasSystemId)
+        try
         {
-            if (catalog.SystemEntries.TryGetValue(systemId, out string? systemTarget))
-            {
-                return systemTarget;
-            }
+            bool hasSystemId = systemId.Length != 0;
+            bool delegatedMatched = false;
 
-            string? bestRewriteTarget = null;
-            int bestRewriteLength = -1;
-            foreach (RewriteEntry entry in catalog.RewriteSystemEntries)
+            // OASIS XML Catalogs 1.1 §7.1.2: system -> rewriteSystem -> delegateSystem
+            if (hasSystemId)
             {
-                if (systemId.StartsWith(entry.StartString, StringComparison.Ordinal) &&
-                    entry.StartString.Length > bestRewriteLength)
+                if (catalog.SystemEntries.TryGetValue(systemId, out string? systemTarget))
                 {
-                    bestRewriteLength = entry.StartString.Length;
-                    bestRewriteTarget = entry.RewritePrefix + systemId[entry.StartString.Length..];
+                    return systemTarget;
                 }
-            }
 
-            if (bestRewriteTarget is not null)
-            {
-                return bestRewriteTarget;
-            }
-
-            List<DelegateEntry>? matchingSysDelegates = GetMatchingDelegates(catalog.DelegateSystemEntries, systemId);
-            if (matchingSysDelegates is not null)
-            {
-                delegatedMatched = true;
-                foreach (DelegateEntry del in matchingSysDelegates)
+                string? bestRewriteTarget = null;
+                int bestRewriteLength = -1;
+                foreach (RewriteEntry entry in catalog.RewriteSystemEntries)
                 {
-                    string? delegated = ResolveFromCatalogCore(del.TargetCatalog, systemId, normalizedPublicId: null, visited);
-                    if (delegated is not null)
+                    if (systemId.StartsWith(entry.StartString, StringComparison.Ordinal) &&
+                        entry.StartString.Length > bestRewriteLength)
                     {
-                        return delegated;
+                        bestRewriteLength = entry.StartString.Length;
+                        bestRewriteTarget = entry.RewritePrefix + systemId[entry.StartString.Length..];
+                    }
+                }
+
+                if (bestRewriteTarget is not null)
+                {
+                    return bestRewriteTarget;
+                }
+
+                List<DelegateEntry>? matchingSysDelegates = GetMatchingDelegates(catalog.DelegateSystemEntries, systemId);
+                if (matchingSysDelegates is not null)
+                {
+                    delegatedMatched = true;
+                    foreach (DelegateEntry del in matchingSysDelegates)
+                    {
+                        string? delegated = ResolveFromCatalogCore(del.TargetCatalog, systemId, normalizedPublicId: null, activeStack, memoMisses);
+                        if (delegated is not null)
+                        {
+                            return delegated;
+                        }
                     }
                 }
             }
-        }
 
-        // OASIS XML Catalogs 1.1 §7.1.2: public -> delegatePublic (filtered by prefer when systemId is present)
-        if (normalizedPublicId is not null)
-        {
-            if (catalog.PublicEntries.TryGetValue(normalizedPublicId, out PublicEntry pubEntry) &&
-                (!hasSystemId || pubEntry.Prefer == DtdCatalogPrefer.Public))
+            // OASIS XML Catalogs 1.1 §7.1.2: public -> delegatePublic (filtered by prefer when systemId is present)
+            if (normalizedPublicId is not null)
             {
-                return pubEntry.Target;
-            }
-
-            List<DelegateEntry>? matchingPubDelegates = GetMatchingDelegates(catalog.DelegatePublicEntries, normalizedPublicId, hasSystemId);
-            if (matchingPubDelegates is not null)
-            {
-                delegatedMatched = true;
-                foreach (DelegateEntry del in matchingPubDelegates)
+                if (catalog.PublicEntries.TryGetValue(normalizedPublicId, out PublicEntry pubEntry) &&
+                    (!hasSystemId || pubEntry.Prefer == DtdCatalogPrefer.Public))
                 {
-                    string? delegated = ResolveFromCatalogCore(del.TargetCatalog, systemId: string.Empty, normalizedPublicId, visited);
-                    if (delegated is not null)
+                    return pubEntry.Target;
+                }
+
+                List<DelegateEntry>? matchingPubDelegates = GetMatchingDelegates(catalog.DelegatePublicEntries, normalizedPublicId, hasSystemId);
+                if (matchingPubDelegates is not null)
+                {
+                    delegatedMatched = true;
+                    foreach (DelegateEntry del in matchingPubDelegates)
                     {
-                        return delegated;
+                        string? delegated = ResolveFromCatalogCore(del.TargetCatalog, systemId: string.Empty, normalizedPublicId, activeStack, memoMisses);
+                        if (delegated is not null)
+                        {
+                            return delegated;
+                        }
                     }
                 }
             }
-        }
 
-        if (delegatedMatched)
-        {
+            if (!delegatedMatched)
+            {
+                foreach (CatalogNode next in catalog.NextCatalogs)
+                {
+                    string? nextResult = ResolveFromCatalogCore(next, systemId, normalizedPublicId, activeStack, memoMisses);
+                    if (nextResult is not null)
+                    {
+                        return nextResult;
+                    }
+                }
+            }
+
+            memoMisses.Add(memoKey);
             return null;
         }
-
-        foreach (CatalogNode next in catalog.NextCatalogs)
+        finally
         {
-            string? nextResult = ResolveFromCatalogCore(next, systemId, normalizedPublicId, visited);
-            if (nextResult is not null)
-            {
-                return nextResult;
-            }
+            activeStack.Remove(catalog);
         }
-
-        return null;
     }
 
     private static List<DelegateEntry>? GetMatchingDelegates(
@@ -409,7 +427,8 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
     private XmlExternalResource? OpenJailedFileResource(
         string normalizedRelativePath,
         string virtualUri,
-        DtdNamedEntityTable? trailingEntities)
+        DtdNamedEntityTable? trailingEntities,
+        string? neRefPeName)
     {
         string? resolvedPath = ResolveSafeExistingFilePath(_canonicalJailRoot!, normalizedRelativePath, _redactFilePaths);
         if (resolvedPath is null)
@@ -443,7 +462,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             Stream bounded = new BoundedReadStream(stream, _maxFileResourceBytes);
             if (trailingEntities is { Count: > 0 })
             {
-                bounded = NamedEntityAugmentingResolver.CreateAppendedStream(bounded, trailingEntities);
+                bounded = NamedEntityAugmentingResolver.CreateAppendedStream(bounded, trailingEntities, neRefPeName ?? string.Empty);
             }
 
             return XmlExternalResource.FromStream(bounded, virtualUri, leaveOpen: false);
@@ -459,22 +478,23 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
 
     private static void RejectDangerousUnmappedSystemId(string systemId)
     {
-        if (systemId.Length == 0)
+        string trimmed = systemId.TrimStart();
+        if (trimmed.Length == 0)
         {
             return;
         }
 
-        if (HasUriScheme(systemId))
+        if (HasUriScheme(trimmed))
         {
-            throw CreateSecurityError($"External DTD URI scheme in '{systemId}' is prohibited.");
+            throw CreateSecurityError($"External DTD URI scheme in '{trimmed}' is prohibited.");
         }
 
-        if (IsUncOrRootedPath(systemId))
+        if (IsUncOrRootedPath(trimmed))
         {
             throw CreateSecurityError("Absolute or UNC external DTD path is prohibited.");
         }
 
-        if (ContainsParentTraversal(systemId))
+        if (ContainsParentTraversal(trimmed))
         {
             throw CreateSecurityError("Path traversal ('..') in external DTD identifier is prohibited.");
         }
@@ -514,6 +534,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         }
 
         string current = canonicalJail;
+        int remainingHops = MaxSymlinkHops;
         for (int i = 0; i < segments.Length; i++)
         {
             string segment = segments[i];
@@ -528,7 +549,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 throw CreatePathError("External DTD path escapes the configured jail root.", candidate, redactFilePaths);
             }
 
-            current = FollowLinksWithinJail(candidate, canonicalJail, redactFilePaths, out bool exists);
+            current = FollowLinksWithinJail(candidate, canonicalJail, redactFilePaths, ref remainingHops, out bool exists);
             if (!exists)
             {
                 return null;
@@ -554,10 +575,11 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         string remainder = fullPath[root.Length..];
         string[] segments = remainder.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
         string current = root;
+        int remainingHops = MaxSymlinkHops;
         for (int i = 0; i < segments.Length; i++)
         {
             string candidate = Path.Combine(current, segments[i]);
-            current = FollowLinksWithinJail(candidate, jailLimit, redactFilePaths, out bool exists);
+            current = FollowLinksWithinJail(candidate, jailLimit, redactFilePaths, ref remainingHops, out bool exists);
             if (!exists)
             {
                 throw CreatePathError("Required DTD jail directory segment does not exist.", candidate, redactFilePaths);
@@ -567,10 +589,15 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         return current;
     }
 
-    private static string FollowLinksWithinJail(string path, string? canonicalJail, bool redactFilePaths, out bool exists)
+    private static string FollowLinksWithinJail(
+        string path,
+        string? canonicalJail,
+        bool redactFilePaths,
+        ref int remainingHops,
+        out bool exists)
     {
         string current = path;
-        for (int hop = 0; hop <= MaxSymlinkHops; hop++)
+        while (true)
         {
             if (canonicalJail is not null && !IsPathInsideJail(canonicalJail, current))
             {
@@ -591,10 +618,12 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 return StripTrailingSeparators(Path.GetFullPath(current));
             }
 
-            if (hop == MaxSymlinkHops)
+            if (remainingHops <= 0)
             {
                 throw CreatePathError("Symlink chain exceeded maximum allowed hops inside DTD jail.", current, redactFilePaths);
             }
+
+            remainingHops--;
 
             string baseDir = Path.GetDirectoryName(current) ?? Path.GetPathRoot(current) ?? string.Empty;
             string nextFull = Path.IsPathFullyQualified(linkTarget)
@@ -633,7 +662,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                         FileSystemInfo? parentInfo = GetFileSystemInfoIfExists(walked);
                         if (parentInfo?.LinkTarget is not null)
                         {
-                            walked = FollowLinksWithinJail(walked, canonicalJail, redactFilePaths, out bool parentExists);
+                            walked = FollowLinksWithinJail(walked, canonicalJail, redactFilePaths, ref remainingHops, out bool parentExists);
                             if (!parentExists)
                             {
                                 exists = false;
@@ -650,8 +679,6 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 current = nextFull;
             }
         }
-
-        throw CreatePathError("Symlink chain exceeded maximum allowed hops.", path, redactFilePaths);
     }
 
     private static FileSystemInfo? GetFileSystemInfoIfExists(string path)

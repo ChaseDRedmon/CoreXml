@@ -23,21 +23,34 @@ internal static class PrologRewriter
         ExternalDoctypeInfo? WrappedExternalDoctype,
         bool OwnsInput);
 
+    private static int ComputeScanByteCap(long maxCharactersInDocument) =>
+        (int)Math.Min(MaxPrologScanBytes, Math.Max(4L, maxCharactersInDocument >= int.MaxValue / 2 ? MaxPrologScanBytes : maxCharactersInDocument * 2 + 4));
+
+    private static int ComputeScanCharCap(long maxCharactersInDocument) =>
+        (int)Math.Min(MaxPrologScanChars, Math.Max(4L, maxCharactersInDocument));
+
     internal static RewriteResult<Stream> Rewrite(
         Stream stream,
         bool allowInternalSubset,
         bool hasNamedEntities,
-        bool wrapCustomExternalDoctype)
+        bool wrapCustomExternalDoctype,
+        long maxCharactersInDocument)
     {
-        byte[] buffer = new byte[4096];
+        int scanCap = ComputeScanByteCap(maxCharactersInDocument);
+        byte[] buffer = new byte[Math.Min(4096, scanCap)];
         int filled = 0;
 
         while (true)
         {
             if (filled == buffer.Length)
             {
-                if (buffer.Length >= MaxPrologScanBytes)
+                if (buffer.Length >= scanCap)
                 {
+                    if (!allowInternalSubset)
+                    {
+                        ThrowPrologVerificationLimitExceeded();
+                    }
+
                     return new RewriteResult<Stream>(
                         new PrefixChainStream(buffer, filled, stream),
                         IsStandaloneYes: false,
@@ -45,7 +58,7 @@ internal static class PrologRewriter
                         OwnsInput: true);
                 }
 
-                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, MaxPrologScanBytes));
+                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, scanCap));
             }
 
             int read = stream.Read(buffer, filled, buffer.Length - filled);
@@ -73,17 +86,24 @@ internal static class PrologRewriter
         bool allowInternalSubset,
         bool hasNamedEntities,
         bool wrapCustomExternalDoctype,
+        long maxCharactersInDocument,
         CancellationToken cancellationToken)
     {
-        byte[] buffer = new byte[4096];
+        int scanCap = ComputeScanByteCap(maxCharactersInDocument);
+        byte[] buffer = new byte[Math.Min(4096, scanCap)];
         int filled = 0;
 
         while (true)
         {
             if (filled == buffer.Length)
             {
-                if (buffer.Length >= MaxPrologScanBytes)
+                if (buffer.Length >= scanCap)
                 {
+                    if (!allowInternalSubset)
+                    {
+                        ThrowPrologVerificationLimitExceeded();
+                    }
+
                     return new RewriteResult<Stream>(
                         new PrefixChainStream(buffer, filled, stream),
                         IsStandaloneYes: false,
@@ -91,7 +111,7 @@ internal static class PrologRewriter
                         OwnsInput: true);
                 }
 
-                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, MaxPrologScanBytes));
+                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, scanCap));
             }
 
             int read = await stream.ReadAsync(buffer.AsMemory(filled, buffer.Length - filled), cancellationToken).ConfigureAwait(false);
@@ -118,17 +138,24 @@ internal static class PrologRewriter
         TextReader reader,
         bool allowInternalSubset,
         bool hasNamedEntities,
-        bool wrapCustomExternalDoctype)
+        bool wrapCustomExternalDoctype,
+        long maxCharactersInDocument)
     {
-        char[] buffer = new char[2048];
+        int scanCap = ComputeScanCharCap(maxCharactersInDocument);
+        char[] buffer = new char[Math.Min(2048, scanCap)];
         int filled = 0;
 
         while (true)
         {
             if (filled == buffer.Length)
             {
-                if (buffer.Length >= MaxPrologScanChars)
+                if (buffer.Length >= scanCap)
                 {
+                    if (!allowInternalSubset)
+                    {
+                        ThrowPrologVerificationLimitExceeded();
+                    }
+
                     return new RewriteResult<TextReader>(
                         new PrefixChainTextReader(buffer, filled, reader),
                         IsStandaloneYes: false,
@@ -136,7 +163,7 @@ internal static class PrologRewriter
                         OwnsInput: true);
                 }
 
-                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, MaxPrologScanChars));
+                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, scanCap));
             }
 
             int read = reader.Read(buffer, filled, buffer.Length - filled);
@@ -170,15 +197,23 @@ internal static class PrologRewriter
         ReadOnlySpan<byte> xmlBytes,
         bool allowInternalSubset,
         bool hasNamedEntities,
-        bool wrapCustomExternalDoctype)
+        bool wrapCustomExternalDoctype,
+        long maxCharactersInDocument)
     {
-        TryEvaluateBytes(
-            xmlBytes,
-            isEof: true,
+        int scanCap = ComputeScanByteCap(maxCharactersInDocument);
+        bool truncated = xmlBytes.Length > scanCap;
+        ReadOnlySpan<byte> scanSlice = truncated ? xmlBytes[..scanCap] : xmlBytes;
+        bool finished = TryEvaluateBytes(
+            scanSlice,
+            isEof: !truncated,
             allowInternalSubset,
             hasNamedEntities,
             wrapCustomExternalDoctype,
             out RewritePlan plan);
+        if (!finished && truncated && !allowInternalSubset)
+        {
+            ThrowPrologVerificationLimitExceeded();
+        }
 
         if (plan.ReplacementBytes is null)
         {
@@ -203,15 +238,23 @@ internal static class PrologRewriter
         string xml,
         bool allowInternalSubset,
         bool hasNamedEntities,
-        bool wrapCustomExternalDoctype)
+        bool wrapCustomExternalDoctype,
+        long maxCharactersInDocument)
     {
-        TryEvaluateChars(
-            xml.AsSpan(),
-            isEof: true,
+        int scanCap = ComputeScanCharCap(maxCharactersInDocument);
+        bool truncated = xml.Length > scanCap;
+        ReadOnlySpan<char> scanSlice = truncated ? xml.AsSpan(0, scanCap) : xml.AsSpan();
+        bool finished = TryEvaluateChars(
+            scanSlice,
+            isEof: !truncated,
             allowInternalSubset,
             hasNamedEntities,
             wrapCustomExternalDoctype,
             out RewritePlan plan);
+        if (!finished && truncated && !allowInternalSubset)
+        {
+            ThrowPrologVerificationLimitExceeded();
+        }
 
         if (plan.ReplacementText is null)
         {
@@ -224,6 +267,11 @@ internal static class PrologRewriter
             xml.AsSpan(plan.ReplaceEnd));
         return new RewriteResult<string>(updated, plan.IsStandaloneYes, plan.WrappedExternalDoctype, OwnsInput: false);
     }
+
+    private static void ThrowPrologVerificationLimitExceeded() =>
+        throw new XmlProcessingException(
+            "Internal DTD subsets are disabled and the XML prolog exceeded the bounded inspection limit before reaching the root element or DOCTYPE end.",
+            XmlProcessingFailureKind.DtdProhibited);
 
     private static RewriteResult<Stream> BuildStreamResult(
         byte[] buffer,
@@ -317,6 +365,13 @@ internal static class PrologRewriter
         (EncodingKind encoding, int bomLength) = DetectEncoding(bytes);
         if (encoding == EncodingKind.Unknown)
         {
+            if (!allowInternalSubset)
+            {
+                throw new XmlProcessingException(
+                    "Internal DTD subsets are disabled and this document encoding (UTF-32/EBCDIC) cannot be inspected to verify absence of an internal subset.",
+                    XmlProcessingFailureKind.DtdProhibited);
+            }
+
             return true;
         }
 

@@ -18,6 +18,12 @@ public sealed class DtdNamedEntityTableTests
             Assert.False(table.TryGetValue(predefined, out _));
         }
 
+        Assert.True(table.TryGetValue("phi", out string? phi));
+        Assert.True(table.TryGetValue("varphi", out string? varphi));
+        Assert.Equal("\u03D5", phi);
+        Assert.Equal("\u03C6", varphi);
+        Assert.False(string.Equals(phi, varphi, StringComparison.Ordinal));
+
         foreach (KeyValuePair<string, string> entry in table.Entities)
         {
             Assert.True(XmlName.IsValidNCName(entry.Key), $"Invalid NCName: {entry.Key}");
@@ -131,6 +137,69 @@ public sealed class DtdNamedEntityTableTests
             Assert.Equal("OPAQUE|\u03B2", opaqueWin.Document.RootElement.GetInnerText());
             Assert.Equal(1, customResolver.ExternalSubsetRequests);
         }
+
+        // Internal-subset declarations of old predictable PE names cannot hijack opaque wrapper or PE fallback.
+        var hijackGuardResolver = new CustomOpaqueResolver("<!ENTITY alpha \"REAL_EXT\">");
+        using (DtdInfosetDocument notHijacked = DtdInfosetReader.Parse(
+            """
+            <!DOCTYPE doc SYSTEM "urn:opaque" [
+              <!ENTITY % __stx_dtd_infoset_orig_subset "">
+              <!ENTITY % __stx_dtd_infoset_ne_ref "">
+            ]>
+            <doc>&alpha;|&beta;</doc>
+            """,
+            new DtdInfosetOptions
+            {
+                ExternalDtdResolver = hijackGuardResolver,
+                NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
+            }))
+        {
+            Assert.Equal("REAL_EXT|\u03B2", notHijacked.Document.RootElement.GetInnerText());
+            Assert.Equal(1, hijackGuardResolver.ExternalSubsetRequests);
+        }
+    }
+
+    [Fact]
+    public void NonAsciiTable_WithNonUtf8Dtd_UsesPerInstanceVirtualParameterEntityFallback_AndEbcdicThrows()
+    {
+        DtdNamedEntityTable nonAscii = DtdNamedEntityTable.Create([new KeyValuePair<string, string>("caf\u00E9", "\u2615")]);
+        byte[] latin1Dtd = "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><!ATTLIST doc ok CDATA \"1\">"u8.ToArray();
+        CatalogJailedDtdResolver jailed = CatalogJailedDtdResolver.FromInMemoryCatalog(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"urn:l1\" uri=\"l1.dtd\"/></catalog>"u8,
+            new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal) { ["l1.dtd"] = latin1Dtd });
+
+        var augmenting = new NamedEntityAugmentingResolver(
+            jailed,
+            nonAscii,
+            isStandaloneYes: false,
+            documentBaseUri: string.Empty,
+            wrappedExternalDoctype: null);
+
+        using Stream appended = NamedEntityAugmentingResolver.CreateAppendedStream(latin1Dtd, nonAscii, augmenting.NeRefPeName);
+        using var sr = new StreamReader(appended, Encoding.ASCII);
+        string combined = sr.ReadToEnd();
+        Assert.Contains($"<!ENTITY % {augmenting.NeRefPeName} SYSTEM \"{NamedEntityAugmentingResolver.VirtualSubsetUri}\">", combined, StringComparison.Ordinal);
+        Assert.Contains($"%{augmenting.NeRefPeName};", combined, StringComparison.Ordinal);
+
+        // Matching per-instance PE request resolves to the in-memory numeric-charref table; wrong name fails closed.
+        using XmlExternalResource? matched = augmenting.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalParameterEntity,
+            augmenting.NeRefPeName,
+            publicId: null,
+            NamedEntityAugmentingResolver.VirtualSubsetUri));
+        Assert.NotNull(matched);
+        Assert.Equal(NamedEntityAugmentingResolver.VirtualSubsetUri, matched.ResolvedUri);
+
+        Assert.Throws<XmlProcessingException>(() => augmenting.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalParameterEntity,
+            "__stx_dtd_infoset_ne_ref",
+            publicId: null,
+            NamedEntityAugmentingResolver.VirtualSubsetUri)));
+
+        // EBCDIC external DTD signature throws explicitly instead of silently dropping named entities.
+        byte[] ebcdicPrefix = [0x4C, 0x6F, 0xA7, 0x94, 0x40];
+        Assert.Throws<XmlProcessingException>(() =>
+            NamedEntityAugmentingResolver.CreateAppendedStream(ebcdicPrefix, nonAscii, augmenting.NeRefPeName));
     }
 
     [Fact]
