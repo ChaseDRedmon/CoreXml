@@ -229,10 +229,14 @@ public sealed class DtdInfosetReaderTests
             Assert.Equal("r", cjkDoc.Document.RootElement.LocalName);
         }
 
-        // MaxOutputBytes enforced cleanly with DtdInfoset limit semantics.
+        // MaxOutputBytes enforced cleanly with DtdInfoset limit semantics (text and attribute value overflow).
         var outEx = Assert.Throws<XmlProcessingException>(() =>
             DtdInfosetReader.Parse("<root>01234567890123456789</root>", new DtdInfosetOptions { MaxOutputBytes = 12 }));
         Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, outEx.FailureKind);
+
+        var attrOutEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse("<r a=\"012345678901234567890123456789\"/>", new DtdInfosetOptions { MaxOutputBytes = 24 }));
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, attrOutEx.FailureKind);
 
         // MaxRecordedDefaultAttributes enforced cleanly.
         const string manyDefaults = """

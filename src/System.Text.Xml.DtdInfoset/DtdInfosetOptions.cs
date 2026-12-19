@@ -49,6 +49,9 @@ public sealed class DtdInfosetOptions
     /// <summary>Gets or initializes whether DTD-defaulted and <c>#FIXED</c> attributes are emitted and recorded. Defaults to <see langword="true"/>.</summary>
     public bool IncludeDefaultAttributes { get; init; } = true;
 
+    /// <summary>Gets or initializes whether <c>ISO-8859-1</c> and <c>Windows-1252</c> encodings are permitted for input documents and external DTD resources. Defaults to <see langword="false"/>.</summary>
+    public bool AllowLatin1AndWindows1252 { get; init; }
+
     /// <summary>Gets or initializes the document base URI supplied to core parsing and resolution. Defaults to <see cref="string.Empty"/>.</summary>
     public string BaseUri
     {

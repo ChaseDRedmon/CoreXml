@@ -240,7 +240,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 return null;
             }
 
-            RejectDangerousUnmappedSystemId(systemId);
+            RejectDangerousUnmappedSystemId(systemId, _resolver.Resolver.Options.PrivacySafeDiagnostics);
             return null;
         }
 
@@ -261,14 +261,35 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
     private static bool IsMappedTargetMissing(CatalogExternalResourceResolver catalogResolver, XmlExternalResourceRequest request)
     {
         string systemId = ResolveCandidateSystemId(request.BaseUri, request.SystemId);
-        XmlCatalog catalog = catalogResolver.Resolver.Catalog;
+        CatalogRestrictedResolver restricted = catalogResolver.Resolver;
+        XmlCatalog catalog = restricted.Catalog;
+
         if (catalog.TryResolveExternal(request.PublicId, systemId, out _))
         {
             return true;
         }
 
-        return !string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
-            catalog.TryResolveExternal(request.PublicId, request.SystemId, out _);
+        if (!string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
+            catalog.TryResolveExternal(request.PublicId, request.SystemId, out _))
+        {
+            return true;
+        }
+
+        // Also handle lazy/unlinked catalogs where XmlCatalog.TryResolveExternal has no external loader.
+        if (!string.IsNullOrEmpty(systemId) &&
+            restricted.ResolveSystemBytes(systemId, out _, out _) == CatalogResolutionStatus.MappedNotFound)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrEmpty(request.SystemId) &&
+            !string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
+            restricted.ResolveSystemBytes(request.SystemId, out _, out _) == CatalogResolutionStatus.MappedNotFound)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static XmlExternalResource WrapResource(
@@ -324,7 +345,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             using var writer = new Utf8XmlWriter(bufferWriter, writerOptions);
             writer.StartElement("catalog");
             writer.Attribute("xmlns", XmlCatalog.CatalogNamespace);
-            writer.Attribute("prefer", "public");
+            writer.Attribute("prefer", options.DefaultPrefer == XmlCatalogPrefer.System ? "system" : "public");
 
             if (systemMappings is not null)
             {
@@ -377,9 +398,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             writer.Complete();
             return bufferWriter.ToArray();
         }
-        catch (Exception ex) when (
-            ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
-            ex is InvalidOperationException && ex.Message.Contains("Document byte quota exceeded", StringComparison.Ordinal))
+        catch (Exception ex) when (DtdInfosetReader.IsWriterByteQuotaExceeded(ex))
         {
             throw new XmlCatalogException(
                 "Synthesized XML catalog exceeds MaxCatalogBytes.",
@@ -439,7 +458,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         return relativeSystemId;
     }
 
-    private static void RejectDangerousUnmappedSystemId(string systemId)
+    private static void RejectDangerousUnmappedSystemId(string systemId, bool redactFilePaths)
     {
         string trimmed = systemId.TrimStart();
         if (trimmed.Length == 0)
@@ -454,10 +473,12 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                 XmlCatalogFailureKind.PathTraversal);
         }
 
-        if (HasUriScheme(trimmed))
+        if (TryGetUriScheme(trimmed, out string? scheme))
         {
             throw new XmlCatalogException(
-                $"External DTD URI scheme in '{trimmed}' is prohibited.",
+                redactFilePaths
+                    ? $"External DTD URI scheme '{scheme}' is prohibited."
+                    : $"External DTD URI scheme '{scheme}' in '{trimmed}' is prohibited.",
                 XmlCatalogFailureKind.NetworkSchemeProhibited);
         }
 
@@ -530,10 +551,13 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         value[1] == ':' &&
         (value.Length == 2 || value[2] is '\\' or '/');
 
-    private static bool HasUriScheme(string value)
+    private static bool HasUriScheme(string value) => TryGetUriScheme(value, out _);
+
+    private static bool TryGetUriScheme(string value, out string scheme)
     {
         if (value.Length < 2 || !char.IsAsciiLetter(value[0]))
         {
+            scheme = string.Empty;
             return false;
         }
 
@@ -542,20 +566,24 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             char c = value[i];
             if (c == ':')
             {
+                scheme = value[..i];
                 return true;
             }
 
             if (c is '/' or '\\')
             {
+                scheme = string.Empty;
                 return false;
             }
 
             if (!(char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or '.'))
             {
+                scheme = string.Empty;
                 return false;
             }
         }
 
+        scheme = string.Empty;
         return false;
     }
 

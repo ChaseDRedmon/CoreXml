@@ -288,6 +288,7 @@ public static class DtdInfosetReader
         return new XmlSerializerOptions
         {
             AllowDtd = true,
+            AllowLatin1AndWindows1252 = options.AllowLatin1AndWindows1252,
             ExternalDtdResolver = effectiveResolver,
             ExternalDtdLimits = options.ExternalDtdLimits,
             BaseUri = options.BaseUri,
@@ -310,21 +311,20 @@ public static class DtdInfosetReader
             var pathTracker = new ElementPathTracker();
             List<DtdDefaultedAttribute>? defaulted = null;
             XmlDtdMetadata? dtdMetadata = null;
-            bool hitDefaultAttrCap = false;
+            bool inWriter = false;
 
             try
             {
                 while (reader.Read())
                 {
-                    ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata, ref hitDefaultAttrCap);
+                    ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata, ref inWriter);
                 }
 
+                inWriter = true;
                 writer.Complete();
+                inWriter = false;
             }
-            catch (Exception ex) when (
-                !hitDefaultAttrCap &&
-                (ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
-                 ex is InvalidOperationException && ex.Message.Contains("Document byte quota exceeded", StringComparison.Ordinal)))
+            catch (Exception ex) when (inWriter && IsWriterByteQuotaExceeded(ex))
             {
                 throw CreateOutputLimitException(options.MaxOutputBytes, ex);
             }
@@ -360,7 +360,7 @@ public static class DtdInfosetReader
             var pathTracker = new ElementPathTracker();
             List<DtdDefaultedAttribute>? defaulted = null;
             XmlDtdMetadata? dtdMetadata = null;
-            bool hitDefaultAttrCap = false;
+            bool inWriter = false;
 
             try
             {
@@ -372,15 +372,14 @@ public static class DtdInfosetReader
                         break;
                     }
 
-                    ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata, ref hitDefaultAttrCap);
+                    ProcessNode(reader, writer, options, ref pathTracker, ref defaulted, ref dtdMetadata, ref inWriter);
                 }
 
+                inWriter = true;
                 writer.Complete();
+                inWriter = false;
             }
-            catch (Exception ex) when (
-                !hitDefaultAttrCap &&
-                (ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
-                 ex is InvalidOperationException && ex.Message.Contains("Document byte quota exceeded", StringComparison.Ordinal)))
+            catch (Exception ex) when (inWriter && IsWriterByteQuotaExceeded(ex))
             {
                 throw CreateOutputLimitException(options.MaxOutputBytes, ex);
             }
@@ -402,6 +401,15 @@ public static class DtdInfosetReader
         }
     }
 
+    internal static bool IsWriterByteQuotaExceeded(Exception ex) =>
+        ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
+        (ex is InvalidOperationException && ex.Message is
+            "Document byte quota exceeded." or
+            "Raw XML document byte quota exceeded." or
+            "Attribute value byte quota exceeded." or
+            "Attribute element byte quota exceeded." or
+            "Pending start tag byte quota exceeded.");
+
     private static XmlProcessingException CreateOutputLimitException(int maxBytes, Exception inner) =>
         new(
             string.Create(CultureInfo.InvariantCulture, $"Materialized DTD Infoset output exceeds the limit of {maxBytes} bytes."),
@@ -415,12 +423,14 @@ public static class DtdInfosetReader
         ref ElementPathTracker pathTracker,
         ref List<DtdDefaultedAttribute>? defaulted,
         ref XmlDtdMetadata? dtdMetadata,
-        ref bool hitDefaultAttrCap)
+        ref bool inWriter)
     {
         switch (reader.NodeType)
         {
             case CoreXmlNodeType.XmlDeclaration:
+                inWriter = true;
                 writer.XmlDeclaration(includeEncoding: true, standalone: null);
+                inWriter = false;
                 break;
 
             case CoreXmlNodeType.DocumentType:
@@ -440,7 +450,9 @@ public static class DtdInfosetReader
                 string elemNamespaceUri = reader.NamespaceURI;
                 bool isEmpty = reader.IsEmptyElement;
                 pathTracker.Push(elemName);
+                inWriter = true;
                 writer.StartElement(elemName);
+                inWriter = false;
 
                 if (reader.MoveToFirstAttribute())
                 {
@@ -461,7 +473,6 @@ public static class DtdInfosetReader
                                 defaulted ??= [];
                                 if (defaulted.Count >= options.MaxRecordedDefaultAttributes)
                                 {
-                                    hitDefaultAttrCap = true;
                                     throw new XmlProcessingException(
                                         string.Create(
                                             CultureInfo.InvariantCulture,
@@ -478,7 +489,9 @@ public static class DtdInfosetReader
                                     attrValue));
                             }
 
+                            inWriter = true;
                             writer.Attribute(attrName, attrValue);
+                            inWriter = false;
                         }
                         while (reader.MoveToNextAttribute());
                     }
@@ -490,40 +503,59 @@ public static class DtdInfosetReader
 
                 if (isEmpty)
                 {
+                    inWriter = true;
                     writer.EndElement();
+                    inWriter = false;
                     pathTracker.Pop();
                 }
 
                 break;
 
             case CoreXmlNodeType.EndElement:
+                inWriter = true;
                 writer.EndElement();
+                inWriter = false;
                 pathTracker.Pop();
                 break;
 
             case CoreXmlNodeType.Text:
+                inWriter = true;
                 writer.Text(reader.Value);
+                inWriter = false;
                 break;
 
             case CoreXmlNodeType.Whitespace:
             case CoreXmlNodeType.SignificantWhitespace:
                 if (reader.Depth > 0)
                 {
-                    writer.Text(reader.Value);
+                    string ws = reader.Value;
+                    inWriter = true;
+                    writer.Text(ws);
+                    inWriter = false;
                 }
 
                 break;
 
             case CoreXmlNodeType.CDATA:
-                writer.CDataSections(reader.Value);
+                string cdata = reader.Value;
+                inWriter = true;
+                writer.CDataSections(cdata);
+                inWriter = false;
                 break;
 
             case CoreXmlNodeType.Comment:
-                writer.Comment(reader.Value);
+                string comment = reader.Value;
+                inWriter = true;
+                writer.Comment(comment);
+                inWriter = false;
                 break;
 
             case CoreXmlNodeType.ProcessingInstruction:
-                writer.ProcessingInstruction(reader.Name, reader.Value);
+                string piName = reader.Name;
+                string piValue = reader.Value;
+                inWriter = true;
+                writer.ProcessingInstruction(piName, piValue);
+                inWriter = false;
                 break;
 
             case CoreXmlNodeType.EntityReference:

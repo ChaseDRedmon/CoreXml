@@ -44,6 +44,8 @@ System.Text.Xml.DtdInfoset.DtdInfosetDocument.Utf8Bytes.get -> System.ReadOnlyMe
 System.Text.Xml.DtdInfoset.DtdInfosetOptions
 System.Text.Xml.DtdInfoset.DtdInfosetOptions.AllowInternalSubset.get -> bool
 System.Text.Xml.DtdInfoset.DtdInfosetOptions.AllowInternalSubset.init -> void
+System.Text.Xml.DtdInfoset.DtdInfosetOptions.AllowLatin1AndWindows1252.get -> bool
+System.Text.Xml.DtdInfoset.DtdInfosetOptions.AllowLatin1AndWindows1252.init -> void
 System.Text.Xml.DtdInfoset.DtdInfosetOptions.BaseUri.get -> string!
 System.Text.Xml.DtdInfoset.DtdInfosetOptions.BaseUri.init -> void
 System.Text.Xml.DtdInfoset.DtdInfosetOptions.DtdInfosetOptions() -> void

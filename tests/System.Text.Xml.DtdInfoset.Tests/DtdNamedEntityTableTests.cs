@@ -216,6 +216,20 @@ public sealed class DtdNamedEntityTableTests
             NamedEntityAugmentingResolver.VirtualSubsetUri)));
         Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, wrongPeEx.FailureKind);
 
+        // End-to-end Parse with non-ASCII custom table + ISO-8859-1 external DTD (MaxExternalResources = 2, MaxExternalEntityDepth = 2).
+        using (DtdInfosetDocument endToEnd = DtdInfosetReader.Parse(
+            "<!DOCTYPE doc SYSTEM \"urn:l1\"><doc>&caf\u00E9;</doc>",
+            new DtdInfosetOptions
+            {
+                AllowLatin1AndWindows1252 = true,
+                ExternalDtdResolver = jailed,
+                ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalResources = 2, MaxExternalEntityDepth = 2 },
+                NamedEntityTable = nonAscii,
+            }))
+        {
+            Assert.Equal("\u2615", endToEnd.Document.RootElement.GetInnerText());
+        }
+
         // EBCDIC external DTD signature throws explicitly instead of silently dropping named entities.
         byte[] ebcdicPrefix = [0x4C, 0x6F, 0xA7, 0x94, 0x40];
         Assert.Throws<XmlProcessingException>(() =>

@@ -243,6 +243,60 @@ public sealed class CatalogJailedDtdResolverTests
         var ex = Assert.Throws<XmlCatalogException>(() =>
             resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, " http://example.invalid/evil.dtd")));
         Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex.FailureKind);
+        Assert.DoesNotContain("example.invalid", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("evil.dtd", ex.Message, StringComparison.Ordinal);
+
+        var fileEx = Assert.Throws<XmlCatalogException>(() =>
+            resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "file:///host/secret/path.dtd")));
+        Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, fileEx.FailureKind);
+        Assert.DoesNotContain("secret", fileEx.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("path.dtd", fileEx.Message, StringComparison.Ordinal);
+
+        var credEx = Assert.Throws<XmlCatalogException>(() =>
+            resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "https://user:pass@example.invalid/evil.dtd")));
+        Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, credEx.FailureKind);
+        Assert.DoesNotContain("user:pass", credEx.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("example.invalid", credEx.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FromCatalog_UnlinkedDelegatedMissingTarget_ReturnsNullInsteadOfSchemeError()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "stx-dtd-lazy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            File.WriteAllText(
+                Path.Combine(tempDir, "del.xml"),
+                """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <system systemId="http://delegated.invalid/missing.dtd" uri="dtd/missing.dtd"/>
+                </catalog>
+                """,
+                Encoding.UTF8);
+
+            // XmlCatalog.Parse without externalCatalogLoader leaves del.xml unlinked until resolution time.
+            XmlCatalog unlinked = XmlCatalog.Parse(
+                """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <delegateSystem systemIdStartString="http://delegated.invalid/" catalog="del.xml"/>
+                </catalog>
+                """u8);
+
+            CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromCatalog(unlinked, tempDir, redactFilePaths: true);
+            Assert.Null(resolver.Resolve(new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: null,
+                systemId: "http://delegated.invalid/missing.dtd")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 
     [Fact]
@@ -437,6 +491,22 @@ public sealed class CatalogJailedDtdResolverTests
             Assert.Equal("ok", ResolveAttr(mapped, null, "urn:allowed"));
             Assert.NotNull(mapped.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "http://example.invalid/a?x=1&y=2")));
             Assert.Null(mapped.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "other.dtd")));
+
+            // DefaultPrefer = XmlCatalogPrefer.System is honored when synthesizing catalog XML.
+            CatalogJailedDtdResolver preferSystem = CatalogJailedDtdResolver.FromDirectory(
+                tempDir,
+                publicMappings: [new KeyValuePair<string, string>("-//SYS//DTD X//EN", "allowed.dtd")],
+                options: new XmlCatalogOptions { DefaultPrefer = XmlCatalogPrefer.System });
+            Assert.Null(preferSystem.Resolve(new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: "-//SYS//DTD X//EN",
+                systemId: "unmapped.dtd")));
+            Assert.NotNull(preferSystem.Resolve(new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: "-//SYS//DTD X//EN",
+                systemId: string.Empty)));
 
             CatalogJailedDtdResolver direct = CatalogJailedDtdResolver.FromDirectory(tempDir);
             Assert.Equal("other", ResolveAttr(direct, null, "other.dtd"));
