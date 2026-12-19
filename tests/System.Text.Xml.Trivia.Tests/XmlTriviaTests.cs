@@ -679,4 +679,20 @@ public sealed class XmlTriviaTests
         emptyPatcher.SaveMinimalDiff(buffer);
         Assert.Equal(expected, Encoding.UTF8.GetString(buffer.WrittenSpan));
     }
+
+    [Fact]
+    public void RareCloseTagTriviaOnAttributeFreeElement_PreservesOpenTagClosingTriviaAndSetAttribute()
+    {
+        // Regression test: <a></a   > without open-tag whitespace must not record ClosingTriviaStart = 0.
+        XmlTriviaDocument rootDoc = XmlTriviaDocument.Parse("<a></a   >");
+        Assert.Equal(new XmlTriviaSpan(2, 0), rootDoc.Root.OpenTagClosingTriviaSpan);
+        Assert.Equal("<a k=\"v\"></a   >", new XmlSpanPatcher(rootDoc).SetAttribute(rootDoc.Root, "k", "v").ToXmlString());
+
+        XmlTriviaDocument nestedDoc = XmlTriviaDocument.Parse("<doc><a></a   ></doc>");
+        XmlTriviaElement inner = nestedDoc.Root.Element("a")!;
+        Assert.Equal(new XmlTriviaSpan(7, 0), inner.OpenTagClosingTriviaSpan);
+        string nestedPatched = new XmlSpanPatcher(nestedDoc).SetAttribute(inner, "k", "v").ToXmlString();
+        Assert.Equal("<doc><a k=\"v\"></a   ></doc>", nestedPatched);
+        Assert.Equal("v", XmlTriviaDocument.Parse(nestedPatched).Root.Element("a")!.GetAttribute("k")!.DecodedValue);
+    }
 }

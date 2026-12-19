@@ -265,11 +265,16 @@ public sealed class XmlSpanPatcher
     public void SaveMinimalDiff(IBufferWriter<byte> destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
+        SaveMinimalDiffCore(ref destination);
+    }
+
+    private void SaveMinimalDiffCore<TWriter>(ref TWriter destination) where TWriter : IBufferWriter<byte>
+    {
         byte[] source = Document.RawBuffer;
 
         if (_editCount == 0)
         {
-            destination.Write(source);
+            WriteBytes(ref destination, source);
             return;
         }
 
@@ -300,7 +305,7 @@ public sealed class XmlSpanPatcher
 
             if (nextOffset > cursor)
             {
-                destination.Write(source.AsSpan(cursor, nextOffset - cursor));
+                WriteBytes(ref destination, source.AsSpan(cursor, nextOffset - cursor));
                 cursor = nextOffset;
             }
 
@@ -315,7 +320,7 @@ public sealed class XmlSpanPatcher
                     InsertionNode node = nodes[idx];
                     if (node.Slice.Length > 0)
                     {
-                        destination.Write(_arena.Slice(node.Slice.Offset, node.Slice.Length));
+                        WriteBytes(ref destination, _arena.Slice(node.Slice.Offset, node.Slice.Length));
                     }
 
                     idx = node.NextIndex;
@@ -329,7 +334,7 @@ public sealed class XmlSpanPatcher
                 ArenaSlice payload = _emptyReplacements[nextOffset];
                 if (payload.Length > 0)
                 {
-                    destination.Write(_arena.Slice(payload.Offset, payload.Length));
+                    WriteBytes(ref destination, _arena.Slice(payload.Offset, payload.Length));
                 }
 
                 hasEmpty = emptyEnum.MoveNext();
@@ -340,7 +345,7 @@ public sealed class XmlSpanPatcher
                 RangeEdit edit = _rangeEdits[rangeIdx++];
                 if (edit.Replacement.Length > 0)
                 {
-                    destination.Write(_arena.Slice(edit.Replacement.Offset, edit.Replacement.Length));
+                    WriteBytes(ref destination, _arena.Slice(edit.Replacement.Offset, edit.Replacement.Length));
                 }
 
                 cursor = edit.Span.End;
@@ -349,8 +354,20 @@ public sealed class XmlSpanPatcher
 
         if (cursor < source.Length)
         {
-            destination.Write(source.AsSpan(cursor));
+            WriteBytes(ref destination, source.AsSpan(cursor));
         }
+    }
+
+    private static void WriteBytes<TWriter>(ref TWriter destination, ReadOnlySpan<byte> data) where TWriter : IBufferWriter<byte>
+    {
+        if (data.IsEmpty)
+        {
+            return;
+        }
+
+        Span<byte> span = destination.GetSpan(data.Length);
+        data.CopyTo(span);
+        destination.Advance(data.Length);
     }
 
     /// <summary>Returns the patched document as a UTF-8 byte array.</summary>
@@ -364,7 +381,14 @@ public sealed class XmlSpanPatcher
         int exactLength = GetExactOutputLength();
         var result = new byte[exactLength];
         var writer = new FixedByteArrayWriter(result);
-        SaveMinimalDiff(writer);
+        SaveMinimalDiffCore(ref writer);
+        if (writer.WrittenCount != exactLength)
+        {
+            throw new InvalidOperationException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Patched output length mismatch: wrote {writer.WrittenCount} bytes, expected {exactLength}."));
+        }
+
         return result;
     }
 
@@ -378,8 +402,9 @@ public sealed class XmlSpanPatcher
 
         int exactLength = GetExactOutputLength();
         using var writer = new XmlPooledBufferWriter(exactLength);
-        SaveMinimalDiff(writer);
-        ReadOnlySpan<byte> written = writer.WrittenSpan;
+        XmlPooledBufferWriter w = writer;
+        SaveMinimalDiffCore(ref w);
+        ReadOnlySpan<byte> written = w.WrittenSpan;
         if (written.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
         {
             written = written[3..];

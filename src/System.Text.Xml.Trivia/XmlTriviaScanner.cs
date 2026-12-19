@@ -175,7 +175,7 @@ internal static class XmlTriviaScanner
                             AttrCount = 0,
                             ChildStackStart = childStack.Count,
                             PrevCursor = openStart + 1 + nameLen,
-                            ClosingTriviaStart = 0,
+                            ClosingTriviaStart = openStart + 1 + nameLen,
                             ClosingTriviaLen = 0,
                             OpenTagPending = openTagPending,
                         };
