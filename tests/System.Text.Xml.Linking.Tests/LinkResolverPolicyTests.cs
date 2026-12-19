@@ -49,8 +49,12 @@ public sealed class LinkResolverPolicyTests
     [InlineData("https://172.31.255.254/a.xml")]
     [InlineData("https://192.168.1.10/a.xml")]
     [InlineData("https://100.64.0.1/a.xml")]
+    [InlineData("https://198.18.0.1/a.xml")]
+    [InlineData("https://240.0.0.1/a.xml")]
     [InlineData("https://[fc00::1]/a.xml")]
     [InlineData("https://[fd12:3456::1]/a.xml")]
+    [InlineData("https://[::2]/a.xml")]
+    [InlineData("https://[64:ff9b::1]/a.xml")]
     [InlineData("https://224.0.0.1/a.xml")]
     [InlineData("https://[ff02::1]/a.xml")]
     [InlineData("https://0.0.0.0/a.xml")]
@@ -134,6 +138,32 @@ public sealed class LinkResolverPolicyTests
             await policy.ResolveAsync(new XmlLinkRequest(new Uri("https://docs.example.com/too-big"), "/too-big")));
         Assert.Equal(XmlLinkingFailureKind.LimitExceeded, sizeEx.FailureKind);
         Assert.Equal("STX_LINK_MAX_RESPONSE_BYTES", sizeEx.FailureCode);
+    }
+
+    [Fact]
+    public void XmlIpNetwork_ValueEqualityAndHashCode_CompareAddressAndPrefix()
+    {
+        XmlIpNetwork a = XmlIpNetwork.Parse("10.0.0.1/8");
+        XmlIpNetwork b = XmlIpNetwork.Parse("10.255.255.255/8");
+        XmlIpNetwork c = XmlIpNetwork.Parse("10.0.0.0/16");
+
+        Assert.Equal(a, b);
+        Assert.True(a == b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        Assert.NotEqual(a, c);
+        Assert.NotEqual(default, a);
+    }
+
+    [Fact]
+    public void AllowlistedPolicy_RejectsCallerHandlerWithAutoRedirectEnabled()
+    {
+        using var socketsHandler = new SocketsHttpHandler { AllowAutoRedirect = true };
+        Assert.Throws<ArgumentException>(() =>
+            new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: socketsHandler));
+
+        using var clientHandler = new HttpClientHandler { AllowAutoRedirect = true };
+        Assert.Throws<ArgumentException>(() =>
+            new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: clientHandler));
     }
 
     private static HttpResponseMessage Redirect(string location)

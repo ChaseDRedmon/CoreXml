@@ -9,7 +9,6 @@ namespace System.Text.Xml.Linking;
 /// </summary>
 public sealed class XmlFragmentResolver
 {
-    private const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
     private static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
 
     private readonly XmlDocument _document;

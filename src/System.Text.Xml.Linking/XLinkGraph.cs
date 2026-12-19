@@ -75,7 +75,7 @@ public sealed class XLinkGraph
 
         using (document)
         {
-            return Parse(document, effective);
+            return ParseCore(document, effective, baseUriOverride: null);
         }
     }
 
@@ -87,6 +87,11 @@ public sealed class XLinkGraph
     {
         ArgumentNullException.ThrowIfNull(document);
         XmlLinkOptions effective = options ?? XmlLinkOptions.Default;
+        return ParseCore(document, effective, effective.BaseUri);
+    }
+
+    private static XLinkGraph ParseCore(XmlDocument document, XmlLinkOptions effective, string? baseUriOverride)
+    {
 
         var simpleLinks = new List<XLinkSimpleLink>();
         var extendedLinks = new List<XLinkExtendedLink>();
@@ -122,13 +127,13 @@ public sealed class XLinkGraph
 
             if (string.Equals(linkType, "simple", StringComparison.Ordinal))
             {
-                simpleLinks.Add(ReadSimpleLink(element, effective.BaseUri));
+                simpleLinks.Add(ReadSimpleLink(element, baseUriOverride));
             }
             else if (string.Equals(linkType, "extended", StringComparison.Ordinal))
             {
                 XLinkExtendedLink extended = ReadExtendedLink(
                     element,
-                    effective.BaseUri,
+                    baseUriOverride,
                     maxArcs,
                     allArcs,
                     outgoingByFrom,
@@ -673,9 +678,10 @@ public sealed class XLinkGraph
             return null;
         if (href.Length == 0 || href[0] == '#')
             return href;
+        string resolved = element.ResolveUri(href);
         if (!string.IsNullOrEmpty(baseUriOverride))
-            return XmlBaseUri.Resolve(baseUriOverride, href);
-        return element.ResolveUri(href);
+            return XmlBaseUri.Resolve(baseUriOverride, resolved);
+        return resolved;
     }
 
     private static XLinkShow ParseShow(string value) =>

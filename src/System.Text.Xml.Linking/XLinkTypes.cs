@@ -3,7 +3,7 @@ namespace System.Text.Xml.Linking;
 /// <summary>Represents the W3C XLink <c>xlink:show</c> behavior attribute values.</summary>
 public enum XLinkShow
 {
-    /// <summary>No <c>xlink:show</c> attribute was specified.</summary>
+    /// <summary>No <c>xlink:show</c> attribute was specified, or the value was <c>none</c>.</summary>
     None = 0,
 
     /// <summary>Load the ending resource in a new window or context (<c>new</c>).</summary>
@@ -22,7 +22,7 @@ public enum XLinkShow
 /// <summary>Represents the W3C XLink <c>xlink:actuate</c> trigger attribute values.</summary>
 public enum XLinkActuate
 {
-    /// <summary>No <c>xlink:actuate</c> attribute was specified.</summary>
+    /// <summary>No <c>xlink:actuate</c> attribute was specified, or the value was <c>none</c>.</summary>
     None = 0,
 
     /// <summary>Traverse the link automatically when the starting resource is loaded (<c>onLoad</c>).</summary>

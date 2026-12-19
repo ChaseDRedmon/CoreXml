@@ -236,4 +236,27 @@ public sealed class XLinkGraphTests
         Assert.Single(graph.SimpleLinks);
         Assert.Equal("https://example.org/dir/target.xml", graph.SimpleLinks[0].ResolvedUri);
     }
+
+    [Fact]
+    public void Parse_Utf8WithBaseUri_PreservesNestedXmlBase()
+    {
+        const string xml = """
+            <root xmlns:xlink="http://www.w3.org/1999/xlink">
+              <section xml:base="nested/">
+                <a xlink:type="simple" xlink:href="item.xml"/>
+              </section>
+              <section xml:base="https://other.example.net/v2/">
+                <b xlink:type="simple" xlink:href="leaf.xml"/>
+              </section>
+            </root>
+            """;
+
+        XLinkGraph graph = XLinkGraph.Parse(
+            Encoding.UTF8.GetBytes(xml),
+            new XmlLinkOptions { BaseUri = "https://example.org/root/doc.xml" });
+
+        Assert.Equal(2, graph.SimpleLinks.Count);
+        Assert.Equal("https://example.org/root/nested/item.xml", graph.SimpleLinks[0].ResolvedUri);
+        Assert.Equal("https://other.example.net/v2/leaf.xml", graph.SimpleLinks[1].ResolvedUri);
+    }
 }

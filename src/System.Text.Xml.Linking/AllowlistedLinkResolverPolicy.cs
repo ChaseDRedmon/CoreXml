@@ -64,6 +64,14 @@ public readonly record struct XmlIpNetwork
         return true;
     }
 
+    /// <summary>Determines whether this network equals another <see cref="XmlIpNetwork"/> by normalized address and prefix length.</summary>
+    public bool Equals(XmlIpNetwork other) =>
+        _prefixLength == other._prefixLength &&
+        Equals(NetworkAddress, other.NetworkAddress);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(NetworkAddress, _prefixLength);
+
     /// <summary>Determines whether <paramref name="address"/> falls within this CIDR prefix (unmapping IPv4-mapped IPv6 addresses).</summary>
     public bool Contains(IPAddress address)
     {
@@ -141,7 +149,11 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
         XmlIpNetwork.Parse("172.16.0.0/12"),
         XmlIpNetwork.Parse("192.168.0.0/16"),
         XmlIpNetwork.Parse("100.64.0.0/10"),
+        XmlIpNetwork.Parse("198.18.0.0/15"),
+        XmlIpNetwork.Parse("240.0.0.0/4"),
         XmlIpNetwork.Parse("fc00::/7"),
+        XmlIpNetwork.Parse("::/96"),
+        XmlIpNetwork.Parse("64:ff9b::/96"),
     ];
 
     private static readonly XmlIpNetwork[] s_multicastNetworks =
@@ -253,6 +265,13 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
 
         if (httpMessageHandler is not null)
         {
+            if (httpMessageHandler is SocketsHttpHandler { AllowAutoRedirect: true } ||
+                httpMessageHandler is HttpClientHandler { AllowAutoRedirect: true })
+            {
+                throw new ArgumentException(
+                    "Caller-supplied HttpMessageHandler must disable AllowAutoRedirect so redirects can be re-validated against SSRF policy.",
+                    nameof(httpMessageHandler));
+            }
             _httpClient = new HttpClient(httpMessageHandler, disposeHandler: false);
         }
         else
@@ -260,6 +279,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
             var handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
+                UseProxy = false,
                 ConnectCallback = ConnectWithSsrfValidationAsync,
             };
             _httpClient = new HttpClient(handler, disposeHandler: true);
@@ -439,7 +459,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
                     .ConfigureAwait(false);
                 return new NetworkStream(socket, ownsSocket: true);
             }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException && i + 1 < addresses.Length)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is SocketException or OperationCanceledException && i + 1 < addresses.Length)
             {
                 socket.Dispose();
                 lastError = ex;

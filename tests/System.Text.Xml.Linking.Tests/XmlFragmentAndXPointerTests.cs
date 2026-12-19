@@ -154,4 +154,16 @@ public sealed class XmlFragmentAndXPointerTests
         Assert.True(resolver.TryResolve("#id-49999", out XmlElementView last));
         Assert.Equal("item", last.LocalName);
     }
+
+    [Fact]
+    public void TryResolve_ExceedingMaxXPointerDepth_ThrowsLimitExceeded()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<root><a><b><c/></b></a></root>");
+        XmlFragmentResolver resolver = XmlFragmentResolver.BuildIdIndex(doc, new XmlLinkOptions { MaxXPointerDepth = 2 });
+
+        XmlLinkingException ex = Assert.Throws<XmlLinkingException>(() =>
+            resolver.TryResolve("element(/1/1/1)", out _));
+        Assert.Equal(XmlLinkingFailureKind.LimitExceeded, ex.FailureKind);
+        Assert.Equal("STX_LINK_MAX_XPOINTER_DEPTH", ex.FailureCode);
+    }
 }
