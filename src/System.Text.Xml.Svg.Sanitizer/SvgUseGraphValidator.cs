@@ -12,25 +12,30 @@ internal sealed class SvgUseGraphValidator
     private const string DefsScopeId = "\0defs";
 
     private readonly record struct EdgeKey(string TargetId, bool IsUseEdge);
+    private readonly record struct ScopeFrame(int Depth, string ScopeId);
 
-    private readonly HashSet<string> _seenIds = new(StringComparer.Ordinal);
-    private readonly Stack<string> _scopeStack = new();
+    private HashSet<string>? _seenIds;
+    private Stack<ScopeFrame>? _scopeStack;
     private Dictionary<string, Dictionary<EdgeKey, int>>? _edges;
+    private string _currentScope = RootScopeId;
+    private int _depth;
     private bool _hasAnyUseEdge;
-
-    public SvgUseGraphValidator()
-    {
-        _scopeStack.Push(RootScopeId);
-    }
 
     public void RegisterIdAndPushScope(string? id, bool isDefsElement = false)
     {
+        _depth++;
+
         if (string.IsNullOrEmpty(id))
         {
-            _scopeStack.Push(isDefsElement ? DefsScopeId : _scopeStack.Peek());
+            if (isDefsElement)
+            {
+                (_scopeStack ??= new Stack<ScopeFrame>()).Push(new ScopeFrame(_depth, _currentScope));
+                _currentScope = DefsScopeId;
+            }
             return;
         }
 
+        _seenIds ??= new HashSet<string>(StringComparer.Ordinal);
         if (!_seenIds.Add(id))
         {
             throw new SvgSanitizationException(
@@ -38,19 +43,27 @@ internal sealed class SvgUseGraphValidator
                 $"Duplicate element id '{id}' is not allowed.");
         }
 
-        if (!isDefsElement)
-        {
-            string parentScope = _scopeStack.Peek();
-            if (!string.Equals(parentScope, DefsScopeId, StringComparison.Ordinal))
-                AddEdge(parentScope, id, isUseEdge: false);
-        }
-        _scopeStack.Push(id);
+        if (!isDefsElement && !ReferenceEquals(_currentScope, DefsScopeId))
+            AddEdge(_currentScope, id, isUseEdge: false);
+
+        (_scopeStack ??= new Stack<ScopeFrame>()).Push(new ScopeFrame(_depth, _currentScope));
+        _currentScope = id;
     }
 
     public void PopScope()
     {
-        if (_scopeStack.Count > 1)
+        if (_depth == 0)
+            return;
+
+        if (_scopeStack is not null &&
+            _scopeStack.TryPeek(out ScopeFrame top) &&
+            top.Depth == _depth)
+        {
+            _currentScope = top.ScopeId;
             _scopeStack.Pop();
+        }
+
+        _depth--;
     }
 
     public void RegisterUseReference(string targetId)
@@ -59,8 +72,7 @@ internal sealed class SvgUseGraphValidator
             return;
 
         _hasAnyUseEdge = true;
-        string currentScope = _scopeStack.Peek();
-        AddEdge(currentScope, targetId, isUseEdge: true);
+        AddEdge(_currentScope, targetId, isUseEdge: true);
     }
 
     private void AddEdge(string fromId, string toId, bool isUseEdge)

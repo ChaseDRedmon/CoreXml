@@ -167,4 +167,31 @@ internal static class SvgDefaultAllowlists
         "animate", "animateTransform", "animateColor", "animateMotion", "set", "discard", "mpath",
         "handler", "listener", "iframe", "embed", "object",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> ElementsLookup =
+        Elements.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> AttributesLookup =
+        Attributes.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> XLinkAttributesLookup =
+        XLinkAttributes.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> XmlAttributesLookup =
+        XmlAttributes.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> UrlBearingAttributesLookup =
+        UrlBearingAttributes.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> CssPropertiesLookup =
+        CssProperties.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> SafeRasterDataMimeTypesLookup =
+        SafeRasterDataMimeTypes.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> AllowedCssFunctionsLookup =
+        AllowedCssFunctions.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    internal static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> ExplicitlyForbiddenElementsLookup =
+        ExplicitlyForbiddenElements.GetAlternateLookup<ReadOnlySpan<char>>();
 }

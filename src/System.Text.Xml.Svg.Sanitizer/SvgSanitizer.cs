@@ -26,9 +26,9 @@ public sealed class SvgSanitizer
     private readonly bool _allowDataImageRasterUris;
     private readonly bool _allowExternalLinks;
     private readonly bool _allowStyleElement;
-    private readonly FrozenSet<string> _allowedElements;
-    private readonly FrozenSet<string> _allowedAttributes;
-    private readonly FrozenSet<string> _allowedCssProperties;
+    private readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> _allowedElementsLookup;
+    private readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> _allowedAttributesLookup;
+    private readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> _allowedCssPropertiesLookup;
 
     /// <summary>
     /// Initializes a new <see cref="SvgSanitizer"/> with strict default options.
@@ -58,15 +58,23 @@ public sealed class SvgSanitizer
         _allowExternalLinks = options.AllowExternalLinks;
         _allowStyleElement = options.AllowStyleElement;
 
-        _allowedElements = options.AllowedElements is null
-            ? SvgDefaultAllowlists.Elements
-            : options.AllowedElements.ToFrozenSet(StringComparer.Ordinal);
-        _allowedAttributes = options.AllowedAttributes is null
-            ? SvgDefaultAllowlists.Attributes
-            : options.AllowedAttributes.ToFrozenSet(StringComparer.Ordinal);
-        _allowedCssProperties = options.AllowedCssProperties is null
-            ? SvgDefaultAllowlists.CssProperties
-            : options.AllowedCssProperties.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        _allowedElementsLookup = options.AllowedElements is null
+            ? SvgDefaultAllowlists.ElementsLookup
+            : options.AllowedElements.ToFrozenSet(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+
+        _allowedAttributesLookup = options.AllowedAttributes is null
+            ? SvgDefaultAllowlists.AttributesLookup
+            : options.AllowedAttributes.ToFrozenSet(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+
+        _allowedCssPropertiesLookup = options.AllowedCssProperties is null
+            ? SvgDefaultAllowlists.CssPropertiesLookup
+            : options.AllowedCssProperties.ToFrozenSet(StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+    }
+
+    private int GetMaxOutputBytes()
+    {
+        long maxDocBytes = Math.Max((long)_maxInputBytes * 2L, 65536L);
+        return maxDocBytes > int.MaxValue ? int.MaxValue : (int)maxDocBytes;
     }
 
     /// <summary>
@@ -77,7 +85,8 @@ public sealed class SvgSanitizer
     /// <returns>The sanitized, canonically re-serialized UTF-8 SVG bytes.</returns>
     public byte[] Sanitize(ReadOnlySpan<byte> utf8Svg, out SvgSanitizationReport report)
     {
-        var output = new ArrayBufferWriter<byte>(Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024));
+        int initialCapacity = Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024);
+        using var output = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
         SanitizeCore(utf8Svg, output, out report);
         return output.WrittenSpan.ToArray();
     }
@@ -95,7 +104,8 @@ public sealed class SvgSanitizer
 
         // Buffer internally so destination never receives partial output if DTD, quota,
         // malformed XML, non-SVG root, duplicate id, or <use> DAG validation fails later in the stream.
-        var staging = new ArrayBufferWriter<byte>(Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024));
+        int initialCapacity = Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024);
+        using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
         SanitizeCore(utf8Svg, staging, out report);
 
         ReadOnlySpan<byte> written = staging.WrittenSpan;
@@ -162,7 +172,8 @@ public sealed class SvgSanitizer
                     "Input SVG exceeds configured MaxInputBytes.");
             }
 
-            var staging = new ArrayBufferWriter<byte>(Math.Min(Math.Max(byteCount, 256), 1024 * 1024));
+            int initialCapacity = Math.Min(Math.Max(byteCount, 256), 1024 * 1024);
+            using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
             SanitizeCore(inputBuf[..byteCount], staging, out report);
             return s_strictUtf8.GetString(staging.WrittenSpan);
         }
@@ -173,7 +184,7 @@ public sealed class SvgSanitizer
         }
     }
 
-    private void SanitizeCore(ReadOnlySpan<byte> utf8Svg, ArrayBufferWriter<byte> output, out SvgSanitizationReport report)
+    private void SanitizeCore(ReadOnlySpan<byte> utf8Svg, XmlPooledBufferWriter output, out SvgSanitizationReport report)
     {
         if (utf8Svg.IsEmpty)
         {
@@ -213,19 +224,13 @@ public sealed class SvgSanitizer
             MaxDocumentBytes = Math.Max((long)_maxInputBytes * 2L, 65536L),
         };
 
-        var findings = _maxFindings > 0 ? new List<SvgSanitizationFinding>() : null;
+        var findings = new SvgFindingRecorder(_maxFindings);
         int strippedElements = 0;
         int strippedAttributes = 0;
         int strippedComments = 0;
         int strippedPis = 0;
         int blockedUris = 0;
         int strippedCss = 0;
-
-        void RecordFinding(SvgSanitizationFindingKind kind, string name, string reason)
-        {
-            if (findings is not null && findings.Count < _maxFindings)
-                findings.Add(new SvgSanitizationFinding(kind, name, reason));
-        }
 
         var useGraph = new SvgUseGraphValidator();
         using var nsResolver = new Utf8XmlNamespaceResolver(maxBindings: Math.Max(_maxAttributes * 2, 128), XmlVersion.Xml10);
@@ -244,6 +249,10 @@ public sealed class SvgSanitizer
         List<(string Name, string Value)>? pendingStyleAttrs = null;
         StringBuilder? styleCssBuffer = null;
 
+        Span<char> elemNameBuf = stackalloc char[64];
+        Span<char> attrNameBuf = stackalloc char[64];
+        Span<char> attrValBuf = stackalloc char[256];
+
         try
         {
             var reader = new Utf8XmlReader(utf8Svg, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
@@ -261,7 +270,7 @@ public sealed class SvgSanitizer
                 switch (reader.TokenType)
                 {
                     case XmlTokenType.XmlDeclaration:
-                        RecordFinding(SvgSanitizationFindingKind.XmlDeclarationStripped, "xml", "Normalized to UTF-8 without XML declaration.");
+                        findings.Record(SvgSanitizationFindingKind.XmlDeclarationStripped, "xml", "Normalized to UTF-8 without XML declaration.");
                         break;
 
                     case XmlTokenType.Comment:
@@ -270,7 +279,7 @@ public sealed class SvgSanitizer
                         if (_stripComments)
                         {
                             strippedComments++;
-                            RecordFinding(SvgSanitizationFindingKind.CommentStripped, "#comment", "XML comments are stripped.");
+                            findings.Record(SvgSanitizationFindingKind.CommentStripped, "#comment", "XML comments are stripped.");
                         }
                         else
                         {
@@ -286,7 +295,7 @@ public sealed class SvgSanitizer
                         if (_stripProcessingInstructions || isStylesheetPi)
                         {
                             strippedPis++;
-                            RecordFinding(
+                            findings.Record(
                                 SvgSanitizationFindingKind.ProcessingInstructionStripped,
                                 piTarget,
                                 isStylesheetPi ? "xml-stylesheet processing instruction is always stripped." : "Processing instructions are stripped.");
@@ -318,12 +327,12 @@ public sealed class SvgSanitizer
                         hasCurrentToken = staged;
 
                         ReadOnlySpan<byte> elemNsUtf8 = startTag.ElementNamespaceUriUtf8;
-                        string localName = s_strictUtf8.GetString(startTag.ElementLocalNameUtf8);
+                        ReadOnlySpan<byte> elemLocalUtf8 = startTag.ElementLocalNameUtf8;
 
                         if (!rootSeen)
                         {
                             bool validRootNs = elemNsUtf8.IsEmpty || elemNsUtf8.SequenceEqual(SvgDefaultAllowlists.SvgNamespaceUtf8);
-                            if (!string.Equals(localName, "svg", StringComparison.Ordinal) || !validRootNs)
+                            if (!elemLocalUtf8.SequenceEqual("svg"u8) || !validRootNs)
                             {
                                 throw new SvgSanitizationException(
                                     SvgSanitizationFailureKind.NonSvgRoot,
@@ -341,26 +350,28 @@ public sealed class SvgSanitizer
                             if (!allowedNs)
                             {
                                 strippedElements++;
-                                RecordFinding(SvgSanitizationFindingKind.ElementStripped, localName, "Element is outside the SVG namespace.");
+                                findings.Record(SvgSanitizationFindingKind.ElementStripped, s_strictUtf8.GetString(elemLocalUtf8), "Element is outside the SVG namespace.");
                                 skipDepth = 1;
                                 break;
                             }
 
-                            if (string.Equals(localName, "style", StringComparison.Ordinal) && !_allowStyleElement)
+                            if (elemLocalUtf8.SequenceEqual("style"u8) && !_allowStyleElement)
                             {
                                 strippedElements++;
-                                RecordFinding(SvgSanitizationFindingKind.StyleElementStripped, localName, "<style> elements are disabled.");
+                                findings.Record(SvgSanitizationFindingKind.StyleElementStripped, "style", "<style> elements are disabled.");
                                 skipDepth = 1;
                                 break;
                             }
 
-                            if (!_allowedElements.Contains(localName))
+                            ReadOnlySpan<char> elemLocalChars = DecodeNameChars(elemLocalUtf8, elemNameBuf, out string? elemLocalStr);
+                            if (!_allowedElementsLookup.Contains(elemLocalChars))
                             {
                                 strippedElements++;
-                                string reason = SvgDefaultAllowlists.ExplicitlyForbiddenElements.Contains(localName)
+                                string elemName = elemLocalStr ?? s_strictUtf8.GetString(elemLocalUtf8);
+                                string reason = SvgDefaultAllowlists.ExplicitlyForbiddenElementsLookup.Contains(elemLocalChars)
                                     ? "Element is forbidden for security reasons."
                                     : "Element is not in the SVG allowlist.";
-                                RecordFinding(SvgSanitizationFindingKind.ElementStripped, localName, reason);
+                                findings.Record(SvgSanitizationFindingKind.ElementStripped, elemName, reason);
                                 skipDepth = 1;
                                 break;
                             }
@@ -370,12 +381,12 @@ public sealed class SvgSanitizer
                         {
                             // Nested elements inside <style> are never valid SVG CSS; drop subtree cleanly.
                             strippedElements++;
-                            RecordFinding(SvgSanitizationFindingKind.ElementStripped, localName, "Child elements inside <style> are stripped.");
+                            findings.Record(SvgSanitizationFindingKind.ElementStripped, s_strictUtf8.GetString(elemLocalUtf8), "Child elements inside <style> are stripped.");
                             skipDepth = 1;
                             break;
                         }
 
-                        bool isStyleElem = string.Equals(localName, "style", StringComparison.Ordinal);
+                        bool isStyleElem = elemLocalUtf8.SequenceEqual("style"u8);
                         if (isStyleElem)
                         {
                             // Validate optional type attribute before committing the <style> element.
@@ -385,8 +396,9 @@ public sealed class SvgSanitizer
                                 if (startTag.GetAttributeNamespaceUriUtf8(i).IsEmpty &&
                                     startTag.GetAttributeLocalNameUtf8(i).SequenceEqual("type"u8))
                                 {
-                                    string styleType = s_strictUtf8.GetString(startTag.GetAttributeValueUtf8(i)).Trim();
-                                    if (styleType.Length > 0 && !string.Equals(styleType, "text/css", StringComparison.OrdinalIgnoreCase))
+                                    ReadOnlySpan<byte> styleTypeUtf8 = startTag.GetAttributeValueUtf8(i);
+                                    ReadOnlySpan<char> styleTypeChars = DecodeValueChars(styleTypeUtf8, attrValBuf, out _).Trim();
+                                    if (!styleTypeChars.IsEmpty && !styleTypeChars.Equals("text/css".AsSpan(), StringComparison.OrdinalIgnoreCase))
                                     {
                                         styleTypeAllowed = false;
                                         break;
@@ -397,7 +409,7 @@ public sealed class SvgSanitizer
                             if (!styleTypeAllowed)
                             {
                                 strippedElements++;
-                                RecordFinding(SvgSanitizationFindingKind.StyleElementStripped, "style", "<style> element type must be text/css.");
+                                findings.Record(SvgSanitizationFindingKind.StyleElementStripped, "style", "<style> element type must be text/css.");
                                 skipDepth = 1;
                                 break;
                             }
@@ -410,27 +422,33 @@ public sealed class SvgSanitizer
                             styleCssBuffer.Clear();
 
                             string? styleId = null;
-                            for (int i = 0; i < startTag.AttributeCount; i++)
+                            int styleAttrCount = startTag.AttributeCount;
+                            for (int i = 0; i < styleAttrCount; i++)
                             {
                                 ProcessAttribute(
                                     startTag,
                                     i,
-                                    localName,
+                                    elemLocalUtf8,
                                     isStyleElem: true,
+                                    isUseElem: false,
+                                    writer: null,
+                                    pendingStyleAttrs,
+                                    ref xlinkDeclaredDepth,
+                                    writerDepth,
                                     ref styleId,
                                     ref strippedAttributes,
                                     ref blockedUris,
                                     ref strippedCss,
-                                    RecordFinding,
-                                    emitAttr: (n, v) => pendingStyleAttrs.Add((n, v)),
-                                    ensureXLinkDeclared: static () => { });
+                                    ref findings,
+                                    attrNameBuf,
+                                    attrValBuf);
 
                                 // Preserve type="text/css" if explicitly provided.
                                 if (startTag.GetAttributeNamespaceUriUtf8(i).IsEmpty &&
                                     startTag.GetAttributeLocalNameUtf8(i).SequenceEqual("type"u8))
                                 {
-                                    string t = s_strictUtf8.GetString(startTag.GetAttributeValueUtf8(i)).Trim();
-                                    if (t.Length > 0)
+                                    ReadOnlySpan<char> t = DecodeValueChars(startTag.GetAttributeValueUtf8(i), attrValBuf, out _).Trim();
+                                    if (!t.IsEmpty)
                                         pendingStyleAttrs.Add(("type", "text/css"));
                                 }
                             }
@@ -442,58 +460,61 @@ public sealed class SvgSanitizer
 
                         // Regular allowlisted SVG element: emit through Utf8XmlWriter.
                         bool isRoot = writerDepth == 0;
-                        bool isDefs = string.Equals(localName, "defs", StringComparison.Ordinal);
-                        bool isUse = string.Equals(localName, "use", StringComparison.Ordinal);
+                        bool isDefs = elemLocalUtf8.SequenceEqual("defs"u8);
+                        bool isUse = elemLocalUtf8.SequenceEqual("use"u8);
 
-                        writer.StartElement(localName);
+                        writer.StartElementUtf8(elemLocalUtf8);
                         writerDepth++;
 
                         if (isRoot)
                         {
-                            writer.Attribute("xmlns", SvgDefaultAllowlists.SvgNamespaceUri);
+                            writer.AttributeUtf8("xmlns"u8, SvgDefaultAllowlists.SvgNamespaceUtf8);
                         }
 
                         string? elementId = null;
-                        bool declaredXLinkHere = false;
+                        string? firstUseTarget = null;
+                        List<string>? extraUseTargets = null;
+                        int attrCount = startTag.AttributeCount;
 
-                        void EnsureXLinkDeclared()
-                        {
-                            if (xlinkDeclaredDepth < 0)
-                            {
-                                writer.Attribute("xmlns:xlink", SvgDefaultAllowlists.XLinkNamespaceUri);
-                                xlinkDeclaredDepth = writerDepth;
-                                declaredXLinkHere = true;
-                            }
-                        }
-
-                        List<string>? useTargets = isUse ? new List<string>(2) : null;
-
-                        for (int i = 0; i < startTag.AttributeCount; i++)
+                        for (int i = 0; i < attrCount; i++)
                         {
                             string? fragId = ProcessAttribute(
                                 startTag,
                                 i,
-                                localName,
+                                elemLocalUtf8,
                                 isStyleElem: false,
+                                isUseElem: isUse,
+                                writer,
+                                pendingStyleAttrs: null,
+                                ref xlinkDeclaredDepth,
+                                writerDepth,
                                 ref elementId,
                                 ref strippedAttributes,
                                 ref blockedUris,
                                 ref strippedCss,
-                                RecordFinding,
-                                emitAttr: (n, v) => writer.Attribute(n, v),
-                                ensureXLinkDeclared: EnsureXLinkDeclared);
+                                ref findings,
+                                attrNameBuf,
+                                attrValBuf);
 
                             if (isUse && fragId is not null)
-                                useTargets!.Add(fragId);
+                            {
+                                if (firstUseTarget is null)
+                                    firstUseTarget = fragId;
+                                else
+                                    (extraUseTargets ??= new List<string>(2)).Add(fragId);
+                            }
                         }
 
-                        _ = declaredXLinkHere;
                         useGraph.RegisterIdAndPushScope(elementId, isDefsElement: isDefs);
 
-                        if (useTargets is not null)
+                        if (firstUseTarget is not null)
                         {
-                            for (int i = 0; i < useTargets.Count; i++)
-                                useGraph.RegisterUseReference(useTargets[i]);
+                            useGraph.RegisterUseReference(firstUseTarget);
+                            if (extraUseTargets is not null)
+                            {
+                                for (int i = 0; i < extraUseTargets.Count; i++)
+                                    useGraph.RegisterUseReference(extraUseTargets[i]);
+                            }
                         }
                         break;
                     }
@@ -512,14 +533,14 @@ public sealed class SvgSanitizer
                         {
                             string rawCss = styleCssBuffer is null ? string.Empty : styleCssBuffer.ToString();
                             string sanitizedCss = SvgUriAndCssSanitizer.SanitizeCssStylesheet(
-                                rawCss,
-                                _allowedCssProperties,
-                                RecordFinding,
+                                rawCss.AsSpan(),
+                                _allowedCssPropertiesLookup,
+                                ref findings,
                                 ref strippedCss);
 
                             if (sanitizedCss.Length > 0)
                             {
-                                writer.StartElement("style");
+                                writer.StartElementUtf8("style"u8);
                                 if (pendingStyleAttrs is not null)
                                 {
                                     for (int i = 0; i < pendingStyleAttrs.Count; i++)
@@ -567,6 +588,10 @@ public sealed class SvgSanitizer
                             }
                             styleCssBuffer.Append(cssChunk);
                         }
+                        else if (!reader.HasValueSequence && !reader.ValueIsEscaped && !reader.ValueSpan.Contains((byte)'\r'))
+                        {
+                            writer.TextUtf8(reader.ValueSpan);
+                        }
                         else
                         {
                             writer.Text(reader.GetString());
@@ -592,7 +617,10 @@ public sealed class SvgSanitizer
                         }
                         else if (writerDepth > 0)
                         {
-                            writer.Text(reader.GetString());
+                            if (!reader.HasValueSequence && !reader.ValueIsEscaped && !reader.ValueSpan.Contains((byte)'\r'))
+                                writer.TextUtf8(reader.ValueSpan);
+                            else
+                                writer.Text(reader.GetString());
                         }
                         break;
                     }
@@ -636,6 +664,13 @@ public sealed class SvgSanitizer
         }
         catch (FormatException ex)
         {
+            if (!Utf8.IsValid(utf8Svg))
+            {
+                throw new SvgSanitizationException(
+                    SvgSanitizationFailureKind.InvalidEncoding,
+                    "Input SVG contains invalid UTF-8 byte sequences.",
+                    ex);
+            }
             throw new SvgSanitizationException(SvgSanitizationFailureKind.MalformedXml, ex.Message, ex);
         }
 
@@ -646,7 +681,7 @@ public sealed class SvgSanitizer
             out int maxObservedUseDepth);
 
         report = new SvgSanitizationReport(
-            findings is null ? Array.Empty<SvgSanitizationFinding>() : findings,
+            findings.Findings is null ? Array.Empty<SvgSanitizationFinding>() : findings.Findings,
             strippedElements,
             strippedAttributes,
             strippedComments,
@@ -661,196 +696,329 @@ public sealed class SvgSanitizer
     private string? ProcessAttribute(
         Utf8XmlStartTag startTag,
         int index,
-        string elementLocalName,
+        ReadOnlySpan<byte> elementLocalUtf8,
         bool isStyleElem,
+        bool isUseElem,
+        Utf8XmlWriter? writer,
+        List<(string Name, string Value)>? pendingStyleAttrs,
+        ref int xlinkDeclaredDepth,
+        int writerDepth,
         ref string? elementId,
         ref int strippedAttributes,
         ref int blockedUris,
         ref int strippedCss,
-        Action<SvgSanitizationFindingKind, string, string> recordFinding,
-        Action<string, string> emitAttr,
-        Action ensureXLinkDeclared)
+        ref SvgFindingRecorder findings,
+        Span<char> attrNameBuf,
+        Span<char> attrValBuf)
     {
-
         ReadOnlySpan<byte> attrNsUtf8 = startTag.GetAttributeNamespaceUriUtf8(index);
         ReadOnlySpan<byte> attrLocalUtf8 = startTag.GetAttributeLocalNameUtf8(index);
-        string attrLocal = s_strictUtf8.GetString(attrLocalUtf8);
 
         // Unconditionally block all on* event handler attributes regardless of namespace or custom allowlists.
-        if (attrLocal.StartsWith("on", StringComparison.OrdinalIgnoreCase))
+        if (StartsWithOnIgnoreCase(attrLocalUtf8))
         {
             strippedAttributes++;
-            recordFinding(SvgSanitizationFindingKind.AttributeStripped, attrLocal, "Event handler attributes are forbidden.");
+            findings.Record(SvgSanitizationFindingKind.AttributeStripped, s_strictUtf8.GetString(attrLocalUtf8), "Event handler attributes are forbidden.");
             return null;
         }
 
-        bool isXLink = attrNsUtf8.SequenceEqual(SvgDefaultAllowlists.XLinkNamespaceUtf8);
-        bool isXml = attrNsUtf8.SequenceEqual(SvgDefaultAllowlists.XmlNamespaceUtf8);
+        bool isXLink = !attrNsUtf8.IsEmpty && attrNsUtf8.SequenceEqual(SvgDefaultAllowlists.XLinkNamespaceUtf8);
+        bool isXml = !attrNsUtf8.IsEmpty && !isXLink && attrNsUtf8.SequenceEqual(SvgDefaultAllowlists.XmlNamespaceUtf8);
 
         if (!attrNsUtf8.IsEmpty && !isXLink && !isXml)
         {
             strippedAttributes++;
-            recordFinding(SvgSanitizationFindingKind.AttributeStripped, attrLocal, "Attribute is in a disallowed namespace.");
+            findings.Record(SvgSanitizationFindingKind.AttributeStripped, s_strictUtf8.GetString(attrLocalUtf8), "Attribute is in a disallowed namespace.");
             return null;
         }
+
+        ReadOnlySpan<char> attrLocalChars = DecodeNameChars(attrLocalUtf8, attrNameBuf, out string? attrLocalStr);
 
         if (isXLink)
         {
             if (isStyleElem)
             {
                 strippedAttributes++;
-                recordFinding(SvgSanitizationFindingKind.AttributeStripped, "xlink:" + attrLocal, "xlink attributes are not allowed on <style> elements.");
+                findings.Record(SvgSanitizationFindingKind.AttributeStripped, "xlink:" + (attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8)), "xlink attributes are not allowed on <style> elements.");
                 return null;
             }
 
-            if (!SvgDefaultAllowlists.XLinkAttributes.Contains(attrLocal))
+            if (!SvgDefaultAllowlists.XLinkAttributesLookup.Contains(attrLocalChars))
             {
                 strippedAttributes++;
-                recordFinding(SvgSanitizationFindingKind.AttributeStripped, "xlink:" + attrLocal, "Attribute is not in the allowed xlink attribute list.");
+                findings.Record(SvgSanitizationFindingKind.AttributeStripped, "xlink:" + (attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8)), "Attribute is not in the allowed xlink attribute list.");
                 return null;
             }
 
-            string xlinkVal = s_strictUtf8.GetString(startTag.GetAttributeValueUtf8(index));
-            if (attrLocal is "href" or "role" or "arcrole")
+            ReadOnlySpan<byte> xlinkValUtf8 = startTag.GetAttributeValueUtf8(index);
+            bool isHref = attrLocalUtf8.SequenceEqual("href"u8);
+            bool isUriAttr = isHref || attrLocalUtf8.SequenceEqual("role"u8) || attrLocalUtf8.SequenceEqual("arcrole"u8);
+            if (isUriAttr)
             {
+                ReadOnlySpan<char> xlinkValChars = DecodeValueChars(xlinkValUtf8, attrValBuf, out _);
+                bool needFrag = isUseElem && isHref;
                 if (!SvgUriAndCssSanitizer.TrySanitizeUri(
-                        xlinkVal,
-                        elementLocalName,
+                        xlinkValChars,
+                        elementLocalUtf8,
                         _allowDataImageRasterUris,
                         _allowExternalLinks,
-                        out string sanitizedUri,
+                        needFrag,
+                        out bool unchanged,
+                        out string? sanitizedUri,
                         out string? fragmentId,
                         out string reason))
                 {
                     blockedUris++;
-                    recordFinding(SvgSanitizationFindingKind.UriBlocked, "xlink:" + attrLocal, reason);
+                    findings.Record(SvgSanitizationFindingKind.UriBlocked, "xlink:" + (attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8)), reason);
                     return null;
                 }
 
-                ensureXLinkDeclared();
-                emitAttr("xlink:" + attrLocal, sanitizedUri);
-                return string.Equals(attrLocal, "href", StringComparison.Ordinal) ? fragmentId : null;
+                if (xlinkDeclaredDepth < 0)
+                {
+                    writer!.AttributeUtf8("xmlns:xlink"u8, SvgDefaultAllowlists.XLinkNamespaceUtf8);
+                    xlinkDeclaredDepth = writerDepth;
+                }
+
+                ReadOnlySpan<byte> qNameUtf8 = GetXLinkQualifiedNameUtf8(attrLocalUtf8);
+                if (unchanged)
+                    writer!.AttributeUtf8(qNameUtf8, xlinkValUtf8);
+                else
+                    writer!.Attribute(GetXLinkQualifiedNameString(attrLocalUtf8), sanitizedUri!);
+                return needFrag ? fragmentId : null;
             }
 
-            ensureXLinkDeclared();
-            emitAttr("xlink:" + attrLocal, xlinkVal);
+            if (xlinkDeclaredDepth < 0)
+            {
+                writer!.AttributeUtf8("xmlns:xlink"u8, SvgDefaultAllowlists.XLinkNamespaceUtf8);
+                xlinkDeclaredDepth = writerDepth;
+            }
+
+            writer!.AttributeUtf8(GetXLinkQualifiedNameUtf8(attrLocalUtf8), xlinkValUtf8);
             return null;
         }
 
         if (isXml)
         {
-            if (!SvgDefaultAllowlists.XmlAttributes.Contains(attrLocal))
+            if (!SvgDefaultAllowlists.XmlAttributesLookup.Contains(attrLocalChars))
             {
                 strippedAttributes++;
-                recordFinding(SvgSanitizationFindingKind.AttributeStripped, "xml:" + attrLocal, "Attribute is not in the allowed xml attribute list.");
+                findings.Record(SvgSanitizationFindingKind.AttributeStripped, "xml:" + (attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8)), "Attribute is not in the allowed xml attribute list.");
                 return null;
             }
 
-            string xmlVal = s_strictUtf8.GetString(startTag.GetAttributeValueUtf8(index));
-            emitAttr("xml:" + attrLocal, xmlVal);
+            ReadOnlySpan<byte> xmlValUtf8 = startTag.GetAttributeValueUtf8(index);
+            if (isStyleElem)
+            {
+                pendingStyleAttrs!.Add((GetXmlQualifiedNameString(attrLocalUtf8), s_strictUtf8.GetString(xmlValUtf8)));
+            }
+            else
+            {
+                writer!.AttributeUtf8(GetXmlQualifiedNameUtf8(attrLocalUtf8), xmlValUtf8);
+            }
             return null;
         }
 
         // Unprefixed attribute.
         // Skip <style type="..."> here (validated & emitted separately by caller).
-        if (isStyleElem && string.Equals(attrLocal, "type", StringComparison.Ordinal))
+        if (isStyleElem && attrLocalUtf8.SequenceEqual("type"u8))
             return null;
 
-        if (!_allowedAttributes.Contains(attrLocal))
+        if (!_allowedAttributesLookup.Contains(attrLocalChars))
         {
             strippedAttributes++;
-            recordFinding(SvgSanitizationFindingKind.AttributeStripped, attrLocal, "Attribute is not in the SVG allowlist.");
+            findings.Record(SvgSanitizationFindingKind.AttributeStripped, attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8), "Attribute is not in the SVG allowlist.");
             return null;
         }
 
-        string value = s_strictUtf8.GetString(startTag.GetAttributeValueUtf8(index));
+        ReadOnlySpan<byte> valUtf8 = startTag.GetAttributeValueUtf8(index);
 
-        if (string.Equals(attrLocal, "id", StringComparison.Ordinal))
+        if (attrLocalUtf8.SequenceEqual("id"u8))
         {
-            if (value.Length > 0)
+            if (!valUtf8.IsEmpty)
             {
-                elementId = value;
-                emitAttr("id", value);
+                string idStr = s_strictUtf8.GetString(valUtf8);
+                elementId = idStr;
+                if (isStyleElem)
+                    pendingStyleAttrs!.Add(("id", idStr));
+                else
+                    writer!.AttributeUtf8("id"u8, valUtf8);
             }
             return null;
         }
 
-        if (string.Equals(attrLocal, "href", StringComparison.Ordinal))
+        if (attrLocalUtf8.SequenceEqual("href"u8))
         {
+            ReadOnlySpan<char> valChars = DecodeValueChars(valUtf8, attrValBuf, out _);
+            bool needFrag = isUseElem;
             if (!SvgUriAndCssSanitizer.TrySanitizeUri(
-                    value,
-                    elementLocalName,
+                    valChars,
+                    elementLocalUtf8,
                     _allowDataImageRasterUris,
                     _allowExternalLinks,
-                    out string sanitizedUri,
+                    needFrag,
+                    out bool unchanged,
+                    out string? sanitizedUri,
                     out string? fragmentId,
                     out string reason))
             {
                 blockedUris++;
-                recordFinding(SvgSanitizationFindingKind.UriBlocked, "href", reason);
+                findings.Record(SvgSanitizationFindingKind.UriBlocked, "href", reason);
                 return null;
             }
 
-            emitAttr("href", sanitizedUri);
-            return fragmentId;
+            if (isStyleElem)
+                pendingStyleAttrs!.Add(("href", unchanged ? s_strictUtf8.GetString(valUtf8) : sanitizedUri!));
+            else if (unchanged)
+                writer!.AttributeUtf8("href"u8, valUtf8);
+            else
+                writer!.Attribute("href", sanitizedUri!);
+            return needFrag ? fragmentId : null;
         }
 
-        if (string.Equals(attrLocal, "style", StringComparison.Ordinal))
+        if (attrLocalUtf8.SequenceEqual("style"u8))
         {
-            string sanitizedStyle = SvgUriAndCssSanitizer.SanitizeCssDeclarations(
-                value,
-                _allowedCssProperties,
-                recordFinding,
-                ref strippedCss);
+            ReadOnlySpan<char> styleChars = DecodeValueChars(valUtf8, attrValBuf, out string? styleStr);
+            SvgUriAndCssSanitizer.SanitizeCssDeclarations(
+                styleChars,
+                _allowedCssPropertiesLookup,
+                ref findings,
+                ref strippedCss,
+                out bool unchanged,
+                out string? rewritten);
 
-            if (sanitizedStyle.Length > 0)
-                emitAttr("style", sanitizedStyle);
+            if (unchanged)
+            {
+                if (isStyleElem)
+                    pendingStyleAttrs!.Add(("style", styleStr ?? s_strictUtf8.GetString(valUtf8)));
+                else
+                    writer!.AttributeUtf8("style"u8, valUtf8);
+            }
+            else if (rewritten is not null)
+            {
+                if (isStyleElem)
+                    pendingStyleAttrs!.Add(("style", rewritten));
+                else
+                    writer!.Attribute("style", rewritten);
+            }
             return null;
         }
 
-        if (SvgDefaultAllowlists.UrlBearingAttributes.Contains(attrLocal))
+        if (SvgDefaultAllowlists.UrlBearingAttributesLookup.Contains(attrLocalChars) &&
+            !SvgUriAndCssSanitizer.IsObviouslySafeUrlBearingAttributeUtf8(valUtf8))
         {
-            if (!SvgUriAndCssSanitizer.TryValidateUrlBearingAttributeValue(value, out string reason))
+            ReadOnlySpan<char> valChars = DecodeValueChars(valUtf8, attrValBuf, out _);
+            if (!SvgUriAndCssSanitizer.TryValidateUrlBearingAttributeValue(valChars, out string reason))
             {
                 blockedUris++;
-                recordFinding(SvgSanitizationFindingKind.UriBlocked, attrLocal, reason);
+                findings.Record(SvgSanitizationFindingKind.UriBlocked, attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8), reason);
                 return null;
             }
         }
 
-        emitAttr(attrLocal, value);
+        if (isStyleElem)
+            pendingStyleAttrs!.Add((attrLocalStr ?? s_strictUtf8.GetString(attrLocalUtf8), s_strictUtf8.GetString(valUtf8)));
+        else
+            writer!.AttributeUtf8(attrLocalUtf8, valUtf8);
         return null;
     }
 
+    private static bool StartsWithOnIgnoreCase(ReadOnlySpan<byte> utf8Name) =>
+        utf8Name.Length >= 2 &&
+        (utf8Name[0] | 0x20) == (byte)'o' &&
+        (utf8Name[1] | 0x20) == (byte)'n';
+
+    private static ReadOnlySpan<char> DecodeNameChars(ReadOnlySpan<byte> utf8, Span<char> scratch, out string? fallback)
+    {
+        if (utf8.Length <= scratch.Length && Ascii.ToUtf16(utf8, scratch, out int charsWritten) == OperationStatus.Done)
+        {
+            fallback = null;
+            return scratch[..charsWritten];
+        }
+
+        fallback = s_strictUtf8.GetString(utf8);
+        return fallback.AsSpan();
+    }
+
+    private static ReadOnlySpan<char> DecodeValueChars(ReadOnlySpan<byte> utf8, Span<char> scratch, out string? fallback)
+    {
+        if (utf8.Length <= scratch.Length && Ascii.ToUtf16(utf8, scratch, out int charsWritten) == OperationStatus.Done)
+        {
+            fallback = null;
+            return scratch[..charsWritten];
+        }
+
+        fallback = s_strictUtf8.GetString(utf8);
+        return fallback.AsSpan();
+    }
+
+    private static ReadOnlySpan<byte> GetXLinkQualifiedNameUtf8(ReadOnlySpan<byte> localUtf8)
+    {
+        if (localUtf8.SequenceEqual("href"u8)) return "xlink:href"u8;
+        if (localUtf8.SequenceEqual("title"u8)) return "xlink:title"u8;
+        if (localUtf8.SequenceEqual("role"u8)) return "xlink:role"u8;
+        if (localUtf8.SequenceEqual("arcrole"u8)) return "xlink:arcrole"u8;
+        if (localUtf8.SequenceEqual("show"u8)) return "xlink:show"u8;
+        if (localUtf8.SequenceEqual("type"u8)) return "xlink:type"u8;
+        if (localUtf8.SequenceEqual("actuate"u8)) return "xlink:actuate"u8;
+        return default;
+    }
+
+    private static string GetXLinkQualifiedNameString(ReadOnlySpan<byte> localUtf8)
+    {
+        if (localUtf8.SequenceEqual("href"u8)) return "xlink:href";
+        if (localUtf8.SequenceEqual("title"u8)) return "xlink:title";
+        if (localUtf8.SequenceEqual("role"u8)) return "xlink:role";
+        if (localUtf8.SequenceEqual("arcrole"u8)) return "xlink:arcrole";
+        if (localUtf8.SequenceEqual("show"u8)) return "xlink:show";
+        if (localUtf8.SequenceEqual("type"u8)) return "xlink:type";
+        if (localUtf8.SequenceEqual("actuate"u8)) return "xlink:actuate";
+        return "xlink:" + s_strictUtf8.GetString(localUtf8);
+    }
+
+    private static ReadOnlySpan<byte> GetXmlQualifiedNameUtf8(ReadOnlySpan<byte> localUtf8) =>
+        localUtf8.SequenceEqual("lang"u8) ? "xml:lang"u8 : "xml:space"u8;
+
+    private static string GetXmlQualifiedNameString(ReadOnlySpan<byte> localUtf8) =>
+        localUtf8.SequenceEqual("lang"u8) ? "xml:lang" : "xml:space";
+
     private static void ValidateEncodingAndBom(ReadOnlySpan<byte> utf8Svg)
     {
-        if (utf8Svg.Length >= 4)
-        {
-            uint magic4 = ((uint)utf8Svg[0] << 24) | ((uint)utf8Svg[1] << 16) | ((uint)utf8Svg[2] << 8) | utf8Svg[3];
-            if (magic4 is 0x0000FEFFu or 0xFFFE0000u or 0x0000003Cu or 0x3C000000u or 0x3C003F00u or 0x003C003Fu or 0x4C6FA794u)
-            {
-                throw new SvgSanitizationException(
-                    SvgSanitizationFailureKind.InvalidEncoding,
-                    "Unsupported XML byte signature or encoding.");
-            }
-        }
-
-        if (utf8Svg.Length >= 2)
-        {
-            if ((utf8Svg[0] == 0xFF && utf8Svg[1] == 0xFE) ||
-                (utf8Svg[0] == 0xFE && utf8Svg[1] == 0xFF))
-            {
-                throw new SvgSanitizationException(
-                    SvgSanitizationFailureKind.InvalidEncoding,
-                    "UTF-16 BOM is not supported.");
-            }
-        }
-
-        if (!Utf8.IsValid(utf8Svg))
+        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(utf8Svg);
+        if (detected is not (XmlDetectedEncoding.Utf8 or XmlDetectedEncoding.Utf8WithBom))
         {
             throw new SvgSanitizationException(
                 SvgSanitizationFailureKind.InvalidEncoding,
-                "Input SVG contains invalid UTF-8 byte sequences.");
+                "Unsupported XML byte signature or encoding.");
         }
+
+        if (utf8Svg.Length >= 4 &&
+            utf8Svg[0] == 0x4C && utf8Svg[1] == 0x6F && utf8Svg[2] == 0xA7 && utf8Svg[3] == 0x94)
+        {
+            throw new SvgSanitizationException(
+                SvgSanitizationFailureKind.InvalidEncoding,
+                "Unsupported EBCDIC XML byte signature.");
+        }
+    }
+}
+
+internal struct SvgFindingRecorder
+{
+    public List<SvgSanitizationFinding>? Findings;
+    public readonly int MaxFindings;
+
+    public SvgFindingRecorder(int maxFindings)
+    {
+        Findings = null;
+        MaxFindings = maxFindings;
+    }
+
+    public void Record(SvgSanitizationFindingKind kind, string name, string reason)
+    {
+        if (MaxFindings <= 0)
+            return;
+
+        Findings ??= new List<SvgSanitizationFinding>();
+        if (Findings.Count < MaxFindings)
+            Findings.Add(new SvgSanitizationFinding(kind, name, reason));
     }
 }

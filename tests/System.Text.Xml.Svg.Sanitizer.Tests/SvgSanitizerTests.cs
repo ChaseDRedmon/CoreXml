@@ -415,11 +415,17 @@ public sealed class SvgSanitizerTests
     public void InvalidUtf8AndBomContradictions_FailClosed()
     {
         byte[] invalidUtf8 = [.. Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\">"), 0xFF, 0xFE, .. Encoding.UTF8.GetBytes("</svg>")];
+        byte[] invalidUtf8InSkipped = [.. Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>"), 0xFF, 0xFE, .. Encoding.UTF8.GetBytes("</script></svg>")];
         byte[] utf16Bom = [0xFF, 0xFE, (byte)'<', 0x00, (byte)'s', 0x00, (byte)'v', 0x00, (byte)'g', 0x00, (byte)'/', 0x00, (byte)'>', 0x00];
+        byte[] utf32LeBom = [0xFF, 0xFE, 0x00, 0x00, (byte)'<', 0x00, 0x00, 0x00];
+        byte[] ebcdic = [0x4C, 0x6F, 0xA7, 0x94, 0x40, 0x40];
         byte[] bomContradiction = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("""<?xml version="1.0" encoding="utf-16"?><svg xmlns="http://www.w3.org/2000/svg"/>""")];
 
         Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(invalidUtf8, out _)).FailureKind);
+        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(invalidUtf8InSkipped, out _)).FailureKind);
         Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(utf16Bom, out _)).FailureKind);
+        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(utf32LeBom, out _)).FailureKind);
+        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(ebcdic, out _)).FailureKind);
         Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(bomContradiction, out _)).FailureKind);
     }
 
@@ -590,6 +596,27 @@ public sealed class SvgSanitizerTests
         Assert.Equal(0, report.StrippedElementCount);
         Assert.Equal(0, report.ExpandedUseInstanceCount);
         Assert.Contains("id=\"r19999\"", output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("stroke-width:1;fill:#2b6cb0", "style=\"stroke-width:1;fill:#2b6cb0\"", 0)]
+    [InlineData(" fill: red ; stroke: blue; ", "style=\"fill:red;stroke:blue\"", 0)]
+    [InlineData("fill:red;stroke:blue;", "style=\"fill:red;stroke:blue\"", 0)]
+    [InlineData("fill:red;;stroke:blue", "style=\"fill:red;stroke:blue\"", 0)]
+    [InlineData("fill:red;stroke:blue;behavior:url(#x)", "style=\"fill:red;stroke:blue\"", 1)]
+    [InlineData("fill:red;font-family:'oops", "style=\"fill:red\"", 1)]
+    [InlineData(";;  ;", "", 0)]
+    public void InlineStyleNormalizationAndFastPath_PreservesExactOutput(string rawStyle, string expectedAttr, int expectedStrippedCss)
+    {
+        string input = $"""<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1" style="{rawStyle}"/></svg>""";
+        string output = s_default.Sanitize(input, out SvgSanitizationReport report);
+
+        Assert.Equal(expectedStrippedCss, report.StrippedCssCount);
+        if (expectedAttr.Length > 0)
+            Assert.Contains(expectedAttr, output, StringComparison.Ordinal);
+        else
+            Assert.DoesNotContain("style=", output, StringComparison.Ordinal);
+        AssertXmlReaderEquivalentStructure(output);
     }
 
     private static void AssertXmlReaderEquivalentStructure(string sanitizedSvg)

@@ -5,18 +5,21 @@ namespace System.Text.Xml.Svg.Sanitizer;
 internal static class SvgUriAndCssSanitizer
 {
     public static bool TrySanitizeUri(
-        string rawValue,
-        string elementLocalName,
+        ReadOnlySpan<char> rawValue,
+        ReadOnlySpan<byte> elementLocalUtf8,
         bool allowDataImageRasterUris,
         bool allowExternalLinks,
-        out string sanitizedValue,
+        bool needFragmentId,
+        out bool unchanged,
+        out string? sanitizedValue,
         out string? fragmentId,
         out string rejectReason)
     {
-        sanitizedValue = string.Empty;
+        unchanged = false;
+        sanitizedValue = null;
         fragmentId = null;
 
-        if (rawValue.Length == 0)
+        if (rawValue.IsEmpty)
         {
             rejectReason = "Empty URI is not allowed.";
             return false;
@@ -36,7 +39,8 @@ internal static class SvgUriAndCssSanitizer
             return false;
         }
 
-        ReadOnlySpan<char> trimmed = rawValue.AsSpan(start, end - start);
+        ReadOnlySpan<char> trimmed = rawValue[start..end];
+        bool wasTrimmed = start != 0 || end != rawValue.Length;
 
         // Reject backslashes anywhere (defeats \\host, /\host, http\://, etc.).
         if (trimmed.Contains('\\'))
@@ -48,11 +52,22 @@ internal static class SvgUriAndCssSanitizer
         // Fast path: local fragment reference (#id).
         if (trimmed[0] == '#')
         {
-            if (IsSafeFragmentId(trimmed[1..]))
+            ReadOnlySpan<char> idPart = trimmed[1..];
+            if (IsSafeFragmentId(idPart))
             {
-                string value = trimmed.ToString();
-                sanitizedValue = value;
-                fragmentId = value[1..];
+                if (!wasTrimmed)
+                {
+                    unchanged = true;
+                    if (needFragmentId)
+                        fragmentId = idPart.ToString();
+                }
+                else
+                {
+                    string value = trimmed.ToString();
+                    sanitizedValue = value;
+                    if (needFragmentId)
+                        fragmentId = value[1..];
+                }
                 rejectReason = string.Empty;
                 return true;
             }
@@ -120,8 +135,8 @@ internal static class SvgUriAndCssSanitizer
         if (scheme is "data")
         {
             if (!allowDataImageRasterUris ||
-                (!string.Equals(elementLocalName, "image", StringComparison.Ordinal) &&
-                 !string.Equals(elementLocalName, "feImage", StringComparison.Ordinal)))
+                (!elementLocalUtf8.SequenceEqual("image"u8) &&
+                 !elementLocalUtf8.SequenceEqual("feImage"u8)))
             {
                 rejectReason = "data: URIs are blocked.";
                 return false;
@@ -135,7 +150,10 @@ internal static class SvgUriAndCssSanitizer
 
             if (IsSafeRasterDataUri(trimmed))
             {
-                sanitizedValue = trimmed.ToString();
+                if (!wasTrimmed)
+                    unchanged = true;
+                else
+                    sanitizedValue = trimmed.ToString();
                 rejectReason = string.Empty;
                 return true;
             }
@@ -146,7 +164,7 @@ internal static class SvgUriAndCssSanitizer
 
         if (scheme is "http" or "https")
         {
-            if (!allowExternalLinks || !string.Equals(elementLocalName, "a", StringComparison.Ordinal))
+            if (!allowExternalLinks || !elementLocalUtf8.SequenceEqual("a"u8))
             {
                 rejectReason = "External http/https URIs are blocked.";
                 return false;
@@ -166,7 +184,10 @@ internal static class SvgUriAndCssSanitizer
                  string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
                 !string.IsNullOrEmpty(parsed.Host))
             {
-                sanitizedValue = candidate;
+                if (!wasTrimmed)
+                    unchanged = true;
+                else
+                    sanitizedValue = candidate;
                 rejectReason = string.Empty;
                 return true;
             }
@@ -223,7 +244,7 @@ internal static class SvgUriAndCssSanitizer
         if (mime.Contains(';'))
             return false;
 
-        if (!SvgDefaultAllowlists.SafeRasterDataMimeTypes.Contains(mime.ToString()))
+        if (!SvgDefaultAllowlists.SafeRasterDataMimeTypesLookup.Contains(mime))
             return false;
 
         if (payload.IsEmpty)
@@ -249,9 +270,35 @@ internal static class SvgUriAndCssSanitizer
         return nonWsChars > 0;
     }
 
-    public static bool TryValidateUrlBearingAttributeValue(string value, out string rejectReason)
+    public static bool IsObviouslySafeUrlBearingAttributeUtf8(ReadOnlySpan<byte> value)
     {
-        if (value.Contains('\\', StringComparison.Ordinal))
+        if (value.IsEmpty)
+            return true;
+
+        byte first = value[0];
+        if (first == (byte)'#' && value.Length >= 2)
+        {
+            for (int i = 1; i < value.Length; i++)
+            {
+                byte b = value[i];
+                if (!((b >= (byte)'0' && b <= (byte)'9') ||
+                      (b >= (byte)'a' && b <= (byte)'f') ||
+                      (b >= (byte)'A' && b <= (byte)'F')))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        return value.SequenceEqual("none"u8) ||
+               value.SequenceEqual("currentColor"u8) ||
+               value.SequenceEqual("transparent"u8);
+    }
+
+    public static bool TryValidateUrlBearingAttributeValue(ReadOnlySpan<char> value, out string rejectReason)
+    {
+        if (value.Contains('\\'))
         {
             rejectReason = "Attribute value contains forbidden backslash escape.";
             return false;
@@ -266,31 +313,39 @@ internal static class SvgUriAndCssSanitizer
         return TryValidateCssValue(value, out rejectReason);
     }
 
-    public static string SanitizeCssDeclarations(
-        string css,
-        FrozenSet<string> allowedProperties,
-        Action<SvgSanitizationFindingKind, string, string> recordFinding,
-        ref int strippedCssCount)
+    public static void SanitizeCssDeclarations(
+        ReadOnlySpan<char> css,
+        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> allowedProperties,
+        ref SvgFindingRecorder findings,
+        ref int strippedCssCount,
+        out bool unchanged,
+        out string? rewritten)
     {
-        if (string.IsNullOrEmpty(css))
-            return string.Empty;
+        unchanged = false;
+        rewritten = null;
 
-        string stripped = StripCssComments(css, out bool hadUnclosedComment);
+        if (css.IsEmpty)
+            return;
+
+        ReadOnlySpan<char> stripped = StripCssComments(css, out bool hadUnclosedComment, out bool hadComments);
         if (hadUnclosedComment)
         {
             strippedCssCount++;
-            recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed CSS comment.");
-            return string.Empty;
+            findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed CSS comment.");
+            return;
         }
 
-        if (stripped.Contains('<', StringComparison.Ordinal) || stripped.Contains('>', StringComparison.Ordinal) || HasForbiddenControlChar(stripped))
+        if (stripped.Contains('<') || stripped.Contains('>') || HasForbiddenControlChar(stripped))
         {
             strippedCssCount++;
-            recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, "style", "CSS contains forbidden markup or control characters.");
-            return string.Empty;
+            findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, "style", "CSS contains forbidden markup or control characters.");
+            return;
         }
 
         StringBuilder? output = null;
+        bool isCanonical = !hadComments;
+        int emittedCount = 0;
+        int lastCleanEnd = 0;
         int pos = 0;
         int len = stripped.Length;
 
@@ -302,14 +357,166 @@ internal static class SvgUriAndCssSanitizer
             if (unclosedQuote)
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed string quote in CSS declaration.");
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed string quote in CSS declaration.");
+                if (isCanonical && emittedCount > 0)
+                {
+                    rewritten = stripped[..lastCleanEnd].ToString();
+                    return;
+                }
+                isCanonical = false;
+                break;
+            }
+
+            bool hasTrailingSemi = declEnd == len - 1;
+            if (declEnd < 0)
+                declEnd = len;
+
+            ReadOnlySpan<char> rawDecl = stripped[declStart..declEnd];
+            ReadOnlySpan<char> decl = TrimAsciiWhitespace(rawDecl);
+            pos = declEnd + 1;
+
+            if (decl.IsEmpty)
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                continue;
+            }
+
+            if (decl.Contains('\\'))
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, "style", "CSS backslash escapes are forbidden.");
+                continue;
+            }
+
+            int colonIdx = decl.IndexOf(':');
+            if (colonIdx <= 0)
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, decl.ToString(), "Malformed CSS declaration.");
+                continue;
+            }
+
+            ReadOnlySpan<char> rawProp = decl[..colonIdx];
+            ReadOnlySpan<char> rawVal = decl[(colonIdx + 1)..];
+            ReadOnlySpan<char> propSpan = TrimAsciiWhitespace(rawProp);
+            ReadOnlySpan<char> valSpan = TrimAsciiWhitespace(rawVal);
+
+            if (!IsValidCssPropertyName(propSpan))
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "Invalid CSS property name.");
+                continue;
+            }
+
+            if (!allowedProperties.Contains(propSpan))
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "CSS property is not in the allowlist.");
+                continue;
+            }
+
+            if (valSpan.IsEmpty)
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "Empty CSS property value.");
+                continue;
+            }
+
+            if (!TryValidateCssValue(valSpan, out string reason))
+            {
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), reason);
+                continue;
+            }
+
+            bool declCanonical = !hasTrailingSemi &&
+                                 decl.Length == rawDecl.Length &&
+                                 propSpan.Length == rawProp.Length &&
+                                 valSpan.Length == rawVal.Length;
+
+            if (isCanonical && declCanonical)
+            {
+                emittedCount++;
+                lastCleanEnd = declEnd;
+                continue;
+            }
+
+            if (isCanonical)
+            {
+                // This declaration is valid but not canonical (e.g., extra whitespace or trailing ';').
+                MaterializeOutputIfNeeded(stripped, lastCleanEnd, emittedCount, ref output, ref isCanonical);
+            }
+
+            output ??= new StringBuilder(stripped.Length);
+            if (output.Length > 0)
+                output.Append(';');
+            output.Append(propSpan);
+            output.Append(':');
+            output.Append(valSpan);
+            emittedCount++;
+        }
+
+        if (emittedCount == 0)
+            return;
+
+        if (isCanonical)
+        {
+            unchanged = true;
+            return;
+        }
+
+        rewritten = output is not null ? output.ToString() : stripped[..lastCleanEnd].ToString();
+    }
+
+    private static void MaterializeOutputIfNeeded(
+        ReadOnlySpan<char> stripped,
+        int lastCleanEnd,
+        int emittedCount,
+        ref StringBuilder? output,
+        ref bool isCanonical)
+    {
+        if (!isCanonical)
+            return;
+        isCanonical = false;
+        if (emittedCount > 0)
+        {
+            output = new StringBuilder(stripped.Length);
+            output.Append(stripped[..lastCleanEnd]);
+        }
+    }
+
+    private static int AppendSanitizedCssDeclarations(
+        ReadOnlySpan<char> body,
+        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> allowedProperties,
+        ref SvgFindingRecorder findings,
+        ref int strippedCssCount,
+        StringBuilder output)
+    {
+        int emittedCount = 0;
+        int pos = 0;
+        int len = body.Length;
+
+        while (pos < len)
+        {
+            int declStart = pos;
+            int declEnd = FindCharOutsideQuotes(body, pos, len, ';', out bool unclosedQuote);
+            if (unclosedQuote)
+            {
+                strippedCssCount++;
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed string quote in CSS declaration.");
                 break;
             }
 
             if (declEnd < 0)
                 declEnd = len;
 
-            ReadOnlySpan<char> decl = TrimAsciiWhitespace(stripped.AsSpan(declStart, declEnd - declStart));
+            ReadOnlySpan<char> decl = TrimAsciiWhitespace(body[declStart..declEnd]);
             pos = declEnd + 1;
 
             if (decl.IsEmpty)
@@ -318,7 +525,7 @@ internal static class SvgUriAndCssSanitizer
             if (decl.Contains('\\'))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, "style", "CSS backslash escapes are forbidden.");
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, "style", "CSS backslash escapes are forbidden.");
                 continue;
             }
 
@@ -326,7 +533,7 @@ internal static class SvgUriAndCssSanitizer
             if (colonIdx <= 0)
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, decl.ToString(), "Malformed CSS declaration.");
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, decl.ToString(), "Malformed CSS declaration.");
                 continue;
             }
 
@@ -336,64 +543,63 @@ internal static class SvgUriAndCssSanitizer
             if (!IsValidCssPropertyName(propSpan))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "Invalid CSS property name.");
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "Invalid CSS property name.");
                 continue;
             }
 
-            string propName = propSpan.ToString();
-            if (!allowedProperties.Contains(propName))
+            if (!allowedProperties.Contains(propSpan))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, propName, "CSS property is not in the allowlist.");
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "CSS property is not in the allowlist.");
                 continue;
             }
 
             if (valSpan.IsEmpty)
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, propName, "Empty CSS property value.");
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), "Empty CSS property value.");
                 continue;
             }
 
             if (!TryValidateCssValue(valSpan, out string reason))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssPropertyStripped, propName, reason);
+                findings.Record(SvgSanitizationFindingKind.CssPropertyStripped, propSpan.ToString(), reason);
                 continue;
             }
 
-            output ??= new StringBuilder(stripped.Length);
-            if (output.Length > 0)
+            if (emittedCount > 0)
                 output.Append(';');
             output.Append(propSpan);
             output.Append(':');
             output.Append(valSpan);
+            emittedCount++;
         }
 
-        return output is null ? string.Empty : output.ToString();
+        return emittedCount;
     }
 
     public static string SanitizeCssStylesheet(
-        string css,
-        FrozenSet<string> allowedProperties,
-        Action<SvgSanitizationFindingKind, string, string> recordFinding,
+        ReadOnlySpan<char> css,
+        FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> allowedProperties,
+        ref SvgFindingRecorder findings,
         ref int strippedCssCount)
     {
-        if (string.IsNullOrEmpty(css))
+        if (css.IsEmpty)
             return string.Empty;
 
-        string stripped = StripCssComments(css, out bool hadUnclosedComment);
+        ReadOnlySpan<char> stripped = StripCssComments(css, out bool hadUnclosedComment, out _);
         if (hadUnclosedComment)
         {
             strippedCssCount++;
-            recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed CSS comment.");
+            findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unclosed CSS comment.");
             return string.Empty;
         }
 
-        if (stripped.Contains('<', StringComparison.Ordinal) || stripped.Contains('>', StringComparison.Ordinal) || HasForbiddenControlChar(stripped))
+        if (stripped.Contains('<') || stripped.Contains('>') || HasForbiddenControlChar(stripped))
         {
             strippedCssCount++;
-            recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "style", "CSS stylesheet contains forbidden markup or control characters.");
+            findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "CSS stylesheet contains forbidden markup or control characters.");
             return string.Empty;
         }
 
@@ -417,31 +623,31 @@ internal static class SvgUriAndCssSanitizer
                 if (unclosedAtQuote)
                 {
                     strippedCssCount++;
-                    recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "@rule", "Unclosed quote in CSS at-rule.");
+                    findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "@rule", "Unclosed quote in CSS at-rule.");
                     break;
                 }
 
                 if (brace >= 0 && (semi < 0 || brace < semi))
                 {
                     int closeBrace = FindMatchingCloseBrace(stripped, brace, len);
-                    string atName = ReadAtRuleName(stripped.AsSpan(ruleStart, brace - ruleStart));
+                    string atName = ReadAtRuleName(stripped[ruleStart..brace]);
                     strippedCssCount++;
-                    recordFinding(SvgSanitizationFindingKind.CssRuleStripped, atName, "CSS at-rules are blocked.");
+                    findings.Record(SvgSanitizationFindingKind.CssRuleStripped, atName, "CSS at-rules are blocked.");
                     if (closeBrace < 0)
                         break;
                     pos = closeBrace + 1;
                 }
                 else if (semi >= 0)
                 {
-                    string atName = ReadAtRuleName(stripped.AsSpan(ruleStart, semi - ruleStart));
+                    string atName = ReadAtRuleName(stripped[ruleStart..semi]);
                     strippedCssCount++;
-                    recordFinding(SvgSanitizationFindingKind.CssRuleStripped, atName, "CSS at-rules are blocked.");
+                    findings.Record(SvgSanitizationFindingKind.CssRuleStripped, atName, "CSS at-rules are blocked.");
                     pos = semi + 1;
                 }
                 else
                 {
                     strippedCssCount++;
-                    recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "@rule", "Unterminated CSS at-rule.");
+                    findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "@rule", "Unterminated CSS at-rule.");
                     break;
                 }
                 continue;
@@ -452,33 +658,33 @@ internal static class SvgUriAndCssSanitizer
             if (unclosedSelQuote || openBrace < 0)
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "style", "Malformed or unterminated CSS rule.");
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "Malformed or unterminated CSS rule.");
                 break;
             }
 
-            ReadOnlySpan<char> selector = TrimAsciiWhitespace(stripped.AsSpan(pos, openBrace - pos));
+            ReadOnlySpan<char> selector = TrimAsciiWhitespace(stripped[pos..openBrace]);
             int close = FindMatchingCloseBrace(stripped, openBrace, len);
             if (close < 0)
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unbalanced CSS rule braces.");
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, "style", "Unbalanced CSS rule braces.");
                 break;
             }
 
-            ReadOnlySpan<char> body = stripped.AsSpan(openBrace + 1, close - openBrace - 1);
+            ReadOnlySpan<char> body = stripped.Slice(openBrace + 1, close - openBrace - 1);
             pos = close + 1;
 
             if (selector.IsEmpty || !IsSafeCssSelector(selector))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssRuleStripped, selector.IsEmpty ? "<empty>" : selector.ToString(), "Unsafe CSS selector.");
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, selector.IsEmpty ? "<empty>" : selector.ToString(), "Unsafe CSS selector.");
                 continue;
             }
 
             if (selector.Contains('\\') || body.Contains('\\'))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssRuleStripped, selector.ToString(), "CSS backslash escapes are forbidden.");
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, selector.ToString(), "CSS backslash escapes are forbidden.");
                 continue;
             }
 
@@ -486,22 +692,25 @@ internal static class SvgUriAndCssSanitizer
             if (body.Contains('{'))
             {
                 strippedCssCount++;
-                recordFinding(SvgSanitizationFindingKind.CssRuleStripped, selector.ToString(), "Nested CSS rule blocks are not allowed.");
+                findings.Record(SvgSanitizationFindingKind.CssRuleStripped, selector.ToString(), "Nested CSS rule blocks are not allowed.");
                 continue;
             }
 
-            string sanitizedBody = SanitizeCssDeclarations(body.ToString(), allowedProperties, recordFinding, ref strippedCssCount);
-            if (sanitizedBody.Length == 0)
+            if (body.IsEmpty)
                 continue;
 
             output ??= new StringBuilder(stripped.Length);
+            int ruleStartLen = output.Length;
             output.Append(selector);
             output.Append('{');
-            output.Append(sanitizedBody);
-            output.Append('}');
+            int emitted = AppendSanitizedCssDeclarations(body, allowedProperties, ref findings, ref strippedCssCount, output);
+            if (emitted == 0)
+                output.Length = ruleStartLen;
+            else
+                output.Append('}');
         }
 
-        return output is null ? string.Empty : output.ToString();
+        return output is null || output.Length == 0 ? string.Empty : output.ToString();
     }
 
     private static bool TryValidateCssValue(ReadOnlySpan<char> value, out string rejectReason)
@@ -572,7 +781,7 @@ internal static class SvgUriAndCssSanitizer
                         continue;
                     }
 
-                    if (!SvgDefaultAllowlists.AllowedCssFunctions.Contains(ident.ToString()))
+                    if (!SvgDefaultAllowlists.AllowedCssFunctionsLookup.Contains(ident))
                     {
                         rejectReason = $"CSS function '{ident.ToString()}()' is not allowed.";
                         return false;
@@ -635,10 +844,11 @@ internal static class SvgUriAndCssSanitizer
         return true;
     }
 
-    private static string StripCssComments(string css, out bool hadUnclosedComment)
+    private static ReadOnlySpan<char> StripCssComments(ReadOnlySpan<char> css, out bool hadUnclosedComment, out bool hadComments)
     {
         hadUnclosedComment = false;
-        if (!css.Contains("/*", StringComparison.Ordinal))
+        hadComments = false;
+        if (!css.Contains("/*".AsSpan(), StringComparison.Ordinal))
             return css;
 
         var sb = new StringBuilder(css.Length);
@@ -668,16 +878,17 @@ internal static class SvgUriAndCssSanitizer
 
             if (ch == '/' && i + 1 < len && css[i + 1] == '*')
             {
-                int end = css.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                if (end < 0)
+                int relEnd = css[(i + 2)..].IndexOf("*/".AsSpan(), StringComparison.Ordinal);
+                if (relEnd < 0)
                 {
                     hadUnclosedComment = true;
-                    return string.Empty;
+                    return default;
                 }
+                hadComments = true;
                 // Replace stripped comments with a single space so adjacent tokens never splice
                 // (e.g. "u/*x*/rl(#ok)" stays "u rl(#ok)", not "url(#ok)").
                 sb.Append(' ');
-                i = end + 2;
+                i = i + 2 + relEnd + 2;
                 continue;
             }
 
@@ -685,10 +896,10 @@ internal static class SvgUriAndCssSanitizer
             i++;
         }
 
-        return sb.ToString();
+        return sb.ToString().AsSpan();
     }
 
-    private static int FindCharOutsideQuotes(string text, int start, int end, char target, out bool unclosedQuote)
+    private static int FindCharOutsideQuotes(ReadOnlySpan<char> text, int start, int end, char target, out bool unclosedQuote)
     {
         unclosedQuote = false;
         char inQuote = '\0';
@@ -718,7 +929,7 @@ internal static class SvgUriAndCssSanitizer
         return -1;
     }
 
-    private static int FindMatchingCloseBrace(string text, int openBraceIndex, int end)
+    private static int FindMatchingCloseBrace(ReadOnlySpan<char> text, int openBraceIndex, int end)
     {
         int depth = 0;
         char inQuote = '\0';
