@@ -328,8 +328,8 @@ public sealed class OpcPackageReader : IDisposable
         if (target.Contains('\\', StringComparison.Ordinal))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' contains backslashes.", relsPartPath);
 
-        if (target.Contains("://", StringComparison.Ordinal))
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' cannot specify an absolute URI scheme.", relsPartPath);
+        if (HasRfc3986Scheme(target))
+            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' cannot specify a URI scheme.", relsPartPath);
 
         // Strip URI fragment if present (e.g. sheet.xml#anchor).
         int hash = target.IndexOf('#', StringComparison.Ordinal);
@@ -378,6 +378,22 @@ public sealed class OpcPackageReader : IDisposable
 
         string resolved = string.Join('/', stack);
         return ZipPathValidator.NormalizeOpcPartPath(resolved, limits, stripLeadingSlash: false);
+    }
+
+    private static bool HasRfc3986Scheme(string target)
+    {
+        if (target.Length < 2 || !char.IsAsciiLetter(target[0]))
+            return false;
+
+        for (int i = 1; i < target.Length; i++)
+        {
+            char c = target[i];
+            if (c == ':')
+                return true;
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('+' or '-' or '.'))
+                return false;
+        }
+        return false;
     }
 
     internal static byte[] SerializeRelationships(IReadOnlyList<OpcRelationship> relationships, XmlWriterOptions options = default)

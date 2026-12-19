@@ -97,7 +97,6 @@ internal sealed class BoundedCountingStream : Stream
     private readonly PackageByteBudget _budget;
     private readonly XmlZipPackageLimits _limits;
     private readonly string _entryPath;
-    private readonly long _headerCompressedLength;
     private readonly bool _isCompressed;
     private long _entryBytesRead;
     private bool _disposed;
@@ -108,7 +107,6 @@ internal sealed class BoundedCountingStream : Stream
         PackageByteBudget budget,
         XmlZipPackageLimits limits,
         string entryPath,
-        long headerCompressedLength,
         bool isCompressed)
     {
         _inner = inner;
@@ -116,7 +114,6 @@ internal sealed class BoundedCountingStream : Stream
         _budget = budget;
         _limits = limits;
         _entryPath = entryPath;
-        _headerCompressedLength = headerCompressedLength;
         _isCompressed = isCompressed;
     }
 
@@ -181,8 +178,8 @@ internal sealed class BoundedCountingStream : Stream
 
         if (_isCompressed)
         {
-            long compressedBasis = Math.Max(_compressedSlice.CompressedBytesRead, _headerCompressedLength);
-            if (compressedBasis == 0)
+            long compressedRead = _compressedSlice.CompressedBytesRead;
+            if (compressedRead == 0)
             {
                 throw new XmlZipPackageException(
                     XmlZipPackageFailureKind.CompressionRatioExceeded,
@@ -192,7 +189,7 @@ internal sealed class BoundedCountingStream : Stream
 
             if (_entryBytesRead >= RatioEnforcementFloorBytes)
             {
-                double ratio = (double)_entryBytesRead / compressedBasis;
+                double ratio = (double)_entryBytesRead / compressedRead;
                 if (ratio > _limits.MaxCompressionRatio)
                 {
                     throw new XmlZipPackageException(

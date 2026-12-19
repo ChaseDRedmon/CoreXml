@@ -161,6 +161,14 @@ internal static class ZipHeaderInspector
             ushort localNameLen = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(26, 2));
             ushort localExtraLen = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(28, 2));
 
+            if (localMethod != method)
+            {
+                throw new XmlZipPackageException(
+                    XmlZipPackageFailureKind.InvalidArchive,
+                    string.Create(CultureInfo.InvariantCulture, $"Local file header compression method ({localMethod}) does not match central directory method ({method}) for '{rawName}'."),
+                    rawName);
+            }
+
             long dataOffset = localOffset + 30 + localNameLen + localExtraLen;
             if (dataOffset > length || compSize < 0 || dataOffset + compSize > length)
                 throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file entry payload out of bounds for '{rawName}'.", rawName);
@@ -279,7 +287,7 @@ internal static class ZipHeaderInspector
         if (diskWithZip64 != 0 || totalDisks > 1)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.UnsupportedFeature, "Multi-disk ZIP64 archives are not supported.");
 
-        if (zip64EocdOffset > (ulong)stream.Length - 56)
+        if (stream.Length < 56 || zip64EocdOffset > (ulong)(stream.Length - 56))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "ZIP64 End of Central Directory offset is out of bounds.");
 
         Span<byte> zip64 = stackalloc byte[56];

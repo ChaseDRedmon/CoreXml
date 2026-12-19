@@ -267,7 +267,7 @@ public sealed class XmlZipPackageReader : IDisposable
                     entry.NormalizedPath);
         }
 
-        return new BoundedCountingStream(inner, slice, _budget, _limits, entry.NormalizedPath, entry.CompressedLength, isCompressed);
+        return new BoundedCountingStream(inner, slice, _budget, _limits, entry.NormalizedPath, isCompressed);
     }
 
     internal byte[] ReadEntryBytesCore(XmlZipEntryInfo entry)

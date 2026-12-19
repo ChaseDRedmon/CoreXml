@@ -139,7 +139,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
         if (_completed)
             return;
         await _writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
-        await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         _completed = true;
     }
 

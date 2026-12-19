@@ -198,6 +198,54 @@ public sealed class ZipSecurityAndLimitsTests
         Assert.Contains("<book lang=\"en\">Hello ZIP</book>", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Reader_RejectsLocalVsCentralCompressionMethodMismatch()
+    {
+        byte[] zipBytes = BuildRawZipWithSingleEntry("mismatch.xml", "<ok/>"u8.ToArray(), method: 0, externalAttrs: 0, versionMadeBy: 20);
+        // Flip local file header compression method (offset 8) from 0 (stored) to 8 (deflate) while CD stays 0.
+        BinaryPrimitives.WriteUInt16LittleEndian(zipBytes.AsSpan(8, 2), 8);
+        using var ms = new MemoryStream(zipBytes);
+        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Reader_RejectsMalformedZip64LocatorOnShortStreamWithoutUnderflow()
+    {
+        // Stream length = 42 (< 56): ZIP64 locator (20 bytes) + EOCD (22 bytes) with bogus offset > long.MaxValue.
+        byte[] buf = new byte[42];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), 0x07064B50u);
+        BinaryPrimitives.WriteUInt64LittleEndian(buf.AsSpan(8, 8), ulong.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(16, 4), 1);
+
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(20, 4), 0x06054B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(20 + 8, 2), 0xFFFF);
+        BinaryPrimitives.WriteUInt16LittleEndian(buf.AsSpan(20 + 10, 2), 0xFFFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(20 + 12, 4), 0xFFFFFFFFu);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(20 + 16, 4), 0xFFFFFFFFu);
+
+        using var ms = new MemoryStream(buf);
+        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Reader_EnforcesCompressionRatioAgainstActualCompressedBytes_NotPaddedJunk()
+    {
+        byte[] payload = new byte[256 * 1024]; // 256 KiB zeros -> tiny deflate stream (~300 B)
+        byte[] deflated = Deflate(payload);
+        // Pad entry with 16 KiB trailing junk so header CompressedLength looks ~16 KiB (making ratio appear < 16:1).
+        byte[] padded = new byte[deflated.Length + 16 * 1024];
+        deflated.CopyTo(padded, 0);
+
+        byte[] zipBytes = BuildRawZipWithSingleEntry("padded-bomb.xml", padded, method: 8, externalAttrs: 0, versionMadeBy: 20, spoofedUncompressedSize: 16);
+        using var ms = new MemoryStream(zipBytes);
+        var limits = new XmlZipPackageLimits { MaxEntryBytes = 10 * 1024 * 1024, MaxTotalBytes = 10 * 1024 * 1024, MaxCompressionRatio = 25.0 };
+        using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, limits);
+        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ReadEntryBytes("padded-bomb.xml"));
+        Assert.Equal(XmlZipPackageFailureKind.CompressionRatioExceeded, ex.FailureKind);
+    }
+
     private static byte[] Deflate(byte[] raw)
     {
         using var ms = new MemoryStream();

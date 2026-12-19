@@ -198,4 +198,19 @@ public sealed class OpcPackageTests
         Assert.True(reader.PartExists("/xl/my%20file.xml"));
         Assert.Equal("<ok/>", Encoding.UTF8.GetString(reader.ReadPartBytes("/xl/my%20file.xml")));
     }
+
+    [Theory]
+    [InlineData("mailto:user@example.invalid")]
+    [InlineData("data:text/plain;base64,SGVsbG8=")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("urn:example:target")]
+    [InlineData("https://example.invalid/doc.xml")]
+    public void Opc_InternalRelationship_RejectsRfc3986Schemes(string schemeTarget)
+    {
+        using var ms = new MemoryStream();
+        using OpcPackageWriter writer = OpcPackageWriter.Create(ms, leaveOpen: true);
+        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() =>
+            writer.AddPackageRelationship("rId1", OfficeDocRel, schemeTarget, OpcTargetMode.Internal));
+        Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
+    }
 }
