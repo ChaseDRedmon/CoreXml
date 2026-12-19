@@ -904,35 +904,4 @@ internal static class XadesXmlHelpers
     }
 
     public static bool IsXmlWhitespace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
-
-    private sealed class IncrementalHashBufferWriter(IncrementalHash hasher) : IBufferWriter<byte>, IDisposable
-    {
-        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(4096);
-
-        public void Advance(int count)
-        {
-            if (count > 0)
-                hasher.AppendData(_buffer, 0, count);
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            if (sizeHint > _buffer.Length)
-            {
-                ArrayPool<byte>.Shared.Return(_buffer);
-                _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(sizeHint, 4096));
-            }
-            return _buffer;
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
-
-        public void Dispose()
-        {
-            byte[] buf = _buffer;
-            _buffer = [];
-            if (buf.Length > 0)
-                ArrayPool<byte>.Shared.Return(buf);
-        }
-    }
 }

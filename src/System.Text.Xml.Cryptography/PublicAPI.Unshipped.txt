@@ -304,6 +304,13 @@ static System.Text.Xml.Cryptography.XmlSigningCredentials.FromCertificate(System
 static System.Text.Xml.Cryptography.XmlSigningCredentials.FromRsa(System.Security.Cryptography.RSA! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
 static System.Text.Xml.Cryptography.XmlSigningOptions.Default.get -> System.Text.Xml.Cryptography.XmlSigningOptions!
 static System.Text.Xml.Cryptography.XmlVerificationOptions.Default.get -> System.Text.Xml.Cryptography.XmlVerificationOptions!
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter.Advance(int count) -> void
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter.Dispose() -> void
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter.IncrementalHashBufferWriter(System.Security.Cryptography.IncrementalHash! primary) -> void
+System.Text.Xml.Cryptography.IncrementalHashBufferWriter.IncrementalHashBufferWriter(System.Security.Cryptography.IncrementalHash! primary, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers) -> void
 System.Text.Xml.Cryptography.Utf8Canonicalizer
 System.Text.Xml.Cryptography.XmlCanonicalizationOptions
 System.Text.Xml.Cryptography.XmlCanonicalizationOptions.Algorithm.get -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm

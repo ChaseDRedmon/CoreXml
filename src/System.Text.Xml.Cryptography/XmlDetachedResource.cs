@@ -285,7 +285,7 @@ public sealed class XmlDetachedResource
         if (teeHashers is { Count: > 0 })
         {
             using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
-            using var teeWriter = new MultiHashBufferWriter(hasher, teeHashers);
+            using var teeWriter = new IncrementalHashBufferWriter(hasher, teeHashers);
             long consumed;
             if (_hasSequence)
             {
@@ -381,7 +381,7 @@ public sealed class XmlDetachedResource
         finally
         {
             CryptographicOperations.ZeroMemory(chunk);
-            ArrayPool<byte>.Shared.Return(chunk);
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
 
@@ -435,44 +435,6 @@ public sealed class XmlDetachedResource
         return total;
     }
 
-    private sealed class MultiHashBufferWriter(IncrementalHash primary, IReadOnlyList<IncrementalHash> teeHashers) : IBufferWriter<byte>, IDisposable
-    {
-        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(4096);
-
-        public void Advance(int count)
-        {
-            if (count <= 0)
-                return;
-            ReadOnlySpan<byte> slice = _buffer.AsSpan(0, count);
-            primary.AppendData(slice);
-            AppendToTeeHashers(teeHashers, slice);
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            if (sizeHint > _buffer.Length)
-            {
-                CryptographicOperations.ZeroMemory(_buffer);
-                ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
-                _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(sizeHint, 4096));
-            }
-            return _buffer;
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
-
-        public void Dispose()
-        {
-            byte[] buf = _buffer;
-            _buffer = [];
-            if (buf.Length > 0)
-            {
-                CryptographicOperations.ZeroMemory(buf);
-                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
-            }
-        }
-    }
-
     private static async ValueTask<long> DecodeBase64StreamAsync(
         Stream stream,
         IncrementalBase64Hasher decoder,
@@ -500,7 +462,7 @@ public sealed class XmlDetachedResource
         finally
         {
             CryptographicOperations.ZeroMemory(chunk);
-            ArrayPool<byte>.Shared.Return(chunk);
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
 
