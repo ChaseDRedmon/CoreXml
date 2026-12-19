@@ -19,10 +19,13 @@ using System.Text.Xml.Cryptography;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Json;
 using System.Text.Xml.Json.AspNetCore;
+using System.Text.Xml.Packaging.Zip;
 using System.Text.Xml.Schema;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Text.Xml.Svg.Sanitizer;
+using System.Text.Xml.Trivia;
 using System.Text.Xml.XPath;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
@@ -88,6 +91,8 @@ internal static class AotGateProgram
             Require(args.Length == 1 && args[0] is "jit" or "aot", "Expected: jit|aot");
 #if NET11_0_OR_GREATER
             Require(Environment.Version == new Version(11, 0, 1), "Expected runtime 11.0.1");
+#elif STX_AOT_GATE_NET10_16
+            Require(Environment.Version == new Version(10, 0, 16), "Expected runtime 10.0.16");
 #else
             Require(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
 #endif
@@ -101,7 +106,10 @@ internal static class AotGateProgram
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
             VerifyCatalogsOfflineSchema();
+            VerifySvgSanitizer();
+            VerifyTriviaRoundTripAndPatch();
             VerifyCryptographyRoundTrips();
+            VerifyPackagingZipRoundTrips();
             await VerifyJsonAndAspNetCoreBridgeAsync();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
@@ -467,6 +475,37 @@ internal static class AotGateProgram
         Console.WriteLine("  OK System.Text.Xml.Catalogs (offline OASIS lookup + XSD 1.0 compile)");
     }
 
+    private static void VerifySvgSanitizer()
+    {
+        var sanitizer = new SvgSanitizer();
+        const string input = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><defs><circle id=\"c\" r=\"2\"/></defs><script>alert(1)</script><use xlink:href=\"#c\" onclick=\"evil()\"/></svg>";
+        string clean = sanitizer.Sanitize(input, out SvgSanitizationReport report);
+        Require(!clean.Contains("script", StringComparison.OrdinalIgnoreCase) && !clean.Contains("onclick", StringComparison.OrdinalIgnoreCase)
+            && clean.Contains("xlink:href=\"#c\"", StringComparison.Ordinal) && report.StrippedElementCount == 1 && report.StrippedAttributeCount == 1,
+            "SvgSanitizer AOT round-trip mismatch: " + clean);
+        Console.WriteLine("  OK System.Text.Xml.Svg.Sanitizer");
+    }
+
+    private static void VerifyTriviaRoundTripAndPatch()
+    {
+        const string input = "<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep &amp; --><Project><ItemGroup><PackageReference Include=\"Foo\" Version='1.0.0'/></ItemGroup></Project>\r\n";
+        byte[] utf8 = Encoding.UTF8.GetBytes(input);
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
+        Require(doc.ToUtf8Bytes().AsSpan().SequenceEqual(utf8), "Trivia round-trip byte mismatch");
+
+        XmlTriviaElement pkg = doc.Root.Descendants("PackageReference").First();
+        XmlTriviaAttribute version = pkg.GetAttribute("Version")!;
+        byte[] patched = new XmlSpanPatcher(doc)
+            .ReplaceAttributeValue(version, "2.0.0")
+            .ToUtf8Bytes();
+        string patchedText = Encoding.UTF8.GetString(patched);
+        Require(patchedText.Contains("Version='2.0.0'", StringComparison.Ordinal)
+            && patchedText.Contains("<!-- keep &amp; -->", StringComparison.Ordinal),
+            "Trivia minimal-diff patch mismatch");
+
+        Console.WriteLine("  OK System.Text.Xml.Trivia (round-trip + minimal-diff patch)");
+    }
+
     private static void VerifyCryptographyRoundTrips()
     {
         Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256), "Expected RSA-SHA256 supported");
@@ -514,6 +553,78 @@ internal static class AotGateProgram
         }
 
         Console.WriteLine("  OK System.Text.Xml.Cryptography (C14N + Preflight + XMLDSig + XMLEnc)");
+    }
+
+    private static void VerifyPackagingZipRoundTrips()
+    {
+        // 1. OCF stored-first mimetype + streaming XML entry round-trip
+        using (var ocfStream = new MemoryStream())
+        {
+            using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ocfStream, leaveOpen: true))
+            {
+                writer.WriteStoredFirstEntry("application/epub+zip");
+                using XmlZipXmlPartWriter xmlWriter = writer.OpenXmlWriter("META-INF/container.xml");
+                xmlWriter.XmlDeclaration();
+                xmlWriter.StartElement("container");
+                xmlWriter.Attribute("version", "1.0");
+                xmlWriter.StartElement("rootfiles");
+                xmlWriter.StartElement("rootfile");
+                xmlWriter.Attribute("full-path", "content.opf");
+                xmlWriter.EndElement();
+                xmlWriter.EndElement();
+                xmlWriter.EndElement();
+                xmlWriter.Complete();
+            }
+
+            ocfStream.Position = 0;
+            using XmlZipPackageReader reader = XmlZipPackageReader.Open(ocfStream, leaveOpen: true);
+            reader.ValidateStoredFirstEntry("application/epub+zip");
+            using XmlDocument container = reader.ReadXmlDocument("META-INF/container.xml");
+            Require(container.RootElement.LocalNameEquals("container"u8), "OCF container root mismatch");
+        }
+
+        // 2. OPC [Content_Types].xml + _rels/.rels + per-part .rels + streaming part write/read
+        using (var opcStream = new MemoryStream())
+        {
+            using (OpcPackageWriter writer = OpcPackageWriter.Create(opcStream, leaveOpen: true))
+            {
+                writer.AddPackageRelationship("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "xl/workbook.xml");
+                writer.AddPartRelationship("xl/workbook.xml", "rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", "worksheets/sheet1.xml");
+                using (XmlZipXmlPartWriter wb = writer.OpenPartXmlWriter("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"))
+                {
+                    wb.XmlDeclaration();
+                    wb.StartElement("workbook");
+                    wb.EndElement();
+                }
+                using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))
+                {
+                    ws.XmlDeclaration();
+                    ws.StartElement("worksheet");
+                    ws.StartElement("t");
+                    ws.Attribute("xml:space", "preserve");
+                    ws.Text("  hello  ");
+                    ws.EndElement();
+                    ws.EndElement();
+                }
+            }
+
+            opcStream.Position = 0;
+            using OpcPackageReader reader = OpcPackageReader.Open(opcStream, leaveOpen: true);
+            Require(reader.PackageRelationships.Count == 1
+                && string.Equals(reader.PackageRelationships[0].ResolvedTarget, "xl/workbook.xml", StringComparison.Ordinal),
+                "OPC package relationship mismatch");
+            Require(reader.GetPartRelationships("xl/workbook.xml").Count == 1, "OPC part relationship mismatch");
+            using XmlZipXmlPartReader partReader = reader.OpenPartXmlReader("xl/worksheets/sheet1.xml");
+            bool sawText = false;
+            while (partReader.Read())
+            {
+                if (partReader.TokenType == XmlTokenType.Text && string.Equals(partReader.GetString(), "  hello  ", StringComparison.Ordinal))
+                    sawText = true;
+            }
+            Require(sawText, "OPC streaming xml:space=preserve text mismatch");
+        }
+
+        Console.WriteLine("  OK System.Text.Xml.Packaging.Zip (OCF mimetype-first + OPC + streaming XML)");
     }
 
     private static async Task VerifyJsonAndAspNetCoreBridgeAsync()
