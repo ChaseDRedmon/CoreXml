@@ -1,0 +1,157 @@
+#nullable enable
+System.Text.Xml.Trivia.XmlSpanPatcher
+System.Text.Xml.Trivia.XmlSpanPatcher.Document.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.Trivia.XmlSpanPatcher.EditCount.get -> int
+System.Text.Xml.Trivia.XmlSpanPatcher.InsertElementAfter(System.Text.Xml.Trivia.XmlTriviaElement! anchor, string! rawXmlFragment) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.InsertElementBefore(System.Text.Xml.Trivia.XmlTriviaElement! anchor, string! rawXmlFragment) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.RemoveAttribute(System.Text.Xml.Trivia.XmlTriviaAttribute! attribute) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.RemoveElement(System.Text.Xml.Trivia.XmlTriviaElement! element) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.ReplaceAttributeValue(System.Text.Xml.Trivia.XmlTriviaAttribute! attribute, string! value) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.ReplaceElementText(System.Text.Xml.Trivia.XmlTriviaElement! element, string! text) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.SaveMinimalDiff(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.Trivia.XmlSpanPatcher.SetAttribute(System.Text.Xml.Trivia.XmlTriviaElement! element, string! name, string! value) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.ToUtf8Bytes() -> byte[]!
+System.Text.Xml.Trivia.XmlSpanPatcher.ToXmlString() -> string!
+System.Text.Xml.Trivia.XmlSpanPatcher.XmlSpanPatcher(System.Text.Xml.Trivia.XmlTriviaDocument! document) -> void
+System.Text.Xml.Trivia.XmlTriviaAttribute
+System.Text.Xml.Trivia.XmlTriviaAttribute.DecodedValue.get -> string!
+System.Text.Xml.Trivia.XmlTriviaAttribute.EqualsTriviaSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaAttribute.LeadingTriviaSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaAttribute.LocalName.get -> string!
+System.Text.Xml.Trivia.XmlTriviaAttribute.Name.get -> string!
+System.Text.Xml.Trivia.XmlTriviaAttribute.NameSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaAttribute.Prefix.get -> string!
+System.Text.Xml.Trivia.XmlTriviaAttribute.QuoteChar.get -> char
+System.Text.Xml.Trivia.XmlTriviaAttribute.RawValue.get -> string!
+System.Text.Xml.Trivia.XmlTriviaAttribute.RawValueSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaAttribute.ValueWithQuotesSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+override System.Text.Xml.Trivia.XmlTriviaAttribute.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaCData
+System.Text.Xml.Trivia.XmlTriviaCData.ContentSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaCData.Value.get -> string!
+override System.Text.Xml.Trivia.XmlTriviaCData.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaComment
+System.Text.Xml.Trivia.XmlTriviaComment.ContentSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaComment.Value.get -> string!
+override System.Text.Xml.Trivia.XmlTriviaComment.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaDeclaration
+System.Text.Xml.Trivia.XmlTriviaDeclaration.Encoding.get -> string?
+System.Text.Xml.Trivia.XmlTriviaDeclaration.EncodingQuoteChar.get -> char?
+System.Text.Xml.Trivia.XmlTriviaDeclaration.EncodingSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaDeclaration.Standalone.get -> string?
+System.Text.Xml.Trivia.XmlTriviaDeclaration.StandaloneQuoteChar.get -> char?
+System.Text.Xml.Trivia.XmlTriviaDeclaration.StandaloneSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaDeclaration.Version.get -> string!
+System.Text.Xml.Trivia.XmlTriviaDeclaration.VersionQuoteChar.get -> char
+System.Text.Xml.Trivia.XmlTriviaDeclaration.VersionSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+override System.Text.Xml.Trivia.XmlTriviaDeclaration.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaDocument
+System.Text.Xml.Trivia.XmlTriviaDocument.BomSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaDocument.Declaration.get -> System.Text.Xml.Trivia.XmlTriviaDeclaration?
+System.Text.Xml.Trivia.XmlTriviaDocument.EpilogNodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Trivia.XmlTriviaNode!>!
+System.Text.Xml.Trivia.XmlTriviaDocument.HasUtf8Bom.get -> bool
+System.Text.Xml.Trivia.XmlTriviaDocument.Options.get -> System.Text.Xml.Trivia.XmlTriviaOptions
+System.Text.Xml.Trivia.XmlTriviaDocument.PrologNodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Trivia.XmlTriviaNode!>!
+System.Text.Xml.Trivia.XmlTriviaDocument.Root.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.Trivia.XmlTriviaDocument.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.Trivia.XmlTriviaDocument.SourceUtf8.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Trivia.XmlTriviaDocument.ToUtf8Bytes() -> byte[]!
+System.Text.Xml.Trivia.XmlTriviaDocument.ToXmlString() -> string!
+static System.Text.Xml.Trivia.XmlTriviaDocument.Parse(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.Trivia.XmlTriviaDocument!
+static System.Text.Xml.Trivia.XmlTriviaDocument.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.Trivia.XmlTriviaDocument!
+static System.Text.Xml.Trivia.XmlTriviaDocument.Parse(string! xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.Trivia.XmlTriviaElement
+System.Text.Xml.Trivia.XmlTriviaElement.Attributes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Trivia.XmlTriviaAttribute!>!
+System.Text.Xml.Trivia.XmlTriviaElement.Children.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Trivia.XmlTriviaNode!>!
+System.Text.Xml.Trivia.XmlTriviaElement.CloseTagNameSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.CloseTagSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.ContentSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.Descendants() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
+System.Text.Xml.Trivia.XmlTriviaElement.Descendants(string! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
+System.Text.Xml.Trivia.XmlTriviaElement.Element(string! name) -> System.Text.Xml.Trivia.XmlTriviaElement?
+System.Text.Xml.Trivia.XmlTriviaElement.Elements() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
+System.Text.Xml.Trivia.XmlTriviaElement.Elements(string! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
+System.Text.Xml.Trivia.XmlTriviaElement.GetAttribute(System.ReadOnlySpan<byte> utf8Name) -> System.Text.Xml.Trivia.XmlTriviaAttribute?
+System.Text.Xml.Trivia.XmlTriviaElement.GetAttribute(string! name) -> System.Text.Xml.Trivia.XmlTriviaAttribute?
+System.Text.Xml.Trivia.XmlTriviaElement.GetInnerText() -> string!
+System.Text.Xml.Trivia.XmlTriviaElement.IsSelfClosing.get -> bool
+System.Text.Xml.Trivia.XmlTriviaElement.LocalName.get -> string!
+System.Text.Xml.Trivia.XmlTriviaElement.Name.get -> string!
+System.Text.Xml.Trivia.XmlTriviaElement.NameSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.OpenTagClosingTriviaSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.OpenTagSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.Prefix.get -> string!
+System.Text.Xml.Trivia.XmlTriviaElement.TryGetAttribute(string! name, out System.Text.Xml.Trivia.XmlTriviaAttribute? attribute) -> bool
+override System.Text.Xml.Trivia.XmlTriviaElement.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNode
+System.Text.Xml.Trivia.XmlTriviaNode.FullSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaNode.GetRawXml() -> string!
+abstract System.Text.Xml.Trivia.XmlTriviaNode.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNode.OwnerDocument.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.Trivia.XmlTriviaNode.Parent.get -> System.Text.Xml.Trivia.XmlTriviaElement?
+System.Text.Xml.Trivia.XmlTriviaNode.RawUtf8Span.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.Attribute = 3 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.CData = 5 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.Comment = 6 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.Declaration = 1 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.Element = 2 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.ProcessingInstruction = 7 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.Text = 4 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaNodeKind.Whitespace = 8 -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaOptions
+System.Text.Xml.Trivia.XmlTriviaOptions.AllowDtd.get -> bool
+System.Text.Xml.Trivia.XmlTriviaOptions.Equals(System.Text.Xml.Trivia.XmlTriviaOptions other) -> bool
+~override System.Text.Xml.Trivia.XmlTriviaOptions.Equals(object obj) -> bool
+override System.Text.Xml.Trivia.XmlTriviaOptions.GetHashCode() -> int
+~override System.Text.Xml.Trivia.XmlTriviaOptions.ToString() -> string
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxAttributes.get -> int
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxAttributes.init -> void
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxDepth.get -> int
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxDepth.init -> void
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxInputBytes.get -> int
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxInputBytes.init -> void
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxNameLength.get -> int
+System.Text.Xml.Trivia.XmlTriviaOptions.MaxNameLength.init -> void
+System.Text.Xml.Trivia.XmlTriviaOptions.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.Trivia.XmlTriviaOptions.XmlEdition.init -> void
+System.Text.Xml.Trivia.XmlTriviaOptions.XmlTriviaOptions() -> void
+System.Text.Xml.Trivia.XmlTriviaOptions.XmlVersion.get -> System.Text.Xml.XmlVersion
+System.Text.Xml.Trivia.XmlTriviaOptions.XmlVersion.init -> void
+const System.Text.Xml.Trivia.XmlTriviaOptions.DefaultMaxAttributes = 256 -> int
+const System.Text.Xml.Trivia.XmlTriviaOptions.DefaultMaxDepth = 64 -> int
+const System.Text.Xml.Trivia.XmlTriviaOptions.DefaultMaxInputBytes = 16777216 -> int
+const System.Text.Xml.Trivia.XmlTriviaOptions.DefaultMaxNameLength = 4096 -> int
+static System.Text.Xml.Trivia.XmlTriviaOptions.operator !=(System.Text.Xml.Trivia.XmlTriviaOptions left, System.Text.Xml.Trivia.XmlTriviaOptions right) -> bool
+static System.Text.Xml.Trivia.XmlTriviaOptions.operator ==(System.Text.Xml.Trivia.XmlTriviaOptions left, System.Text.Xml.Trivia.XmlTriviaOptions right) -> bool
+System.Text.Xml.Trivia.XmlTriviaProcessingInstruction
+System.Text.Xml.Trivia.XmlTriviaProcessingInstruction.Data.get -> string!
+System.Text.Xml.Trivia.XmlTriviaProcessingInstruction.DataSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaProcessingInstruction.Target.get -> string!
+System.Text.Xml.Trivia.XmlTriviaProcessingInstruction.TargetSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+override System.Text.Xml.Trivia.XmlTriviaProcessingInstruction.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaSpan.DecodeUtf8(System.ReadOnlySpan<byte> source) -> string!
+static readonly System.Text.Xml.Trivia.XmlTriviaSpan.Empty -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaSpan.End.get -> int
+System.Text.Xml.Trivia.XmlTriviaSpan.Equals(System.Text.Xml.Trivia.XmlTriviaSpan other) -> bool
+~override System.Text.Xml.Trivia.XmlTriviaSpan.Equals(object obj) -> bool
+override System.Text.Xml.Trivia.XmlTriviaSpan.GetHashCode() -> int
+System.Text.Xml.Trivia.XmlTriviaSpan.IsEmpty.get -> bool
+System.Text.Xml.Trivia.XmlTriviaSpan.Length.get -> int
+System.Text.Xml.Trivia.XmlTriviaSpan.Overlaps(System.Text.Xml.Trivia.XmlTriviaSpan other) -> bool
+System.Text.Xml.Trivia.XmlTriviaSpan.Slice(System.ReadOnlySpan<byte> source) -> System.ReadOnlySpan<byte>
+System.Text.Xml.Trivia.XmlTriviaSpan.Slice(System.ReadOnlyMemory<byte> source) -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Trivia.XmlTriviaSpan.Start.get -> int
+override System.Text.Xml.Trivia.XmlTriviaSpan.ToString() -> string!
+System.Text.Xml.Trivia.XmlTriviaSpan.XmlTriviaSpan() -> void
+System.Text.Xml.Trivia.XmlTriviaSpan.XmlTriviaSpan(int start, int length) -> void
+static System.Text.Xml.Trivia.XmlTriviaSpan.operator !=(System.Text.Xml.Trivia.XmlTriviaSpan left, System.Text.Xml.Trivia.XmlTriviaSpan right) -> bool
+static System.Text.Xml.Trivia.XmlTriviaSpan.operator ==(System.Text.Xml.Trivia.XmlTriviaSpan left, System.Text.Xml.Trivia.XmlTriviaSpan right) -> bool
+System.Text.Xml.Trivia.XmlTriviaText
+System.Text.Xml.Trivia.XmlTriviaText.DecodedValue.get -> string!
+System.Text.Xml.Trivia.XmlTriviaText.RawValue.get -> string!
+override System.Text.Xml.Trivia.XmlTriviaText.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
+System.Text.Xml.Trivia.XmlTriviaWhitespace
+System.Text.Xml.Trivia.XmlTriviaWhitespace.Value.get -> string!
+override System.Text.Xml.Trivia.XmlTriviaWhitespace.Kind.get -> System.Text.Xml.Trivia.XmlTriviaNodeKind
