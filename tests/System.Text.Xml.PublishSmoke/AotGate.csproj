@@ -20,6 +20,7 @@
     <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schematron.dll</StxSchematronAssembly>
     <StxJsonAssembly Condition="'$(StxJsonAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.dll</StxJsonAssembly>
     <StxJsonAspNetCoreAssembly Condition="'$(StxJsonAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Json.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Json.AspNetCore.dll</StxJsonAspNetCoreAssembly>
+    <StxPackagingZipAssembly Condition="'$(StxPackagingZipAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Packaging.Zip/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Packaging.Zip.dll</StxPackagingZipAssembly>
     <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Compression/bin/$(StxLibraryConfiguration)/net11.0/System.Text.Xml.Compression.dll</StxCompressionAssembly>
     <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -46,6 +47,7 @@
     <Reference Include="System.Text.Xml.Schematron" HintPath="$(StxSchematronAssembly)" />
     <Reference Include="System.Text.Xml.Json" HintPath="$(StxJsonAssembly)" />
     <Reference Include="System.Text.Xml.Json.AspNetCore" HintPath="$(StxJsonAspNetCoreAssembly)" />
+    <Reference Include="System.Text.Xml.Packaging.Zip" HintPath="$(StxPackagingZipAssembly)" />
     <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Analyzer Include="$(StxAnalyzerAssembly)" />
@@ -63,6 +65,7 @@
     <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected System.Text.Xml.Schematron DLL is missing." />
     <Error Condition="!Exists('$(StxJsonAssembly)')" Text="Selected System.Text.Xml.Json DLL is missing." />
     <Error Condition="!Exists('$(StxJsonAspNetCoreAssembly)')" Text="Selected System.Text.Xml.Json.AspNetCore DLL is missing." />
+    <Error Condition="!Exists('$(StxPackagingZipAssembly)')" Text="Selected System.Text.Xml.Packaging.Zip DLL is missing." />
     <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected System.Text.Xml.Compression DLL is missing." />
   </Target>
 </Project>
