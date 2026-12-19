@@ -1,0 +1,446 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace System.Text.Xml.DtdInfoset;
+
+/// <summary>
+/// Wraps an optional <see cref="IXmlExternalResourceResolver"/> to supply a bounded,
+/// in-memory allowlist of named character entities via numeric character references with zero external I/O.
+/// Existing external DTD declarations always take precedence via XML 1.0 first-declaration-wins.
+/// </summary>
+internal sealed class NamedEntityAugmentingResolver(
+    IXmlExternalResourceResolver? inner,
+    DtdNamedEntityTable table,
+    bool isStandaloneYes,
+    string documentBaseUri,
+    ExternalDoctypeInfo? wrappedExternalDoctype) : IXmlExternalResourceResolver
+{
+    internal const string VirtualSubsetUri = "urn:stx:dtd-infoset:named-entities";
+    internal const string WrappedRootSubsetUri = "urn:stx:dtd-infoset:wrapped-external-subset";
+    private const string WrappedPeName = "__stx_dtd_infoset_orig_subset";
+    private const string AsciiPeReferenceTrailer =
+        "\n<!ENTITY % __stx_dtd_infoset_ne_ref SYSTEM \"" + VirtualSubsetUri + "\">%__stx_dtd_infoset_ne_ref;\n";
+
+    private int _augmented;
+
+    public XmlExternalResource? Resolve(XmlExternalResourceRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (TryHandleVirtualRequest(request, out XmlExternalResource? virtualResource))
+        {
+            return virtualResource;
+        }
+
+        if (IsWrappedOriginalRequest(request, out XmlExternalResourceRequest? unwrappedRequest))
+        {
+            return inner?.Resolve(unwrappedRequest);
+        }
+
+        if (inner is null)
+        {
+            return null;
+        }
+
+        if (ShouldAppendToCatalogSubset(request) && inner is CatalogJailedDtdResolver jailed)
+        {
+            return jailed.ResolveWithTrailingEntities(request, table);
+        }
+
+        return inner.Resolve(request);
+    }
+
+    public ValueTask<XmlExternalResource?> ResolveAsync(
+        XmlExternalResourceRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (TryHandleVirtualRequest(request, out XmlExternalResource? virtualResource))
+        {
+            return new ValueTask<XmlExternalResource?>(virtualResource);
+        }
+
+        if (IsWrappedOriginalRequest(request, out XmlExternalResourceRequest? unwrappedRequest))
+        {
+            return inner is null
+                ? new ValueTask<XmlExternalResource?>((XmlExternalResource?)null)
+                : inner.ResolveAsync(unwrappedRequest, cancellationToken);
+        }
+
+        if (inner is null)
+        {
+            return new ValueTask<XmlExternalResource?>((XmlExternalResource?)null);
+        }
+
+        if (ShouldAppendToCatalogSubset(request) && inner is CatalogJailedDtdResolver jailed)
+        {
+            return new ValueTask<XmlExternalResource?>(jailed.ResolveWithTrailingEntities(request, table));
+        }
+
+        return inner.ResolveAsync(request, cancellationToken);
+    }
+
+    private bool ShouldAppendToCatalogSubset(XmlExternalResourceRequest request) =>
+        request.Kind == XmlExternalResourceKind.ExternalDtdSubset &&
+        !isStandaloneYes &&
+        table.Count > 0 &&
+        Interlocked.Exchange(ref _augmented, 1) == 0;
+
+    private bool TryHandleVirtualRequest(XmlExternalResourceRequest request, out XmlExternalResource? resource)
+    {
+        if (request.Kind == XmlExternalResourceKind.ExternalDtdSubset &&
+            string.Equals(request.SystemId, VirtualSubsetUri, StringComparison.Ordinal))
+        {
+            resource = isStandaloneYes || table.Count == 0
+                ? null
+                : XmlExternalResource.FromBytes(table.ExternalSubsetUtf8Bytes, VirtualSubsetUri);
+            return true;
+        }
+
+        if (request.Kind == XmlExternalResourceKind.ExternalDtdSubset &&
+            string.Equals(request.SystemId, WrappedRootSubsetUri, StringComparison.Ordinal))
+        {
+            if (wrappedExternalDoctype is null || inner is null || isStandaloneYes || table.Count == 0)
+            {
+                resource = null;
+                return true;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("<!ENTITY % ");
+            sb.Append(WrappedPeName);
+            sb.Append(' ');
+            if (wrappedExternalDoctype.PublicId is not null)
+            {
+                sb.Append("PUBLIC ");
+                AppendQuotedLiteral(sb, wrappedExternalDoctype.PublicId, wrappedExternalDoctype.PublicQuote);
+                sb.Append(' ');
+            }
+            else
+            {
+                sb.Append("SYSTEM ");
+            }
+
+            AppendQuotedLiteral(sb, wrappedExternalDoctype.SystemId, wrappedExternalDoctype.SystemQuote);
+            sb.Append(">\n%");
+            sb.Append(WrappedPeName);
+            sb.Append(";\n");
+            sb.Append(table.ExternalSubsetText);
+
+            resource = XmlExternalResource.FromBytes(Encoding.UTF8.GetBytes(sb.ToString()), WrappedRootSubsetUri);
+            return true;
+        }
+
+        resource = null;
+        return false;
+    }
+
+    private bool IsWrappedOriginalRequest(
+        XmlExternalResourceRequest request,
+        [NotNullWhen(true)] out XmlExternalResourceRequest? unwrappedRequest)
+    {
+        if (wrappedExternalDoctype is not null &&
+            request.Kind == XmlExternalResourceKind.ExternalParameterEntity &&
+            string.Equals(request.EntityName, WrappedPeName, StringComparison.Ordinal) &&
+            string.Equals(request.BaseUri, WrappedRootSubsetUri, StringComparison.Ordinal))
+        {
+            unwrappedRequest = new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: wrappedExternalDoctype.PublicId,
+                systemId: wrappedExternalDoctype.SystemId,
+                baseUri: documentBaseUri);
+            return true;
+        }
+
+        unwrappedRequest = null;
+        return false;
+    }
+
+    private static void AppendQuotedLiteral(StringBuilder sb, string value, char quote)
+    {
+        sb.Append(quote);
+        sb.Append(value);
+        sb.Append(quote);
+    }
+
+    internal static Stream CreateAppendedStream(ReadOnlyMemory<byte> prefix, DtdNamedEntityTable table) =>
+        new TrailerAppendingStream(inner: null, prefix, table);
+
+    internal static Stream CreateAppendedStream(Stream inner, DtdNamedEntityTable table) =>
+        new TrailerAppendingStream(inner, ReadOnlyMemory<byte>.Empty, table);
+
+    private static byte[] EncodeTrailer(ReadOnlySpan<byte> headerBytes, DtdNamedEntityTable table)
+    {
+        string trailerText = "\n" + table.ExternalSubsetText;
+
+        // EBCDIC "<?xml" signature (0x4C 0x6F 0xA7 0x94): fall back to ASCII PE reference in UTF-8 external resource?
+        // EBCDIC cannot directly append UTF-8/ASCII bytes without matching EBCDIC encoding.
+        if (headerBytes.Length >= 4 &&
+            headerBytes[0] == 0x4C && headerBytes[1] == 0x6F && headerBytes[2] == 0xA7 && headerBytes[3] == 0x94)
+        {
+            return [];
+        }
+
+        // UTF-32BE BOM or "<"
+        if (headerBytes.Length >= 4 &&
+            ((headerBytes[0] == 0x00 && headerBytes[1] == 0x00 && headerBytes[2] == 0xFE && headerBytes[3] == 0xFF) ||
+             (headerBytes[0] == 0x00 && headerBytes[1] == 0x00 && headerBytes[2] == 0x00 && headerBytes[3] == 0x3C)))
+        {
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetBytes(trailerText);
+        }
+
+        // UTF-32LE BOM or "<"
+        if (headerBytes.Length >= 4 &&
+            ((headerBytes[0] == 0xFF && headerBytes[1] == 0xFE && headerBytes[2] == 0x00 && headerBytes[3] == 0x00) ||
+             (headerBytes[0] == 0x3C && headerBytes[1] == 0x00 && headerBytes[2] == 0x00 && headerBytes[3] == 0x00)))
+        {
+            return new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes(trailerText);
+        }
+
+        // UTF-16BE BOM or "<"
+        if (headerBytes.Length >= 2 &&
+            ((headerBytes[0] == 0xFE && headerBytes[1] == 0xFF) ||
+             (headerBytes[0] == 0x00 && headerBytes[1] == 0x3C)))
+        {
+            return Encoding.BigEndianUnicode.GetBytes(trailerText);
+        }
+
+        // UTF-16LE BOM or "<"
+        if (headerBytes.Length >= 2 &&
+            ((headerBytes[0] == 0xFF && headerBytes[1] == 0xFE) ||
+             (headerBytes[0] == 0x3C && headerBytes[1] == 0x00)))
+        {
+            return Encoding.Unicode.GetBytes(trailerText);
+        }
+
+        // ASCII-compatible stream (UTF-8 / US-ASCII / ISO-8859-1 / Windows-1252).
+        if (!table.IsAsciiOnly && HasNonUtf8TextDeclEncoding(headerBytes))
+        {
+            return Encoding.ASCII.GetBytes(AsciiPeReferenceTrailer);
+        }
+
+        return Encoding.UTF8.GetBytes(trailerText);
+    }
+
+    private static bool HasNonUtf8TextDeclEncoding(ReadOnlySpan<byte> header)
+    {
+        ReadOnlySpan<byte> data = header;
+        if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
+        {
+            return false;
+        }
+
+        if (data.Length < 6 ||
+            !(data[0] == (byte)'<' && data[1] == (byte)'?' && data[2] == (byte)'x' &&
+              data[3] == (byte)'m' && data[4] == (byte)'l' && data[5] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+        {
+            return false;
+        }
+
+        int end = data.IndexOf("?>"u8);
+        if (end < 0)
+        {
+            return true;
+        }
+
+        string decl = Encoding.ASCII.GetString(data[..end]);
+        return !decl.Contains("utf-8", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class TrailerAppendingStream : Stream
+    {
+        private Stream? _inner;
+        private readonly ReadOnlyMemory<byte> _memoryPrefix;
+        private readonly DtdNamedEntityTable _table;
+        private int _memoryOffset;
+        private byte[]? _sniffer;
+        private int _snifferLength;
+        private int _snifferOffset;
+        private bool _innerEof;
+        private byte[]? _trailer;
+        private int _trailerOffset;
+
+        public TrailerAppendingStream(Stream? inner, ReadOnlyMemory<byte> memoryPrefix, DtdNamedEntityTable table)
+        {
+            _inner = inner;
+            _memoryPrefix = memoryPrefix;
+            _table = table;
+            if (inner is null)
+            {
+                _innerEof = true;
+                _trailer = EncodeTrailer(memoryPrefix.Span, table);
+            }
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.IsEmpty)
+            {
+                return 0;
+            }
+
+            if (_inner is null)
+            {
+                if (_memoryOffset < _memoryPrefix.Length)
+                {
+                    int copy = Math.Min(buffer.Length, _memoryPrefix.Length - _memoryOffset);
+                    _memoryPrefix.Span.Slice(_memoryOffset, copy).CopyTo(buffer);
+                    _memoryOffset += copy;
+                    return copy;
+                }
+
+                return ReadTrailer(buffer);
+            }
+
+            if (_sniffer is null)
+            {
+                int headerCap = _table.IsAsciiOnly ? 4 : 256;
+                _sniffer = new byte[headerCap];
+                int filled = 0;
+                while (filled < _sniffer.Length)
+                {
+                    int r = _inner.Read(_sniffer, filled, _sniffer.Length - filled);
+                    if (r == 0)
+                    {
+                        _innerEof = true;
+                        break;
+                    }
+
+                    filled += r;
+                }
+
+                _snifferLength = filled;
+                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table);
+            }
+
+            if (_snifferOffset < _snifferLength)
+            {
+                int copy = Math.Min(buffer.Length, _snifferLength - _snifferOffset);
+                _sniffer.AsSpan(_snifferOffset, copy).CopyTo(buffer);
+                _snifferOffset += copy;
+                return copy;
+            }
+
+            if (!_innerEof)
+            {
+                int read = _inner.Read(buffer);
+                if (read > 0)
+                {
+                    return read;
+                }
+
+                _innerEof = true;
+            }
+
+            return ReadTrailer(buffer);
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            await ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (buffer.IsEmpty)
+            {
+                return 0;
+            }
+
+            if (_inner is null)
+            {
+                return Read(buffer.Span);
+            }
+
+            if (_sniffer is null)
+            {
+                int headerCap = _table.IsAsciiOnly ? 4 : 256;
+                _sniffer = new byte[headerCap];
+                int filled = 0;
+                while (filled < _sniffer.Length)
+                {
+                    int r = await _inner.ReadAsync(_sniffer.AsMemory(filled, _sniffer.Length - filled), cancellationToken).ConfigureAwait(false);
+                    if (r == 0)
+                    {
+                        _innerEof = true;
+                        break;
+                    }
+
+                    filled += r;
+                }
+
+                _snifferLength = filled;
+                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table);
+            }
+
+            if (_snifferOffset < _snifferLength)
+            {
+                int copy = Math.Min(buffer.Length, _snifferLength - _snifferOffset);
+                _sniffer.AsMemory(_snifferOffset, copy).CopyTo(buffer);
+                _snifferOffset += copy;
+                return copy;
+            }
+
+            if (!_innerEof)
+            {
+                int read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (read > 0)
+                {
+                    return read;
+                }
+
+                _innerEof = true;
+            }
+
+            return ReadTrailer(buffer.Span);
+        }
+
+        private int ReadTrailer(Span<byte> buffer)
+        {
+            if (_trailer is null || _trailerOffset >= _trailer.Length)
+            {
+                return 0;
+            }
+
+            int copy = Math.Min(buffer.Length, _trailer.Length - _trailerOffset);
+            _trailer.AsSpan(_trailerOffset, copy).CopyTo(buffer);
+            _trailerOffset += copy;
+            return copy;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Stream? inner = _inner;
+                _inner = null;
+                inner?.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}
+
+internal sealed record ExternalDoctypeInfo(
+    string? PublicId,
+    char PublicQuote,
+    string SystemId,
+    char SystemQuote);
