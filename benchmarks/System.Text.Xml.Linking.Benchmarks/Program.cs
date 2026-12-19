@@ -28,14 +28,31 @@ public static class Program
             RunSummary();
             return 0;
         }
+        if (string.Equals(args[0], "--parse-only", StringComparison.Ordinal))
+        {
+            RunParseOnly();
+            return 0;
+        }
         if (string.Equals(args[0], "--bdn", StringComparison.Ordinal))
         {
             BenchmarkRunner.Run<LinkingBenchmarks>(args: args[1..]);
             return 0;
         }
 
-        Console.Error.WriteLine("Usage: [--verify | --run | --bdn [bdn-args...]]");
+        Console.Error.WriteLine("Usage: [--verify | --run | --parse-only | --bdn [bdn-args...]]");
         return 1;
+    }
+
+    private static void RunParseOnly()
+    {
+        Console.WriteLine("| Benchmark | Entries | ops/s | MiB/s | p50 (ms) | p95 (ms) | B/op | Gen0/1/2 | Peak RSS (MiB) |");
+        Console.WriteLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |");
+        const int n = 100_000;
+        LinkingCorpus corpus = LinkingCorpus.Create(n);
+        // Allow Tier 1 + PGO to stabilize before measuring.
+        for (int w = 0; w < 5; w++)
+            _ = LinkingWorkload.RunStxParseUtf8(corpus);
+        MeasureRow("STX XLinkGraph.Parse(utf8) [isolated]", n, corpus.Utf8Xml.Length, 10, () => LinkingWorkload.RunStxParseUtf8(corpus));
     }
 
     private static int RunVerify()
@@ -44,13 +61,14 @@ public static class Program
         {
             LinkingCorpus corpus = LinkingCorpus.Create(n);
             int stxHits = LinkingWorkload.RunStx(corpus);
+            int streamCount = LinkingWorkload.RunStxParseUtf8(corpus);
             int bclHits = LinkingWorkload.RunBcl(corpus);
-            if (stxHits != corpus.ProbeIds.Length || bclHits != corpus.ProbeIds.Length)
+            if (stxHits != corpus.ProbeIds.Length || bclHits != corpus.ProbeIds.Length || streamCount != n)
             {
-                Console.Error.WriteLine($"FAIL n={n}: stx={stxHits} bcl={bclHits} expected={corpus.ProbeIds.Length}");
+                Console.Error.WriteLine($"FAIL n={n}: stx={stxHits} stream={streamCount} bcl={bclHits} expected={corpus.ProbeIds.Length}");
                 return 1;
             }
-            Console.WriteLine($"OK n={n} bytes={corpus.Utf8Xml.Length} probes={stxHits}");
+            Console.WriteLine($"OK n={n} bytes={corpus.Utf8Xml.Length} probes={stxHits} streamLinks={streamCount}");
         }
         return 0;
     }
@@ -71,6 +89,7 @@ public static class Program
             };
             int bclIterations = n >= 100_000 ? 1 : iterations;
 
+            MeasureRow("STX XLinkGraph.Parse(utf8)", n, corpus.Utf8Xml.Length, iterations, () => LinkingWorkload.RunStxParseUtf8(corpus));
             MeasureRow("STX XLinkGraph+IdIndex+Resolve", n, corpus.Utf8Xml.Length, iterations, () => LinkingWorkload.RunStx(corpus));
             MeasureRow("BCL XmlDocument+SelectSingleNode", n, corpus.Utf8Xml.Length, bclIterations, () => LinkingWorkload.RunBcl(corpus));
         }
@@ -201,6 +220,12 @@ internal sealed class LinkingCorpus
 
 internal static class LinkingWorkload
 {
+    public static int RunStxParseUtf8(LinkingCorpus corpus)
+    {
+        XLinkGraph graph = XLinkGraph.Parse(corpus.Utf8Xml, LinkingCorpus.LinkOptions);
+        return graph.SimpleLinks.Count;
+    }
+
     public static int RunStx(LinkingCorpus corpus)
     {
         using StxXmlDocument doc = StxXmlDocument.Parse(

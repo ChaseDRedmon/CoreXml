@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -162,8 +162,8 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
         XmlIpNetwork.Parse("ff00::/8"),
     ];
 
-    private readonly HashSet<string> _allowedSchemes;
-    private readonly HashSet<string> _allowedHosts;
+    private readonly FrozenSet<string> _allowedSchemes;
+    private readonly FrozenSet<string> _allowedHosts;
     private readonly XmlIpNetwork[] _allowedNetworks;
     private readonly int _maxRedirects;
     private readonly TimeSpan _timeout;
@@ -227,30 +227,32 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
         if (effectiveTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(timeout), "Timeout must be positive.");
 
-        _allowedSchemes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var allowedSchemesSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (allowedSchemes is null)
         {
-            _allowedSchemes.Add("https");
+            allowedSchemesSet.Add("https");
         }
         else
         {
             foreach (string scheme in allowedSchemes)
             {
                 if (!string.IsNullOrWhiteSpace(scheme))
-                    _allowedSchemes.Add(scheme.Trim());
+                    allowedSchemesSet.Add(scheme.Trim());
             }
         }
+        _allowedSchemes = allowedSchemesSet.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-        _allowedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var allowedHostsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (allowedHosts is not null)
         {
             foreach (string host in allowedHosts)
             {
                 string normalized = NormalizeHost(host);
                 if (normalized.Length > 0)
-                    _allowedHosts.Add(normalized);
+                    allowedHostsSet.Add(normalized);
             }
         }
+        _allowedHosts = allowedHostsSet.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
         _allowedNetworks = allowedNetworks is null ? [] : [.. allowedNetworks];
 
@@ -480,41 +482,34 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
         Uri uri,
         CancellationToken cancellationToken)
     {
+        if (maxBytes > Array.MaxLength)
+        {
+            throw XmlLinkingException.Create(
+                XmlLinkingFailureKind.LimitExceeded,
+                "STX_LINK_MAX_RESPONSE_BYTES",
+                string.Create(CultureInfo.InvariantCulture, $"Configured maximum response size limit of {maxBytes} bytes exceeds the supported buffer limit of {Array.MaxLength} bytes."),
+                uri.OriginalString);
+        }
+
+        int boundedMax = (int)maxBytes;
         Stream stream = await content.ReadAsStreamAsync(cancellationToken)
             .ConfigureAwait(ConfigureAwaitOptions.None);
         await using (stream.ConfigureAwait(false))
         {
-            using var ms = new MemoryStream();
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
-            try
+            using var writer = new XmlPooledBufferWriter(
+                initialCapacity: Math.Min(boundedMax, 16 * 1024),
+                zeroBuffersOnDispose: false,
+                maxBytes: boundedMax);
+            if (!await writer.TryReadFromAsync(stream, cancellationToken).ConfigureAwait(false))
             {
-                long total = 0;
-                while (true)
-                {
-                    int read = await stream.ReadAsync(buffer, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (read == 0)
-                        break;
-
-                    total += read;
-                    if (total > maxBytes)
-                    {
-                        throw XmlLinkingException.Create(
-                            XmlLinkingFailureKind.LimitExceeded,
-                            "STX_LINK_MAX_RESPONSE_BYTES",
-                            string.Create(CultureInfo.InvariantCulture, $"Response exceeded the maximum size limit of {maxBytes} bytes."),
-                            uri.OriginalString);
-                    }
-
-                    ms.Write(buffer, 0, read);
-                }
-
-                return ms.ToArray();
+                throw XmlLinkingException.Create(
+                    XmlLinkingFailureKind.LimitExceeded,
+                    "STX_LINK_MAX_RESPONSE_BYTES",
+                    string.Create(CultureInfo.InvariantCulture, $"Response exceeded the maximum size limit of {maxBytes} bytes."),
+                    uri.OriginalString);
             }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
+
+            return writer.ToArray();
         }
     }
 

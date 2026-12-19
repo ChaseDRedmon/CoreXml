@@ -166,4 +166,15 @@ public sealed class XmlFragmentAndXPointerTests
         Assert.Equal(XmlLinkingFailureKind.LimitExceeded, ex.FailureKind);
         Assert.Equal("STX_LINK_MAX_XPOINTER_DEPTH", ex.FailureCode);
     }
+
+    [Fact]
+    public void BuildIdIndex_EmptyDocument_AndFrozenAlternateLookup_Work()
+    {
+        using XmlDocument emptyDoc = XmlDocument.Parse("<root/>");
+        XmlFragmentResolver emptyResolver = XmlFragmentResolver.BuildIdIndex(emptyDoc);
+        Assert.Equal(0, emptyResolver.IndexedIdCount);
+        Assert.False(emptyResolver.TryResolve("#missing", out _));
+        Assert.False(emptyResolver.TryResolve("element(missing/1)", out _));
+        Assert.False(emptyResolver.TryGetById("missing", out _));
+    }
 }

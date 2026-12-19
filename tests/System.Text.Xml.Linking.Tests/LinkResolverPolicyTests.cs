@@ -166,11 +166,103 @@ public sealed class LinkResolverPolicyTests
             new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: clientHandler));
     }
 
+    [Fact]
+    public async Task ReadBoundedAsync_NonSeekableStream_EnforcesExactAndOverflowByteCaps_AndEmptyBody()
+    {
+        byte[] exact = new byte[128];
+        Random.Shared.NextBytes(exact);
+        byte[] over = new byte[129];
+        Random.Shared.NextBytes(over);
+
+        using var handler = new StubHandler(req => req.RequestUri!.AbsolutePath switch
+        {
+            "/exact" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new NonSeekableStream(exact)) },
+            "/over" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new NonSeekableStream(over)) },
+            "/empty" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new NonSeekableStream([])) },
+            _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+        });
+
+        using var policy = new AllowlistedLinkResolverPolicy(
+            allowedHosts: ["docs.example.com"],
+            maxResponseBytes: 128,
+            httpMessageHandler: handler);
+
+        Assert.IsAssignableFrom<System.Collections.Frozen.FrozenSet<string>>(policy.AllowedSchemes);
+        Assert.IsAssignableFrom<System.Collections.Frozen.FrozenSet<string>>(policy.AllowedHosts);
+
+        using XmlLinkResource? ok = await policy.ResolveAsync(
+            new XmlLinkRequest(new Uri("https://docs.example.com/exact"), "/exact"));
+        Assert.NotNull(ok);
+        Assert.Equal(exact, ok!.Content.ToArray());
+
+        using XmlLinkResource? empty = await policy.ResolveAsync(
+            new XmlLinkRequest(new Uri("https://docs.example.com/empty"), "/empty"));
+        Assert.NotNull(empty);
+        Assert.Empty(empty!.Content.ToArray());
+
+        XmlLinkingException ex = await Assert.ThrowsAsync<XmlLinkingException>(async () =>
+            await policy.ResolveAsync(new XmlLinkRequest(new Uri("https://docs.example.com/over"), "/over")));
+        Assert.Equal(XmlLinkingFailureKind.LimitExceeded, ex.FailureKind);
+        Assert.Equal("STX_LINK_MAX_RESPONSE_BYTES", ex.FailureCode);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_MaxResponseBytesAboveInt32Max_FailsClosed()
+    {
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes("<ok/>")),
+        });
+
+        using var policy = new AllowlistedLinkResolverPolicy(
+            allowedHosts: ["docs.example.com"],
+            maxResponseBytes: (long)int.MaxValue + 1,
+            httpMessageHandler: handler);
+
+        XmlLinkingException ex = await Assert.ThrowsAsync<XmlLinkingException>(async () =>
+            await policy.ResolveAsync(new XmlLinkRequest(new Uri("https://docs.example.com/ok"), "/ok")));
+        Assert.Equal(XmlLinkingFailureKind.LimitExceeded, ex.FailureKind);
+        Assert.Equal("STX_LINK_MAX_RESPONSE_BYTES", ex.FailureCode);
+    }
+
     private static HttpResponseMessage Redirect(string location)
     {
         var msg = new HttpResponseMessage(HttpStatusCode.Found);
         msg.Headers.Location = new Uri(location);
         return msg;
+    }
+
+    private sealed class NonSeekableStream(byte[] data) : Stream
+    {
+        private int _pos;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int remaining = data.Length - _pos;
+            if (remaining <= 0) return 0;
+            int toCopy = Math.Min(remaining, Math.Min(count, 32));
+            data.AsSpan(_pos, toCopy).CopyTo(buffer.AsSpan(offset));
+            _pos += toCopy;
+            return toCopy;
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int remaining = data.Length - _pos;
+            if (remaining <= 0) return ValueTask.FromResult(0);
+            int toCopy = Math.Min(remaining, Math.Min(buffer.Length, 32));
+            data.AsSpan(_pos, toCopy).CopyTo(buffer.Span);
+            _pos += toCopy;
+            return ValueTask.FromResult(toCopy);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

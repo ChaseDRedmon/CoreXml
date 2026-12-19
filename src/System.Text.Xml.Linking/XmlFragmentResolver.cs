@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Xml.Dom;
 
@@ -12,16 +13,18 @@ public sealed class XmlFragmentResolver
     private static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
 
     private readonly XmlDocument _document;
-    private readonly Dictionary<string, int> _idIndex;
+    private readonly FrozenDictionary<string, int> _idIndex;
+    private readonly FrozenDictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> _idSpanLookup;
     private readonly int _maxXPointerDepth;
 
     /// <summary>Gets the number of unique identifiers indexed in the document.</summary>
     public int IndexedIdCount => _idIndex.Count;
 
-    private XmlFragmentResolver(XmlDocument document, Dictionary<string, int> idIndex, int maxXPointerDepth)
+    private XmlFragmentResolver(XmlDocument document, FrozenDictionary<string, int> idIndex, int maxXPointerDepth)
     {
         _document = document;
         _idIndex = idIndex;
+        _idSpanLookup = idIndex.GetAlternateLookup<ReadOnlySpan<char>>();
         _maxXPointerDepth = maxXPointerDepth;
     }
 
@@ -37,7 +40,7 @@ public sealed class XmlFragmentResolver
         ArgumentNullException.ThrowIfNull(document);
         XmlLinkOptions effective = options ?? XmlLinkOptions.Default;
 
-        Dictionary<string, int> index = BuildIndexCore(document, effective);
+        FrozenDictionary<string, int> index = BuildIndexCore(document, effective).ToFrozenDictionary(StringComparer.Ordinal);
         return new XmlFragmentResolver(document, index, effective.MaxXPointerDepth);
     }
 
@@ -119,8 +122,7 @@ public sealed class XmlFragmentResolver
                 fragmentOrPointer);
         }
 
-        string id = pointer.ToString();
-        if (_idIndex.TryGetValue(id, out int order))
+        if (_idSpanLookup.TryGetValue(pointer, out int order))
             return _document.TryGetElementAt(order, out element);
 
         element = default;
@@ -229,7 +231,7 @@ public sealed class XmlFragmentResolver
                     original);
             }
 
-            if (!_idIndex.TryGetValue(idSpan.ToString(), out int order) ||
+            if (!_idSpanLookup.TryGetValue(idSpan, out int order) ||
                 !_document.TryGetElementAt(order, out current))
             {
                 return false;

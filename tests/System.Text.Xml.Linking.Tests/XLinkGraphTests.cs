@@ -259,4 +259,221 @@ public sealed class XLinkGraphTests
         Assert.Equal("https://example.org/root/nested/item.xml", graph.SimpleLinks[0].ResolvedUri);
         Assert.Equal("https://other.example.net/v2/leaf.xml", graph.SimpleLinks[1].ResolvedUri);
     }
+
+    [Fact]
+    public void WildcardFromArcs_AreScopedPerExtendedLink_AcrossGetOutgoingTraverseAndOverrides()
+    {
+        const string xml = """
+            <root xmlns:xlink="http://www.w3.org/1999/xlink">
+              <link xlink:type="extended" xlink:title="A">
+                <loc xlink:type="locator" xlink:href="#a" xlink:label="onlyA"/>
+                <loc xlink:type="locator" xlink:href="#a2" xlink:label="onlyA"/>
+                <res xlink:type="resource" xlink:label="shared">local-shared-A</res>
+                <arc xlink:type="arc" xlink:to="targetA" xlink:arcrole="urn:arc:r1" priority="1" xlink:title="wildA"/>
+                <arc xlink:type="arc" xlink:from="onlyA" xlink:to="explicitA" xlink:arcrole="urn:arc:r2" xlink:title="expA"/>
+              </link>
+              <link xlink:type="extended" xlink:title="B">
+                <loc xlink:type="locator" xlink:href="#b" xlink:label="onlyB"/>
+                <loc xlink:type="locator" xlink:href="#s" xlink:label="shared"/>
+                <arc xlink:type="arc" xlink:from="" xlink:to="targetB" xlink:arcrole="urn:arc:r1" xlink:title="wildB"/>
+                <arc xlink:type="arc" xlink:from="" xlink:to="targetA" xlink:arcrole="urn:arc:r1" priority="99" use="prohibited" xlink:title="prohibitInB"/>
+              </link>
+              <link xlink:type="extended" xlink:title="C-no-wildcards">
+                <loc xlink:type="locator" xlink:href="#c" xlink:label="onlyC"/>
+                <arc xlink:type="arc" xlink:from="onlyC" xlink:to="targetC" xlink:arcrole="urn:arc:r1" xlink:title="expC"/>
+              </link>
+              <link xlink:type="extended" xlink:title="D-wildcard-no-labels">
+                <arc xlink:type="arc" xlink:to="orphanTarget" xlink:arcrole="urn:arc:r1" xlink:title="wildD"/>
+              </link>
+              <link xlink:type="extended" xlink:title="E-explicit-without-locator">
+                <arc xlink:type="arc" xlink:from="unlabeled" xlink:to="targetU" xlink:arcrole="urn:arc:r1" xlink:title="expU"/>
+              </link>
+            </root>
+            """;
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        using XmlDocument dom = XmlDocument.Parse(utf8);
+        foreach (XLinkGraph graph in new[] { XLinkGraph.Parse(utf8), XLinkGraph.Parse(dom) })
+        {
+            // Label solely in A receives A's wildcard ONCE (despite duplicate loc label) + A's explicit arc, sorted by document order.
+            IReadOnlyList<XLinkArc> fromOnlyA = graph.GetOutgoingArcs("onlyA");
+            Assert.Equal(["wildA", "expA"], fromOnlyA.Select(static a => a.Title!).ToArray());
+
+            // Label solely in B receives ONLY B's wildcard arcs (never A's or D's).
+            IReadOnlyList<XLinkArc> fromOnlyB = graph.GetOutgoingArcs("onlyB");
+            Assert.Equal(["wildB", "prohibitInB"], fromOnlyB.Select(static a => a.Title!).ToArray());
+
+            // Label defined in BOTH A and B receives A's wildcard then B's wildcards in document order.
+            IReadOnlyList<XLinkArc> fromShared = graph.GetOutgoingArcs("shared");
+            Assert.Equal(["wildA", "wildB", "prohibitInB"], fromShared.Select(static a => a.Title!).ToArray());
+
+            // Label in C (no wildcards) receives only C's explicit arc.
+            Assert.Equal(["expC"], graph.GetOutgoingArcs("onlyC").Select(static a => a.Title!).ToArray());
+
+            // Label referenced only in explicit from (no local locator/resource) receives no wildcards.
+            Assert.Equal(["expU"], graph.GetOutgoingArcs("unlabeled").Select(static a => a.Title!).ToArray());
+
+            // Label defined in neither receives nothing.
+            Assert.Empty(graph.GetOutgoingArcs("nonexistent"));
+
+            // ResolveArcOverrides: B's prohibited wildcard to targetA MUST NOT suppress A's wildcard to targetA.
+            IReadOnlyList<XLinkArc> resolvedR1 = graph.ResolveArcOverrides(arcrole: "urn:arc:r1");
+            Assert.Equal(["wildA", "wildB", "expC", "wildD", "expU"], resolvedR1.Select(static a => a.Title!).ToArray());
+
+            // Traverse with applyArcOverrides: false vs true and arcrole filtering.
+            XLinkTraversalResult tOnlyANoOverride = graph.Traverse("onlyA", arcrole: "urn:arc:r1", applyArcOverrides: false);
+            Assert.Equal(["targetA"], tOnlyANoOverride.Steps.Select(static s => s.ToLabel).ToArray());
+
+            XLinkTraversalResult tOnlyAOverride = graph.Traverse("onlyA", arcrole: "urn:arc:r1", applyArcOverrides: true);
+            Assert.Equal(["targetA"], tOnlyAOverride.Steps.Select(static s => s.ToLabel).ToArray());
+
+            XLinkTraversalResult tOnlyBOverride = graph.Traverse("onlyB", arcrole: "urn:arc:r1", applyArcOverrides: true);
+            Assert.Equal(["targetB"], tOnlyBOverride.Steps.Select(static s => s.ToLabel).ToArray());
+
+            // Traverse emits sibling edges in its reverse-push loop order.
+            XLinkTraversalResult tSharedOverride = graph.Traverse("shared", arcrole: "urn:arc:r1", applyArcOverrides: true);
+            Assert.Equal(["targetB", "targetA"], tSharedOverride.Steps.Select(static s => s.ToLabel).ToArray());
+
+            XLinkTraversalResult tSharedNoOverride = graph.Traverse("shared", arcrole: "urn:arc:r1", applyArcOverrides: false);
+            Assert.Equal(["targetA", "targetB", "targetA"], tSharedNoOverride.Steps.Select(static s => s.ToLabel).ToArray());
+
+            Assert.Empty(graph.Traverse("nonexistent", applyArcOverrides: true).Steps);
+        }
+    }
+
+    [Fact]
+    public void WildcardFromArcs_SameExtendedLink_OverrideAndProhibitWorks()
+    {
+        const string xml = """
+            <root xmlns:xlink="http://www.w3.org/1999/xlink">
+              <link xlink:type="extended">
+                <loc xlink:type="locator" xlink:href="#s" xlink:label="S"/>
+                <arc xlink:type="arc" xlink:to="T1" priority="1" use="optional" xlink:title="low"/>
+                <arc xlink:type="arc" xlink:to="T1" priority="5" use="prohibited" xlink:title="block"/>
+                <arc xlink:type="arc" xlink:to="T2" priority="1" xlink:title="old"/>
+                <arc xlink:type="arc" xlink:to="T2" priority="2" xlink:title="new"/>
+              </link>
+            </root>
+            """;
+
+        XLinkGraph graph = XLinkGraph.Parse(Encoding.UTF8.GetBytes(xml));
+        IReadOnlyList<XLinkArc> resolved = graph.ResolveArcOverrides();
+        Assert.Equal(["new"], resolved.Select(static a => a.Title!).ToArray());
+
+        XLinkTraversalResult trav = graph.Traverse("S", applyArcOverrides: true);
+        Assert.Equal(["T2"], trav.Steps.Select(static s => s.ToLabel).ToArray());
+    }
+
+    [Fact]
+    public void ParseStreaming_MatchesDomParse_OnComplexNamespacesBaseTitlesAndAttributes()
+    {
+        const string xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!-- leading comment -->
+            <root xmlns:xlink="http://www.w3.org/1999/xlink" xml:base="https://example.org/a/b.xml">
+              <ignored gml:id="x" xmlns:gml="http://www.opengis.net/gml/3.2" data-x="1"/>
+              <shadowed xmlns:xlink="http://not-xlink.example.org">
+                <fake xlink:type="simple" xlink:href="should-ignore.xml"/>
+              </shadowed>
+              <late xl:type="simple" xl:href="item&amp;1.xml" xl:role="r" xl:arcrole="ar" xl:title="t&amp;t" xl:show="embed" xl:actuate="onLoad" xmlns:xl="http://www.w3.org/1999/xlink">
+                <label xl:type="title" xml:lang="de">Titel &amp; Mehr</label>
+              </late>
+              <emptyHref xlink:type="simple" xlink:href=""/>
+              <noHref xlink:type="simple"/>
+              <section xml:base="sub/">
+                <ext xlink:type="extended" xlink:role="extRole" xlink:title="extTitle">
+                  <et xlink:type="title" xml:lang="en">Ext Title</et>
+                  <loc xlink:type="locator" xlink:href="loc.xml#frag" xlink:label="L1" xlink:role="lr" xlink:title="lt">
+                    <lt xlink:type="title" xml:lang="es">Loc<![CDATA[ & ]]>Title</lt>
+                  </loc>
+                  <res xlink:type="resource" xlink:label="R1" xlink:role="rr" xlink:title="rt">before <b>mid</b><rt xlink:type="title" xml:lang="it">ResTitle</rt><![CDATA[ after]]></res>
+                  <arc xlink:type="arc" xlink:from="L1" xlink:to="R1" xlink:arcrole="urn:a" xlink:title="at" xlink:show="new" xlink:actuate="onRequest" priority=" +7 " use="optional">
+                    <at xlink:type="title" xml:lang="ja">ArcTitle</at>
+                  </arc>
+                  <arc xlink:type="arc" xlink:to="L1" priority="-3" use="prohibited"/>
+                  <arc xlink:type="arc" xlink:from="R1" xlink:to="L1" priority="notanint" use="custom"/>
+                </ext>
+              </section>
+              <resetBase xml:base="">
+                <rel xlink:type="simple" xlink:href="top.xml"/>
+              </resetBase>
+            </root>
+            """;
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        using XmlDocument dom = XmlDocument.Parse(utf8);
+        XLinkGraph streamGraph = XLinkGraph.Parse(utf8);
+        XLinkGraph domGraph = XLinkGraph.Parse(dom);
+
+        Assert.Equal(domGraph.ScannedNodeCount, streamGraph.ScannedNodeCount);
+        Assert.Equal(domGraph.ArcCount, streamGraph.ArcCount);
+        Assert.Equal(domGraph.SimpleLinks.Count, streamGraph.SimpleLinks.Count);
+        for (int i = 0; i < domGraph.SimpleLinks.Count; i++)
+        {
+            XLinkSimpleLink d = domGraph.SimpleLinks[i];
+            XLinkSimpleLink s = streamGraph.SimpleLinks[i];
+            Assert.Equal(d.Href, s.Href);
+            Assert.Equal(d.ResolvedUri, s.ResolvedUri);
+            Assert.Equal(d.Role, s.Role);
+            Assert.Equal(d.ArcRole, s.ArcRole);
+            Assert.Equal(d.Title, s.Title);
+            Assert.Equal(d.Show, s.Show);
+            Assert.Equal(d.Actuate, s.Actuate);
+            Assert.Equal(d.Titles.Select(static t => (t.Text, t.Language)), s.Titles.Select(static t => (t.Text, t.Language)));
+        }
+
+        Assert.Equal(domGraph.ExtendedLinks.Count, streamGraph.ExtendedLinks.Count);
+        XLinkExtendedLink de = domGraph.ExtendedLinks[0];
+        XLinkExtendedLink se = streamGraph.ExtendedLinks[0];
+        Assert.Equal(de.Role, se.Role);
+        Assert.Equal(de.Title, se.Title);
+        Assert.Equal(de.Titles.Select(static t => (t.Text, t.Language)), se.Titles.Select(static t => (t.Text, t.Language)));
+        Assert.Equal(de.Locators.Count, se.Locators.Count);
+        Assert.Equal(de.Locators[0].Href, se.Locators[0].Href);
+        Assert.Equal(de.Locators[0].ResolvedUri, se.Locators[0].ResolvedUri);
+        Assert.Equal(de.Locators[0].Label, se.Locators[0].Label);
+        Assert.Equal(de.Locators[0].Titles.Select(static t => (t.Text, t.Language)), se.Locators[0].Titles.Select(static t => (t.Text, t.Language)));
+        Assert.Equal(de.Resources.Count, se.Resources.Count);
+        Assert.Equal(de.Resources[0].TextContent, se.Resources[0].TextContent);
+        Assert.Equal(de.Resources[0].Titles.Select(static t => (t.Text, t.Language)), se.Resources[0].Titles.Select(static t => (t.Text, t.Language)));
+        Assert.Equal(de.Arcs.Count, se.Arcs.Count);
+        for (int i = 0; i < de.Arcs.Count; i++)
+        {
+            XLinkArc da = de.Arcs[i];
+            XLinkArc sa = se.Arcs[i];
+            Assert.Equal(da.From, sa.From);
+            Assert.Equal(da.To, sa.To);
+            Assert.Equal(da.ArcRole, sa.ArcRole);
+            Assert.Equal(da.Title, sa.Title);
+            Assert.Equal(da.Show, sa.Show);
+            Assert.Equal(da.Actuate, sa.Actuate);
+            Assert.Equal(da.Order, sa.Order);
+            Assert.Equal(da.Priority, sa.Priority);
+            Assert.Equal(da.Use, sa.Use);
+            Assert.Equal(da.Titles.Select(static t => (t.Text, t.Language)), sa.Titles.Select(static t => (t.Text, t.Language)));
+        }
+
+        // GetOutgoingArcs ordering matches between streaming and DOM parse.
+        Assert.Equal(
+            domGraph.GetOutgoingArcs("L1").Select(static a => a.Order),
+            streamGraph.GetOutgoingArcs("L1").Select(static a => a.Order));
+        Assert.Equal(
+            domGraph.GetOutgoingArcs("R1").Select(static a => a.Order),
+            streamGraph.GetOutgoingArcs("R1").Select(static a => a.Order));
+    }
+
+    [Fact]
+    public void ParseStreaming_RejectsExceedingMaxDocumentBytesAndUnboundPrefix()
+    {
+        byte[] xml = Encoding.UTF8.GetBytes("<root xmlns:xlink=\"http://www.w3.org/1999/xlink\"><a xlink:type=\"simple\" xlink:href=\"#x\"/></root>");
+        XmlLinkingException sizeEx = Assert.Throws<XmlLinkingException>(() =>
+            XLinkGraph.Parse(xml, new XmlLinkOptions { MaxDocumentBytes = 10 }));
+        Assert.Equal(XmlLinkingFailureKind.InvalidDocument, sizeEx.FailureKind);
+        Assert.Equal("STX_LINK_INVALID_DOCUMENT", sizeEx.FailureCode);
+
+        byte[] unbound = Encoding.UTF8.GetBytes("<root><a unbound:attr=\"1\"/></root>");
+        XmlLinkingException nsEx = Assert.Throws<XmlLinkingException>(() => XLinkGraph.Parse(unbound));
+        Assert.Equal(XmlLinkingFailureKind.InvalidDocument, nsEx.FailureKind);
+        Assert.Equal("STX_LINK_INVALID_DOCUMENT", nsEx.FailureCode);
+    }
 }
