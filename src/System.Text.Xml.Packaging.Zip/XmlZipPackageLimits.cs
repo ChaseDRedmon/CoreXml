@@ -21,6 +21,9 @@ public sealed class XmlZipPackageLimits
     /// <summary>Gets or sets the maximum allowed length in UTF-16 code units for an entry or part path. Defaults to <c>512</c>.</summary>
     public int MaxPathLength { get; set; } = 512;
 
+    /// <summary>Gets or sets a value indicating whether zero-byte stored directory entries (names ending with <c>/</c>) are allowed. Defaults to <see langword="true"/>.</summary>
+    public bool AllowDirectoryEntries { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether nested archive entry extensions (such as <c>.zip</c> or <c>.docx</c>) are allowed. Defaults to <see langword="false"/>.</summary>
     public bool AllowNestedArchives { get; set; }
 
@@ -49,6 +52,7 @@ public sealed class XmlZipPackageLimits
             MaxTotalBytes = MaxTotalBytes,
             MaxCompressionRatio = MaxCompressionRatio,
             MaxPathLength = MaxPathLength,
+            AllowDirectoryEntries = AllowDirectoryEntries,
             AllowNestedArchives = AllowNestedArchives,
         };
     }

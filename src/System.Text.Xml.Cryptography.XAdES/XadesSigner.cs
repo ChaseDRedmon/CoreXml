@@ -35,7 +35,7 @@ public static class XadesSigner
         if (effective.Packaging == XadesPackaging.Detached)
             throw new ArgumentException("Use SignDetachedAsync for detached XAdES signatures.", nameof(options));
 
-        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ public static class XadesSigner
             _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
         };
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -95,23 +95,7 @@ public static class XadesSigner
 
         ValidateDetachedResourceList(resources, effective.Limits);
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
-    }
-
-    internal static ValueTask<byte[]> SignDetachedWithSeparatePayloadLimitAsync(
-        IReadOnlyList<XmlDetachedResource> resources,
-        long maxDetachedPayloadBytes,
-        XmlSigningCredentials credentials,
-        XadesSigningOptions options,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(resources);
-        ArgumentNullException.ThrowIfNull(credentials);
-        if (options.Packaging != XadesPackaging.Detached)
-            throw new ArgumentException("Options.Packaging must be XadesPackaging.Detached.", nameof(options));
-
-        ValidateDetachedResourceList(resources, options.Limits);
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, maxDetachedPayloadBytes, credentials, options, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, credentials, effective, cancellationToken);
     }
 
     internal static void ValidateDetachedResourceList(IReadOnlyList<XmlDetachedResource> resources, XadesLimits limits)
@@ -136,8 +120,6 @@ public static class XadesSigner
                 throw new ArgumentException("MIME Content-ID ('cid:') reference URIs are not permitted in XAdES detached signatures.", nameof(resources));
             if (uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
                 throw new ArgumentException("Detached reference URI must be <= 2048 chars without whitespace or control characters.", nameof(resources));
-            if (res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0)
-                throw new ArgumentException("InclusiveNamespacePrefixes are not supported on XAdES detached CanonicalizedXml resources.", nameof(resources));
             if (!seenUris.Add(uri))
                 throw new ArgumentException($"Duplicate detached reference URI '{uri}'.", nameof(resources));
         }
@@ -146,7 +128,6 @@ public static class XadesSigner
     private static async ValueTask<byte[]> SignCoreAsync(
         ReadOnlyMemory<byte> xmlPayloadUtf8,
         IReadOnlyList<XmlDetachedResource>? detachedResources,
-        long? detachedPayloadMaxBytes,
         XmlSigningCredentials credentials,
         XadesSigningOptions options,
         CancellationToken cancellationToken)
@@ -202,7 +183,7 @@ public static class XadesSigner
 
         string? envelopingObjectId = null;
         XmlTransformAlgorithm c14nTransform = XadesConstants.MapCanonicalizationToTransform(c14nAlg);
-        var targetRefSpecs = new List<(string Uri, ReadOnlyMemory<byte> Digest, IReadOnlyList<XmlTransformAlgorithm> Transforms)>(
+        var targetRefSpecs = new List<XadesTargetReferenceSpec>(
             detachedResources?.Count ?? 1);
         string firstTargetRefUri;
         XmlTransformAlgorithm[] firstTargetTransforms;
@@ -286,7 +267,7 @@ public static class XadesSigner
                         XmlTargetSelector.ForWholeDocument(rootName),
                         excludeEnvelopedSignature: false,
                         limits);
-                    targetRefSpecs.Add((firstTargetRefUri, targetDigest, firstTargetTransforms));
+                    targetRefSpecs.Add(new XadesTargetReferenceSpec(firstTargetRefUri, targetDigest, firstTargetTransforms));
                     break;
                 }
 
@@ -310,36 +291,47 @@ public static class XadesSigner
                         XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.DsObjectName, XmlIdAttributeRule.Id, [XadesXmlHelpers.DsSignatureName]),
                         excludeEnvelopedSignature: false,
                         limits);
-                    targetRefSpecs.Add((firstTargetRefUri, targetDigest, firstTargetTransforms));
+                    targetRefSpecs.Add(new XadesTargetReferenceSpec(firstTargetRefUri, targetDigest, firstTargetTransforms));
                     break;
                 }
 
                 case XadesPackaging.Detached:
                 {
                     XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
-                    if (detachedPayloadMaxBytes is { } payloadMax)
+                    if (limits.MaxDetachedPayloadBytes is { } payloadMax)
                     {
-                        int capped = (int)Math.Min(payloadMax, int.MaxValue - 1024);
+                        if (payloadMax <= 0 || payloadMax > int.MaxValue - 1024)
+                            throw new ArgumentOutOfRangeException(nameof(options), "Limits.MaxDetachedPayloadBytes must be between 1 and int.MaxValue - 1024.");
+                        int detachedMax = (int)payloadMax;
                         xmlLimits = xmlLimits with
                         {
-                            MaxInputBytes = Math.Max(xmlLimits.MaxInputBytes, capped),
-                            MaxDecodedBase64Bytes = Math.Max(xmlLimits.MaxDecodedBase64Bytes, capped),
-                            MaxExpandedCanonicalBytes = Math.Max(xmlLimits.MaxExpandedCanonicalBytes, capped),
+                            MaxInputBytes = detachedMax,
+                            MaxDecodedBase64Bytes = detachedMax,
+                            MaxExpandedCanonicalBytes = detachedMax,
                         };
                     }
                     IReadOnlyList<IncrementalHash>? tee = detachedAtsDataHasher is not null ? [detachedAtsDataHasher] : null;
                     for (int i = 0; i < detachedResources!.Count; i++)
                     {
                         XmlDetachedResource res = detachedResources[i];
+                        IReadOnlyList<string>? inclusivePrefixes = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
+                            ? res.InclusiveNamespacePrefixes
+                            : null;
+                        if (inclusivePrefixes is not null &&
+                            c14nAlg is not (XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments))
+                        {
+                            throw new ArgumentException("InclusiveNamespacePrefixes require Exclusive C14N canonicalization on detached CanonicalizedXml resources.", nameof(options));
+                        }
+
                         XmlTransformAlgorithm[] transforms = GetDetachedTransforms(res.ContentKind, c14nTransform);
-                        (byte[] digest, _) = await res.ComputeDigestAndTeeAsync(
+                        XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(
                             digestAlg,
                             xmlLimits,
                             overrideInclusivePrefixes: null,
                             c14nAlg,
                             tee,
                             cancellationToken).ConfigureAwait(false);
-                        targetRefSpecs.Add((res.ReferenceUri, digest, transforms));
+                        targetRefSpecs.Add(new XadesTargetReferenceSpec(res.ReferenceUri, digestResult.Digest, transforms, inclusivePrefixes));
                     }
                     break;
                 }
@@ -781,7 +773,7 @@ public static class XadesSigner
         XmlCanonicalizationAlgorithm c14nAlg,
         XmlSignatureAlgorithm sigAlg,
         XmlDigestAlgorithm digestAlg,
-        IReadOnlyList<(string Uri, ReadOnlyMemory<byte> Digest, IReadOnlyList<XmlTransformAlgorithm> Transforms)> targetReferences,
+        IReadOnlyList<XadesTargetReferenceSpec> targetReferences,
         string signedPropertiesId,
         ReadOnlySpan<byte> signedPropertiesDigest,
         XmlCanonicalizationAlgorithm signedPropsC14nAlg,

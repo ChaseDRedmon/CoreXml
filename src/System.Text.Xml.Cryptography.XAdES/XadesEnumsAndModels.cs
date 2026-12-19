@@ -57,6 +57,7 @@ public sealed record XadesLimits
     private readonly int _maxDecodedBase64Bytes = 4 * 1024 * 1024;
     private readonly int _maxExpandedCanonicalBytes = 4 * 1024 * 1024;
     private readonly long _maxAggregateWorkUnits = 2_000_000;
+    private readonly long? _maxDetachedPayloadBytes;
 
     /// <summary>Gets the maximum permitted input XML byte length (default 2 MiB, sized to fit a Base64-encoded 1 MiB CRL).</summary>
     public int MaxInputBytes { get => _maxInputBytes; init => _maxInputBytes = RequirePositive(value, nameof(MaxInputBytes)); }
@@ -115,6 +116,23 @@ public sealed record XadesLimits
     /// <summary>Gets the maximum aggregate work units for XML security preflight (default 2,000,000).</summary>
     public long MaxAggregateWorkUnits { get => _maxAggregateWorkUnits; init => _maxAggregateWorkUnits = RequirePositive(value, nameof(MaxAggregateWorkUnits)); }
 
+    /// <summary>
+    /// Gets the optional maximum permitted byte size for individual detached payload resources during signing
+    /// while keeping <see cref="MaxInputBytes"/> bounded strictly to signature XML.
+    /// Applies directly when set (both tighter and looser than <see cref="MaxInputBytes"/>) and must be between <c>1</c> and <c>int.MaxValue - 1024</c>.
+    /// When <see langword="null"/>, <see cref="MaxInputBytes"/> applies.
+    /// </summary>
+    public long? MaxDetachedPayloadBytes
+    {
+        get => _maxDetachedPayloadBytes;
+        init
+        {
+            if (value is { } v && (v <= 0 || v > int.MaxValue - 1024))
+                throw new ArgumentOutOfRangeException(nameof(value), "MaxDetachedPayloadBytes must be between 1 and int.MaxValue - 1024.");
+            _maxDetachedPayloadBytes = value;
+        }
+    }
+
     internal XmlSecurityLimits ToXmlSecurityLimits() => new()
     {
         MaxInputBytes = MaxInputBytes,
@@ -160,6 +178,87 @@ public sealed record XadesDataObjectFormat
 
     /// <summary>Gets the optional explicit <c>ObjectReference</c> URI (defaults to the signed target reference URI).</summary>
     public string? ObjectReference { get; init; }
+}
+
+/// <summary>Describes a target <c>ds:Reference</c> discovered while pre-inspecting a detached binary XAdES signature.</summary>
+public sealed class XadesDetachedTargetReference
+{
+    /// <summary>Gets the declared <c>ds:Reference</c> URI.</summary>
+    public string Uri { get; }
+
+    /// <summary>Gets the declared digest algorithm.</summary>
+    public XmlDigestAlgorithm DigestAlgorithm { get; }
+
+    /// <summary>Initializes a new <see cref="XadesDetachedTargetReference"/>.</summary>
+    public XadesDetachedTargetReference(string uri, XmlDigestAlgorithm digestAlgorithm)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(uri);
+        Uri = uri;
+        DigestAlgorithm = digestAlgorithm;
+    }
+}
+
+/// <summary>Describes an <c>xades141:ArchiveTimeStamp</c> child discovered while pre-inspecting a detached binary XAdES signature.</summary>
+public sealed class XadesArchiveTimestampSpec
+{
+    /// <summary>Gets the zero-based element child index within <c>xades:UnsignedSignatureProperties</c>.</summary>
+    public int ChildIndex { get; }
+
+    /// <summary>Gets the digest algorithm declared by the timestamp token message imprint.</summary>
+    public XmlDigestAlgorithm DigestAlgorithm { get; }
+
+    /// <summary>Initializes a new <see cref="XadesArchiveTimestampSpec"/>.</summary>
+    public XadesArchiveTimestampSpec(int childIndex, XmlDigestAlgorithm digestAlgorithm)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(childIndex);
+        ChildIndex = childIndex;
+        DigestAlgorithm = digestAlgorithm;
+    }
+}
+
+/// <summary>Metadata returned by <see cref="XadesVerifier.InspectDetachedBinarySignature"/> for single-pass detached verification.</summary>
+public sealed class XadesDetachedBinarySignatureInfo
+{
+    /// <summary>Gets the non-SignedProperties target references in <c>ds:SignedInfo</c> document order.</summary>
+    public IReadOnlyList<XadesDetachedTargetReference> TargetReferences { get; }
+
+    /// <summary>Gets any <c>xades141:ArchiveTimeStamp</c> specs discovered under <c>xades:UnsignedSignatureProperties</c>.</summary>
+    public IReadOnlyList<XadesArchiveTimestampSpec> ArchiveTimestamps { get; }
+
+    /// <summary>Initializes a new <see cref="XadesDetachedBinarySignatureInfo"/>.</summary>
+    public XadesDetachedBinarySignatureInfo(
+        IReadOnlyList<XadesDetachedTargetReference> targetReferences,
+        IReadOnlyList<XadesArchiveTimestampSpec> archiveTimestamps)
+    {
+        ArgumentNullException.ThrowIfNull(targetReferences);
+        ArgumentNullException.ThrowIfNull(archiveTimestamps);
+        TargetReferences = targetReferences is ImmutableArray<XadesDetachedTargetReference> tr ? tr : [.. targetReferences];
+        ArchiveTimestamps = archiveTimestamps is ImmutableArray<XadesArchiveTimestampSpec> ats ? ats : [.. archiveTimestamps];
+    }
+}
+
+/// <summary>Represents a precomputed raw-octet digest supplied to <see cref="XadesVerifier.VerifyDetachedBinaryPrehashed"/>.</summary>
+public sealed class XadesDetachedReferenceDigest
+{
+    /// <summary>Gets the detached reference URI.</summary>
+    public string Uri { get; }
+
+    /// <summary>Gets the digest algorithm used to compute <see cref="Digest"/>.</summary>
+    public XmlDigestAlgorithm DigestAlgorithm { get; }
+
+    /// <summary>Gets the computed raw digest bytes.</summary>
+    public ReadOnlyMemory<byte> Digest { get; }
+
+    /// <summary>Initializes a new <see cref="XadesDetachedReferenceDigest"/>.</summary>
+    public XadesDetachedReferenceDigest(string uri, XmlDigestAlgorithm digestAlgorithm, ReadOnlyMemory<byte> digest)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(uri);
+        if (digest.IsEmpty)
+            throw new ArgumentException("Digest bytes cannot be empty.", nameof(digest));
+        Uri = uri;
+        DigestAlgorithm = digestAlgorithm;
+        Digest = digest;
+    }
 }
 
 /// <summary>Request passed to <see cref="IXadesTimestampClient"/> to obtain an RFC 3161 timestamp token offline or via caller-managed transport.</summary>

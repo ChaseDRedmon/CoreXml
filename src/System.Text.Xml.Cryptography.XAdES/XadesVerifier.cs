@@ -98,13 +98,12 @@ public static class XadesVerifier
     /// required digest algorithms, and any <c>ArchiveTimeStamp</c> child indices/algorithms so callers (e.g., ASiC)
     /// can stream each container entry once without double-reading or opening multiple streams simultaneously.
     /// </summary>
-    internal static void InspectDetachedBinarySignature(
+    public static XadesDetachedBinarySignatureInfo InspectDetachedBinarySignature(
         ReadOnlySpan<byte> detachedSignatureXmlUtf8,
-        XadesVerificationOptions options,
-        out List<(string Uri, XmlDigestAlgorithm DigestAlgorithm)> targetRefs,
-        out List<(int ChildIndex, XmlDigestAlgorithm DigestAlgorithm)> atsSpecs)
+        XadesVerificationOptions? options = null)
     {
-        XadesLimits limits = options.Limits;
+        XadesVerificationOptions effective = options ?? XadesVerificationOptions.Default;
+        XadesLimits limits = effective.Limits;
         using StxDomDocument doc = XadesXmlHelpers.ParseDocumentBounded(detachedSignatureXmlUtf8, limits);
         if (!doc.RootElement.LocalNameEquals("Signature") || !doc.RootElement.NamespaceUriEquals(XadesConstants.XmlDsigNamespace))
             throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_PACKAGING_MISMATCH", "Detached XAdES signature root element must be ds:Signature.");
@@ -116,12 +115,13 @@ public static class XadesVerifier
             ?? throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_C14N", "Missing ds:CanonicalizationMethod.");
         string? c14nUri = c14nElem.GetAttribute("Algorithm");
         if (!XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(c14nUri, out XmlCanonicalizationAlgorithm c14nAlg) ||
-            !Contains(options.AllowedCanonicalizationAlgorithms, c14nAlg))
+            !Contains(effective.AllowedCanonicalizationAlgorithms, c14nAlg))
         {
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_C14N", "SignedInfo canonicalization algorithm is disallowed.");
         }
 
-        targetRefs = [];
+        var targetRefs = new List<XadesDetachedTargetReference>();
+        var seenTargetUris = new HashSet<string>(StringComparer.Ordinal);
         int refCount = 0;
         foreach (XmlElementView siChild in signedInfo.EnumerateElements())
         {
@@ -130,13 +130,26 @@ public static class XadesVerifier
                 refCount++;
                 if (refCount > limits.MaxReferences)
                     throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_REFERENCES", "Too many ds:Reference elements.");
-                ParsedReference parsed = ParseReference(siChild, options, limits);
+                ParsedReference parsed = ParseReference(siChild, effective, limits);
                 if (!string.Equals(parsed.Type, XadesConstants.SignedPropertiesReferenceType, StringComparison.Ordinal))
-                    targetRefs.Add((parsed.Uri, parsed.DigestAlgorithm));
+                {
+                    if (string.IsNullOrEmpty(parsed.Uri))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_INVALID_REF_URI", "Detached binary reference URI cannot be empty.");
+                    for (int c = 0; c < parsed.Uri.Length; c++)
+                    {
+                        if (char.IsControl(parsed.Uri[c]))
+                            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_INVALID_REF_URI", "Detached binary reference URI cannot contain control characters.");
+                    }
+                    if (parsed.HasTransformsElement || parsed.Transforms.Count != 0)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
+                    if (!seenTargetUris.Add(parsed.Uri))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_REFERENCE", $"Duplicate target ds:Reference URI '{parsed.Uri}'.");
+                    targetRefs.Add(new XadesDetachedTargetReference(parsed.Uri, parsed.DigestAlgorithm));
+                }
             }
         }
 
-        atsSpecs = [];
+        var atsSpecs = new List<XadesArchiveTimestampSpec>();
         XmlElementView? qpElem = XadesXmlHelpers.FindSingleDescendant(doc.RootElement, "QualifyingProperties", XadesConstants.Xades132Namespace);
         XmlElementView? upElem = qpElem is { } qp ? XadesXmlHelpers.FindDirectChild(qp, "UnsignedProperties", XadesConstants.Xades132Namespace) : null;
         XmlElementView? uspElem = upElem is { } up ? XadesXmlHelpers.FindDirectChild(up, "UnsignedSignatureProperties", XadesConstants.Xades132Namespace) : null;
@@ -149,37 +162,71 @@ public static class XadesVerifier
                 {
                     if (atsSpecs.Count >= limits.MaxTimestampCount)
                         throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
-                    _ = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                    _ = ReadOptionalC14nMethod(child, c14nAlg, effective.AllowedCanonicalizationAlgorithms);
                     byte[] tokenDer = ReadEncapsulatedTimeStamp(child, limits);
                     XadesTimestampInfo info = XadesTimestampCodec.ParseTimestampToken(tokenDer, limits);
-                    if (!Contains(options.AllowedDigestAlgorithms, info.DigestAlgorithm))
+                    if (!Contains(effective.AllowedDigestAlgorithms, info.DigestAlgorithm))
                         throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "ArchiveTimeStamp uses a disallowed digest algorithm.");
-                    atsSpecs.Add((idx, info.DigestAlgorithm));
+                    atsSpecs.Add(new XadesArchiveTimestampSpec(idx, info.DigestAlgorithm));
                 }
                 idx++;
             }
         }
+
+        return new XadesDetachedBinarySignatureInfo(targetRefs, atsSpecs);
     }
 
-    internal static XadesVerificationResult VerifyDetachedBinaryPrehashed(
+    /// <summary>
+    /// Verifies a detached binary XAdES signature offline using precomputed raw-octet reference digests
+    /// and optional precomputed <c>ArchiveTimeStamp</c> data hashers.
+    /// </summary>
+    public static XadesVerificationResult VerifyDetachedBinaryPrehashed(
         ReadOnlySpan<byte> detachedSignatureXmlUtf8,
         IReadOnlyCollection<string> expectedUris,
-        IReadOnlyDictionary<(string Uri, XmlDigestAlgorithm Alg), byte[]> precomputedBinaryDigests,
-        IReadOnlyDictionary<int, IncrementalHash>? precomputedAtsDataHashers,
+        IReadOnlyList<XadesDetachedReferenceDigest> precomputedDigests,
+        IReadOnlyDictionary<int, IncrementalHash>? precomputedArchiveTimestampHashers,
         IXmlSignerTrustPolicy trustPolicy,
-        XadesVerificationOptions options,
+        XadesVerificationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(expectedUris);
+        ArgumentNullException.ThrowIfNull(precomputedDigests);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        foreach (string expectedUri in expectedUris)
+        {
+            if (string.IsNullOrEmpty(expectedUri))
+                throw new ArgumentException("Expected URI entries cannot be null or empty.", nameof(expectedUris));
+        }
+
+        if (precomputedArchiveTimestampHashers is not null)
+        {
+            foreach (KeyValuePair<int, IncrementalHash> kvp in precomputedArchiveTimestampHashers)
+            {
+                if (kvp.Value is null)
+                    throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Archive timestamp hasher for child index {kvp.Key} cannot be null."), nameof(precomputedArchiveTimestampHashers));
+            }
+        }
+
+        var digestMap = new Dictionary<(string Uri, XmlDigestAlgorithm Alg), ReadOnlyMemory<byte>>(precomputedDigests.Count);
+        for (int i = 0; i < precomputedDigests.Count; i++)
+        {
+            XadesDetachedReferenceDigest item = precomputedDigests[i]
+                ?? throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Precomputed digest at index {i} is null."), nameof(precomputedDigests));
+            if (!digestMap.TryAdd((item.Uri, item.DigestAlgorithm), item.Digest))
+                throw new ArgumentException($"Duplicate precomputed digest for URI '{item.Uri}' and algorithm {item.DigestAlgorithm}.", nameof(precomputedDigests));
+        }
+
         return VerifyCore(
             detachedSignatureXmlUtf8,
             detachedResources: null,
             trustPolicy,
-            options,
+            options ?? XadesVerificationOptions.Default,
             cancellationToken,
             prehashedMode: true,
             expectedPrehashedUris: expectedUris,
-            precomputedBinaryDigests: precomputedBinaryDigests,
-            callerAtsDataHashers: precomputedAtsDataHashers);
+            precomputedBinaryDigests: digestMap,
+            callerAtsDataHashers: precomputedArchiveTimestampHashers);
     }
 
     private static XadesVerificationResult VerifyCore(
@@ -190,7 +237,7 @@ public static class XadesVerifier
         CancellationToken cancellationToken,
         bool prehashedMode = false,
         IReadOnlyCollection<string>? expectedPrehashedUris = null,
-        IReadOnlyDictionary<(string Uri, XmlDigestAlgorithm Alg), byte[]>? precomputedBinaryDigests = null,
+        IReadOnlyDictionary<(string Uri, XmlDigestAlgorithm Alg), ReadOnlyMemory<byte>>? precomputedBinaryDigests = null,
         IReadOnlyDictionary<int, IncrementalHash>? callerAtsDataHashers = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -847,7 +894,7 @@ public static class XadesVerifier
     private static void VerifyPrehashedDetachedBinaryReferences(
         IReadOnlyList<ParsedReference> targetRefs,
         IReadOnlyCollection<string> expectedUris,
-        IReadOnlyDictionary<(string Uri, XmlDigestAlgorithm Alg), byte[]> precomputedDigests)
+        IReadOnlyDictionary<(string Uri, XmlDigestAlgorithm Alg), ReadOnlyMemory<byte>> precomputedDigests)
     {
         var remaining = new HashSet<string>(expectedUris, StringComparer.Ordinal);
         for (int i = 0; i < targetRefs.Count; i++)
@@ -857,9 +904,9 @@ public static class XadesVerifier
                 throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TARGET_URI_MISMATCH", $"Detached reference URI '{targetRef.Uri}' does not match any expected container entry.");
             if (targetRef.Transforms.Count != 0)
                 throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
-            if (!precomputedDigests.TryGetValue((targetRef.Uri, targetRef.DigestAlgorithm), out byte[]? actualDigest))
+            if (!precomputedDigests.TryGetValue((targetRef.Uri, targetRef.DigestAlgorithm), out ReadOnlyMemory<byte> actualDigest))
                 throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_DIGEST_NOT_COMPUTED", $"Digest for '{targetRef.Uri}' was not precomputed.");
-            if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
+            if (!CryptographicOperations.FixedTimeEquals(actualDigest.Span, targetRef.DigestBytes))
                 throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
         }
         if (remaining.Count != 0)
@@ -906,20 +953,20 @@ public static class XadesVerifier
                     throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached content kind.");
             }
 
-            ValueTask<(byte[] Digest, long ConsumedBytes)> vt = res.ComputeDigestAndTeeAsync(
+            ValueTask<XmlDetachedDigestResult> vt = res.ComputeDigestAsync(
                 targetRef.DigestAlgorithm,
                 xmlLimits,
-                overrideInclusivePrefixes: null,
+                overrideInclusivePrefixes: res.ContentKind == XmlDetachedContentKind.CanonicalizedXml ? targetRef.InclusiveNamespacePrefixes ?? [] : null,
                 targetC14nAlg,
                 teeHashers,
                 cancellationToken);
             if (!vt.IsCompletedSuccessfully)
             {
-                if (vt.IsFaulted)
-                    vt.GetAwaiter().GetResult(); // propagate synchronous exception cleanly without blocking
+                if (vt.IsFaulted || vt.IsCanceled)
+                    vt.GetAwaiter().GetResult(); // propagate synchronous exception or cancellation cleanly without blocking
                 throw new InvalidOperationException("Synchronous VerifyDetached does not support truly asynchronous Stream or PipeReader sources.");
             }
-            (byte[] actualDigest, _) = vt.Result;
+            byte[] actualDigest = vt.Result.Digest;
 
             if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
                 throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
@@ -1080,8 +1127,11 @@ public static class XadesVerifier
         string? type = refElem.GetAttribute("Type");
 
         var transforms = new List<XmlTransformAlgorithm>(2);
+        bool hasTransformsElement = false;
+        IReadOnlyList<string>? inclusivePrefixes = null;
         if (XadesXmlHelpers.FindDirectChild(refElem, "Transforms", XadesConstants.XmlDsigNamespace) is { } transformsElem)
         {
+            hasTransformsElement = true;
             foreach (XmlElementView tElem in transformsElem.EnumerateElements())
             {
                 if (!tElem.NamespaceUriEquals(XadesConstants.XmlDsigNamespace) || !tElem.LocalNameEquals("Transform"))
@@ -1089,6 +1139,19 @@ public static class XadesVerifier
                 string? tAlgUri = tElem.GetAttribute("Algorithm");
                 if (!XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(tAlgUri, out XmlTransformAlgorithm tAlg))
                     throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_TRANSFORM", "Reference transform is unsupported or disallowed.");
+
+                foreach (XmlElementView paramElem in tElem.EnumerateElements())
+                {
+                    if (tAlg is not (XmlTransformAlgorithm.ExclusiveC14n10WithoutComments or XmlTransformAlgorithm.ExclusiveC14n10WithComments))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNEXPECTED_TRANSFORM_CHILD", "Transform parameters are only permitted on Exclusive C14N transforms.");
+                    if (!paramElem.NamespaceUriEquals(XadesConstants.ExcC14nNamespace) || !paramElem.LocalNameEquals("InclusiveNamespaces"))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNEXPECTED_TRANSFORM_CHILD", "Unexpected parameter element inside Exclusive C14N transform.");
+                    if (inclusivePrefixes is not null)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_INCLUSIVE_NAMESPACES", "Multiple ec:InclusiveNamespaces elements inside ds:Transform.");
+
+                    inclusivePrefixes = ParseInclusiveNamespacePrefixList(paramElem.GetAttribute("PrefixList"));
+                }
+
                 transforms.Add(tAlg);
                 if (transforms.Count > 4)
                     throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TRANSFORMS", "Too many transforms on ds:Reference.");
@@ -1110,7 +1173,26 @@ public static class XadesVerifier
         if (digestBytes.Length != XadesConstants.GetDigestLength(dAlg))
             throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_BAD_DIGEST_LENGTH", "Reference DigestValue length does not match declared algorithm.");
 
-        return new ParsedReference(uri, type, transforms, dAlg, digestBytes);
+        return new ParsedReference(uri, type, transforms, dAlg, digestBytes, inclusivePrefixes, hasTransformsElement);
+    }
+
+    private static List<string> ParseInclusiveNamespacePrefixList(string? prefixListAttr)
+    {
+        if (string.IsNullOrWhiteSpace(prefixListAttr))
+            return [];
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string[] tokens = prefixListAttr.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string token = tokens[i];
+            if (!string.Equals(token, "#default", StringComparison.Ordinal) && !XmlName.IsValidNCName(token))
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_PREFIX_LIST", $"Invalid Exclusive C14N PrefixList token '{token}'.");
+            if (seen.Add(token))
+                result.Add(token);
+        }
+        return result;
     }
 
     private static XmlCanonicalizationAlgorithm ResolveSingleC14nTransform(
@@ -1226,5 +1308,7 @@ public static class XadesVerifier
         string? Type,
         IReadOnlyList<XmlTransformAlgorithm> Transforms,
         XmlDigestAlgorithm DigestAlgorithm,
-        byte[] DigestBytes);
+        byte[] DigestBytes,
+        IReadOnlyList<string>? InclusiveNamespacePrefixes = null,
+        bool HasTransformsElement = false);
 }

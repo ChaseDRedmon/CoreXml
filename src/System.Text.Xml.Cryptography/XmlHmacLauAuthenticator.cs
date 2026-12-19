@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Security.Cryptography;
 
@@ -185,58 +184,8 @@ public static class XmlHmacLauAuthenticator
     {
         HashAlgorithmName hashName = GetHashAlgorithmName(algorithm);
         using IncrementalHash hmac = IncrementalHash.CreateHMAC(hashName, key);
-        var sink = new IncrementalHashBufferWriter(hmac);
-        try
-        {
-            _ = Utf8Canonicalizer.Canonicalize(utf8Xml, sink, canonicalizationOptions, cancellationToken);
-            _ = hmac.GetHashAndReset(destination);
-        }
-        finally
-        {
-            sink.Clear();
-        }
-    }
-
-    private sealed class IncrementalHashBufferWriter(IncrementalHash hash) : IBufferWriter<byte>
-    {
-        private byte[]? _scratch = ArrayPool<byte>.Shared.Rent(4096);
-
-        public void Advance(int count)
-        {
-            if (count > 0)
-                hash.AppendData(_scratch.AsSpan(0, count));
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0) => EnsureCapacity(sizeHint);
-
-        public Span<byte> GetSpan(int sizeHint = 0) => EnsureCapacity(sizeHint);
-
-        private byte[] EnsureCapacity(int sizeHint)
-        {
-            byte[]? current = _scratch;
-            if (current is null || sizeHint > current.Length)
-            {
-                _scratch = null;
-                if (current is not null)
-                {
-                    CryptographicOperations.ZeroMemory(current);
-                    ArrayPool<byte>.Shared.Return(current);
-                }
-                current = ArrayPool<byte>.Shared.Rent(sizeHint);
-                _scratch = current;
-            }
-            return current;
-        }
-
-        public void Clear()
-        {
-            byte[]? current = _scratch;
-            _scratch = null;
-            if (current is not null)
-            {
-                CryptographicOperations.ZeroMemory(current);
-                ArrayPool<byte>.Shared.Return(current);
-            }
-        }
+        using var sink = new IncrementalHashBufferWriter(hmac);
+        _ = Utf8Canonicalizer.Canonicalize(utf8Xml, sink, canonicalizationOptions, cancellationToken);
+        _ = hmac.GetHashAndReset(destination);
     }
 }

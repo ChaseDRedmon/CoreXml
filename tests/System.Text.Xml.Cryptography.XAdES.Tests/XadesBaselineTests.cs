@@ -744,6 +744,177 @@ public sealed class XadesBaselineTests : IDisposable
         return xml[..(s + open.Length)] + newInnerText + xml[e..];
     }
 
+    [Fact]
+    public async Task VerifyDetached_SynchronouslyCanceledStream_ThrowsOperationCanceledException()
+    {
+        byte[] payload = "hello detached"u8.ToArray();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        byte[] sig = await XadesSigner.SignDetachedAsync(
+            "doc.bin",
+            payload,
+            XmlDetachedContentKind.BinaryOctets,
+            creds,
+            new XadesSigningOptions { Packaging = XadesPackaging.Detached, SigningTimeUtc = _pki.BaseTimeUtc });
+
+        using var stream = new SyncCanceledReadStream();
+        var res = XmlDetachedResource.FromBinary("doc.bin", stream);
+        Assert.ThrowsAny<OperationCanceledException>(() => XadesVerifier.VerifyDetached(
+            sig,
+            [res],
+            signerTrust,
+            new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }));
+    }
+
+    [Fact]
+    public async Task InspectDetachedBinarySignature_RejectsDuplicateTargetUriAndTransforms()
+    {
+        byte[] payload = "hello binary"u8.ToArray();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        byte[] sig = await XadesSigner.SignDetachedAsync(
+            "doc.bin",
+            payload,
+            XmlDetachedContentKind.BinaryOctets,
+            creds,
+            new XadesSigningOptions { Packaging = XadesPackaging.Detached, SigningTimeUtc = _pki.BaseTimeUtc });
+        string xml = Encoding.UTF8.GetString(sig);
+
+        // Duplicate target ds:Reference
+        int refStart = xml.IndexOf("<Reference URI=\"doc.bin\"", StringComparison.Ordinal);
+        int refEnd = xml.IndexOf("</Reference>", refStart, StringComparison.Ordinal) + "</Reference>".Length;
+        string refFrag = xml[refStart..refEnd];
+        byte[] dupXml = Encoding.UTF8.GetBytes(xml.Insert(refEnd, refFrag));
+        XmlSecurityException dupEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(dupXml));
+        Assert.Equal("STX_XADES_DUPLICATE_REFERENCE", dupEx.FailureCode);
+
+        // Non-empty ds:Transforms on detached binary reference
+        string withTransform = xml.Replace(
+            "<DigestMethod ",
+            "<Transforms><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/></Transforms><DigestMethod ",
+            StringComparison.Ordinal);
+        XmlSecurityException trEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withTransform)));
+        Assert.Equal("STX_XADES_TRANSFORM_MISMATCH", trEx.FailureCode);
+
+        // Empty <Transforms/> element on detached binary reference
+        string withEmptyTransforms = xml.Replace(
+            "<DigestMethod ",
+            "<Transforms/><DigestMethod ",
+            StringComparison.Ordinal);
+        XmlSecurityException emptyTrEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyTransforms)));
+        Assert.Equal("STX_XADES_TRANSFORM_MISMATCH", emptyTrEx.FailureCode);
+
+        // Empty URI="" on detached binary reference must throw XmlSecurityException (not ArgumentException)
+        string withEmptyUri = xml.Replace("URI=\"doc.bin\"", "URI=\"\"", StringComparison.Ordinal);
+        XmlSecurityException emptyUriEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyUri)));
+        Assert.Equal("STX_XADES_INVALID_REF_URI", emptyUriEx.FailureCode);
+    }
+
+    [Fact]
+    public async Task SignDetachedAsync_EnforcesTighterMaxDetachedPayloadBytes_AndRejectsOutOfRange()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = -1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = int.MaxValue });
+
+        byte[] payload = new byte[64];
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        var opts = new XadesSigningOptions
+        {
+            Packaging = XadesPackaging.Detached,
+            SigningTimeUtc = _pki.BaseTimeUtc,
+            Limits = new XadesLimits { MaxInputBytes = 2 * 1024 * 1024, MaxDetachedPayloadBytes = 10 },
+        };
+
+        XmlSecurityException ex = await Assert.ThrowsAsync<XmlSecurityException>(() =>
+            XadesSigner.SignDetachedAsync("doc.bin", payload, XmlDetachedContentKind.BinaryOctets, creds, opts).AsTask());
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, ex.FailureKind);
+    }
+
+    [Fact]
+    public async Task DetachedCanonicalizedXml_SupportsInclusiveNamespacePrefixes_ExcC14n_AndRejectsInclusiveC14n()
+    {
+        byte[] detachedXml = "<doc xmlns=\"urn:def\" xmlns:soap=\"urn:soap\" xmlns:unused=\"urn:u\"><item/></doc>"u8.ToArray();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
+        var caTrust = new PinnedCertificateTrustPolicy([_pki.CaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
+
+        // Reject Inclusive C14N with non-empty InclusiveNamespacePrefixes
+        var badRes = XmlDetachedResource.FromXml("payload.xml", detachedXml, ["soap"]);
+        await Assert.ThrowsAsync<ArgumentException>(() => XadesSigner.SignDetachedAsync(
+            [badRes],
+            creds,
+            new XadesSigningOptions
+            {
+                Packaging = XadesPackaging.Detached,
+                CanonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+                SigningTimeUtc = _pki.BaseTimeUtc,
+            }).AsTask());
+
+        // Round-trip Exc-C14N with InclusiveNamespacePrefixes at Baseline-LTA
+        var signRes = XmlDetachedResource.FromXml("payload.xml", detachedXml, ["soap", "#default"]);
+        byte[] sig = await XadesSigner.SignDetachedAsync(
+            [signRes],
+            creds,
+            new XadesSigningOptions
+            {
+                Level = XadesLevel.BaselineLTA,
+                Packaging = XadesPackaging.Detached,
+                CanonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+                SigningTimeUtc = _pki.BaseTimeUtc,
+                TimestampClient = _pki.CreateOfflineTsaClient(),
+                RevocationProvider = _pki.CreateOfflineRevocationProvider(),
+            });
+
+        string sigText = Encoding.UTF8.GetString(sig);
+        Assert.Contains("InclusiveNamespaces", sigText, StringComparison.Ordinal);
+        Assert.Contains("PrefixList=\"soap #default\"", sigText, StringComparison.Ordinal);
+
+        var verifyRes = XmlDetachedResource.FromXml("payload.xml", detachedXml, ["soap", "#default"]);
+        XadesVerificationResult result = XadesVerifier.VerifyDetached(
+            sig,
+            [verifyRes],
+            signerTrust,
+            new XadesVerificationOptions
+            {
+                MinimumLevel = XadesLevel.BaselineLTA,
+                TimestampTrustPolicy = tsaTrust,
+                RevocationTrustPolicy = caTrust,
+                EvaluationTimeUtc = _pki.BaseTimeUtc,
+            });
+        Assert.Equal(XadesLevel.BaselineLTA, result.VerifiedLevel);
+
+        // Tampering with PrefixList must fail verification
+        byte[] tampered = Encoding.UTF8.GetBytes(sigText.Replace("PrefixList=\"soap #default\"", "PrefixList=\"unused\"", StringComparison.Ordinal));
+        Assert.Throws<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
+            tampered,
+            [XmlDetachedResource.FromXml("payload.xml", detachedXml, ["unused"])],
+            signerTrust,
+            new XadesVerificationOptions
+            {
+                MinimumLevel = XadesLevel.BaselineLTA,
+                TimestampTrustPolicy = tsaTrust,
+                RevocationTrustPolicy = caTrust,
+                EvaluationTimeUtc = _pki.BaseTimeUtc,
+            }));
+    }
+
+    private sealed class SyncCanceledReadStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new OperationCanceledException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromCanceled<int>(new CancellationToken(canceled: true));
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private sealed class DelegateTsaValidator(Func<XadesTimestampInfo, X509Certificate2, bool> predicate) : IXadesTimestampTrustValidator
     {
         public bool ValidateTimestampToken(XadesTimestampInfo timestampInfo, X509Certificate2 tsaCertificate, out string diagnosticCode)

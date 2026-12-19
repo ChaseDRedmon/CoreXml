@@ -18,6 +18,7 @@ internal static class ZipHeaderInspector
     internal const ushort MethodDeflate = 8;
 
     private const ushort FlagEncrypted = 0x0001;
+    private const ushort FlagDataDescriptor = 0x0008;
     private const ushort FlagUtf8 = 0x0800;
     private const uint UnixFileTypeMask = 0xF000u;
     private const uint UnixSymlinkMode = 0xA000u;
@@ -30,7 +31,8 @@ internal static class ZipHeaderInspector
     public static List<XmlZipEntryInfo> ReadAndValidateEntries(
         Stream stream,
         XmlZipPackageLimits limits,
-        bool opcMode)
+        bool opcMode,
+        out List<string> directoryEntries)
     {
         long length = stream.Length;
         if (length < EocdMinSize)
@@ -70,6 +72,7 @@ internal static class ZipHeaderInspector
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Central directory offset or size is out of bounds.");
 
         var entries = new List<XmlZipEntryInfo>((int)Math.Min(totalEntries, 256));
+        directoryEntries = new List<string>();
         var exactSeen = new HashSet<string>(StringComparer.Ordinal);
         var caseSeen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -194,7 +197,49 @@ internal static class ZipHeaderInspector
 
             if (ZipPathValidator.IsDirectoryEntry(rawName))
             {
-                ZipPathValidator.ValidateZipEntryPath(rawName, limits, allowDirectoryTrailingSlash: true);
+                if (!limits.AllowDirectoryEntries)
+                {
+                    throw new XmlZipPackageException(
+                        XmlZipPackageFailureKind.InvalidArchive,
+                        $"Directory entry '{rawName}' is disallowed by XmlZipPackageLimits.AllowDirectoryEntries.",
+                        rawName);
+                }
+
+                string dirNormalized = ZipPathValidator.ValidateZipEntryPath(rawName, limits, allowDirectoryTrailingSlash: true);
+
+                if (compSize != 0 || uncompSize != 0)
+                {
+                    throw new XmlZipPackageException(
+                        XmlZipPackageFailureKind.InvalidArchive,
+                        string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must have zero compressed and uncompressed sizes (compressed={compSize}, uncompressed={uncompSize})."),
+                        dirNormalized);
+                }
+
+                if (method != MethodStored || localMethod != MethodStored)
+                {
+                    throw new XmlZipPackageException(
+                        XmlZipPackageFailureKind.InvalidArchive,
+                        string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must be stored (compression method 0), found cd={method}, local={localMethod}."),
+                        dirNormalized);
+                }
+
+                if ((flags & FlagDataDescriptor) != 0 || (localFlags & FlagDataDescriptor) != 0)
+                {
+                    throw new XmlZipPackageException(
+                        XmlZipPackageFailureKind.InvalidArchive,
+                        $"Directory entry '{rawName}' must not set the data descriptor flag (0x0008).",
+                        dirNormalized);
+                }
+
+                string dirKey = dirNormalized[..^1];
+                if (!exactSeen.Add(dirKey))
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{dirNormalized}'.", dirNormalized);
+
+                string dirLowerKey = ZipPathValidator.ToAsciiLowerKey(dirKey);
+                if (!caseSeen.Add(dirLowerKey))
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{dirNormalized}'.", dirNormalized);
+
+                directoryEntries.Add(dirNormalized);
                 pos = nextPos;
                 cdIndex++;
                 continue;

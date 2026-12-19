@@ -21,6 +21,7 @@ public sealed class XmlZipPackageReader : IDisposable
     private readonly PackageByteBudget _budget;
     private readonly object _seekLock = new();
     private readonly List<XmlZipEntryInfo> _entries;
+    private readonly System.Collections.ObjectModel.ReadOnlyCollection<string> _directoryEntries;
     private readonly Dictionary<string, XmlZipEntryInfo> _byNormalizedPath;
     private bool _disposed;
 
@@ -30,7 +31,8 @@ public sealed class XmlZipPackageReader : IDisposable
         _leaveOpen = leaveOpen;
         _limits = limits;
         _budget = new PackageByteBudget(limits.MaxTotalBytes);
-        _entries = ZipHeaderInspector.ReadAndValidateEntries(stream, limits, opcMode);
+        _entries = ZipHeaderInspector.ReadAndValidateEntries(stream, limits, opcMode, out List<string> directoryEntries);
+        _directoryEntries = directoryEntries.AsReadOnly();
         _byNormalizedPath = new Dictionary<string, XmlZipEntryInfo>(_entries.Count, StringComparer.Ordinal);
         foreach (XmlZipEntryInfo entry in _entries)
         {
@@ -186,6 +188,9 @@ public sealed class XmlZipPackageReader : IDisposable
 
     /// <summary>Gets the validated entries in central directory order.</summary>
     public IReadOnlyList<XmlZipEntryInfo> Entries => _entries;
+
+    /// <summary>Gets the validated normalized directory entries (with trailing <c>/</c>) in central directory order.</summary>
+    public IReadOnlyList<string> DirectoryEntries => _directoryEntries;
 
     /// <summary>Gets the effective validated limits for this reader.</summary>
     public XmlZipPackageLimits Limits => _limits;
