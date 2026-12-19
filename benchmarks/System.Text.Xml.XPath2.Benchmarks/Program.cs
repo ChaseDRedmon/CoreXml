@@ -44,8 +44,20 @@ internal static class Program
         </schema>
         """;
 
+    private const string SchematronXPath2PerLineXml = """
+        <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
+          <ns prefix="inv" uri="urn:bench:inv"/>
+          <pattern id="p2-line">
+            <rule context="inv:line">
+              <assert id="a2-line" test="xs:decimal(@amt) gt 0">Positive amount required.</assert>
+            </rule>
+          </pattern>
+        </schema>
+        """;
+
     private static readonly SchematronSchema s_sch1 = SchematronSchema.Compile(SchematronXPath1Xml);
     private static readonly SchematronSchema s_sch2 = SchematronSchema.Compile(SchematronXPath2Xml, new SchematronCompilationOptions().UseXPath2(s_benchOptions));
+    private static readonly SchematronSchema s_sch2PerLine = SchematronSchema.Compile(SchematronXPath2PerLineXml, new SchematronCompilationOptions().UseXPath2(s_benchOptions));
     private static readonly SchematronValidationOptions s_sch1Opts = new() { XPathOptions = s_xpath1BenchOptions, MaxXPathSteps = 5_000_000 };
     private static readonly SchematronValidationOptions s_sch2Opts = new() { MaxXPathSteps = 5_000_000 };
 
@@ -75,23 +87,25 @@ internal static class Program
                 long matched = s_xpath2FilterRegex.Evaluate(fx.XPathDoc.RootNode, s_benchContext)[0].AsInteger();
                 SchematronReport r1 = s_sch1.Validate(fx.Document, s_sch1Opts);
                 SchematronReport r2 = s_sch2.Validate(fx.Document, s_sch2Opts);
+                SchematronReport r2Line = s_sch2PerLine.Validate(fx.Document, s_sch2Opts);
 
                 if (Math.Abs(x1 - (double)fx.ExpectedSum) > 0.01)
                     throw new InvalidOperationException($"{fx.Label}: XPath1 sum mismatch {x1} vs {fx.ExpectedSum}");
                 if (x2 != fx.ExpectedSum)
                     throw new InvalidOperationException($"{fx.Label}: XPath2 sum mismatch {x2} vs {fx.ExpectedSum}");
-                if (!r1.IsValid || !r2.IsValid)
-                    throw new InvalidOperationException($"{fx.Label}: Schematron validation failed (r1={r1.IsValid}, r2={r2.IsValid})");
+                if (!r1.IsValid || !r2.IsValid || !r2Line.IsValid || r2Line.RulesEvaluated != r1.RulesEvaluated)
+                    throw new InvalidOperationException($"{fx.Label}: Schematron validation failed (r1={r1.IsValid}, r2={r2.IsValid}, r2Line={r2Line.IsValid}, r1Rules={r1.RulesEvaluated}, r2LineRules={r2Line.RulesEvaluated})");
 
                 Console.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"VERIFY {fx.Label} bytes={fx.Utf8.Length} lines={fx.LineCount} sum={x2:F2} regexMatches={matched} sch1Rules={r1.RulesEvaluated} sch2Rules={r2.RulesEvaluated}"));
+                    $"VERIFY {fx.Label} bytes={fx.Utf8.Length} lines={fx.LineCount} sum={x2:F2} regexMatches={matched} sch1Rules={r1.RulesEvaluated} sch2Rules={r2.RulesEvaluated} sch2LineRules={r2Line.RulesEvaluated}"));
             }
 
             if (verifyOnly)
                 return 0;
 
             Console.WriteLine($"RUNTIME {Environment.Version} OS={Environment.OSVersion}");
+            Console.WriteLine("# Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64.");
             Console.WriteLine("doc,bench,ops_per_s,docs_per_s,p50_ms,p95_ms,alloc_B_per_op,gen0,gen1,gen2,peak_rss_mb");
 
             foreach (FixtureDoc fx in fixtures)
@@ -101,6 +115,7 @@ internal static class Program
                 RunScenario(fx, "xpath2_decimal_sum", iters, f => s_xpath2Sum.EvaluateDecimal(f.XPathDoc.RootNode, s_benchContext));
                 RunScenario(fx, "xpath2_regex_filter", iters, f => s_xpath2FilterRegex.Evaluate(f.XPathDoc.RootNode, s_benchContext));
                 RunScenario(fx, "schematron_xpath1", Math.Max(3, iters / 2), f => s_sch1.Validate(f.Document, s_sch1Opts));
+                RunScenario(fx, "schematron_xpath2_per_line", Math.Max(3, iters / 2), f => s_sch2PerLine.Validate(f.Document, s_sch2Opts));
                 RunScenario(fx, "schematron_xpath2", Math.Max(3, iters / 2), f => s_sch2.Validate(f.Document, s_sch2Opts));
             }
             return 0;

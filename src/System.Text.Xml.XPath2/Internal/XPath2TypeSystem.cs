@@ -6,6 +6,9 @@ namespace System.Text.Xml.XPath2.Internal;
 
 internal static class XPath2TypeSystem
 {
+    private static readonly ConditionalWeakTable<XmlXPathDocument, StrongBox<long>> s_documentOrderIds = new();
+    private static long s_nextDocumentOrderId;
+
     internal static bool TryParseAtomicTarget(string localName, out XPath2AtomicTarget target)
     {
         switch (localName)
@@ -533,6 +536,10 @@ internal static class XPath2TypeSystem
         {
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
         }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
+        }
         catch (DivideByZeroException ex)
         {
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", ex.Message, innerException: ex);
@@ -548,7 +555,7 @@ internal static class XPath2TypeSystem
             string.Create(CultureInfo.InvariantCulture, $"Operator {op} is not defined for operand types {tl} and {tr}."));
     }
 
-    internal static XdmSequence EvaluateComparison(XPath2BinaryOp op, XdmSequence left, XdmSequence right, TimeSpan implicitTimezone)
+    internal static XdmSequence EvaluateComparison(XPath2BinaryOp op, XdmSequence left, XdmSequence right, TimeSpan implicitTimezone, XPath2ExecutionState? state = null)
     {
         // Node comparisons (is, <<, >>)
         if (op is XPath2BinaryOp.NodeIs or XPath2BinaryOp.NodeBefore or XPath2BinaryOp.NodeAfter)
@@ -591,6 +598,7 @@ internal static class XPath2TypeSystem
             XdmItem a = left[i].Atomize();
             for (int j = 0; j < right.Count; j++)
             {
+                state?.ChargeSteps();
                 XdmItem b = right[j].Atomize();
                 if (CompareGeneralPair(op, a, b, implicitTimezone))
                     return XdmSequence.Singleton(XdmItem.FromBoolean(true));
@@ -633,6 +641,8 @@ internal static class XPath2TypeSystem
                 XdmAtomicType.Double => XdmItem.FromDouble(XdmItem.ParseDouble(text)),
                 XdmAtomicType.Float => XdmItem.FromFloat(XdmItem.ParseFloat(text)),
                 XdmAtomicType.Decimal => XdmItem.FromDecimal(XdmItem.ParseDecimal(text)),
+                // Intentionally coerce via exact decimal (instead of xs:double) when comparing untypedAtomic against xs:integer
+                // to avoid binary floating-point drift in financial/Schematron rules.
                 XdmAtomicType.Integer => XdmItem.FromDecimal(XdmItem.ParseDecimal(text)),
                 XdmAtomicType.Date => XdmItem.FromDate(XdmDate.Parse(text)),
                 XdmAtomicType.DateTime => XdmItem.FromDateTime(XdmDateTime.Parse(text)),
@@ -755,7 +765,13 @@ internal static class XPath2TypeSystem
     {
         if (ReferenceEquals(a.OwnerDocument, b.OwnerDocument))
             return a.CompareTo(b);
-        return RuntimeHelpers.GetHashCode(a.OwnerDocument).CompareTo(RuntimeHelpers.GetHashCode(b.OwnerDocument));
+        return GetDocumentOrderId(a.OwnerDocument).CompareTo(GetDocumentOrderId(b.OwnerDocument));
+    }
+
+    private static long GetDocumentOrderId(XmlXPathDocument doc)
+    {
+        StrongBox<long> box = s_documentOrderIds.GetValue(doc, static _ => new StrongBox<long>(Interlocked.Increment(ref s_nextDocumentOrderId)));
+        return box.Value;
     }
 
     private static bool EvalOrd(XPath2BinaryOp genOp, int cmp) => genOp switch

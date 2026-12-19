@@ -294,13 +294,18 @@ internal static class XdmTemporalHelpers
 
     internal static (int Year, int Month, int Day) AddMonthsClamped(int year, int month, int day, long totalMonths)
     {
-        long zeroBasedYear = year < 0 ? year + 1 : year;
-        long total = zeroBasedYear * 12 + (month - 1) + totalMonths;
-        long newZeroYear = total >= 0 ? total / 12 : (total - 11) / 12;
-        int newMonth = (int)(total - newZeroYear * 12) + 1;
-        int newYear = (int)(newZeroYear <= 0 ? newZeroYear - 1 : newZeroYear);
-        int maxDay = DaysInMonth(newYear, newMonth);
-        return (newYear, newMonth, Math.Min(day, maxDay));
+        checked
+        {
+            long zeroBasedYear = year < 0 ? year + 1 : year;
+            long total = zeroBasedYear * 12 + (month - 1) + totalMonths;
+            long newZeroYear = total >= 0 ? total / 12 : (total - 11) / 12;
+            int newMonth = (int)(total - newZeroYear * 12) + 1;
+            int newYear = (int)(newZeroYear <= 0 ? newZeroYear - 1 : newZeroYear);
+            if (newYear is < -9999 or > 9999)
+                throw new OverflowException("XDM date year out of supported range (-9999..9999).");
+            int maxDay = DaysInMonth(newYear, newMonth);
+            return (newYear, newMonth, Math.Min(day, maxDay));
+        }
     }
 
     internal static bool IsValidTimezone(TimeSpan tz) =>
@@ -589,7 +594,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
     }
 
     /// <summary>Negates a duration.</summary>
-    public static XdmDuration operator -(XdmDuration value) => new(-value._totalMonths, -value._totalSeconds, value.Kind);
+    public static XdmDuration operator -(XdmDuration value) => new(checked(-value._totalMonths), -value._totalSeconds, value.Kind);
 
     /// <summary>Adds two durations of matching subtype.</summary>
     public static XdmDuration operator +(XdmDuration left, XdmDuration right)
@@ -608,7 +613,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
     public static XdmDuration operator *(XdmDuration left, decimal right)
     {
         if (left.Kind == XdmAtomicType.YearMonthDuration)
-            return FromMonths(checked((long)Math.Round(left._totalMonths * right, 0, MidpointRounding.AwayFromZero)));
+            return FromMonths(checked((long)decimal.Floor(left._totalMonths * right + 0.5m)));
         if (left.Kind == XdmAtomicType.DayTimeDuration)
             return FromSeconds(left._totalSeconds * right);
         throw new InvalidOperationException("XDM duration multiplication requires yearMonthDuration or dayTimeDuration.");
@@ -628,7 +633,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
         if (right == 0m)
             throw new DivideByZeroException("Division by zero.");
         if (left.Kind == XdmAtomicType.YearMonthDuration)
-            return FromMonths(checked((long)Math.Round(left._totalMonths / right, 0, MidpointRounding.AwayFromZero)));
+            return FromMonths(checked((long)decimal.Floor(left._totalMonths / right + 0.5m)));
         if (left.Kind == XdmAtomicType.DayTimeDuration)
             return FromSeconds(left._totalSeconds / right);
         throw new InvalidOperationException("XDM duration division requires yearMonthDuration or dayTimeDuration.");
@@ -714,9 +719,11 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
             (y, m, d) = XdmTemporalHelpers.AddMonthsClamped(y, m, d, duration.TotalMonths);
         if (duration.TotalSeconds != 0m)
         {
-            long wholeDays = (long)decimal.Floor(duration.TotalSeconds / 86400m);
-            long newEpochDays = XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + wholeDays;
+            long wholeDays = checked((long)decimal.Floor(duration.TotalSeconds / 86400m));
+            long newEpochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + wholeDays);
             XdmTemporalHelpers.FromDaysSinceEpoch(newEpochDays, out y, out m, out d);
+            if (y is < -9999 or > 9999)
+                throw new OverflowException("XDM date year out of supported range (-9999..9999).");
         }
         return new XdmDate(y, m, d, TimezoneOffset);
     }
@@ -1059,11 +1066,13 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
             (y, m, d) = XdmTemporalHelpers.AddMonthsClamped(y, m, d, duration.TotalMonths);
 
         decimal totalSecs = Hour * 3600m + Minute * 60m + Second + duration.TotalSeconds;
-        long dayDelta = (long)decimal.Floor(totalSecs / 86400m);
+        long dayDelta = checked((long)decimal.Floor(totalSecs / 86400m));
         decimal remSecs = totalSecs - dayDelta * 86400m;
 
-        long epochDays = XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + dayDelta;
+        long epochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + dayDelta);
         XdmTemporalHelpers.FromDaysSinceEpoch(epochDays, out y, out m, out d);
+        if (y is < -9999 or > 9999)
+            throw new OverflowException("XDM dateTime year out of supported range (-9999..9999).");
 
         int h = (int)decimal.Truncate(remSecs / 3600m);
         remSecs -= h * 3600m;

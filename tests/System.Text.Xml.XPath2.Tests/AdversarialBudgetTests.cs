@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Text.Xml.Dom;
 using System.Text.Xml.XPath;
 using System.Text.Xml.XPath2;
@@ -115,5 +117,126 @@ public sealed class AdversarialBudgetTests
         cts.Cancel();
         Assert.Throws<OperationCanceledException>(() =>
             XmlXPath2Expression.Compile("1 to 500").Evaluate(doc, new XmlXPath2Context { CancellationToken = cts.Token }));
+    }
+
+    [Fact]
+    public void GeneralComparison_DistinctValues_Translate_AndDeepEqual_AreBudgeted()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r/>");
+        var tightSteps = new XmlXPath2Context { Options = new XmlXPath2Options { MaxEvaluationSteps = 5_000 } };
+
+        // Quadratic general comparison must trip step budget instead of running 1,000,000 pairs.
+        XmlXPathException cmpEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("(1 to 1000) = (1001 to 2000)").Evaluate(doc, tightSteps));
+        Assert.Equal("STX_XPATH_LIMIT_STEPS", cmpEx.FailureCode);
+
+        // Hash-backed distinct-values handles 5,000 items quickly and respects step budget.
+        var sw = Stopwatch.StartNew();
+        long distinctCount = XmlXPath2Expression.Compile("count(distinct-values(1 to 5000))").Evaluate(doc)[0].AsInteger();
+        sw.Stop();
+        Assert.Equal(5000L, distinctCount);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"distinct-values took too long: {sw.Elapsed}");
+
+        // Dictionary-backed translate enforces MaxStringLength and stays linear.
+        string bigMap = new string('a', 2000) + "b";
+        string translated = XmlXPath2Expression.Compile($"translate('ab', '{bigMap}', '{new string('x', 2000)}y')").EvaluateString(doc);
+        Assert.Equal("xy", translated);
+        XmlXPathException transLenEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("translate('abcdefghij', 'a', 'z')").Evaluate(doc, new XmlXPath2Context { Options = new XmlXPath2Options { MaxStringLength = 5 } }));
+        Assert.Equal("STX_XPATH2_LIMIT_STRING_LENGTH", transLenEx.FailureCode);
+
+        // Hash-indexed deep-equal on elements with many attributes respects step budget and ImplicitTimezone.
+        string attrs = string.Concat(Enumerable.Range(0, 60).Select(i => $" a{i}='{i}'"));
+        using XmlDocument attrDoc = XmlDocument.Parse($"<r><x{attrs}/><y{attrs}/></r>");
+        Assert.True(XmlXPath2Expression.Compile("deep-equal(/r/x, /r/x)").EvaluateBoolean(attrDoc));
+        XmlXPathException deEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("deep-equal(/r/x, /r/x)").Evaluate(attrDoc, new XmlXPath2Context { Options = new XmlXPath2Options { MaxEvaluationSteps = 40 } }));
+        Assert.Equal("STX_XPATH_LIMIT_STEPS", deEx.FailureCode);
+
+        var plusTwo = new XmlXPath2Context { ImplicitTimezone = TimeSpan.FromHours(2) };
+        Assert.True(XmlXPath2Expression.Compile("deep-equal(xs:dateTime('2025-01-01T12:00:00'), xs:dateTime('2025-01-01T10:00:00Z'))").EvaluateBoolean(doc, plusTwo));
+        Assert.False(XmlXPath2Expression.Compile("deep-equal(xs:dateTime('2025-01-01T12:00:00'), xs:dateTime('2025-01-01T10:00:00Z'))").EvaluateBoolean(doc));
+    }
+
+    [Fact]
+    public void RoundExtremePrecision_SignedZeroNaNHash_CrossDocOrder_ConcatLinear_AndSpecFixes()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r><a/></r>");
+
+        // Extreme precision in round / round-half-to-even must not throw OverflowException or produce NaN.
+        Assert.Equal(2.5m, XmlXPath2Expression.Compile("round-half-to-even(xs:decimal('2.5'), 1000000000000)").EvaluateDecimal(doc));
+        Assert.Equal(0m, XmlXPath2Expression.Compile("round-half-to-even(xs:decimal('2.5'), -1000000000000)").EvaluateDecimal(doc));
+        Assert.Equal(1.5, XmlXPath2Expression.Compile("round-half-to-even(xs:double('1.5'), 400)").EvaluateDouble(doc));
+        Assert.Equal(0.0, XmlXPath2Expression.Compile("round-half-to-even(xs:double('1.5'), -400)").EvaluateDouble(doc));
+        Assert.False(double.IsNaN(XmlXPath2Expression.Compile("round(xs:double('1e300'), 20)").EvaluateDouble(doc)));
+        Assert.Equal(2.5m, XmlXPath2Expression.Compile("round(xs:decimal('2.5'), 1000000000000)").EvaluateDecimal(doc));
+        Assert.Equal(0m, XmlXPath2Expression.Compile("round(xs:decimal('2.5'), -1000000000000)").EvaluateDecimal(doc));
+        XmlXPathException roundOv = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("round-half-to-even(xs:decimal('79228162514264337593543950335'), -28)").Evaluate(doc));
+        Assert.Equal("FOAR0002", roundOv.FailureCode);
+
+        // Signed zero and NaN Equals/GetHashCode agreement.
+        XdmItem posZero = XdmItem.FromDouble(0.0);
+        XdmItem negZero = XdmItem.FromDouble(-0.0);
+        Assert.Equal(posZero, negZero);
+        Assert.Equal(posZero.GetHashCode(), negZero.GetHashCode());
+        XdmItem nan1 = XdmItem.FromDouble(double.NaN);
+        XdmItem nan2 = XdmItem.FromDouble(BitConverter.Int64BitsToDouble(unchecked((long)0x7FF8000000000001UL)));
+        Assert.Equal(nan1, nan2);
+        Assert.Equal(nan1.GetHashCode(), nan2.GetHashCode());
+
+        // Cross-document << / >> strict weak ordering via monotonic doc IDs.
+        var docRes = new DictionaryXmlXPath2DocumentResolver()
+            .Add("urn:d1", "<d1/>")
+            .Add("urn:d2", "<d2/>");
+        var resCtx = new XmlXPath2Context { DocumentResolver = docRes };
+        bool d1BeforeD2 = XmlXPath2Expression.Compile("doc('urn:d1') << doc('urn:d2')").EvaluateBoolean(doc, resCtx);
+        bool d2BeforeD1 = XmlXPath2Expression.Compile("doc('urn:d2') << doc('urn:d1')").EvaluateBoolean(doc, resCtx);
+        Assert.NotEqual(d1BeforeD2, d2BeforeD1);
+
+        // Linear concat string budget charging (quadratic would be 10+20+30+40+50=150 > 60).
+        var concatCtx = new XmlXPath2Context { Options = new XmlXPath2Options { MaxStringLength = 60, MaxTotalStringChars = 60 } };
+        string joined = XmlXPath2Expression.Compile("concat('0123456789','0123456789','0123456789','0123456789','0123456789')").EvaluateString(doc, concatCtx);
+        Assert.Equal(50, joined.Length);
+
+        // namespace-uri-for-prefix requires element node.
+        XmlXPathException nsEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("namespace-uri-for-prefix('xml', /)").Evaluate(doc));
+        Assert.Equal("XPTY0004", nsEx.FailureCode);
+
+        // Whitespace after ':' before '*' rejected.
+        var ns = new XmlNamespaceContext().AddNamespace("p", "urn:p");
+        Assert.Throws<XmlXPathException>(() => XmlXPath2Expression.Compile("/p: *", ns));
+
+        // doc-available returns false on resolver IO/parse exception, while null resolver still throws STX_XPATH2_EXTERNAL_DOCUMENT_DENIED.
+        var throwingCtx = new XmlXPath2Context { DocumentResolver = new ThrowingResolver() };
+        Assert.False(XmlXPath2Expression.Compile("doc-available('urn:boom')").EvaluateBoolean(doc, throwingCtx));
+
+        // Nested container deduplication for //a//b[1].
+        using XmlDocument nested = XmlDocument.Parse("<r><a><a><b id='x'/><b id='y'/></a></a></r>");
+        Assert.Single(XmlXPath2Expression.Compile("//a//b[1]").EvaluateNodes(nested));
+
+        // Direct XPath 1.0 vs XPath 2.0 parity checks.
+        using XmlDocument parityDoc = XmlDocument.Parse("<root><item id='1' v='10'>alpha</item><item id='2' v='20'>beta</item><item id='3' v='30'>gamma</item></root>");
+        foreach (string expr in new[]
+        {
+            "count(/root/item)",
+            "string(/root/item[2])",
+            "string(/root/item[last()]/preceding-sibling::item[1]/@id)",
+            "normalize-space('  a   b  ')",
+            "substring('abcdef', 2, 3)",
+            "string(sum(/root/item/@v))",
+        })
+        {
+            string x1 = XmlXPathExpression.Compile(expr).EvaluateString(parityDoc);
+            string x2 = XmlXPath2Expression.Compile(expr).EvaluateString(parityDoc);
+            Assert.Equal(x1, x2);
+        }
+    }
+
+    private sealed class ThrowingResolver : IXmlXPath2DocumentResolver
+    {
+        public XmlXPathDocument? ResolveDocument(string uri, string? baseUri) =>
+            throw new IOException("simulated read failure");
     }
 }

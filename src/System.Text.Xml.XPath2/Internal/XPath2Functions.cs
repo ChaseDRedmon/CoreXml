@@ -217,21 +217,14 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn));
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
-                var distinct = new List<XdmItem>();
+                if (seq.Count == 0) return true;
+                var seen = new HashSet<XdmItem>(new DistinctValueComparer(state));
+                var distinct = new List<XdmItem>(Math.Min(seq.Count, 16));
                 for (int i = 0; i < seq.Count; i++)
                 {
                     state.ChargeSteps();
                     XdmItem atom = seq[i].Atomize();
-                    bool found = false;
-                    for (int j = 0; j < distinct.Count; j++)
-                    {
-                        if (XdmItem.DeepEqualAtomics(atom, distinct[j], state.Context.ImplicitTimezone))
-                        {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found)
+                    if (seen.Add(atom))
                         distinct.Add(atom);
                 }
                 result = distinct.Count == 0 ? XdmSequence.Empty : distinct.Count == 1 ? XdmSequence.Singleton(distinct[0]) : XdmSequence.WrapOwned(distinct.ToArray());
@@ -273,7 +266,7 @@ internal static class XPath2Functions
                     for (int i = 0; i < a.Count; i++)
                     {
                         state.ChargeSteps();
-                        if (!a[i].DeepEquals(b[i]))
+                        if (!a[i].DeepEquals(b[i], state))
                         {
                             eq = false;
                             break;
@@ -351,7 +344,7 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 XdmSequence val = evaluator.Eval(argExprs[0], in frame);
                 if (val.Count == 0) return true;
-                int precision = argExprs.Length == 2 ? checked((int)RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger()) : 0;
+                long precision = argExprs.Length == 2 ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger() : 0;
                 result = XdmSequence.Singleton(RoundHalfToPositiveInfinity(RequireSingle(val, fn).Atomize(), precision));
                 return true;
             }
@@ -360,7 +353,7 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 XdmSequence val = evaluator.Eval(argExprs[0], in frame);
                 if (val.Count == 0) return true;
-                int precision = argExprs.Length == 2 ? checked((int)RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger()) : 0;
+                long precision = argExprs.Length == 2 ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger() : 0;
                 result = XdmSequence.Singleton(RoundHalfToEven(RequireSingle(val, fn).Atomize(), precision));
                 return true;
             }
@@ -385,7 +378,8 @@ internal static class XPath2Functions
                     if (part.Count == 0) continue;
                     if (part.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:concat() arguments must be at most one item.");
                     string s = part[0].StringValue;
-                    state.CheckAndChargeString((long)sb.Length + s.Length);
+                    state.EnsureStringLengthOnly((long)sb.Length + s.Length);
+                    state.CheckAndChargeString(s.Length);
                     sb.Append(s);
                 }
                 result = XdmSequence.Singleton(XdmItem.FromString(sb.ToString()));
@@ -444,6 +438,7 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                state.EnsureStringLengthOnly(src.Length);
                 string form = argExprs.Length == 2 ? OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn).Trim().ToUpperInvariant() : "NFC";
                 string normalized = form switch
                 {
@@ -461,7 +456,9 @@ internal static class XPath2Functions
             case "upper-case":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn).ToUpperInvariant();
+                string raw = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                state.EnsureStringLengthOnly(raw.Length);
+                string src = raw.ToUpperInvariant();
                 state.CheckAndChargeString(src.Length);
                 result = XdmSequence.Singleton(XdmItem.FromString(src));
                 return true;
@@ -469,7 +466,9 @@ internal static class XPath2Functions
             case "lower-case":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn).ToLowerInvariant();
+                string raw = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                state.EnsureStringLengthOnly(raw.Length);
+                string src = raw.ToLowerInvariant();
                 state.CheckAndChargeString(src.Length);
                 result = XdmSequence.Singleton(XdmItem.FromString(src));
                 return true;
@@ -480,8 +479,7 @@ internal static class XPath2Functions
                 string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
                 string map = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn);
                 string trans = OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn);
-                string outStr = EvalTranslate(src, map, trans);
-                state.CheckAndChargeString(outStr.Length);
+                string outStr = EvalTranslate(src, map, trans, state);
                 result = XdmSequence.Singleton(XdmItem.FromString(outStr));
                 return true;
             }
@@ -513,7 +511,9 @@ internal static class XPath2Functions
                 string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
                 string needle = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn);
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
-                result = XdmSequence.Singleton(XdmItem.FromString(idx <= 0 ? string.Empty : s[..idx]));
+                string sub = idx <= 0 ? string.Empty : s[..idx];
+                if (sub.Length > 0) state.CheckAndChargeString(sub.Length);
+                result = XdmSequence.Singleton(XdmItem.FromString(sub));
                 return true;
             }
             case "substring-after":
@@ -523,7 +523,9 @@ internal static class XPath2Functions
                 string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
                 string needle = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn);
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
-                result = XdmSequence.Singleton(XdmItem.FromString(idx < 0 ? string.Empty : s[(idx + needle.Length)..]));
+                string sub = idx < 0 ? string.Empty : s[(idx + needle.Length)..];
+                if (sub.Length > 0) state.CheckAndChargeString(sub.Length);
+                result = XdmSequence.Singleton(XdmItem.FromString(sub));
                 return true;
             }
             case "compare":
@@ -857,6 +859,8 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 2, 2);
                 string prefix = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
                 XmlXPathNode elem = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).AsNode();
+                if (elem.Kind != XmlXPathNodeKind.Element)
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:namespace-uri-for-prefix() second argument must be an element node.");
                 foreach (XmlXPathNode ns in elem.EnumerateNamespaces())
                 {
                     if (string.Equals(ns.LocalName, prefix, StringComparison.Ordinal))
@@ -917,7 +921,24 @@ internal static class XPath2Functions
                 }
                 string uri = RequireSingle(uriSeq, fn).StringValue;
                 string? baseUri = frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode()) : null;
-                bool available = state.Context.DocumentResolver.ResolveDocument(uri, baseUri) is not null;
+                bool available;
+                try
+                {
+                    available = state.Context.DocumentResolver.ResolveDocument(uri, baseUri) is not null;
+                }
+                catch (XmlXPathException ex) when (string.Equals(ex.FailureCode, "STX_XPATH2_EXTERNAL_DOCUMENT_DENIED", StringComparison.Ordinal))
+                {
+                    throw;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // Per W3C F&O §15.5.5, fn:doc-available returns false when document retrieval/parsing fails.
+                    available = false;
+                }
                 result = XdmSequence.Singleton(XdmItem.FromBoolean(available));
                 return true;
             }
@@ -1003,8 +1024,15 @@ internal static class XPath2Functions
                 innerException: ex);
         }
 
-        if (Volatile.Read(ref s_regexCacheCount) < MaxCachedRegexes && s_regexCache.TryAdd(key, compiled))
-            Interlocked.Increment(ref s_regexCacheCount);
+        if (Interlocked.Increment(ref s_regexCacheCount) <= MaxCachedRegexes)
+        {
+            if (!s_regexCache.TryAdd(key, compiled))
+                Interlocked.Decrement(ref s_regexCacheCount);
+        }
+        else
+        {
+            Interlocked.Decrement(ref s_regexCacheCount);
+        }
 
         return compiled;
     }
@@ -1275,7 +1303,7 @@ internal static class XPath2Functions
         return XdmSequence.Singleton(op(t, atom));
     }
 
-    private static XdmItem RoundHalfToEven(XdmItem atom, int precision)
+    private static XdmItem RoundHalfToEven(XdmItem atom, long precision)
     {
         if (atom.AtomicType == XdmAtomicType.UntypedAtomic)
             atom = XdmItem.FromDouble(atom.AsDouble());
@@ -1285,36 +1313,52 @@ internal static class XPath2Functions
             decimal d = atom.AsDecimal();
             if (precision >= 0)
             {
-                int clamped = Math.Min(precision, 28);
-                decimal rounded = Math.Round(d, clamped, MidpointRounding.ToEven);
-                return t == XdmAtomicType.Integer ? atom : XdmItem.FromDecimal(rounded);
+                if (t == XdmAtomicType.Integer)
+                    return atom;
+                int clamped = precision > 28 ? 28 : (int)precision;
+                return XdmItem.FromDecimal(Math.Round(d, clamped, MidpointRounding.ToEven));
             }
             if (precision < -28)
                 return t == XdmAtomicType.Integer ? XdmItem.FromInteger(0) : XdmItem.FromDecimal(0m);
-            decimal scale = Pow10Decimal(-precision);
-            decimal scaled = Math.Round(d / scale, 0, MidpointRounding.ToEven) * scale;
-            return t == XdmAtomicType.Integer ? XdmItem.FromInteger((long)scaled) : XdmItem.FromDecimal(scaled);
+            try
+            {
+                decimal scale = Pow10Decimal((int)-precision);
+                decimal scaled = checked(Math.Round(d / scale, 0, MidpointRounding.ToEven) * scale);
+                return t == XdmAtomicType.Integer ? XdmItem.FromInteger(checked((long)scaled)) : XdmItem.FromDecimal(scaled);
+            }
+            catch (OverflowException ex)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
+            }
         }
         if (t == XdmAtomicType.Float)
         {
             float f = atom.AsFloat();
-            if (float.IsNaN(f) || float.IsInfinity(f) || f == 0f) return atom;
+            if (float.IsNaN(f) || float.IsInfinity(f) || f == 0f || precision > 38) return atom;
+            if (precision < -45) return XdmItem.FromFloat(f < 0f ? -0.0f : 0.0f);
             double dScale = Math.Pow(10.0, precision);
-            return XdmItem.FromFloat((float)(Math.Round(f * dScale, 0, MidpointRounding.ToEven) / dScale));
+            double scaled = f * dScale;
+            if (double.IsInfinity(scaled)) return atom;
+            double rounded = Math.Round(scaled, 0, MidpointRounding.ToEven) / dScale;
+            return XdmItem.FromFloat(double.IsNaN(rounded) ? atom.AsFloat() : (float)rounded);
         }
         if (t == XdmAtomicType.Double)
         {
             double d = atom.AsDouble();
-            if (double.IsNaN(d) || double.IsInfinity(d) || d == 0.0) return atom;
+            if (double.IsNaN(d) || double.IsInfinity(d) || d == 0.0 || precision > 308) return atom;
+            if (precision < -324) return XdmItem.FromDouble(d < 0.0 ? -0.0 : 0.0);
             if (precision >= 0 && precision <= 15)
-                return XdmItem.FromDouble(Math.Round(d, precision, MidpointRounding.ToEven));
+                return XdmItem.FromDouble(Math.Round(d, (int)precision, MidpointRounding.ToEven));
             double scale = Math.Pow(10.0, precision);
-            return XdmItem.FromDouble(Math.Round(d * scale, 0, MidpointRounding.ToEven) / scale);
+            double scaled = d * scale;
+            if (double.IsInfinity(scaled) || double.IsInfinity(scale)) return atom;
+            double rounded = Math.Round(scaled, 0, MidpointRounding.ToEven) / scale;
+            return XdmItem.FromDouble(double.IsNaN(rounded) ? d : rounded);
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:round-half-to-even() requires a numeric argument.");
     }
 
-    private static XdmItem RoundHalfToPositiveInfinity(XdmItem atom, int precision)
+    private static XdmItem RoundHalfToPositiveInfinity(XdmItem atom, long precision)
     {
         if (atom.AtomicType == XdmAtomicType.UntypedAtomic)
             atom = XdmItem.FromDouble(atom.AsDouble());
@@ -1324,39 +1368,63 @@ internal static class XPath2Functions
             decimal d = atom.AsDecimal();
             if (precision == 0)
             {
-                decimal r = decimal.Floor(d + 0.5m);
-                return t == XdmAtomicType.Integer ? atom : XdmItem.FromDecimal(r);
+                if (t == XdmAtomicType.Integer) return atom;
+                try { return XdmItem.FromDecimal(decimal.Floor(checked(d + 0.5m))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex); }
             }
             if (precision > 0)
             {
-                if (precision > 28)
-                    return XdmItem.FromDecimal(d);
-                decimal scale = Pow10Decimal(precision);
-                return XdmItem.FromDecimal(decimal.Floor(d * scale + 0.5m) / scale);
+                if (t == XdmAtomicType.Integer || precision > 28)
+                    return atom;
+                try
+                {
+                    decimal scale = Pow10Decimal((int)precision);
+                    decimal scaled = checked(d * scale);
+                    return XdmItem.FromDecimal(decimal.Floor(checked(scaled + 0.5m)) / scale);
+                }
+                catch (OverflowException ex)
+                {
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
+                }
             }
             if (precision < -28)
                 return t == XdmAtomicType.Integer ? XdmItem.FromInteger(0) : XdmItem.FromDecimal(0m);
-            decimal negScale = Pow10Decimal(-precision);
-            decimal nr = decimal.Floor(d / negScale + 0.5m) * negScale;
-            return t == XdmAtomicType.Integer ? XdmItem.FromInteger((long)nr) : XdmItem.FromDecimal(nr);
+            try
+            {
+                decimal negScale = Pow10Decimal((int)-precision);
+                decimal nr = checked(decimal.Floor(d / negScale + 0.5m) * negScale);
+                return t == XdmAtomicType.Integer ? XdmItem.FromInteger(checked((long)nr)) : XdmItem.FromDecimal(nr);
+            }
+            catch (OverflowException ex)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
+            }
         }
         if (t == XdmAtomicType.Double)
         {
             double d = atom.AsDouble();
-            if (double.IsNaN(d) || double.IsInfinity(d) || d == 0.0) return atom;
+            if (double.IsNaN(d) || double.IsInfinity(d) || d == 0.0 || precision > 308) return atom;
+            if (precision < -324) return XdmItem.FromDouble(d < 0.0 ? -0.0 : 0.0);
             double scale = precision == 0 ? 1.0 : Math.Pow(10.0, precision);
+            if (double.IsInfinity(scale)) return atom;
             double shifted = d * scale;
+            if (double.IsInfinity(shifted)) return atom;
             double rounded = shifted is >= -0.5 and < 0.0 ? -0.0 : Math.Floor(shifted + 0.5);
-            return XdmItem.FromDouble(precision == 0 ? rounded : rounded / scale);
+            double res = precision == 0 ? rounded : rounded / scale;
+            return XdmItem.FromDouble(double.IsNaN(res) ? d : res);
         }
         if (t == XdmAtomicType.Float)
         {
             float f = atom.AsFloat();
-            if (float.IsNaN(f) || float.IsInfinity(f) || f == 0.0f) return atom;
+            if (float.IsNaN(f) || float.IsInfinity(f) || f == 0.0f || precision > 38) return atom;
+            if (precision < -45) return XdmItem.FromFloat(f < 0.0f ? -0.0f : 0.0f);
             double scale = precision == 0 ? 1.0 : Math.Pow(10.0, precision);
+            if (double.IsInfinity(scale)) return atom;
             double shifted = f * scale;
+            if (double.IsInfinity(shifted)) return atom;
             double rounded = shifted is >= -0.5 and < 0.0 ? -0.0 : Math.Floor(shifted + 0.5);
-            return XdmItem.FromFloat((float)(precision == 0 ? rounded : rounded / scale));
+            double res = precision == 0 ? rounded : rounded / scale;
+            return XdmItem.FromFloat(double.IsNaN(res) ? f : (float)res);
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:round() requires a numeric argument.");
     }
@@ -1424,23 +1492,53 @@ internal static class XPath2Functions
         return count;
     }
 
-    private static string EvalTranslate(string src, string map, string trans)
+    private static string EvalTranslate(string src, string map, string trans, XPath2ExecutionState state)
     {
-        if (src.Length == 0 || map.Length == 0) return src;
-        var mapRunes = new List<Rune>(map.Length);
-        foreach (Rune r in map.EnumerateRunes()) mapRunes.Add(r);
-        var transRunes = new List<Rune>(trans.Length);
-        foreach (Rune r in trans.EnumerateRunes()) transRunes.Add(r);
+        if (src.Length == 0 || map.Length == 0)
+        {
+            state.EnsureStringLengthOnly(src.Length);
+            state.CheckAndChargeString(src.Length);
+            return src;
+        }
 
-        var sb = new StringBuilder(src.Length);
+        var transRunes = new List<Rune>(Math.Min(trans.Length, 32));
+        foreach (Rune r in trans.EnumerateRunes())
+        {
+            state.ChargeSteps();
+            transRunes.Add(r);
+        }
+
+        var mapTable = new Dictionary<Rune, Rune?>();
+        int idx = 0;
+        foreach (Rune r in map.EnumerateRunes())
+        {
+            state.ChargeSteps();
+            mapTable.TryAdd(r, idx < transRunes.Count ? transRunes[idx] : null);
+            idx++;
+        }
+
+        var sb = new StringBuilder(Math.Min(src.Length, Math.Max(16, state.Options.MaxStringLength)));
+        long outLen = 0;
         foreach (Rune r in src.EnumerateRunes())
         {
-            int idx = mapRunes.IndexOf(r);
-            if (idx < 0)
+            state.ChargeSteps();
+            if (mapTable.TryGetValue(r, out Rune? mapped))
+            {
+                if (mapped is { } mr)
+                {
+                    outLen += mr.Utf16SequenceLength;
+                    state.EnsureStringLengthOnly(outLen);
+                    sb.Append(mr);
+                }
+            }
+            else
+            {
+                outLen += r.Utf16SequenceLength;
+                state.EnsureStringLengthOnly(outLen);
                 sb.Append(r);
-            else if (idx < transRunes.Count)
-                sb.Append(transRunes[idx]);
+            }
         }
+        state.CheckAndChargeString(outLen);
         return sb.ToString();
     }
 
@@ -1482,10 +1580,14 @@ internal static class XPath2Functions
             {
                 ReadOnlySpan<char> tok = raw.AsSpan(r);
                 if (tok.IsEmpty) continue;
-                if (XPath2ExecutionState.TryFindElementsById(doc, tok.ToString(), out List<int>? found) && found is not null)
+                if (XPath2ExecutionState.TryFindElementsById(doc, tok.ToString(), state.CancellationToken, out List<int>? found) && found is not null)
                 {
                     for (int k = 0; k < found.Count; k++)
+                    {
+                        state.ChargeSteps();
+                        state.CheckSequenceLength(orders.Count + 1L);
                         orders.Add(found[k]);
+                    }
                 }
             }
         }
@@ -1730,6 +1832,52 @@ internal static class XPath2Functions
         frame.ContextItem is { } ci
             ? ci.StringValue
             : throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPDY0002", "Context item is absent.");
+
+    private sealed class DistinctValueComparer(XPath2ExecutionState state) : IEqualityComparer<XdmItem>
+    {
+        public bool Equals(XdmItem x, XdmItem y)
+        {
+            state.ChargeSteps();
+            return XdmItem.DeepEqualAtomics(x, y, state.Context.ImplicitTimezone);
+        }
+
+        public int GetHashCode(XdmItem obj)
+        {
+            XdmAtomicType t = obj.AtomicType!.Value;
+            if (XdmItem.IsNumericType(t))
+            {
+                double d = obj.AsDouble();
+                return HashCode.Combine(1, XdmItem.NormalizeDoubleHashBits(d));
+            }
+            if (XdmItem.IsStringLike(t))
+                return HashCode.Combine(2, StringComparer.Ordinal.GetHashCode(obj.StringValue));
+            if (t == XdmAtomicType.Boolean)
+                return HashCode.Combine(3, obj.AsBoolean());
+            if (t == XdmAtomicType.Date)
+            {
+                XdmDate dt = obj.AsDate();
+                decimal secs = XdmTemporalHelpers.ToEpochSecondsUtc(dt.Year, dt.Month, dt.Day, 0, 0, 0m, dt.TimezoneOffset, state.Context.ImplicitTimezone);
+                return HashCode.Combine(4, secs);
+            }
+            if (t == XdmAtomicType.DateTime)
+            {
+                XdmDateTime dt = obj.AsDateTime();
+                decimal secs = XdmTemporalHelpers.ToEpochSecondsUtc(dt.Year, dt.Month, dt.Day, dt.Hour, dt.Minute, dt.Second, dt.TimezoneOffset, state.Context.ImplicitTimezone);
+                return HashCode.Combine(5, secs);
+            }
+            if (t == XdmAtomicType.Time)
+            {
+                XdmTime tm = obj.AsTime();
+                decimal secs = XdmTemporalHelpers.ToEpochSecondsUtc(1972, 12, 31, tm.Hour, tm.Minute, tm.Second, tm.TimezoneOffset, state.Context.ImplicitTimezone);
+                return HashCode.Combine(6, secs);
+            }
+            if (XdmItem.IsDurationType(t))
+                return HashCode.Combine(7, obj.AsDuration());
+            if (t == XdmAtomicType.QName)
+                return HashCode.Combine(8, obj.AsQName());
+            return obj.GetHashCode();
+        }
+    }
 
     private static XmlXPathNode RequireNodeContext(in XPath2EvalFrame frame, string fn) =>
         frame.ContextItem is { IsNode: true } ci

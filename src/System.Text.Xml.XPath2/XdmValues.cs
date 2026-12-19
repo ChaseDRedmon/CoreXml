@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Xml.XPath;
+using System.Text.Xml.XPath2.Internal;
 
 namespace System.Text.Xml.XPath2;
 
@@ -336,16 +337,18 @@ public readonly struct XdmItem : IEquatable<XdmItem>
     public XdmItem Atomize() => _tag == TagNode ? FromUntypedAtomic(_node.StringValue) : this;
 
     /// <summary>Performs W3C XPath 2.0 <c>fn:deep-equal</c> comparison between two items.</summary>
-    public bool DeepEquals(XdmItem other)
+    public bool DeepEquals(XdmItem other) => DeepEquals(other, state: null);
+
+    internal bool DeepEquals(XdmItem other, XPath2ExecutionState? state)
     {
         if (_tag != other._tag)
             return false;
         if (_tag == TagEmpty)
             return true;
         if (_tag == TagNode)
-            return DeepEqualNodes(_node, other._node);
+            return DeepEqualNodes(_node, other._node, state);
 
-        return DeepEqualAtomics(this, other, TimeSpan.Zero);
+        return DeepEqualAtomics(this, other, state?.Context.ImplicitTimezone ?? TimeSpan.Zero);
     }
 
     internal static bool DeepEqualAtomics(XdmItem a, XdmItem b, TimeSpan implicitTimezone)
@@ -394,8 +397,9 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         return false;
     }
 
-    internal static bool DeepEqualNodes(XmlXPathNode a, XmlXPathNode b, int depth = 0)
+    internal static bool DeepEqualNodes(XmlXPathNode a, XmlXPathNode b, XPath2ExecutionState? state, int depth = 0)
     {
+        state?.ChargeSteps();
         if (depth > 256)
             throw new XmlXPathException(XmlXPathFailureKind.LimitExceeded, "STX_XPATH2_LIMIT_DEPTH", "deep-equal recursion depth exceeded.");
 
@@ -405,42 +409,40 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         switch (a.Kind)
         {
             case XmlXPathNodeKind.Root:
-                return DeepEqualChildren(a, b, depth + 1);
+                return DeepEqualChildren(a, b, state, depth + 1);
             case XmlXPathNodeKind.Element:
             {
                 if (!string.Equals(a.LocalName, b.LocalName, StringComparison.Ordinal) ||
                     !string.Equals(a.NamespaceUri, b.NamespaceUri, StringComparison.Ordinal))
                     return false;
 
-                var attrsA = new List<XmlXPathNode>();
-                foreach (XmlXPathNode attr in a.EnumerateAttributes())
-                    attrsA.Add(attr);
-                var attrsB = new List<XmlXPathNode>();
+                Dictionary<(string Ns, string Local), string>? attrsB = null;
+                int countB = 0;
                 foreach (XmlXPathNode attr in b.EnumerateAttributes())
-                    attrsB.Add(attr);
-                if (attrsA.Count != attrsB.Count)
-                    return false;
-
-                for (int i = 0; i < attrsA.Count; i++)
                 {
-                    XmlXPathNode aa = attrsA[i];
-                    bool matched = false;
-                    for (int j = 0; j < attrsB.Count; j++)
-                    {
-                        XmlXPathNode ab = attrsB[j];
-                        if (string.Equals(aa.LocalName, ab.LocalName, StringComparison.Ordinal) &&
-                            string.Equals(aa.NamespaceUri, ab.NamespaceUri, StringComparison.Ordinal) &&
-                            string.Equals(aa.StringValue, ab.StringValue, StringComparison.Ordinal))
-                        {
-                            matched = true;
-                            break;
-                        }
-                    }
-                    if (!matched)
-                        return false;
+                    state?.ChargeSteps();
+                    attrsB ??= new Dictionary<(string, string), string>();
+                    attrsB[(attr.NamespaceUri, attr.LocalName)] = attr.StringValue;
+                    countB++;
                 }
 
-                return DeepEqualChildren(a, b, depth + 1);
+                int countA = 0;
+                foreach (XmlXPathNode attr in a.EnumerateAttributes())
+                {
+                    state?.ChargeSteps();
+                    countA++;
+                    if (attrsB is null ||
+                        !attrsB.TryGetValue((attr.NamespaceUri, attr.LocalName), out string? valB) ||
+                        !string.Equals(attr.StringValue, valB, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                }
+
+                if (countA != countB)
+                    return false;
+
+                return DeepEqualChildren(a, b, state, depth + 1);
             }
             case XmlXPathNodeKind.Attribute:
                 return string.Equals(a.LocalName, b.LocalName, StringComparison.Ordinal) &&
@@ -458,7 +460,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         }
     }
 
-    private static bool DeepEqualChildren(XmlXPathNode a, XmlXPathNode b, int depth)
+    private static bool DeepEqualChildren(XmlXPathNode a, XmlXPathNode b, XPath2ExecutionState? state, int depth)
     {
         var enumA = a.EnumerateChildren();
         var enumB = b.EnumerateChildren();
@@ -468,7 +470,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
             bool hasB = MoveNextNonTrivia(ref enumB, out XmlXPathNode cb);
             if (!hasA || !hasB)
                 return hasA == hasB;
-            if (!DeepEqualNodes(ca, cb, depth))
+            if (!DeepEqualNodes(ca, cb, state, depth))
                 return false;
         }
     }
@@ -617,10 +619,26 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         if (_tag == TagNode) return HashCode.Combine(TagNode, _node);
         return _atomicType switch
         {
-            XdmAtomicType.Boolean or XdmAtomicType.Integer or XdmAtomicType.Double or XdmAtomicType.Float => HashCode.Combine(TagAtomic, _atomicType, _bits),
+            XdmAtomicType.Boolean or XdmAtomicType.Integer => HashCode.Combine(TagAtomic, _atomicType, _bits),
+            XdmAtomicType.Double => HashCode.Combine(TagAtomic, _atomicType, NormalizeDoubleHashBits(BitConverter.Int64BitsToDouble(_bits))),
+            XdmAtomicType.Float => HashCode.Combine(TagAtomic, _atomicType, NormalizeFloatHashBits(BitConverter.Int32BitsToSingle((int)_bits))),
             XdmAtomicType.String or XdmAtomicType.UntypedAtomic or XdmAtomicType.AnyUri => HashCode.Combine(TagAtomic, _atomicType, StringComparer.Ordinal.GetHashCode((string)_obj!)),
             _ => HashCode.Combine(TagAtomic, _atomicType, _obj),
         };
+    }
+
+    internal static long NormalizeDoubleHashBits(double value)
+    {
+        if (double.IsNaN(value)) return BitConverter.DoubleToInt64Bits(double.NaN);
+        if (value == 0.0) return 0L;
+        return BitConverter.DoubleToInt64Bits(value);
+    }
+
+    internal static int NormalizeFloatHashBits(float value)
+    {
+        if (float.IsNaN(value)) return BitConverter.SingleToInt32Bits(float.NaN);
+        if (value == 0.0f) return 0;
+        return BitConverter.SingleToInt32Bits(value);
     }
 
     /// <inheritdoc />

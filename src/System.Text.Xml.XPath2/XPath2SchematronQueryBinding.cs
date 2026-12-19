@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Xml.Schematron;
 using System.Text.Xml.XPath;
+using System.Text.Xml.XPath2.Internal;
 
 namespace System.Text.Xml.XPath2;
 
@@ -75,8 +76,8 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
             ? _options
             : _options with
             {
-                MaxStringLength = options.XPathOptions.MaxStringLength,
-                MaxTotalStringChars = options.XPathOptions.MaxTotalStringChars,
+                MaxStringLength = Math.Min(_options.MaxStringLength, options.XPathOptions.MaxStringLength),
+                MaxTotalStringChars = Math.Min(_options.MaxTotalStringChars, options.XPathOptions.MaxTotalStringChars),
             };
 
         var rootCtx = new XmlXPath2Context
@@ -85,6 +86,7 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
             DocumentResolver = _documentResolver,
             Budget = budget,
             CancellationToken = options.CancellationToken,
+            SharedStringBudget = new XPath2StringBudget(),
         };
         return new XPath2QueryScope(rootCtx);
     }
@@ -100,8 +102,8 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
             MaxAstDepth = Math.Min(baseOpts.MaxAstDepth, xpathOpts.MaxAstDepth),
             MaxEvaluationDepth = Math.Min(baseOpts.MaxEvaluationDepth, xpathOpts.MaxEvaluationDepth),
             MaxSequenceLength = Math.Min(baseOpts.MaxSequenceLength, xpathOpts.MaxResultNodes),
-            MaxStringLength = xpathOpts.MaxStringLength,
-            MaxTotalStringChars = xpathOpts.MaxTotalStringChars,
+            MaxStringLength = Math.Min(baseOpts.MaxStringLength, xpathOpts.MaxStringLength),
+            MaxTotalStringChars = Math.Min(baseOpts.MaxTotalStringChars, xpathOpts.MaxTotalStringChars),
         };
     }
 
@@ -318,21 +320,36 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
             XmlXPath2Context ctx = ((XPath2QueryScope)scope).Context;
             XdmSequence seq = expression.Evaluate(contextNode, ctx);
             if (seq.Count == 0) return string.Empty;
-            if (seq.Count == 1) return seq[0].StringValue;
-
             int maxLen = ctx.Options.MaxStringLength;
-            var sb = new StringBuilder(Math.Min(seq.Count * 8, 1024));
-            for (int i = 0; i < seq.Count; i++)
+            long maxTotal = ctx.Options.MaxTotalStringChars;
+            if (seq.Count == 1)
             {
-                string part = seq[i].StringValue;
-                long needed = sb.Length + (i > 0 ? 1L : 0L) + part.Length;
-                if (needed > maxLen)
+                string single = seq[0].StringValue;
+                if (single.Length > maxLen)
                 {
                     throw new XmlXPathException(
                         XmlXPathFailureKind.LimitExceeded,
                         "STX_XPATH2_LIMIT_STRING_LENGTH",
                         string.Create(CultureInfo.InvariantCulture, $"Schematron value-of string exceeded maximum length of {maxLen}."));
                 }
+                ctx.SharedStringBudget?.CheckAndCharge(single.Length, maxTotal);
+                return single;
+            }
+
+            var sb = new StringBuilder(Math.Min(seq.Count * 8, 1024));
+            for (int i = 0; i < seq.Count; i++)
+            {
+                ctx.CancellationToken.ThrowIfCancellationRequested();
+                string part = seq[i].StringValue;
+                long add = (i > 0 ? 1L : 0L) + part.Length;
+                if (sb.Length + add > maxLen)
+                {
+                    throw new XmlXPathException(
+                        XmlXPathFailureKind.LimitExceeded,
+                        "STX_XPATH2_LIMIT_STRING_LENGTH",
+                        string.Create(CultureInfo.InvariantCulture, $"Schematron value-of string exceeded maximum length of {maxLen}."));
+                }
+                ctx.SharedStringBudget?.CheckAndCharge(add, maxTotal);
                 if (i > 0) sb.Append(' ');
                 sb.Append(part);
             }

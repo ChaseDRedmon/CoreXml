@@ -191,7 +191,7 @@ internal sealed class XPath2Evaluator(XPath2ExecutionState state)
                 return XPath2TypeSystem.EvaluateArithmetic(bin.Op, Eval(bin.Left, in frame), Eval(bin.Right, in frame), state.Context.ImplicitTimezone);
 
             case >= XPath2BinaryOp.GenEq and <= XPath2BinaryOp.NodeAfter:
-                return XPath2TypeSystem.EvaluateComparison(bin.Op, Eval(bin.Left, in frame), Eval(bin.Right, in frame), state.Context.ImplicitTimezone);
+                return XPath2TypeSystem.EvaluateComparison(bin.Op, Eval(bin.Left, in frame), Eval(bin.Right, in frame), state.Context.ImplicitTimezone, state);
 
             case XPath2BinaryOp.Union:
             case XPath2BinaryOp.Intersect:
@@ -441,6 +441,8 @@ internal sealed class XPath2Evaluator(XPath2ExecutionState state)
                 }
 
                 var stepNodes = new List<XmlXPathNode>(current.Count * 2);
+                HashSet<XmlXPathNode>? visitedContainers = fusedDescendantChild && current.Count > 1 ? [] : null;
+                HashSet<XmlXPathNode>? seenStepNodes = fusedDescendantChild && current.Count > 1 ? [] : null;
                 for (int i = 0; i < current.Count; i++)
                 {
                     if (!current[i].IsNode)
@@ -449,7 +451,7 @@ internal sealed class XPath2Evaluator(XPath2ExecutionState state)
                     XmlXPathNode ctxNode = current[i].AsNode();
                     if (fusedDescendantChild)
                     {
-                        CollectFusedDescendantChildWithPredicates(ctxNode, effectiveTest, effectivePreds, frame.Locals, stepNodes);
+                        CollectFusedDescendantChildWithPredicates(ctxNode, effectiveTest, effectivePreds, frame.Locals, visitedContainers, seenStepNodes, stepNodes);
                         continue;
                     }
 
@@ -766,6 +768,8 @@ internal sealed class XPath2Evaluator(XPath2ExecutionState state)
         in XPath2NodeTest childTest,
         XPath2Expr[] predicates,
         XPath2ScopeFrame? locals,
+        HashSet<XmlXPathNode>? visitedContainers,
+        HashSet<XmlXPathNode>? seenOutput,
         List<XmlXPathNode> output)
     {
         var candidates = new List<XmlXPathNode>(8);
@@ -775,26 +779,33 @@ internal sealed class XPath2Evaluator(XPath2ExecutionState state)
             state.ChargeSteps();
             if (cur.Kind is XmlXPathNodeKind.Root or XmlXPathNodeKind.Element)
             {
-                candidates.Clear();
-                foreach (XmlXPathNode ch in cur.EnumerateChildren())
+                bool visitContainer = visitedContainers is null || visitedContainers.Add(cur);
+                if (visitContainer)
                 {
-                    state.ChargeSteps();
-                    if (XPath2TypeSystem.MatchesNodeTest(ch, in childTest, XPath2Axis.Child))
-                        AddBounded(candidates, ch);
-                }
+                    candidates.Clear();
+                    foreach (XmlXPathNode ch in cur.EnumerateChildren())
+                    {
+                        state.ChargeSteps();
+                        if (XPath2TypeSystem.MatchesNodeTest(ch, in childTest, XPath2Axis.Child))
+                            AddBounded(candidates, ch);
+                    }
 
-                if (candidates.Count > 0)
-                {
-                    XdmSequence filtered = ApplyStepPredicatesAndSort(candidates, XPath2Axis.Child, predicates, locals);
-                    state.CheckSequenceLength((long)output.Count + filtered.Count);
-                    for (int j = 0; j < filtered.Count; j++)
-                        output.Add(filtered[j].AsNode());
-                }
+                    if (candidates.Count > 0)
+                    {
+                        XdmSequence filtered = ApplyStepPredicatesAndSort(candidates, XPath2Axis.Child, predicates, locals);
+                        for (int j = 0; j < filtered.Count; j++)
+                        {
+                            XmlXPathNode matched = filtered[j].AsNode();
+                            if (seenOutput is null || seenOutput.Add(matched))
+                                AddBounded(output, matched);
+                        }
+                    }
 
-                if (cur.FirstChild is { } firstChild)
-                {
-                    cur = firstChild;
-                    continue;
+                    if (cur.FirstChild is { } firstChild)
+                    {
+                        cur = firstChild;
+                        continue;
+                    }
                 }
             }
 

@@ -28,12 +28,37 @@ internal sealed class XPath2ScopeFrame(XPath2ScopeFrame? parent, string namespac
     }
 }
 
+internal sealed class XPath2StringBudget
+{
+    private long _charsAllocated;
+
+    internal void CheckAndCharge(long length, long maxTotalStringChars)
+    {
+        if (length <= 0)
+            return;
+
+        while (true)
+        {
+            long current = Volatile.Read(ref _charsAllocated);
+            if (length > maxTotalStringChars - current)
+            {
+                throw new XmlXPathException(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH2_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"XPath 2.0 cumulative string allocation exceeded MaxTotalStringChars ({maxTotalStringChars})."));
+            }
+            if (Interlocked.CompareExchange(ref _charsAllocated, current + length, current) == current)
+                return;
+        }
+    }
+}
+
 internal sealed class XPath2ExecutionState
 {
     private static readonly ConditionalWeakTable<XmlXPathDocument, Dictionary<string, List<int>>> s_idIndexes = new();
 
     private readonly XmlXPathExecutionBudget _budget;
-    private readonly bool _ownsBudget;
+    private readonly XPath2StringBudget? _sharedStringBudget;
     private long _stringCharsAllocated;
     private int _evalDepth;
     private DateTimeOffset? _currentDateTime;
@@ -55,16 +80,8 @@ internal sealed class XPath2ExecutionState
         CurrentNode = context.CurrentNode ?? initialContextNode;
         CancellationToken = context.CancellationToken;
         CancellationToken.ThrowIfCancellationRequested();
-        if (context.Budget is not null)
-        {
-            _budget = context.Budget;
-            _ownsBudget = false;
-        }
-        else
-        {
-            _budget = new XmlXPathExecutionBudget(Options.MaxEvaluationSteps);
-            _ownsBudget = true;
-        }
+        _budget = context.Budget ?? new XmlXPathExecutionBudget(Options.MaxEvaluationSteps);
+        _sharedStringBudget = context.SharedStringBudget;
     }
 
     internal DateTimeOffset CurrentDateTime => _currentDateTime ??= DateTimeOffset.UtcNow;
@@ -76,12 +93,6 @@ internal sealed class XPath2ExecutionState
 
         if (steps >= 256)
             CancellationToken.ThrowIfCancellationRequested();
-
-        if (!_ownsBudget)
-        {
-            _budget.Charge(steps, CancellationToken);
-            return;
-        }
 
         _budget.Charge(steps, CancellationToken);
     }
@@ -121,6 +132,11 @@ internal sealed class XPath2ExecutionState
         }
         if (length <= 0)
             return;
+        if (_sharedStringBudget is not null)
+        {
+            _sharedStringBudget.CheckAndCharge(length, Options.MaxTotalStringChars);
+            return;
+        }
         if (length > Options.MaxTotalStringChars - _stringCharsAllocated)
         {
             throw new XmlXPathException(
@@ -142,18 +158,26 @@ internal sealed class XPath2ExecutionState
         }
     }
 
-    internal static bool TryFindElementsById(XmlXPathDocument doc, string id, out List<int>? orders)
+    internal static bool TryFindElementsById(XmlXPathDocument doc, string id, CancellationToken cancellationToken, out List<int>? orders)
     {
-        Dictionary<string, List<int>> index = s_idIndexes.GetValue(doc, static d => BuildIdIndex(d));
+        if (!s_idIndexes.TryGetValue(doc, out Dictionary<string, List<int>>? index))
+        {
+            Dictionary<string, List<int>> built = BuildIdIndex(doc, cancellationToken);
+            s_idIndexes.TryAdd(doc, built);
+            index = s_idIndexes.TryGetValue(doc, out Dictionary<string, List<int>>? winner) ? winner : built;
+        }
         return index.TryGetValue(id, out orders);
     }
 
-    private static Dictionary<string, List<int>> BuildIdIndex(XmlXPathDocument doc)
+    private static Dictionary<string, List<int>> BuildIdIndex(XmlXPathDocument doc, CancellationToken cancellationToken)
     {
         var map = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         int count = doc.NodeCount;
         for (int i = 1; i < count; i++)
         {
+            if ((i & 0xFF) == 0)
+                cancellationToken.ThrowIfCancellationRequested();
+
             XmlXPathNode node = doc.GetNode(i);
             if (node.Kind != XmlXPathNodeKind.Element)
                 continue;
@@ -171,17 +195,25 @@ internal sealed class XPath2ExecutionState
                 if (!isIdAttr)
                     continue;
 
-                string val = isXmlId ? XmlId.Normalize(attr.StringValue) : attr.StringValue.Trim();
-                if (val.Length == 0)
+                string raw = isXmlId ? XmlId.Normalize(attr.StringValue) : attr.StringValue;
+                if (string.IsNullOrWhiteSpace(raw))
                     continue;
 
-                if (!map.TryGetValue(val, out List<int>? list))
+                foreach (Range r in raw.AsSpan().SplitAny(XmlWhitespace.CharSearchValues))
                 {
-                    list = new List<int>(1);
-                    map[val] = list;
+                    ReadOnlySpan<char> tok = raw.AsSpan(r);
+                    if (tok.IsEmpty)
+                        continue;
+
+                    string key = tok.Length == raw.Length ? raw : tok.ToString();
+                    if (!map.TryGetValue(key, out List<int>? list))
+                    {
+                        list = new List<int>(1);
+                        map[key] = list;
+                    }
+                    if (list.Count == 0 || list[^1] != i)
+                        list.Add(i);
                 }
-                if (list.Count == 0 || list[^1] != i)
-                    list.Add(i);
             }
         }
         return map;

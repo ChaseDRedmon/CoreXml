@@ -219,6 +219,43 @@ public sealed class SchematronXPath2Tests
         Assert.Equal(2, report.Findings.Count);
     }
 
+    [Fact]
+    public void SchematronXPath2_ClampsStrictXPath2Quotas_AndBindsCurrentWithoutLets()
+    {
+        // Stricter XmlXPath2Options.MaxStringLength / MaxTotalStringChars must NOT be raised by non-default XPathOptions.
+        const string joinSch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
+              <pattern>
+                <rule context="item">
+                  <assert id="a-msg" test="false()">Bad <value-of select="('aaaa', 'bbbb', 'cccc', 'dddd')"/></assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+
+        var strictOpts = new XmlXPath2Options { MaxStringLength = 12, MaxTotalStringChars = 12 };
+        var compOpts = new SchematronCompilationOptions { XPathOptions = new XmlXPathOptions { MaxStringLength = 10_000, MaxTotalStringChars = 100_000 } }
+            .UseXPath2(strictOpts);
+        SchematronSchema schema = SchematronSchema.Compile(joinSch, compOpts);
+        var valOpts = new SchematronValidationOptions { XPathOptions = new XmlXPathOptions { MaxStringLength = 10_000, MaxTotalStringChars = 100_000 } };
+        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => schema.Validate("<root><item/></root>", valOpts));
+        Assert.Equal("STX_XPATH2_LIMIT_STRING_LENGTH", ex.FailureCode);
+
+        // current() works inside a rule with zero <let> bindings.
+        const string currentSch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
+              <pattern>
+                <rule context="ref">
+                  <assert id="a-cur" test="exists(/root/target[@code eq current()/@to])">Missing target.</assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+        SchematronSchema curSchema = SchematronSchema.Compile(currentSch, new SchematronCompilationOptions().UseXPath2());
+        Assert.True(curSchema.Validate("<root><target code='OK'/><ref to='OK'/></root>").IsValid);
+        Assert.False(curSchema.Validate("<root><target code='OK'/><ref to='NO'/></root>").IsValid);
+    }
+
     private sealed class AlwaysYesBinding : ISchematronQueryBinding
     {
         public bool SupportsQueryBinding(string queryBinding) => true;

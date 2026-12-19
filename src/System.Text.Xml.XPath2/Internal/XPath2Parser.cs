@@ -772,8 +772,9 @@ internal sealed class XPath2Parser
                 }
 
                 string nsUri = ResolveElementNamespace(first.Text, first.Position);
-                if (Match(XPath2TokenKind.Star))
+                if (Current.Kind == XPath2TokenKind.Star && Current.Position == colon.Position + 1)
                 {
+                    Advance();
                     return new XPath2NodeTest
                     {
                         IsKindTest = false,
@@ -782,6 +783,14 @@ internal sealed class XPath2Parser
                         NamespaceUri = nsUri,
                         LocalName = "*",
                     };
+                }
+                if (Current.Kind == XPath2TokenKind.Star)
+                {
+                    throw new XmlXPathException(
+                        XmlXPathFailureKind.InvalidExpression,
+                        "XPST0003",
+                        "Whitespace is not permitted after ':' in a NameTest.",
+                        Current.Position);
                 }
 
                 XPath2Token local = Expect(XPath2TokenKind.Name, "local name");

@@ -250,6 +250,8 @@ public sealed class XmlXPath2Context
     /// <summary>Gets or initializes the cancellation token checked during evaluation.</summary>
     public CancellationToken CancellationToken { get; init; }
 
+    internal XPath2StringBudget? SharedStringBudget { get; init; }
+
     /// <summary>Initializes a new evaluation context.</summary>
     public XmlXPath2Context()
     {
@@ -266,6 +268,7 @@ public sealed class XmlXPath2Context
         CurrentNode = parent.CurrentNode;
         ImplicitTimezone = parent.ImplicitTimezone;
         CancellationToken = parent.CancellationToken;
+        SharedStringBudget = parent.SharedStringBudget;
     }
 
     /// <summary>Creates a child context sharing options, resolvers, budget, and cancellation without copying dictionaries.</summary>
