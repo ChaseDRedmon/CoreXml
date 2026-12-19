@@ -253,6 +253,150 @@ public sealed class S1bZipAdoptionsTests
     }
 
     [Fact]
+    public void PartWriter_FinishStartAttributeUtf8_And_WriteScalarElement_RoundTripAndGuard()
+    {
+        XmlEncodedText rootName = XmlEncodedText.EncodeName("root");
+        XmlEncodedText itemName = XmlEncodedText.EncodeName("item");
+        XmlEncodedText idAttr = XmlEncodedText.EncodeName("id");
+        XmlEncodedText escAttr = XmlEncodedText.EncodeName("esc");
+        XmlEncodedText emptyAttr = XmlEncodedText.EncodeName("empty");
+        XmlEncodedText uniAttr = XmlEncodedText.EncodeName("uni");
+        var scalarElem = new XmlScalarElement("v");
+
+        using (var ms = new MemoryStream())
+        {
+            using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+            {
+                using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("fused.xml");
+                xml.XmlDeclaration();
+                xml.StartElement(rootName);
+
+                xml.StartElement(itemName);
+                xml.FinishStartAttributeUtf8(idAttr, "42"u8);
+                xml.WriteScalarElement(scalarElem, "123.45"u8);
+                xml.EndElement();
+
+                xml.StartElement(itemName);
+                xml.FinishStartAttributeUtf8(escAttr, "a&b<c>\"d'"u8);
+                xml.WriteScalarElement(scalarElem, "x<y&z>w"u8);
+                xml.EndElement();
+
+                xml.StartElement(itemName);
+                xml.FinishStartAttributeUtf8(emptyAttr, ReadOnlySpan<byte>.Empty);
+                xml.WriteScalarElement(scalarElem, ReadOnlySpan<byte>.Empty);
+                xml.EndElement();
+
+                xml.StartElement(itemName);
+                xml.FinishStartAttributeUtf8(uniAttr, "café \U0001F600"u8);
+                xml.WriteScalarElement(scalarElem, "naïve \U0001F680"u8);
+                xml.EndElement();
+
+                xml.EndElement();
+                xml.Complete();
+            }
+
+            ms.Position = 0;
+            using var reader = XmlZipPackageReader.Open(ms);
+            string xmlText = Encoding.UTF8.GetString(reader.ReadEntryBytes("fused.xml"));
+            Assert.Contains("<item id=\"42\"><v>123.45</v></item>", xmlText, StringComparison.Ordinal);
+            Assert.Contains("<item esc=\"a&amp;b&lt;c&gt;&quot;d'\"><v>x&lt;y&amp;z&gt;w</v></item>", xmlText, StringComparison.Ordinal);
+            Assert.Contains("<item empty=\"\"><v></v></item>", xmlText, StringComparison.Ordinal);
+            Assert.Contains("<item uni=\"café \U0001F600\"><v>naïve \U0001F680</v></item>", xmlText, StringComparison.Ordinal);
+
+            // Round-trip read back via XmlZipXmlPartReader confirms well-formedness and decoded values.
+            using var partReader = reader.OpenXmlReader("fused.xml");
+            var attrs = new List<string>();
+            var values = new List<string>();
+            while (partReader.Read())
+            {
+                if (partReader.TokenType == XmlTokenType.Attribute)
+                    attrs.Add(partReader.GetString());
+                else if (partReader.TokenType == XmlTokenType.Text)
+                    values.Add(partReader.GetString());
+            }
+            Assert.Equal(["42", "a&b<c>\"d'", "", "café \U0001F600"], attrs);
+            Assert.Equal(["123.45", "x<y&z>w", "naïve \U0001F680"], values);
+        }
+
+        // Null element guard.
+        using (var ms = new MemoryStream())
+        using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("null-scalar.xml");
+            xml.StartElement(rootName);
+            Assert.Throws<ArgumentNullException>(() => xml.WriteScalarElement(null!, "v"u8));
+            xml.EndElement();
+            xml.Complete();
+        }
+
+        // Disposed writer guards.
+        using (var ms = new MemoryStream())
+        using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            XmlZipXmlPartWriter xml = writer.OpenXmlWriter("disposed-fused.xml");
+            xml.StartElement(rootName);
+            xml.EndElement();
+            xml.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => xml.FinishStartAttributeUtf8(idAttr, "1"u8));
+            Assert.Throws<ObjectDisposedException>(() => xml.WriteScalarElement(scalarElem, "1"u8));
+        }
+    }
+
+    [Fact]
+    public void BufferedEntryWriteStream_LargeDirectPassThrough_And_MixedWrites_PreserveBytesAndCrc32()
+    {
+        var rng = new Random(12345);
+        byte[] large64k = new byte[65536];
+        byte[] large96k = new byte[98304];
+        byte[] small1 = new byte[123];
+        byte[] small2 = new byte[4096];
+        byte[] trailing = new byte[77];
+        rng.NextBytes(large64k);
+        rng.NextBytes(large96k);
+        rng.NextBytes(small1);
+        rng.NextBytes(small2);
+        rng.NextBytes(trailing);
+
+        var expectedStream = new MemoryStream();
+        expectedStream.Write(large64k);
+        expectedStream.Write(large96k);
+        expectedStream.Write(small1);
+        expectedStream.Write(large64k);
+        expectedStream.Write(small2);
+        expectedStream.Write(large96k);
+        expectedStream.Write(trailing);
+        byte[] expected = expectedStream.ToArray();
+        uint expectedCrc = Crc32Helper.Update(0, expected);
+
+        using var dest = new MemoryStream();
+        long reportedLen = -1;
+        uint reportedCrc = 0;
+        using (var stream = new BufferedEntryWriteStream(dest, useDeflate: false, CompressionLevel.NoCompression, (len, crc) =>
+        {
+            reportedLen = len;
+            reportedCrc = crc;
+        }))
+        {
+            // Direct pass-through when _buffered == 0 and length >= 64 KiB.
+            stream.Write(large64k);
+            Assert.Equal(large64k.Length, dest.Length);
+            stream.Write(large96k);
+            Assert.Equal(large64k.Length + large96k.Length, dest.Length);
+
+            // Mixed small + large writes (partial buffer flush then large write).
+            stream.Write(small1);
+            stream.Write(large64k);
+            stream.Write(small2);
+            stream.Write(large96k);
+            stream.Write(trailing);
+        }
+
+        Assert.Equal(expected.LongLength, reportedLen);
+        Assert.Equal(expectedCrc, reportedCrc);
+        Assert.Equal(expected, dest.ToArray());
+    }
+
+    [Fact]
     public async Task PartWriter_SyncAsyncMixing_IsRejected_AndLazyUnderlyingWriterWorks()
     {
         using var ms1 = new MemoryStream();

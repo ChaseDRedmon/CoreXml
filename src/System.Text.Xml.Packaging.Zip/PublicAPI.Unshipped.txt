@@ -172,6 +172,7 @@ System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.Dispose() -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.EndElement() -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.EndElementAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.FinishStartAttributeUtf8(System.Text.Xml.XmlEncodedText name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.Flush() -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.FullEndElement() -> void
@@ -195,5 +196,6 @@ System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(double value) -> voi
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(int value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(long value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.UnderlyingWriter.get -> System.Text.Xml.Utf8XmlStreamWriter!
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.XmlDeclaration(bool includeEncoding = true, bool? standalone = null) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.XmlDeclarationAsync(bool includeEncoding = true, bool? standalone = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask

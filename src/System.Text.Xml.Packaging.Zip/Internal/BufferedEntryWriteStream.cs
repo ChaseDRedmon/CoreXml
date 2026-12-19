@@ -52,6 +52,12 @@ internal sealed class BufferedEntryWriteStream : Stream
         _crc32 = Crc32Helper.Update(_crc32, buffer);
         _uncompressedLength += buffer.Length;
 
+        if (_buffered == 0 && buffer.Length >= _buffer.Length)
+        {
+            _destination.Write(buffer);
+            return;
+        }
+
         if (buffer.Length <= _buffer.Length - _buffered)
         {
             buffer.CopyTo(_buffer.AsSpan(_buffered));

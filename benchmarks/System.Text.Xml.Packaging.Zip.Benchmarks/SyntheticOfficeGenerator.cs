@@ -42,9 +42,10 @@ internal static class SyntheticOfficeGenerator
     private static readonly XmlEncodedText s_sheetDataName = XmlEncodedText.EncodeName("sheetData");
     private static readonly XmlEncodedText s_rowName = XmlEncodedText.EncodeName("row");
     private static readonly XmlEncodedText s_cName = XmlEncodedText.EncodeName("c");
-    private static readonly XmlEncodedText s_vName = XmlEncodedText.EncodeName("v");
+    private static readonly XmlScalarElement s_vElement = new("v");
     private static readonly XmlEncodedText s_rName = XmlEncodedText.EncodeName("r");
     private static readonly XmlEncodedText s_tName = XmlEncodedText.EncodeName("t");
+    private static readonly XmlEncodedText s_sAttrValue = XmlEncodedText.EncodeAttributeValue("s");
 
     private static string[] BuildSharedStrings(int count)
     {
@@ -164,6 +165,7 @@ internal static class SyntheticOfficeGenerator
 
         Span<byte> rowBuf = stackalloc byte[16];
         Span<byte> refBuf = stackalloc byte[16];
+        Span<byte> valBuf = stackalloc byte[32];
         byte[][] colsUtf8 = ColumnLettersUtf8;
         int cols = spec.Cols;
         int rows = spec.Rows;
@@ -173,7 +175,7 @@ internal static class SyntheticOfficeGenerator
             ws.StartElement(s_rowName);
             Utf8Formatter.TryFormat(r, rowBuf, out int rLen);
             ReadOnlySpan<byte> rowBytes = rowBuf[..rLen];
-            ws.AttributeUtf8(s_rName, rowBytes);
+            ws.FinishStartAttributeUtf8(s_rName, rowBytes);
 
             for (int c = 0; c < cols; c++)
             {
@@ -182,19 +184,18 @@ internal static class SyntheticOfficeGenerator
                 rowBytes.CopyTo(refBuf[col.Length..]);
 
                 ws.StartElement(s_cName);
-                ws.AttributeUtf8(s_rName, refBuf[..(col.Length + rLen)]);
                 if ((c & 1) == 0)
                 {
-                    ws.StartElement(s_vName);
-                    ws.TextValue(CellNumber(r, c));
-                    ws.EndElement();
+                    ws.FinishStartAttributeUtf8(s_rName, refBuf[..(col.Length + rLen)]);
+                    CellNumber(r, c).TryFormat(valBuf, out int vLen, "R", NumberFormatInfo.InvariantInfo);
+                    ws.WriteScalarElement(s_vElement, valBuf[..vLen]);
                 }
                 else
                 {
-                    ws.AttributeUtf8(s_tName, "s"u8);
-                    ws.StartElement(s_vName);
-                    ws.TextValue(CellStringIndex(r, c));
-                    ws.EndElement();
+                    ws.AttributeUtf8(s_rName, refBuf[..(col.Length + rLen)]);
+                    ws.Attribute(s_tName, s_sAttrValue);
+                    Utf8Formatter.TryFormat(CellStringIndex(r, c), valBuf, out int vLen);
+                    ws.WriteScalarElement(s_vElement, valBuf[..vLen]);
                 }
                 ws.EndElement(); // c
             }

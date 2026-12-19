@@ -75,6 +75,14 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
     public void AttributeUtf8(XmlEncodedText name, ReadOnlySpan<byte> utf8Value) =>
         EnsureSyncWriter().AttributeUtf8(name, utf8Value);
 
+    /// <summary>
+    /// Writes a single unqualified UTF-8 attribute and immediately closes the open start tag in a fused operation.
+    /// </summary>
+    /// <param name="name">The pre-encoded unqualified attribute name.</param>
+    /// <param name="value">The UTF-8 attribute value to validate, escape, and write.</param>
+    public void FinishStartAttributeUtf8(XmlEncodedText name, ReadOnlySpan<byte> value) =>
+        EnsureSyncWriter().FinishStartAttributeUtf8(name, value);
+
     /// <summary>Writes an attribute with a strict UTF-8 value span without allocating.</summary>
     public void AttributeUtf8(string name, ReadOnlySpan<byte> value) =>
         EnsureSyncWriter().AttributeUtf8(name, value);
@@ -114,6 +122,15 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
 
     /// <summary>Writes a formatted decimal directly as XML Schema UTF-8 element text.</summary>
     public void TextValue(decimal value) => EnsureSyncWriter().TextValue(value);
+
+    /// <summary>
+    /// Writes an unprefixed scalar element with the pre-encoded start and end tags from <paramref name="element"/>
+    /// and escaped UTF-8 text content <paramref name="value"/> in a single fused operation.
+    /// </summary>
+    /// <param name="element">The pre-encoded unprefixed element tag.</param>
+    /// <param name="value">The UTF-8 text content to validate, escape, and write inside the element.</param>
+    public void WriteScalarElement(XmlScalarElement element, ReadOnlySpan<byte> value) =>
+        EnsureSyncWriter().WriteScalarElement(element, value);
 
     /// <summary>Asynchronously writes escaped text content.</summary>
     public ValueTask TextAsync(string value, CancellationToken cancellationToken = default) =>
