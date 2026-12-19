@@ -1,0 +1,101 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Xml.As4;
+using Xunit;
+
+namespace SystemTextXml.As4.Tests;
+
+public sealed class As4GzipCodecTests
+{
+    [Fact]
+    public async Task Compress_And_Decompress_RoundTrip_And_BclInterop()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("<Invoice><Line id=\"1\">Sample</Line></Invoice>", 64)));
+        byte[] gz = As4GzipCodec.Compress(payload, maxOutputBytes: 1024 * 1024);
+
+        // Verify BCL GZipStream reads our output cleanly.
+        using (var bclIn = new MemoryStream(gz))
+        using (var bclGz = new GZipStream(bclIn, CompressionMode.Decompress))
+        using (var bclOut = new MemoryStream())
+        {
+            await bclGz.CopyToAsync(bclOut);
+            Assert.Equal(payload, bclOut.ToArray());
+        }
+
+        // Verify our codec reads its own output cleanly (sync + async).
+        byte[] restored = As4GzipCodec.Decompress(gz, maxUncompressedBytes: 1024 * 1024, maxCompressionRatio: 100.0);
+        Assert.Equal(payload, restored);
+
+        using var inStream = new MemoryStream(gz);
+        using var outStream = new MemoryStream();
+        long written = await As4GzipCodec.DecompressAsync(inStream, outStream, maxUncompressedBytes: 1024 * 1024, maxCompressionRatio: 100.0);
+        Assert.Equal(payload.Length, written);
+        Assert.Equal(payload, outStream.ToArray());
+    }
+
+    [Fact]
+    public void Decompress_Rejects_GzipBomb_Exceeding_MaxUncompressedBytes()
+    {
+        byte[] zeros = new byte[256 * 1024]; // Highly compressible bomb fixture
+        byte[] bomb = As4GzipCodec.Compress(zeros, maxOutputBytes: 64 * 1024, CompressionLevel.SmallestSize);
+        Assert.True(bomb.Length < 2048);
+
+        As4Exception ex = Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(bomb, maxUncompressedBytes: 64 * 1024, maxCompressionRatio: 10_000.0));
+        Assert.Equal(As4FailureKind.CompressionLimitExceeded, ex.FailureKind);
+    }
+
+    [Fact]
+    public async Task DecompressAsync_Rejects_GzipBomb_Exceeding_MaxCompressionRatio()
+    {
+        byte[] zeros = new byte[128 * 1024];
+        byte[] bomb = As4GzipCodec.Compress(zeros, maxOutputBytes: 64 * 1024, CompressionLevel.SmallestSize);
+
+        using var input = new MemoryStream(bomb);
+        using var output = new MemoryStream();
+        As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4GzipCodec.DecompressAsync(input, output, maxUncompressedBytes: 10 * 1024 * 1024, maxCompressionRatio: 20.0));
+        Assert.Equal(As4FailureKind.CompressionRatioExceeded, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Decompress_Rejects_Concatenated_MultiMember_Gzip()
+    {
+        byte[] m1 = As4GzipCodec.Compress("part-one"u8, 1024);
+        byte[] m2 = As4GzipCodec.Compress("part-two"u8, 1024);
+        byte[] combined = [.. m1, .. m2];
+
+        As4Exception ex = Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(combined, maxUncompressedBytes: 1024 * 1024, maxCompressionRatio: 100.0));
+        Assert.Equal(As4FailureKind.InvalidGzip, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Decompress_Rejects_Trailing_Garbage_And_Corrupt_Crc()
+    {
+        byte[] valid = As4GzipCodec.Compress("hello-as4"u8, 1024);
+        byte[] trailing = [.. valid, 0xDE, 0xAD, 0xBE, 0xEF];
+        Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(trailing, 1024 * 1024, 100.0)).FailureKind);
+
+        byte[] badCrc = (byte[])valid.Clone();
+        badCrc[^6] ^= 0xFF;
+        Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(badCrc, 1024 * 1024, 100.0)).FailureKind);
+    }
+
+    [Fact]
+    public void Decompress_Rejects_Invalid_Flags_And_Magic()
+    {
+        byte[] valid = As4GzipCodec.Compress("hello"u8, 1024);
+        byte[] badFlag = (byte[])valid.Clone();
+        badFlag[3] = 0x80; // Reserved flag bit
+        Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(badFlag, 1024 * 1024, 100.0)).FailureKind);
+
+        byte[] badMagic = (byte[])valid.Clone();
+        badMagic[0] = 0x00;
+        Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(badMagic, 1024 * 1024, 100.0)).FailureKind);
+    }
+}
