@@ -1,0 +1,216 @@
+#nullable enable
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.BasicOcspResponseOid = "1.3.6.1.5.5.7.48.1.1" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.DefaultSyntheticTsaPolicyOid = "1.3.6.1.4.1.55555.1.1" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.Sha256Oid = "2.16.840.1.101.3.4.2.1" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.Sha384Oid = "2.16.840.1.101.3.4.2.2" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.Sha512Oid = "2.16.840.1.101.3.4.2.3" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.SignedDataOid = "1.2.840.113549.1.7.2" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.SignedPropertiesReferenceType = "http://uri.etsi.org/01903#SignedProperties" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.TimeStampingEkuOid = "1.3.6.1.5.5.7.3.8" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.TstInfoContentTypeOid = "1.2.840.113549.1.9.16.1.4" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.Xades132Namespace = "http://uri.etsi.org/01903/v1.3.2#" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.Xades141Namespace = "http://uri.etsi.org/01903/v1.4.1#" -> string!
+const System.Text.Xml.Cryptography.XAdES.XadesConstants.XmlDsigNamespace = "http://www.w3.org/2000/09/xmldsig#" -> string!
+override System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.Equals(object? obj) -> bool
+override System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.GetHashCode() -> int
+override System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.ToString() -> string!
+override System.Text.Xml.Cryptography.XAdES.XadesLimits.Equals(object? obj) -> bool
+override System.Text.Xml.Cryptography.XAdES.XadesLimits.GetHashCode() -> int
+override System.Text.Xml.Cryptography.XAdES.XadesLimits.ToString() -> string!
+static System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.operator !=(System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat? left, System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat? right) -> bool
+static System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.operator ==(System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat? left, System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat? right) -> bool
+static System.Text.Xml.Cryptography.XAdES.XadesLimits.Default.get -> System.Text.Xml.Cryptography.XAdES.XadesLimits!
+static System.Text.Xml.Cryptography.XAdES.XadesLimits.operator !=(System.Text.Xml.Cryptography.XAdES.XadesLimits? left, System.Text.Xml.Cryptography.XAdES.XadesLimits? right) -> bool
+static System.Text.Xml.Cryptography.XAdES.XadesLimits.operator ==(System.Text.Xml.Cryptography.XAdES.XadesLimits? left, System.Text.Xml.Cryptography.XAdES.XadesLimits? right) -> bool
+static System.Text.Xml.Cryptography.XAdES.XadesSigner.SignAsync(System.ReadOnlyMemory<byte> xmlPayloadUtf8, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XAdES.XadesSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+static System.Text.Xml.Cryptography.XAdES.XadesSigner.SignDetachedAsync(string! referenceUri, System.ReadOnlyMemory<byte> content, System.Text.Xml.Cryptography.XmlDetachedContentKind contentKind, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XAdES.XadesSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+static System.Text.Xml.Cryptography.XAdES.XadesTimestampCodec.CreateSyntheticTimestampToken(System.ReadOnlySpan<byte> messageImprint, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Text.Xml.Cryptography.XmlSigningCredentials! tsaCredentials, System.DateTimeOffset genTimeUtc, System.ReadOnlySpan<byte> serialNumber = default(System.ReadOnlySpan<byte>), string! policyOid = "1.3.6.1.4.1.55555.1.1", System.ReadOnlySpan<byte> nonce = default(System.ReadOnlySpan<byte>), System.Text.Xml.Cryptography.XmlSignatureAlgorithm? tsaSignatureAlgorithm = null) -> byte[]!
+static System.Text.Xml.Cryptography.XAdES.XadesTimestampCodec.EncodeIssuerSerial(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate) -> byte[]!
+static System.Text.Xml.Cryptography.XAdES.XadesTimestampCodec.ParseAndValidateTimestampToken(System.ReadOnlySpan<byte> tokenDer, System.ReadOnlySpan<byte> expectedMessageImprint, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDigestAlgorithm>! allowedDigestAlgorithms, System.Text.Xml.Cryptography.XAdES.XadesLimits! limits, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy? trustPolicy, System.Text.Xml.Cryptography.XAdES.IXadesTimestampTrustValidator? trustValidator, int minimumRsaKeySizeBits = 2048, System.DateTimeOffset? evaluationTimeUtc = null) -> System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo!
+static System.Text.Xml.Cryptography.XAdES.XadesTimestampCodec.ParseTimestampToken(System.ReadOnlySpan<byte> tokenDer, System.Text.Xml.Cryptography.XAdES.XadesLimits? limits = null) -> System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo!
+static System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.Default.get -> System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions!
+static System.Text.Xml.Cryptography.XAdES.XadesVerifier.VerifyDetached(System.ReadOnlySpan<byte> detachedSignatureXmlUtf8, string! referenceUri, System.ReadOnlyMemory<byte> content, System.Text.Xml.Cryptography.XmlDetachedContentKind contentKind, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Cryptography.XAdES.XadesVerificationResult!
+static System.Text.Xml.Cryptography.XAdES.XadesVerifier.Verify(System.ReadOnlySpan<byte> signedXmlUtf8, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Cryptography.XAdES.XadesVerificationResult!
+System.Text.Xml.Cryptography.XAdES.IXadesRevocationProvider
+System.Text.Xml.Cryptography.XAdES.IXadesRevocationProvider.GetRevocationMaterialAsync(System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>! additionalCertificates, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Cryptography.XAdES.XadesRevocationMaterial!>
+System.Text.Xml.Cryptography.XAdES.IXadesTimestampClient
+System.Text.Xml.Cryptography.XAdES.IXadesTimestampClient.RequestTimestampAsync(System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.ReadOnlyMemory<byte>>
+System.Text.Xml.Cryptography.XAdES.IXadesTimestampTrustValidator
+System.Text.Xml.Cryptography.XAdES.IXadesTimestampTrustValidator.ValidateTimestampToken(System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo! timestampInfo, System.Security.Cryptography.X509Certificates.X509Certificate2! tsaCertificate, out string! diagnosticCode) -> bool
+System.Text.Xml.Cryptography.XAdES.XadesConstants
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.<Clone>$() -> System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat!
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.Description.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.Description.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.Encoding.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.Encoding.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.Equals(System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat? other) -> bool
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.MimeType.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.MimeType.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.ObjectReference.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.ObjectReference.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat.XadesDataObjectFormat() -> void
+System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesLevel.BaselineB = 0 -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesLevel.BaselineLT = 2 -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesLevel.BaselineLTA = 3 -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesLevel.BaselineT = 1 -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesLimits
+System.Text.Xml.Cryptography.XAdES.XadesLimits.<Clone>$() -> System.Text.Xml.Cryptography.XAdES.XadesLimits!
+System.Text.Xml.Cryptography.XAdES.XadesLimits.Equals(System.Text.Xml.Cryptography.XAdES.XadesLimits? other) -> bool
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxAggregateWorkUnits.get -> long
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxAggregateWorkUnits.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxAttributesPerElement.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxAttributesPerElement.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCertificateCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCertificateCount.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCertificateDerBytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCertificateDerBytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCrlCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCrlCount.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCrlDerBytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxCrlDerBytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxDecodedBase64Bytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxDecodedBase64Bytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxDecodedCharacters.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxDecodedCharacters.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxDepth.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxDepth.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxExpandedCanonicalBytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxExpandedCanonicalBytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxIdsInDocument.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxIdsInDocument.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxInputBytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxInputBytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxNamespaceBindings.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxNamespaceBindings.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxObjects.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxObjects.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxOcspCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxOcspCount.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxOcspDerBytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxOcspDerBytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxReferences.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxReferences.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxTimestampCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxTimestampCount.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxTimestampDerBytes.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesLimits.MaxTimestampDerBytes.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesLimits.XadesLimits() -> void
+System.Text.Xml.Cryptography.XAdES.XadesPackaging
+System.Text.Xml.Cryptography.XAdES.XadesPackaging.Detached = 1 -> System.Text.Xml.Cryptography.XAdES.XadesPackaging
+System.Text.Xml.Cryptography.XAdES.XadesPackaging.Enveloped = 0 -> System.Text.Xml.Cryptography.XAdES.XadesPackaging
+System.Text.Xml.Cryptography.XAdES.XadesPackaging.Enveloping = 2 -> System.Text.Xml.Cryptography.XAdES.XadesPackaging
+System.Text.Xml.Cryptography.XAdES.XadesRevocationMaterial
+System.Text.Xml.Cryptography.XAdES.XadesRevocationMaterial.Certificates.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+System.Text.Xml.Cryptography.XAdES.XadesRevocationMaterial.Crls.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+System.Text.Xml.Cryptography.XAdES.XadesRevocationMaterial.OcspResponses.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+System.Text.Xml.Cryptography.XAdES.XadesRevocationMaterial.XadesRevocationMaterial(System.Collections.Generic.IEnumerable<System.ReadOnlyMemory<byte>>? certificates = null, System.Collections.Generic.IEnumerable<System.ReadOnlyMemory<byte>>? crls = null, System.Collections.Generic.IEnumerable<System.ReadOnlyMemory<byte>>? ocspResponses = null) -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigner
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.ArchiveTimestampDigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.ArchiveTimestampDigestAlgorithm.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.CanonicalizationAlgorithm.get -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.CanonicalizationAlgorithm.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.DataObjectFormat.get -> System.Text.Xml.Cryptography.XAdES.XadesDataObjectFormat?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.DataObjectFormat.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.DigestAlgorithm.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.EnvelopingObjectId.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.EnvelopingObjectId.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.IncludeKeyInfoCertificate.get -> bool
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.IncludeKeyInfoCertificate.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.Level.get -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.Level.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.Limits.get -> System.Text.Xml.Cryptography.XAdES.XadesLimits!
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.MinimumRsaKeySizeBits.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.MinimumRsaKeySizeBits.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.Packaging.get -> System.Text.Xml.Cryptography.XAdES.XadesPackaging
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.Packaging.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.QualifyingPropertiesId.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.QualifyingPropertiesId.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.RevocationProvider.get -> System.Text.Xml.Cryptography.XAdES.IXadesRevocationProvider?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.RevocationProvider.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignatureAlgorithm.get -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignatureAlgorithm.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignatureId.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignatureId.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignatureValueId.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignatureValueId.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignedPropertiesId.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SignedPropertiesId.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SigningTimeUtc.get -> System.DateTimeOffset?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.SigningTimeUtc.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.TimestampClient.get -> System.Text.Xml.Cryptography.XAdES.IXadesTimestampClient?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.TimestampClient.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.TimestampDigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm?
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.TimestampDigestAlgorithm.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesSigningOptions.XadesSigningOptions() -> void
+System.Text.Xml.Cryptography.XAdES.XadesTimestampCodec
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.GenTimeUtc.get -> System.DateTimeOffset
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.MessageImprint.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.PolicyOid.get -> string!
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.RawTokenDer.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.SerialNumber.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.TsaCertificateDer.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo.XadesTimestampInfo(System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.ReadOnlyMemory<byte> messageImprint, System.DateTimeOffset genTimeUtc, System.ReadOnlyMemory<byte> serialNumber, string! policyOid, System.ReadOnlyMemory<byte> tsaCertificateDer, System.ReadOnlyMemory<byte> rawTokenDer) -> void
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest.MessageImprint.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest.Nonce.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest.PolicyOid.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest.RequestedTimeUtc.get -> System.DateTimeOffset?
+System.Text.Xml.Cryptography.XAdES.XadesTimestampRequest.XadesTimestampRequest(System.ReadOnlyMemory<byte> messageImprint, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.ReadOnlyMemory<byte> nonce = default(System.ReadOnlyMemory<byte>), string? policyOid = null, System.DateTimeOffset? requestedTimeUtc = null) -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.AllowedCanonicalizationAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm>!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.AllowedCanonicalizationAlgorithms.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.AllowedDigestAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDigestAlgorithm>!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.AllowedDigestAlgorithms.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.AllowedSignatureAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlSignatureAlgorithm>!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.AllowedSignatureAlgorithms.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.EvaluationTimeUtc.get -> System.DateTimeOffset?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.EvaluationTimeUtc.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.ExpectedPackaging.get -> System.Text.Xml.Cryptography.XAdES.XadesPackaging?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.ExpectedPackaging.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.Limits.get -> System.Text.Xml.Cryptography.XAdES.XadesLimits!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.Limits.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.MinimumLevel.get -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.MinimumLevel.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.MinimumRsaKeySizeBits.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.MinimumRsaKeySizeBits.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.RequireRevocationSignatures.get -> bool
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.RequireRevocationSignatures.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.RevocationTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.RevocationTrustPolicy.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.TimestampTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.TimestampTrustPolicy.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.TimestampTrustValidator.get -> System.Text.Xml.Cryptography.XAdES.IXadesTimestampTrustValidator?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.TimestampTrustValidator.init -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions.XadesVerificationOptions() -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.ArchiveTimestamps.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo!>!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.CanonicalizationAlgorithm.get -> System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.CertificateValueCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.ClaimedSigningTimeUtc.get -> System.DateTimeOffset?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.CrlValueCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.HasEmbeddedRevocationData.get -> bool
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.HasVerifiedArchiveTimestamp.get -> bool
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.HasVerifiedSignatureTimestamp.get -> bool
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.IsValid.get -> bool
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.OcspValueCount.get -> int
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.Packaging.get -> System.Text.Xml.Cryptography.XAdES.XadesPackaging
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.SignatureAlgorithm.get -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.SignatureId.get -> string!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.SignatureTimestamps.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo!>!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.SignatureValueId.get -> string?
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.SignedPropertiesId.get -> string!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.Signer.get -> System.Text.Xml.Cryptography.XmlVerifiedSigner!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.TargetReferenceUri.get -> string!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.VerifiedLevel.get -> System.Text.Xml.Cryptography.XAdES.XadesLevel
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.VerifiedReferenceUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Cryptography.XAdES.XadesVerificationResult.XadesVerificationResult(System.Text.Xml.Cryptography.XAdES.XadesLevel verifiedLevel, System.Text.Xml.Cryptography.XAdES.XadesPackaging packaging, string! signatureId, string? signatureValueId, string! signedPropertiesId, System.Text.Xml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm, System.Text.Xml.Cryptography.XmlVerifiedSigner! signer, System.DateTimeOffset? claimedSigningTimeUtc, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo!>! signatureTimestamps, int certificateValueCount, int crlValueCount, int ocspValueCount, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XAdES.XadesTimestampInfo!>! archiveTimestamps, string! targetReferenceUri, System.Collections.Generic.IReadOnlyList<string!>! verifiedReferenceUris) -> void
+System.Text.Xml.Cryptography.XAdES.XadesVerifier

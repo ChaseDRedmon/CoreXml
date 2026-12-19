@@ -1,0 +1,824 @@
+using System.Buffers;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Xml.Dom;
+using StxDomDocument = System.Text.Xml.Dom.XmlDocument;
+
+namespace System.Text.Xml.Cryptography.XAdES;
+
+internal readonly record struct XadesDetachedPayload(
+    string ReferenceUri,
+    ReadOnlyMemory<byte> Content,
+    XmlDetachedContentKind ContentKind);
+
+internal static class XadesXmlHelpers
+{
+    private const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
+    private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+    private const int DefaultMaxWriteNameLength = 4096;
+
+    internal static readonly XmlExpandedName DsSignatureName = new("Signature", XadesConstants.XmlDsigNamespace);
+    internal static readonly XmlExpandedName DsSignedInfoName = new("SignedInfo", XadesConstants.XmlDsigNamespace);
+    internal static readonly XmlExpandedName DsSignatureValueName = new("SignatureValue", XadesConstants.XmlDsigNamespace);
+    internal static readonly XmlExpandedName DsKeyInfoName = new("KeyInfo", XadesConstants.XmlDsigNamespace);
+    internal static readonly XmlExpandedName DsObjectName = new("Object", XadesConstants.XmlDsigNamespace);
+    internal static readonly XmlExpandedName XadesQualifyingPropertiesName = new("QualifyingProperties", XadesConstants.Xades132Namespace);
+    internal static readonly XmlExpandedName XadesSignedPropertiesName = new("SignedProperties", XadesConstants.Xades132Namespace);
+    internal static readonly XmlExpandedName XadesUnsignedPropertiesName = new("UnsignedProperties", XadesConstants.Xades132Namespace);
+    internal static readonly XmlExpandedName XadesUnsignedSignaturePropertiesName = new("UnsignedSignatureProperties", XadesConstants.Xades132Namespace);
+
+    public static StxDomDocument ParseDocumentBounded(ReadOnlySpan<byte> utf8Xml, XadesLimits limits)
+    {
+        if (utf8Xml.IsEmpty)
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_EMPTY_INPUT", "XML input cannot be empty.");
+        if (utf8Xml.Length > limits.MaxInputBytes)
+            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_INPUT_BYTES", "XML input exceeds configured maximum byte length.");
+
+        // Quick DTD prohibition check before DOM parse (Utf8XmlReader also rejects DTDs fail-closed).
+        try
+        {
+            return StxDomDocument.Parse(
+                utf8Xml,
+                new XmlDocumentOptions
+                {
+                    MaxDocumentBytes = limits.MaxInputBytes,
+                    ReaderOptions = new Utf8XmlReaderOptions
+                    {
+                        MaxDepth = limits.MaxDepth,
+                        MaxAttributes = limits.MaxAttributesPerElement,
+                        MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
+                    },
+                });
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MALFORMED_XML", "XML input is malformed or uses prohibited features.", ex);
+        }
+    }
+
+    public static HashSet<string> CollectAndValidateAllIds(StxDomDocument doc, XadesLimits limits)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (XmlElementView elem in doc.RootElement.EnumerateDescendants(includeSelf: true))
+        {
+            foreach (XmlAttributeView attr in elem.EnumerateAttributes())
+            {
+                if (!IsIdAttribute(attr))
+                    continue;
+
+                string val = attr.Value;
+                if (!XmlName.IsValidNCName(val))
+                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_ID", "XML ID attribute is not a valid NCName.");
+                if (!ids.Add(val))
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_ID", "Document contains duplicate XML ID attributes.");
+                if (ids.Count > limits.MaxIdsInDocument)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_IDS", "Document exceeds configured maximum ID count.");
+            }
+        }
+        return ids;
+    }
+
+    public static bool IsIdAttribute(XmlAttributeView attr) =>
+        (attr.NamespaceUri.Length == 0 && (attr.LocalNameEquals("Id"u8) || attr.LocalNameEquals("ID"u8))) ||
+        (attr.NamespaceUriEquals(WsuNamespace) && attr.LocalNameEquals("Id"u8)) ||
+        (attr.NamespaceUriEquals(XmlNamespace) && attr.LocalNameEquals("id"u8));
+
+    public static void ValidateAndReserveId(HashSet<string> usedIds, string id, string paramName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id, paramName);
+        if (!XmlName.IsValidNCName(id))
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_ID", $"ID '{id}' is not a valid NCName.");
+        if (!usedIds.Add(id))
+            throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_ID", $"Duplicate ID detected across document and signature elements.");
+    }
+
+    public static ReadOnlySpan<byte> StripLeadingBomAndXmlDeclaration(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
+            utf8 = utf8[3..];
+
+        int pos = 0;
+        while (pos < utf8.Length && IsXmlWhitespace(utf8[pos]))
+            pos++;
+
+        if (utf8[pos..].StartsWith("<?xml"u8) &&
+            pos + 5 < utf8.Length &&
+            IsXmlWhitespace(utf8[pos + 5]))
+        {
+            int end = utf8[pos..].IndexOf("?>"u8);
+            if (end < 0)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MALFORMED_XML", "Unterminated XML declaration.");
+            utf8 = utf8[(pos + end + 2)..];
+            while (!utf8.IsEmpty && IsXmlWhitespace(utf8[0]))
+                utf8 = utf8[1..];
+        }
+
+        return utf8;
+    }
+
+    public static byte[] SpliceBeforeRootClose(ReadOnlySpan<byte> hostUtf8, XmlElementView root, ReadOnlySpan<byte> insertionUtf8)
+    {
+        int rawStart = root.RawUtf8StartOffset;
+        int rawEnd = rawStart + root.RawUtf8Length;
+        int startTagEnd = root.StartTagEndOffset;
+
+        // Check self-closing root element `<Root .../>`
+        if (startTagEnd >= rawStart + 2 && hostUtf8[startTagEnd - 2] == (byte)'/' && hostUtf8[startTagEnd - 1] == (byte)'>')
+        {
+            string qName = root.Prefix.Length > 0 ? root.Prefix + ":" + root.LocalName : root.LocalName;
+            byte[] qNameUtf8 = Encoding.UTF8.GetBytes(qName);
+            int slashIdx = startTagEnd - 2;
+            ReadOnlySpan<byte> prefix = hostUtf8[..slashIdx];
+            ReadOnlySpan<byte> suffix = hostUtf8[startTagEnd..];
+            byte[] expanded = new byte[prefix.Length + 1 + insertionUtf8.Length + 2 + qNameUtf8.Length + 1 + suffix.Length];
+            int pos = 0;
+            prefix.CopyTo(expanded.AsSpan(pos)); pos += prefix.Length;
+            expanded[pos++] = (byte)'>';
+            insertionUtf8.CopyTo(expanded.AsSpan(pos)); pos += insertionUtf8.Length;
+            expanded[pos++] = (byte)'<';
+            expanded[pos++] = (byte)'/';
+            qNameUtf8.CopyTo(expanded.AsSpan(pos)); pos += qNameUtf8.Length;
+            expanded[pos++] = (byte)'>';
+            suffix.CopyTo(expanded.AsSpan(pos));
+            return expanded;
+        }
+
+        // Find matching closing `</` inside the end of root raw span
+        int closeIdx = hostUtf8[..rawEnd].LastIndexOf("</"u8);
+        if (closeIdx < startTagEnd)
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MALFORMED_XML", "Unable to locate root closing tag for signature insertion.");
+
+        byte[] result = new byte[hostUtf8.Length + insertionUtf8.Length];
+        hostUtf8[..closeIdx].CopyTo(result);
+        insertionUtf8.CopyTo(result.AsSpan(closeIdx));
+        hostUtf8[closeIdx..].CopyTo(result.AsSpan(closeIdx + insertionUtf8.Length));
+        return result;
+    }
+
+    public static byte[] InsertUnsignedProperties(
+        ReadOnlySpan<byte> signedDocUtf8,
+        XadesLimits limits,
+        Func<Utf8XmlWriter, XmlElementView?, bool> writeNewElements)
+    {
+        using StxDomDocument doc = ParseDocumentBounded(signedDocUtf8, limits);
+        XmlElementView qp = FindSingleDescendant(doc.RootElement, "QualifyingProperties", XadesConstants.Xades132Namespace)
+            ?? throw new XmlSecurityException(XmlSecurityFailureKind.TargetNotFound, "STX_XADES_MISSING_QP", "QualifyingProperties not found.");
+
+        XmlElementView? unsignedProps = FindDirectChild(qp, "UnsignedProperties", XadesConstants.Xades132Namespace);
+        XmlElementView? unsignedSigProps = unsignedProps is { } up
+            ? FindDirectChild(up, "UnsignedSignatureProperties", XadesConstants.Xades132Namespace)
+            : null;
+
+        var buf = new ArrayBufferWriter<byte>(2048);
+        var writerOpts = new XmlWriterOptions
+        {
+            MaxDepth = Math.Max(64, limits.MaxDepth),
+            MaxNameLength = DefaultMaxWriteNameLength,
+            MaxAttributes = Math.Max(64, limits.MaxAttributesPerElement),
+            MaxDocumentBytes = Math.Max(1024L * 1024L, limits.MaxInputBytes),
+            NamespaceMode = true,
+            FragmentMode = true,
+        };
+
+        int insertAt;
+        if (unsignedSigProps is { } usp)
+        {
+            using (var w = new Utf8XmlWriter(buf, writerOpts))
+            {
+                w.AddInheritedNamespaceUtf8("ds"u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+                w.AddInheritedNamespaceUtf8("xades"u8, Encoding.UTF8.GetBytes(XadesConstants.Xades132Namespace));
+                _ = writeNewElements(w, usp);
+                w.Complete();
+            }
+
+            if (usp.StartTagEndOffset >= usp.RawUtf8StartOffset + 2 &&
+                signedDocUtf8[usp.StartTagEndOffset - 2] == (byte)'/' &&
+                signedDocUtf8[usp.StartTagEndOffset - 1] == (byte)'>')
+            {
+                return SpliceBeforeRootClose(signedDocUtf8, usp, buf.WrittenSpan);
+            }
+
+            int rawEnd = usp.RawUtf8StartOffset + usp.RawUtf8Length;
+            insertAt = signedDocUtf8[..rawEnd].LastIndexOf("</"u8);
+            if (insertAt < usp.StartTagEndOffset)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MALFORMED_XML", "Unable to locate UnsignedSignatureProperties closing tag.");
+        }
+        else if (unsignedProps is { } up2)
+        {
+            using (var w = new Utf8XmlWriter(buf, writerOpts))
+            {
+                w.AddInheritedNamespaceUtf8("ds"u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+                w.AddInheritedNamespaceUtf8("xades"u8, Encoding.UTF8.GetBytes(XadesConstants.Xades132Namespace));
+                w.StartElement("xades:UnsignedSignatureProperties");
+                _ = writeNewElements(w, null);
+                w.EndElement();
+                w.Complete();
+            }
+
+            if (up2.StartTagEndOffset >= up2.RawUtf8StartOffset + 2 &&
+                signedDocUtf8[up2.StartTagEndOffset - 2] == (byte)'/' &&
+                signedDocUtf8[up2.StartTagEndOffset - 1] == (byte)'>')
+            {
+                return SpliceBeforeRootClose(signedDocUtf8, up2, buf.WrittenSpan);
+            }
+
+            int rawEnd = up2.RawUtf8StartOffset + up2.RawUtf8Length;
+            insertAt = signedDocUtf8[..rawEnd].LastIndexOf("</"u8);
+            if (insertAt < up2.StartTagEndOffset)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MALFORMED_XML", "Unable to locate UnsignedProperties closing tag.");
+        }
+        else
+        {
+            using (var w = new Utf8XmlWriter(buf, writerOpts))
+            {
+                w.AddInheritedNamespaceUtf8("ds"u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+                w.AddInheritedNamespaceUtf8("xades"u8, Encoding.UTF8.GetBytes(XadesConstants.Xades132Namespace));
+                w.StartElement("xades:UnsignedProperties");
+                w.StartElement("xades:UnsignedSignatureProperties");
+                _ = writeNewElements(w, null);
+                w.EndElement();
+                w.EndElement();
+                w.Complete();
+            }
+
+            int rawEnd = qp.RawUtf8StartOffset + qp.RawUtf8Length;
+            insertAt = signedDocUtf8[..rawEnd].LastIndexOf("</"u8);
+            if (insertAt < qp.StartTagEndOffset)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MALFORMED_XML", "Unable to locate QualifyingProperties closing tag.");
+        }
+
+        byte[] updated = new byte[signedDocUtf8.Length + buf.WrittenCount];
+        signedDocUtf8[..insertAt].CopyTo(updated);
+        buf.WrittenSpan.CopyTo(updated.AsSpan(insertAt));
+        signedDocUtf8[insertAt..].CopyTo(updated.AsSpan(insertAt + buf.WrittenCount));
+        return updated;
+    }
+
+    public static byte[] BuildQualifyingPropertiesXml(
+        string signatureId,
+        string signedPropertiesId,
+        string? qualifyingPropertiesId,
+        DateTimeOffset signingTimeUtc,
+        X509Certificate2 signerCert,
+        XmlDigestAlgorithm digestAlgorithm,
+        string targetReferenceUri,
+        XadesDataObjectFormat? dataObjectFormat,
+        XadesLimits limits)
+    {
+        byte[] certDigest = XadesConstants.ComputeHash(digestAlgorithm, signerCert.RawDataMemory.Span);
+        byte[] issuerSerialDer = XadesTimestampCodec.EncodeIssuerSerial(signerCert);
+        string digestAlgUri = XmlSecurityAlgorithmUris.GetUri(digestAlgorithm);
+        string signingTimeText = signingTimeUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+        var buf = new ArrayBufferWriter<byte>(1024);
+        var writerOpts = new XmlWriterOptions
+        {
+            MaxDepth = Math.Max(64, limits.MaxDepth),
+            MaxNameLength = DefaultMaxWriteNameLength,
+            MaxAttributes = Math.Max(64, limits.MaxAttributesPerElement),
+            MaxDocumentBytes = Math.Max(1024L * 1024L, limits.MaxInputBytes),
+            NamespaceMode = true,
+            FragmentMode = true,
+        };
+        using (var w = new Utf8XmlWriter(buf, writerOpts))
+        {
+            w.AddInheritedNamespaceUtf8(""u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+            w.StartElement("xades:QualifyingProperties");
+            w.Attribute("xmlns:xades", XadesConstants.Xades132Namespace);
+            w.Attribute("Target", "#" + signatureId);
+            if (qualifyingPropertiesId is not null)
+                w.Attribute("Id", qualifyingPropertiesId);
+
+            w.StartElement("xades:SignedProperties");
+            w.Attribute("Id", signedPropertiesId);
+
+            w.StartElement("xades:SignedSignatureProperties");
+            w.StartElement("xades:SigningTime");
+            w.Text(signingTimeText);
+            w.EndElement(); // SigningTime
+
+            w.StartElement("xades:SigningCertificateV2");
+            w.StartElement("xades:Cert");
+            w.StartElement("xades:CertDigest");
+            w.StartElement("DigestMethod");
+            w.Attribute("Algorithm", digestAlgUri);
+            w.EndElement();
+            w.StartElement("DigestValue");
+            w.Base64Value(certDigest);
+            w.EndElement();
+            w.EndElement(); // CertDigest
+            w.StartElement("xades:IssuerSerialV2");
+            w.Base64Value(issuerSerialDer);
+            w.EndElement();
+            w.EndElement(); // Cert
+            w.EndElement(); // SigningCertificateV2
+            w.EndElement(); // SignedSignatureProperties
+
+            if (dataObjectFormat is not null)
+            {
+                w.StartElement("xades:SignedDataObjectProperties");
+                w.StartElement("xades:DataObjectFormat");
+                w.Attribute("ObjectReference", dataObjectFormat.ObjectReference ?? targetReferenceUri);
+                if (!string.IsNullOrEmpty(dataObjectFormat.Description))
+                {
+                    w.StartElement("xades:Description");
+                    w.Text(dataObjectFormat.Description);
+                    w.EndElement();
+                }
+                if (!string.IsNullOrEmpty(dataObjectFormat.MimeType))
+                {
+                    w.StartElement("xades:MimeType");
+                    w.Text(dataObjectFormat.MimeType);
+                    w.EndElement();
+                }
+                if (!string.IsNullOrEmpty(dataObjectFormat.Encoding))
+                {
+                    w.StartElement("xades:Encoding");
+                    w.Text(dataObjectFormat.Encoding);
+                    w.EndElement();
+                }
+                w.EndElement(); // DataObjectFormat
+                w.EndElement(); // SignedDataObjectProperties
+            }
+
+            w.EndElement(); // SignedProperties
+            w.EndElement(); // QualifyingProperties
+            w.Complete();
+        }
+
+        return buf.WrittenSpan.ToArray();
+    }
+
+    public static void WriteSignedInfoXml(
+        Utf8XmlWriter writer,
+        bool includeXmlns,
+        XmlCanonicalizationAlgorithm c14nAlg,
+        XmlSignatureAlgorithm sigAlg,
+        XmlDigestAlgorithm digestAlg,
+        string targetRefUri,
+        ReadOnlySpan<byte> targetDigest,
+        IReadOnlyList<XmlTransformAlgorithm> targetTransforms,
+        string signedPropertiesId,
+        ReadOnlySpan<byte> signedPropertiesDigest,
+        XmlCanonicalizationAlgorithm signedPropsC14nAlg)
+    {
+        writer.StartElement("SignedInfo");
+        if (includeXmlns)
+            writer.Attribute("xmlns", XadesConstants.XmlDsigNamespace);
+
+        writer.StartElement("CanonicalizationMethod");
+        writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(c14nAlg));
+        writer.EndElement();
+
+        writer.StartElement("SignatureMethod");
+        writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(sigAlg));
+        writer.EndElement();
+
+        // Target reference
+        WriteReferenceXml(writer, targetRefUri, referenceType: null, targetTransforms, digestAlg, targetDigest);
+
+        // SignedProperties reference
+        WriteReferenceXml(
+            writer,
+            "#" + signedPropertiesId,
+            XadesConstants.SignedPropertiesReferenceType,
+            [XadesConstants.MapCanonicalizationToTransform(signedPropsC14nAlg)],
+            digestAlg,
+            signedPropertiesDigest);
+
+        writer.EndElement(); // SignedInfo
+    }
+
+    private static void WriteReferenceXml(
+        Utf8XmlWriter writer,
+        string uri,
+        string? referenceType,
+        IReadOnlyList<XmlTransformAlgorithm> transforms,
+        XmlDigestAlgorithm digestAlg,
+        ReadOnlySpan<byte> digestBytes)
+    {
+        writer.StartElement("Reference");
+        writer.Attribute("URI", uri);
+        if (referenceType is not null)
+            writer.Attribute("Type", referenceType);
+
+        if (transforms.Count > 0)
+        {
+            writer.StartElement("Transforms");
+            for (int i = 0; i < transforms.Count; i++)
+            {
+                writer.StartElement("Transform");
+                writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(transforms[i]));
+                writer.EndElement();
+            }
+            writer.EndElement();
+        }
+
+        writer.StartElement("DigestMethod");
+        writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(digestAlg));
+        writer.EndElement();
+
+        writer.StartElement("DigestValue");
+        writer.Base64Value(digestBytes);
+        writer.EndElement();
+
+        writer.EndElement(); // Reference
+    }
+
+    public static byte[] ComputeCanonicalDigest(
+        ReadOnlySpan<byte> xmlUtf8,
+        XmlDigestAlgorithm digestAlg,
+        XmlCanonicalizationAlgorithm c14nAlg,
+        XmlTargetSelector targetSelector,
+        bool excludeEnvelopedSignature,
+        XadesLimits limits)
+    {
+        return Utf8Canonicalizer.ComputeDigest(
+            xmlUtf8,
+            digestAlg,
+            new XmlCanonicalizationOptions
+            {
+                Algorithm = c14nAlg,
+                TargetSelector = targetSelector,
+                ExcludeEnvelopedSignature = excludeEnvelopedSignature,
+                Limits = limits.ToXmlSecurityLimits(),
+            });
+    }
+
+    public static byte[] ComputeArchiveTimestampImprint(
+        ReadOnlySpan<byte> signedDocUtf8,
+        XmlElementView sigElem,
+        XadesPackaging packaging,
+        XmlDigestAlgorithm atsDigestAlg,
+        XmlCanonicalizationAlgorithm atsC14nAlg,
+        XmlCanonicalizationAlgorithm targetC14nAlg,
+        IReadOnlyList<XmlTransformAlgorithm> targetTransforms,
+        string? envelopingObjectId,
+        XadesDetachedPayload? detachedPayload,
+        XmlElementView? unsignedSigProps,
+        int exclusiveArchiveTimestampIndex,
+        XadesLimits limits)
+    {
+        XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
+        HashAlgorithmName hashName = XadesConstants.GetHashAlgorithmName(atsDigestAlg);
+        using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+        using var hashSink = new IncrementalHashBufferWriter(hasher);
+
+        XmlExpandedName[] sigPath = packaging == XadesPackaging.Enveloped
+            ? [new XmlExpandedName(sigElem.OwnerDocument.RootElement.LocalName, sigElem.OwnerDocument.RootElement.NamespaceUri), DsSignatureName]
+            : [DsSignatureName];
+
+        // Step 1: Referenced signed data object(s) in order.
+        switch (packaging)
+        {
+            case XadesPackaging.Enveloped:
+            {
+                XmlExpandedName rootName = new(sigElem.OwnerDocument.RootElement.LocalName, sigElem.OwnerDocument.RootElement.NamespaceUri);
+                _ = Utf8Canonicalizer.Canonicalize(
+                    signedDocUtf8,
+                    hashSink,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = targetC14nAlg,
+                        TargetSelector = XmlTargetSelector.ForWholeDocument(rootName),
+                        ExcludeEnvelopedSignature = true,
+                        Limits = xmlLimits,
+                    });
+                break;
+            }
+            case XadesPackaging.Enveloping:
+            {
+                if (string.IsNullOrEmpty(envelopingObjectId))
+                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_OBJECT_ID", "Enveloping object ID is missing.");
+                _ = Utf8Canonicalizer.Canonicalize(
+                    signedDocUtf8,
+                    hashSink,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = targetC14nAlg,
+                        TargetSelector = XmlTargetSelector.ForIdentifiedElement(DsObjectName, XmlIdAttributeRule.Id, sigPath),
+                        Limits = xmlLimits,
+                    });
+                break;
+            }
+            case XadesPackaging.Detached:
+            {
+                if (detachedPayload is null)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_DETACHED", "Detached resource is required for ArchiveTimeStamp.");
+                AppendDetachedPayload(hashSink, hasher, detachedPayload.Value, targetC14nAlg, targetTransforms, xmlLimits);
+                break;
+            }
+        }
+
+        // Step 2: SignedProperties (the second ds:Reference in our deterministic ordering).
+        XmlExpandedName[] spAncestors = [.. sigPath, DsObjectName, XadesQualifyingPropertiesName];
+        _ = Utf8Canonicalizer.Canonicalize(
+            signedDocUtf8,
+            hashSink,
+            new XmlCanonicalizationOptions
+            {
+                Algorithm = atsC14nAlg,
+                TargetSelector = XmlTargetSelector.ForIdentifiedElement(XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
+                Limits = xmlLimits,
+            });
+
+        // Step 3: ds:SignedInfo
+        _ = Utf8Canonicalizer.Canonicalize(
+            signedDocUtf8,
+            hashSink,
+            new XmlCanonicalizationOptions
+            {
+                Algorithm = atsC14nAlg,
+                TargetSelector = XmlTargetSelector.ForElement(DsSignedInfoName, sigPath),
+                Limits = xmlLimits,
+            });
+
+        // Step 4: ds:SignatureValue
+        _ = Utf8Canonicalizer.Canonicalize(
+            signedDocUtf8,
+            hashSink,
+            new XmlCanonicalizationOptions
+            {
+                Algorithm = atsC14nAlg,
+                TargetSelector = XmlTargetSelector.ForElement(DsSignatureValueName, sigPath),
+                Limits = xmlLimits,
+            });
+
+        // Step 5: ds:KeyInfo (if present)
+        if (FindDirectChild(sigElem, "KeyInfo", XadesConstants.XmlDsigNamespace) is not null)
+        {
+            _ = Utf8Canonicalizer.Canonicalize(
+                signedDocUtf8,
+                hashSink,
+                new XmlCanonicalizationOptions
+                {
+                    Algorithm = atsC14nAlg,
+                    TargetSelector = XmlTargetSelector.ForElement(DsKeyInfoName, sigPath),
+                    Limits = xmlLimits,
+                });
+        }
+
+        // Step 6: Preceding children of xades:UnsignedSignatureProperties (SignatureTimeStamp, CertificateValues, RevocationValues, prior ArchiveTimeStamps).
+        // Canonicalize the full document slice around each preceding child element using a self-contained element wrapper preserving namespace scope.
+        if (unsignedSigProps is { } usp)
+        {
+            int idx = 0;
+            foreach (XmlElementView child in usp.EnumerateElements())
+            {
+                if (exclusiveArchiveTimestampIndex >= 0 && idx >= exclusiveArchiveTimestampIndex)
+                    break;
+                idx++;
+                byte[] wrapped = WrapElementWithAncestorNamespaces(signedDocUtf8, child);
+                _ = Utf8Canonicalizer.Canonicalize(
+                    wrapped,
+                    hashSink,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = atsC14nAlg,
+                        Limits = new XmlSecurityLimits
+                        {
+                            MaxInputBytes = Math.Max(xmlLimits.MaxInputBytes, wrapped.Length + 1024),
+                            MaxExpandedCanonicalBytes = Math.Max(xmlLimits.MaxExpandedCanonicalBytes, wrapped.Length + 1024),
+                            MaxDecodedCharacters = Math.Max(xmlLimits.MaxDecodedCharacters, wrapped.Length + 1024),
+                            MaxDepth = xmlLimits.MaxDepth,
+                            MaxAttributesPerElement = xmlLimits.MaxAttributesPerElement,
+                            MaxNamespaceBindings = xmlLimits.MaxNamespaceBindings,
+                            MaxIdsInDocument = xmlLimits.MaxIdsInDocument,
+                            MaxAggregateWorkUnits = Math.Max(xmlLimits.MaxAggregateWorkUnits, wrapped.Length * 4L + 10_000L),
+                        },
+                    });
+            }
+        }
+
+        return hasher.GetHashAndReset();
+    }
+
+    private static void AppendDetachedPayload(
+        IncrementalHashBufferWriter hashSink,
+        IncrementalHash hasher,
+        XadesDetachedPayload resource,
+        XmlCanonicalizationAlgorithm c14nAlg,
+        IReadOnlyList<XmlTransformAlgorithm> transforms,
+        XmlSecurityLimits xmlLimits)
+    {
+        switch (resource.ContentKind)
+        {
+            case XmlDetachedContentKind.BinaryOctets:
+            {
+                hasher.AppendData(resource.Content.Span);
+                break;
+            }
+            case XmlDetachedContentKind.Base64Text:
+            {
+                byte[] decoded = DecodeBase64Bounded(Encoding.UTF8.GetString(resource.Content.Span), xmlLimits.MaxDecodedBase64Bytes, "STX_XADES_LIMIT_BASE64");
+                hasher.AppendData(decoded);
+                break;
+            }
+            case XmlDetachedContentKind.CanonicalizedXml:
+            {
+                XmlCanonicalizationAlgorithm effC14n = c14nAlg;
+                if (transforms.Count == 1 && XadesConstants.TryMapTransformToCanonicalization(transforms[0], out XmlCanonicalizationAlgorithm mapped))
+                    effC14n = mapped;
+                _ = Utf8Canonicalizer.Canonicalize(
+                    resource.Content.Span,
+                    hashSink,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = effC14n,
+                        Limits = xmlLimits,
+                    });
+                break;
+            }
+            default:
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached resource kind.");
+        }
+    }
+
+    internal static byte[] ComputeDetachedDigest(
+        XadesDetachedPayload payload,
+        XmlDigestAlgorithm digestAlg,
+        XmlCanonicalizationAlgorithm c14nAlg,
+        XadesLimits limits)
+    {
+        switch (payload.ContentKind)
+        {
+            case XmlDetachedContentKind.BinaryOctets:
+                if (payload.Content.Length > limits.MaxInputBytes)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_INPUT_BYTES", "Detached payload exceeds configured limit.");
+                return XadesConstants.ComputeHash(digestAlg, payload.Content.Span);
+            case XmlDetachedContentKind.Base64Text:
+                if (payload.Content.Length > limits.MaxInputBytes)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_INPUT_BYTES", "Detached Base64 payload exceeds configured limit.");
+                byte[] decoded = DecodeBase64Bounded(Encoding.UTF8.GetString(payload.Content.Span), limits.MaxDecodedBase64Bytes, "STX_XADES_LIMIT_BASE64");
+                return XadesConstants.ComputeHash(digestAlg, decoded);
+            case XmlDetachedContentKind.CanonicalizedXml:
+                return Utf8Canonicalizer.ComputeDigest(
+                    payload.Content.Span,
+                    digestAlg,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = c14nAlg,
+                        Limits = limits.ToXmlSecurityLimits(),
+                    });
+            default:
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached resource kind.");
+        }
+    }
+
+    /// <summary>
+    /// Wraps a subtree slice with the exact in-scope namespace declarations from its ancestors so
+    /// <see cref="Utf8Canonicalizer"/> can canonicalize individual <c>UnsignedSignatureProperties</c> children deterministically.
+    /// </summary>
+    private static byte[] WrapElementWithAncestorNamespaces(ReadOnlySpan<byte> docUtf8, XmlElementView element)
+    {
+        ReadOnlySpan<byte> raw = docUtf8.Slice(element.RawUtf8StartOffset, element.RawUtf8Length);
+        int firstTagEnd = element.StartTagEndOffset - element.RawUtf8StartOffset;
+        if (firstTagEnd <= 0 || firstTagEnd > raw.Length)
+            return raw.ToArray();
+
+        // Collect all in-scope namespace bindings on this element (nearest declaration wins).
+        var bindings = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (XmlNamespaceView ns in element.EnumerateNamespaces())
+            bindings.TryAdd(ns.Prefix, ns.NamespaceUri);
+
+        // Determine which xmlns declarations are already lexically present on this element's own start tag.
+        var ownDeclared = new HashSet<string>(StringComparer.Ordinal);
+        var tagReader = new Utf8XmlReader(raw);
+        if (tagReader.Read() && tagReader.TokenType == XmlTokenType.StartElement)
+        {
+            while (tagReader.Read() && tagReader.TokenType == XmlTokenType.Attribute)
+            {
+                ReadOnlySpan<byte> name = tagReader.NameSpan;
+                if (name.SequenceEqual("xmlns"u8))
+                    ownDeclared.Add(string.Empty);
+                else if (name.StartsWith("xmlns:"u8))
+                    ownDeclared.Add(Encoding.UTF8.GetString(name[6..]));
+            }
+        }
+
+        bool selfClosing = firstTagEnd >= 2 && raw[firstTagEnd - 2] == (byte)'/';
+        int insertNsAt = selfClosing ? firstTagEnd - 2 : firstTagEnd - 1;
+
+        var extraNs = new StringBuilder();
+        foreach ((string prefix, string uri) in bindings)
+        {
+            if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
+                continue;
+            if (prefix.Length == 0)
+                extraNs.Append(" xmlns=\"").Append(EscapeXmlAttr(uri)).Append('"');
+            else
+                extraNs.Append(" xmlns:").Append(prefix).Append("=\"").Append(EscapeXmlAttr(uri)).Append('"');
+        }
+
+        if (extraNs.Length == 0)
+            return raw.ToArray();
+
+        byte[] extraBytes = Encoding.UTF8.GetBytes(extraNs.ToString());
+        byte[] result = new byte[raw.Length + extraBytes.Length];
+        raw[..insertNsAt].CopyTo(result);
+        extraBytes.CopyTo(result.AsSpan(insertNsAt));
+        raw[insertNsAt..].CopyTo(result.AsSpan(insertNsAt + extraBytes.Length));
+        return result;
+    }
+
+    private static string EscapeXmlAttr(string value) =>
+        value.Replace("&", "&amp;", StringComparison.Ordinal)
+             .Replace("\"", "&quot;", StringComparison.Ordinal)
+             .Replace("<", "&lt;", StringComparison.Ordinal);
+
+    public static byte[] DecodeBase64Bounded(string base64Text, int maxDecodedBytes, string limitCode)
+    {
+        if (string.IsNullOrWhiteSpace(base64Text))
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_BASE64", "Base64 element content is empty.");
+
+        // Quick upper bound check before decoding
+        int nonWsLen = 0;
+        for (int i = 0; i < base64Text.Length; i++)
+        {
+            if (!char.IsWhiteSpace(base64Text[i]))
+                nonWsLen++;
+        }
+        int estimatedMax = (nonWsLen / 4 + 1) * 3;
+        if (estimatedMax - 3 > maxDecodedBytes)
+            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Base64 payload exceeds configured limit.");
+
+        byte[] buffer = new byte[Math.Min(estimatedMax, maxDecodedBytes + 3)];
+        if (!Convert.TryFromBase64String(base64Text, buffer, out int written))
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_BASE64", "Base64 element content is invalid.");
+        if (written > maxDecodedBytes)
+            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Decoded Base64 payload exceeds configured limit.");
+
+        return buffer.AsSpan(0, written).ToArray();
+    }
+
+    public static XmlElementView? FindDirectChild(XmlElementView parent, string localName, string namespaceUri)
+    {
+        foreach (XmlElementView child in parent.EnumerateElements())
+        {
+            if (child.LocalNameEquals(localName) && child.NamespaceUriEquals(namespaceUri))
+                return child;
+        }
+        return null;
+    }
+
+    public static XmlElementView? FindSingleDescendant(XmlElementView root, string localName, string namespaceUri)
+    {
+        XmlElementView? found = null;
+        foreach (XmlElementView elem in root.EnumerateDescendants(includeSelf: true))
+        {
+            if (elem.LocalNameEquals(localName) && elem.NamespaceUriEquals(namespaceUri))
+            {
+                if (found is not null)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_AMBIGUOUS_ELEMENT", $"Multiple <{localName}> elements found where exactly one is required.");
+                found = elem;
+            }
+        }
+        return found;
+    }
+
+    public static int CountDescendants(XmlElementView root, string localName, string namespaceUri)
+    {
+        int count = 0;
+        foreach (XmlElementView elem in root.EnumerateDescendants(includeSelf: true))
+        {
+            if (elem.LocalNameEquals(localName) && elem.NamespaceUriEquals(namespaceUri))
+                count++;
+        }
+        return count;
+    }
+
+    public static bool IsXmlWhitespace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
+
+    private sealed class IncrementalHashBufferWriter(IncrementalHash hasher) : IBufferWriter<byte>, IDisposable
+    {
+        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(4096);
+
+        public void Advance(int count)
+        {
+            if (count > 0)
+                hasher.AppendData(_buffer, 0, count);
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            if (sizeHint > _buffer.Length)
+            {
+                ArrayPool<byte>.Shared.Return(_buffer);
+                _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(sizeHint, 4096));
+            }
+            return _buffer;
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0) => GetMemory(sizeHint).Span;
+
+        public void Dispose()
+        {
+            byte[] buf = _buffer;
+            _buffer = [];
+            if (buf.Length > 0)
+                ArrayPool<byte>.Shared.Return(buf);
+        }
+    }
+}
