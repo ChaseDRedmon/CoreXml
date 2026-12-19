@@ -159,6 +159,8 @@ System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.Attribute(System.Text.Xml.XmlE
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.AttributeAsync(string! name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, System.Text.Xml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8(System.ReadOnlySpan<byte> utf8Name, System.ReadOnlySpan<byte> utf8Value) -> void
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8(string! name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8Async(string! name, System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.BytesWritten.get -> long
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.Comment(string! value) -> void
@@ -179,11 +181,18 @@ System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.StartElement(string! name) -> 
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.StartElement(System.Text.Xml.XmlEncodedText name) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.StartElementAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.StartElementAsync(System.Text.Xml.XmlEncodedText name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.StartElementUtf8(System.ReadOnlySpan<byte> utf8Name) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.Text(string! value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.Text(System.Text.Xml.XmlEncodedText value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextAsync(System.Text.Xml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextUtf8(System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextUtf8Async(System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(bool value) -> void
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(decimal value) -> void
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(double value) -> void
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(int value) -> void
+System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(long value) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.UnderlyingWriter.get -> System.Text.Xml.Utf8XmlStreamWriter!
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.XmlDeclaration(bool includeEncoding = true, bool? standalone = null) -> void
 System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter.XmlDeclarationAsync(bool includeEncoding = true, bool? standalone = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask

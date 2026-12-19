@@ -32,7 +32,7 @@ public sealed class XmlZipPackageWriter : IDisposable
     private sealed class WrittenEntry
     {
         public required byte[] NameBytes { get; init; }
-        public required ushort Flags { get; init; }
+        public required ushort Flags { get; set; }
         public required ushort Method { get; init; }
         public required long LocalHeaderOffset { get; init; }
         public uint Crc32 { get; set; }
@@ -137,7 +137,8 @@ public sealed class XmlZipPackageWriter : IDisposable
             flags |= FlagDataDescriptor;
 
         long localOffset = CurrentOffset();
-        WriteLocalHeader(nameBytes, flags, method, crc32: 0, compressedLength: 0, uncompressedLength: 0);
+        ushort lfhVersionNeeded = localOffset >= uint.MaxValue ? VersionNeededZip64 : VersionNeededDefault;
+        WriteLocalHeader(nameBytes, flags, method, crc32: 0, compressedLength: 0, uncompressedLength: 0, lfhVersionNeeded);
 
         var entry = new WrittenEntry
         {
@@ -161,7 +162,8 @@ public sealed class XmlZipPackageWriter : IDisposable
                 entry.CompressedLength = compressedLength;
                 entry.UncompressedLength = uncompressedLength;
 
-                if (_canSeek && compressedLength <= uint.MaxValue && uncompressedLength <= uint.MaxValue)
+                bool sizesNeedZip64 = compressedLength >= uint.MaxValue || uncompressedLength >= uint.MaxValue;
+                if (_canSeek && !sizesNeedZip64)
                 {
                     long savedPos = _stream.Position;
                     _stream.Position = _baseOffset + localOffset + 14;
@@ -171,6 +173,28 @@ public sealed class XmlZipPackageWriter : IDisposable
                     BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(8, 4), (uint)uncompressedLength);
                     _stream.Write(patch);
                     _stream.Position = savedPos;
+                }
+                else if (sizesNeedZip64)
+                {
+                    if (_canSeek)
+                    {
+                        entry.Flags |= FlagDataDescriptor;
+                        long savedPos = _stream.Position;
+                        _stream.Position = _baseOffset + localOffset + 4;
+                        Span<byte> lfhPatch = stackalloc byte[4];
+                        BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch.Slice(0, 2), VersionNeededZip64);
+                        BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch.Slice(2, 2), entry.Flags);
+                        _stream.Write(lfhPatch);
+                        _stream.Position = savedPos;
+                    }
+
+                    // 24-byte ZIP64 Data Descriptor: signature + CRC32 + 8-byte compressed + 8-byte uncompressed.
+                    Span<byte> descriptor = stackalloc byte[24];
+                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(0, 4), ZipHeaderInspector.DataDescriptorSignature);
+                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
+                    BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(8, 8), (ulong)compressedLength);
+                    BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(16, 8), (ulong)uncompressedLength);
+                    _stream.Write(descriptor);
                 }
                 else
                 {
@@ -342,12 +366,12 @@ public sealed class XmlZipPackageWriter : IDisposable
         return normalized;
     }
 
-    private void WriteLocalHeader(byte[] nameBytes, ushort flags, ushort method, uint crc32, uint compressedLength, uint uncompressedLength)
+    private void WriteLocalHeader(byte[] nameBytes, ushort flags, ushort method, uint crc32, uint compressedLength, uint uncompressedLength, ushort versionNeeded = VersionNeededDefault)
     {
         Span<byte> lfh = stackalloc byte[30];
         lfh.Clear();
         BinaryPrimitives.WriteUInt32LittleEndian(lfh.Slice(0, 4), ZipHeaderInspector.LocalFileHeaderSignature);
-        BinaryPrimitives.WriteUInt16LittleEndian(lfh.Slice(4, 2), VersionNeededDefault);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh.Slice(4, 2), versionNeeded);
         BinaryPrimitives.WriteUInt16LittleEndian(lfh.Slice(6, 2), flags);
         BinaryPrimitives.WriteUInt16LittleEndian(lfh.Slice(8, 2), method);
         BinaryPrimitives.WriteUInt32LittleEndian(lfh.Slice(14, 4), crc32);

@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -34,6 +35,8 @@ internal static class SyntheticOfficeGenerator
 
     public static readonly string[] SharedStringPool = BuildSharedStrings(256);
     public static readonly string[] ColumnLetters = BuildColumnLetters(32);
+    public static readonly byte[][] ColumnLettersUtf8 = Array.ConvertAll(ColumnLetters, Encoding.ASCII.GetBytes);
+    private static readonly byte[] MainNsUtf8 = Encoding.UTF8.GetBytes(MainNs);
 
     private static string[] BuildSharedStrings(int count)
     {
@@ -142,43 +145,42 @@ internal static class SyntheticOfficeGenerator
     public static void WriteWorksheetWithStx(XmlZipXmlPartWriter ws, XlsxSpec spec)
     {
         ws.XmlDeclaration();
-        ws.StartElement("worksheet");
-        ws.Attribute("xmlns", MainNs);
-        ws.StartElement("sheetData");
+        ws.StartElementUtf8("worksheet"u8);
+        ws.AttributeUtf8("xmlns"u8, MainNsUtf8);
+        ws.StartElementUtf8("sheetData"u8);
 
-        var rowBuf = new char[16];
-        var numBuf = new char[32];
-        var refBuf = new char[16];
-        for (int r = 1; r <= spec.Rows; r++)
+        Span<byte> rowBuf = stackalloc byte[16];
+        Span<byte> refBuf = stackalloc byte[16];
+        byte[][] colsUtf8 = ColumnLettersUtf8;
+        int cols = spec.Cols;
+        int rows = spec.Rows;
+
+        for (int r = 1; r <= rows; r++)
         {
-            ws.StartElement("row");
-            r.TryFormat(rowBuf, out int rLen, provider: CultureInfo.InvariantCulture);
-            ws.Attribute("r", new string(rowBuf, 0, rLen));
+            ws.StartElementUtf8("row"u8);
+            Utf8Formatter.TryFormat(r, rowBuf, out int rLen);
+            ReadOnlySpan<byte> rowBytes = rowBuf[..rLen];
+            ws.AttributeUtf8("r"u8, rowBytes);
 
-            for (int c = 0; c < spec.Cols; c++)
+            for (int c = 0; c < cols; c++)
             {
-                string col = ColumnLetters[c];
+                byte[] col = colsUtf8[c];
                 col.CopyTo(refBuf);
-                rowBuf.AsSpan(0, rLen).CopyTo(refBuf.AsSpan(col.Length));
-                string cellRef = new string(refBuf, 0, col.Length + rLen);
+                rowBytes.CopyTo(refBuf[col.Length..]);
 
-                ws.StartElement("c");
-                ws.Attribute("r", cellRef);
+                ws.StartElementUtf8("c"u8);
+                ws.AttributeUtf8("r"u8, refBuf[..(col.Length + rLen)]);
                 if ((c & 1) == 0)
                 {
-                    ws.StartElement("v");
-                    double v = CellNumber(r, c);
-                    v.TryFormat(numBuf, out int vLen, format: "R", provider: CultureInfo.InvariantCulture);
-                    ws.Text(new string(numBuf, 0, vLen));
+                    ws.StartElementUtf8("v"u8);
+                    ws.TextValue(CellNumber(r, c));
                     ws.EndElement();
                 }
                 else
                 {
-                    ws.Attribute("t", "s");
-                    ws.StartElement("v");
-                    int idx = CellStringIndex(r, c);
-                    idx.TryFormat(numBuf, out int iLen, provider: CultureInfo.InvariantCulture);
-                    ws.Text(new string(numBuf, 0, iLen));
+                    ws.AttributeUtf8("t"u8, "s"u8);
+                    ws.StartElementUtf8("v"u8);
+                    ws.TextValue(CellStringIndex(r, c));
                     ws.EndElement();
                 }
                 ws.EndElement(); // c

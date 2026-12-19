@@ -74,10 +74,43 @@ public sealed class XmlZipXmlPartReader : IDisposable
         if (_valueLength == 0)
             return string.Empty;
 
+        ReadOnlySpan<byte> raw = ValueSpan;
         if (!_valueIsEscaped)
-            return System.Text.Encoding.UTF8.GetString(ValueSpan);
+            return System.Text.Encoding.UTF8.GetString(raw);
 
-        return XmlUnescapeHelper.UnescapeUtf8ToString(ValueSpan);
+        byte[]? rented = null;
+        try
+        {
+            Span<byte> dest = raw.Length <= 256
+                ? stackalloc byte[256]
+                : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+
+            while (true)
+            {
+                int written;
+                try
+                {
+                    if (Utf8XmlReader.TryUnescapeUtf8(raw, _tokenType, _options.Version, dest, out written))
+                        return System.Text.Encoding.UTF8.GetString(dest[..written]);
+                }
+                catch (FormatException ex)
+                {
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
+                }
+
+                int nextSize = checked(dest.Length * 2);
+                byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
+                if (rented is not null)
+                    ArrayPool<byte>.Shared.Return(rented);
+                rented = grown;
+                dest = grown;
+            }
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     /// <summary>Gets the qualified name of the current token as a string.</summary>
@@ -297,63 +330,6 @@ public sealed class XmlZipXmlPartReader : IDisposable
             // Once we have a decent chunk, let the caller parse immediately instead of looping unnecessarily.
             if (_count >= 32768)
                 break;
-        }
-    }
-}
-
-internal static class XmlUnescapeHelper
-{
-    public static string UnescapeUtf8ToString(ReadOnlySpan<byte> utf8)
-    {
-        int amp = utf8.IndexOf((byte)'&');
-        if (amp < 0)
-            return System.Text.Encoding.UTF8.GetString(utf8);
-
-        byte[] rented = ArrayPool<byte>.Shared.Rent(utf8.Length);
-        try
-        {
-            int written = 0;
-            int i = 0;
-            while (i < utf8.Length)
-            {
-                if (utf8[i] != (byte)'&')
-                {
-                    rented[written++] = utf8[i++];
-                    continue;
-                }
-
-                int semi = utf8[i..].IndexOf((byte)';');
-                if (semi < 0)
-                {
-                    rented[written++] = utf8[i++];
-                    continue;
-                }
-
-                ReadOnlySpan<byte> ent = utf8.Slice(i + 1, semi - 1);
-                if (ent.SequenceEqual("amp"u8)) rented[written++] = (byte)'&';
-                else if (ent.SequenceEqual("lt"u8)) rented[written++] = (byte)'<';
-                else if (ent.SequenceEqual("gt"u8)) rented[written++] = (byte)'>';
-                else if (ent.SequenceEqual("quot"u8)) rented[written++] = (byte)'"';
-                else if (ent.SequenceEqual("apos"u8)) rented[written++] = (byte)'\'';
-                else if (ent.Length > 1 && ent[0] == (byte)'#')
-                {
-                    int codePoint = ent[1] is (byte)'x' or (byte)'X'
-                        ? int.Parse(ent[2..], System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture)
-                        : int.Parse(ent[1..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
-                    written += new System.Text.Rune(codePoint).EncodeToUtf8(rented.AsSpan(written));
-                }
-                else
-                {
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, "Unsupported entity reference in XML part.");
-                }
-                i += semi + 1;
-            }
-
-            return System.Text.Encoding.UTF8.GetString(rented.AsSpan(0, written));
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented);
         }
     }
 }

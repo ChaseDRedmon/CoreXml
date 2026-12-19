@@ -59,28 +59,119 @@ public sealed class XmlZipPackageReader : IDisposable
             return new XmlZipPackageReader(stream, leaveOpen, validated, opcMode);
 
         // Buffer non-seekable streams with a strict upper bound so raw header inspection remains safe.
-        var buffered = new MemoryStream();
-        byte[] chunk = new byte[16384];
-        long total = 0;
-        int read;
-        while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+        int maxBufferBytes = (int)Math.Min(validated.MaxTotalBytes, Array.MaxLength);
+        var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: false, maxBytes: maxBufferBytes);
+        try
         {
-            total += read;
-            if (total > validated.MaxTotalBytes)
+            if (!pooled.TryReadFrom(stream))
             {
-                buffered.Dispose();
                 throw new XmlZipPackageException(
                     XmlZipPackageFailureKind.MaxTotalBytesExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"Non-seekable archive exceeded MaxTotalBytes ({validated.MaxTotalBytes})."));
+                    string.Create(CultureInfo.InvariantCulture, $"Non-seekable archive exceeded MaxTotalBytes ({maxBufferBytes})."));
             }
-            buffered.Write(chunk, 0, read);
+        }
+        catch
+        {
+            pooled.Dispose();
+            throw;
         }
 
         if (!leaveOpen)
             stream.Dispose();
 
-        buffered.Position = 0;
-        return new XmlZipPackageReader(buffered, leaveOpen: false, validated, opcMode);
+        return new XmlZipPackageReader(new PooledReadOnlyMemoryStream(pooled), leaveOpen: false, validated, opcMode);
+    }
+
+    private sealed class PooledReadOnlyMemoryStream(XmlPooledBufferWriter owner) : Stream
+    {
+        private ReadOnlyMemory<byte> _memory = owner.WrittenMemory;
+        private int _position;
+        private bool _disposed;
+
+        public override bool CanRead => !_disposed;
+        public override bool CanSeek => !_disposed;
+        public override bool CanWrite => false;
+        public override long Length
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _memory.Length;
+            }
+        }
+
+        public override long Position
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _position;
+            }
+            set
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (value < 0 || value > _memory.Length)
+                    throw new ArgumentOutOfRangeException(nameof(value));
+                _position = (int)value;
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            int available = _memory.Length - _position;
+            if (available <= 0 || buffer.IsEmpty)
+                return 0;
+            int toCopy = Math.Min(available, buffer.Length);
+            _memory.Span.Slice(_position, toCopy).CopyTo(buffer);
+            _position += toCopy;
+            return toCopy;
+        }
+
+        public override int ReadByte()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_position >= _memory.Length)
+                return -1;
+            return _memory.Span[_position++];
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            long target = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => _memory.Length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+            };
+            if (target < 0 || target > _memory.Length)
+                throw new IOException("Attempted to seek outside the buffered archive bounds.");
+            _position = (int)target;
+            return _position;
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (!_disposed && disposing)
+            {
+                _disposed = true;
+                _memory = default;
+                owner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
     }
 
     /// <summary>Gets the validated entries in central directory order.</summary>

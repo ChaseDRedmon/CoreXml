@@ -354,30 +354,64 @@ public sealed class OpcPackageReader : IDisposable
         }
 
         // Resolve relative '.' and '..' segments strictly within the package root (reject escaping above root!).
-        string[] rawSegments = combined.Split('/');
-        var stack = new List<string>(rawSegments.Length);
-        foreach (string seg in rawSegments)
+        ReadOnlySpan<char> combinedSpan = combined.AsSpan();
+        char[]? rentedOut = null;
+        int[]? rentedStarts = null;
+        try
         {
-            if (seg.Length == 0 || string.Equals(seg, ".", StringComparison.Ordinal))
-                continue;
+            Span<char> outBuf = combinedSpan.Length <= 256
+                ? stackalloc char[256]
+                : (rentedOut = ArrayPool<char>.Shared.Rent(combinedSpan.Length));
+            Span<int> segmentStarts = stackalloc int[32];
+            int depth = 0;
+            int writePos = 0;
 
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
+            foreach (Range range in combinedSpan.Split('/'))
             {
-                if (stack.Count == 0)
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' escapes package root.", relsPartPath);
-                stack.RemoveAt(stack.Count - 1);
+                ReadOnlySpan<char> seg = combinedSpan[range];
+                if (seg.IsEmpty || seg is ".")
+                    continue;
+
+                if (seg is "..")
+                {
+                    if (depth == 0)
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' escapes package root.", relsPartPath);
+                    writePos = segmentStarts[--depth];
+                }
+                else
+                {
+                    if (depth == segmentStarts.Length)
+                    {
+                        int[] grown = ArrayPool<int>.Shared.Rent(segmentStarts.Length * 2);
+                        segmentStarts.CopyTo(grown);
+                        if (rentedStarts is not null)
+                            ArrayPool<int>.Shared.Return(rentedStarts);
+                        rentedStarts = grown;
+                        segmentStarts = grown;
+                    }
+
+                    segmentStarts[depth++] = writePos;
+                    if (writePos > 0)
+                        outBuf[writePos++] = '/';
+                    seg.CopyTo(outBuf[writePos..]);
+                    writePos += seg.Length;
+                }
             }
-            else
-            {
-                stack.Add(seg);
-            }
+
+            if (depth == 0)
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' resolved to an empty path.", relsPartPath);
+
+            ReadOnlySpan<char> resolvedSpan = outBuf[..writePos];
+            string resolved = resolvedSpan.SequenceEqual(combinedSpan) ? combined : new string(resolvedSpan);
+            return ZipPathValidator.NormalizeOpcPartPath(resolved, limits, stripLeadingSlash: false);
         }
-
-        if (stack.Count == 0)
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, $"Internal relationship target '{target}' resolved to an empty path.", relsPartPath);
-
-        string resolved = string.Join('/', stack);
-        return ZipPathValidator.NormalizeOpcPartPath(resolved, limits, stripLeadingSlash: false);
+        finally
+        {
+            if (rentedOut is not null)
+                ArrayPool<char>.Shared.Return(rentedOut);
+            if (rentedStarts is not null)
+                ArrayPool<int>.Shared.Return(rentedStarts);
+        }
     }
 
     private static bool HasRfc3986Scheme(string target)
