@@ -33,14 +33,34 @@ internal static class Program
         foreach (int size in new[] { 100, 1_000, 10_000 })
         {
             CatalogFixture fixture = CatalogFixture.Create(size);
-            XmlCatalog compiled = XmlCatalog.Parse(fixture.CatalogUtf8, new XmlCatalogOptions { MaxEntries = Math.Max(100_000, size * 4) }, "catalog.xml", fixture.DelegateLoader);
+            var options = new XmlCatalogOptions { MaxEntries = Math.Max(100_000, size * 8) };
+            XmlCatalog compiled = XmlCatalog.Parse(fixture.CatalogUtf8, options, "catalog.xml", fixture.DelegateLoader);
 
             if (!compiled.TryResolvePublic(fixture.SamplePublicId, out _) ||
                 !compiled.TryResolveSystem(fixture.SampleSystemId, out _) ||
-                !compiled.TryResolveUri(fixture.SampleUri, out _))
+                !compiled.TryResolveUri(fixture.SampleUri, out _) ||
+                !compiled.TryResolveUri(fixture.SampleRewriteExactUri, out string? rwExact) ||
+                !string.Equals(rwExact, fixture.ExpectedRewriteExact, StringComparison.Ordinal) ||
+                !compiled.TryResolveUri(fixture.SampleRewriteRemainderUri, out string? rwRem) ||
+                !string.Equals(rwRem, fixture.ExpectedRewriteRemainder, StringComparison.Ordinal) ||
+                !compiled.TryResolveUri(fixture.SampleUriSuffix, out string? sufRes) ||
+                !string.Equals(sufRes, fixture.ExpectedUriSuffix, StringComparison.Ordinal) ||
+                !compiled.TryResolveUri(fixture.SampleDelegateUri, out string? delRes) ||
+                !string.Equals(delRes, fixture.ExpectedDelegateUri, StringComparison.Ordinal))
             {
-                Console.Error.WriteLine($"VERIFY FAIL: lookup miss for size={size}");
+                Console.Error.WriteLine($"VERIFY FAIL: lookup miss/mismatch for size={size}");
                 return 1;
+            }
+
+            // Warm up before checking allocations.
+            for (int i = 0; i < 100; i++)
+            {
+                _ = compiled.TryResolveUri(fixture.SampleUri, out _);
+                _ = compiled.TryResolveSystem(fixture.SampleSystemId, out _);
+                _ = compiled.TryResolvePublic(fixture.SamplePublicId, out _);
+                _ = compiled.TryResolveUri(fixture.SampleRewriteExactUri, out _);
+                _ = compiled.TryResolveUri(fixture.SampleUriSuffix, out _);
+                _ = compiled.TryResolveUri(fixture.SampleDelegateUri, out _);
             }
 
             long before = GC.GetAllocatedBytesForCurrentThread();
@@ -49,6 +69,9 @@ internal static class Program
                 _ = compiled.TryResolveUri(fixture.SampleUri, out _);
                 _ = compiled.TryResolveSystem(fixture.SampleSystemId, out _);
                 _ = compiled.TryResolvePublic(fixture.SamplePublicId, out _);
+                _ = compiled.TryResolveUri(fixture.SampleRewriteExactUri, out _);
+                _ = compiled.TryResolveUri(fixture.SampleUriSuffix, out _);
+                _ = compiled.TryResolveUri(fixture.SampleDelegateUri, out _);
             }
             long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
             if (alloc != 0)
@@ -78,28 +101,41 @@ internal static class Program
 
     private static int RunQuickTable()
     {
-        Console.WriteLine("| Benchmark | Entries | Time | Alloc (B/op) | Peak RSS (MB) |");
+        Console.WriteLine("| Benchmark | Rules | Time | Alloc (B/op) | Peak RSS (MB) |");
         Console.WriteLine("|---|---:|---:|---:|---:|");
 
         foreach (int size in new[] { 100, 1_000, 10_000 })
         {
             CatalogFixture fixture = CatalogFixture.Create(size);
-            var options = new XmlCatalogOptions { MaxEntries = Math.Max(100_000, size * 4) };
+            var options = new XmlCatalogOptions { MaxEntries = Math.Max(100_000, size * 8) };
 
             // Cold compile
             XmlCatalog compiled = XmlCatalog.Parse(fixture.CatalogUtf8, options, "catalog.xml", fixture.DelegateLoader);
-            (double coldMs, long coldAlloc) = MeasureMs(10, () => XmlCatalog.Parse(fixture.CatalogUtf8, options, "catalog.xml", fixture.DelegateLoader));
+            (double coldMs, long coldAlloc) = MeasureMs(5, () => XmlCatalog.Parse(fixture.CatalogUtf8, options, "catalog.xml", fixture.DelegateLoader));
             PrintRow("Catalog.Compile (cold)", size, $"{coldMs:F3} ms/op", coldAlloc);
 
-            // Warm lookups
-            (double uriNs, long uriAlloc) = MeasureNs(50_000, () => compiled.TryResolveUri(fixture.SampleUri, out _));
-            PrintRow("Catalog.TryResolveUri (warm)", size, $"{uriNs:F1} ns/op", uriAlloc);
+            // Warm exact lookups
+            (double uriNs, long uriAlloc) = MeasureNs(200_000, () => compiled.TryResolveUri(fixture.SampleUri, out _));
+            PrintRow("Catalog.TryResolveUri (exact)", size, $"{uriNs:F1} ns/op", uriAlloc);
 
-            (double sysNs, long sysAlloc) = MeasureNs(50_000, () => compiled.TryResolveSystem(fixture.SampleSystemId, out _));
-            PrintRow("Catalog.TryResolveSystem (warm)", size, $"{sysNs:F1} ns/op", sysAlloc);
+            (double sysNs, long sysAlloc) = MeasureNs(200_000, () => compiled.TryResolveSystem(fixture.SampleSystemId, out _));
+            PrintRow("Catalog.TryResolveSystem (exact)", size, $"{sysNs:F1} ns/op", sysAlloc);
 
-            (double pubNs, long pubAlloc) = MeasureNs(50_000, () => compiled.TryResolvePublic(fixture.SamplePublicId, out _));
-            PrintRow("Catalog.TryResolvePublic (warm)", size, $"{pubNs:F1} ns/op", pubAlloc);
+            (double pubNs, long pubAlloc) = MeasureNs(200_000, () => compiled.TryResolvePublic(fixture.SamplePublicId, out _));
+            PrintRow("Catalog.TryResolvePublic (exact)", size, $"{pubNs:F1} ns/op", pubAlloc);
+
+            // Warm radix-trie lookups (100 / 1,000 / 10,000 rules EACH)
+            (double rwExactNs, long rwExactAlloc) = MeasureNs(200_000, () => compiled.TryResolveUri(fixture.SampleRewriteExactUri, out _));
+            PrintRow("Catalog.RewriteURI (exact-prefix)", size, $"{rwExactNs:F1} ns/op", rwExactAlloc);
+
+            (double rwRemNs, long rwRemAlloc) = MeasureNs(200_000, () => compiled.TryResolveUri(fixture.SampleRewriteRemainderUri, out _));
+            PrintRow("Catalog.RewriteURI (remainder)", size, $"{rwRemNs:F1} ns/op", rwRemAlloc);
+
+            (double sufNs, long sufAlloc) = MeasureNs(200_000, () => compiled.TryResolveUri(fixture.SampleUriSuffix, out _));
+            PrintRow("Catalog.UriSuffix (warm)", size, $"{sufNs:F1} ns/op", sufAlloc);
+
+            (double delNs, long delAlloc) = MeasureNs(200_000, () => compiled.TryResolveUri(fixture.SampleDelegateUri, out _));
+            PrintRow("Catalog.DelegateURI (warm)", size, $"{delNs:F1} ns/op", delAlloc);
 
             // Multi-file offline XSD 1.0 compile (STX vs System.Xml)
             (double stxMs, long stxAlloc) = MeasureMs(20, () => fixture.CompileStxOfflineSchema(compiled));
@@ -126,7 +162,7 @@ internal static class Program
 
     private static (double NsPerOp, long AllocPerOp) MeasureNs(int iterations, Action action)
     {
-        for (int i = 0; i < 1000; i++)
+        for (int i = 0; i < 50_000; i++)
             action();
         long allocBefore = GC.GetAllocatedBytesForCurrentThread();
         long t0 = Stopwatch.GetTimestamp();
@@ -159,7 +195,7 @@ public class CatalogBenchmarks
     public void Setup()
     {
         _fixture = CatalogFixture.Create(EntryCount);
-        _options = new XmlCatalogOptions { MaxEntries = Math.Max(100_000, EntryCount * 4) };
+        _options = new XmlCatalogOptions { MaxEntries = Math.Max(100_000, EntryCount * 8) };
         _catalog = XmlCatalog.Parse(_fixture.CatalogUtf8, _options, "catalog.xml", _fixture.DelegateLoader);
     }
 
@@ -175,6 +211,18 @@ public class CatalogBenchmarks
 
     [Benchmark]
     public bool WarmPublicLookup() => _catalog.TryResolvePublic(_fixture.SamplePublicId, out _);
+
+    [Benchmark]
+    public bool WarmRewriteUriExact() => _catalog.TryResolveUri(_fixture.SampleRewriteExactUri, out _);
+
+    [Benchmark]
+    public bool WarmRewriteUriRemainder() => _catalog.TryResolveUri(_fixture.SampleRewriteRemainderUri, out _);
+
+    [Benchmark]
+    public bool WarmUriSuffix() => _catalog.TryResolveUri(_fixture.SampleUriSuffix, out _);
+
+    [Benchmark]
+    public bool WarmDelegateUri() => _catalog.TryResolveUri(_fixture.SampleDelegateUri, out _);
 
     [Benchmark]
     public XmlCompiledSchema OfflineXsdCompile_Stx() => _fixture.CompileStxOfflineSchema(_catalog);
@@ -193,6 +241,14 @@ internal sealed class CatalogFixture
     public string SamplePublicId { get; }
     public string SampleSystemId { get; }
     public string SampleUri { get; }
+    public string SampleRewriteExactUri { get; }
+    public string ExpectedRewriteExact { get; }
+    public string SampleRewriteRemainderUri { get; }
+    public string ExpectedRewriteRemainder { get; }
+    public string SampleUriSuffix { get; }
+    public string ExpectedUriSuffix { get; }
+    public string SampleDelegateUri { get; }
+    public string ExpectedDelegateUri { get; }
     public string SampleValidXml { get; }
     public Func<string, ReadOnlyMemory<byte>?> DelegateLoader { get; }
 
@@ -204,6 +260,14 @@ internal sealed class CatalogFixture
         string samplePublicId,
         string sampleSystemId,
         string sampleUri,
+        string sampleRewriteExactUri,
+        string expectedRewriteExact,
+        string sampleRewriteRemainderUri,
+        string expectedRewriteRemainder,
+        string sampleUriSuffix,
+        string expectedUriSuffix,
+        string sampleDelegateUri,
+        string expectedDelegateUri,
         string sampleValidXml)
     {
         CatalogUtf8 = catalogUtf8;
@@ -213,42 +277,71 @@ internal sealed class CatalogFixture
         SamplePublicId = samplePublicId;
         SampleSystemId = sampleSystemId;
         SampleUri = sampleUri;
+        SampleRewriteExactUri = sampleRewriteExactUri;
+        ExpectedRewriteExact = expectedRewriteExact;
+        SampleRewriteRemainderUri = sampleRewriteRemainderUri;
+        ExpectedRewriteRemainder = expectedRewriteRemainder;
+        SampleUriSuffix = sampleUriSuffix;
+        ExpectedUriSuffix = expectedUriSuffix;
+        SampleDelegateUri = sampleDelegateUri;
+        ExpectedDelegateUri = expectedDelegateUri;
         SampleValidXml = sampleValidXml;
         DelegateLoader = key => _delegates.TryGetValue(key, out ReadOnlyMemory<byte> bytes) ? bytes : null;
     }
 
-    public static CatalogFixture Create(int count)
+    public static CatalogFixture Create(int ruleCount)
     {
-        var sb = new StringBuilder(count * 96);
+        var sb = new StringBuilder(ruleCount * 280);
         sb.Append("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\" prefer=\"public\">");
 
-        int perKind = Math.Max(1, count / 4);
-        int mid = perKind / 2;
+        int exactCount = Math.Max(1, Math.Min(ruleCount, 500));
+        int exactMid = exactCount / 2;
+        int ruleMid = ruleCount / 2;
 
-        for (int i = 0; i < perKind; i++)
+        for (int i = 0; i < exactCount; i++)
         {
             sb.Append(CultureInfo.InvariantCulture, $"<public publicId=\"-//Bench//Pub {i}//EN\" uri=\"pub/{i}.dtd\"/>");
             sb.Append(CultureInfo.InvariantCulture, $"<system systemId=\"http://bench.invalid/sys/{i}.xsd\" uri=\"sys/{i}.xsd\"/>");
             sb.Append(CultureInfo.InvariantCulture, $"<uri name=\"http://bench.invalid/uri/{i}\" uri=\"uri/{i}.xsd\"/>");
         }
 
-        int rewriteCount = Math.Max(1, count - perKind * 3 - 3);
-        for (int i = 0; i < rewriteCount; i++)
-            sb.Append(CultureInfo.InvariantCulture, $"<rewriteURI uriStartString=\"http://bench.invalid/rw/{i}/\" rewritePrefix=\"rw/{i}/\"/>");
+        // Populate ruleCount entries EACH for rewriteURI, uriSuffix, and delegateURI.
+        for (int i = 0; i < ruleCount; i++)
+        {
+            int g1 = i % 10;
+            int g2 = (i / 10) % 10;
+            sb.Append(CultureInfo.InvariantCulture, $"<rewriteURI uriStartString=\"http://bench.invalid/rw/g{g1}/s{g2}/r{i}/\" rewritePrefix=\"rw/{i}/\"/>");
+            sb.Append(CultureInfo.InvariantCulture, $"<uriSuffix uriSuffix=\"/s{g2}/g{g1}/item-{i}.xsd\" uri=\"suf/{i}.xsd\"/>");
+            sb.Append(CultureInfo.InvariantCulture, $"<delegateURI uriStartString=\"http://bench.invalid/del/g{g1}/s{g2}/d{i}/\" catalog=\"delegate-{i & 15}.xml\"/>");
+        }
 
         sb.Append("<uri name=\"http://bench.invalid/xsd/types\" uri=\"schemas/types.xsd\"/>");
         sb.Append("<uri name=\"http://bench.invalid/xsd/address\" uri=\"schemas/address.xsd\"/>");
-        sb.Append("<delegateURI uriStartString=\"http://bench.invalid/del/\" catalog=\"delegate.xml\"/>");
         sb.Append("</catalog>");
 
-        var delegates = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        int mg1 = ruleMid % 10;
+        int mg2 = (ruleMid / 10) % 10;
+        int delBucket = ruleMid & 15;
+
+        string sampleRewriteExact = string.Create(CultureInfo.InvariantCulture, $"http://bench.invalid/rw/g{mg1}/s{mg2}/r{ruleMid}/");
+        string expectedRewriteExact = string.Create(CultureInfo.InvariantCulture, $"rw/{ruleMid}/");
+        string sampleRewriteRemainder = string.Create(CultureInfo.InvariantCulture, $"{sampleRewriteExact}schema.xsd");
+        string expectedRewriteRemainder = string.Create(CultureInfo.InvariantCulture, $"{expectedRewriteExact}schema.xsd");
+        string sampleSuffix = string.Create(CultureInfo.InvariantCulture, $"http://other.invalid/prefix/s{mg2}/g{mg1}/item-{ruleMid}.xsd");
+        string expectedSuffix = string.Create(CultureInfo.InvariantCulture, $"suf/{ruleMid}.xsd");
+        string sampleDelegate = string.Create(CultureInfo.InvariantCulture, $"http://bench.invalid/del/g{mg1}/s{mg2}/d{ruleMid}/extra");
+        string expectedDelegate = string.Create(CultureInfo.InvariantCulture, $"schemas/extra-{delBucket}.xsd");
+
+        var delegates = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
+        for (int b = 0; b < 16; b++)
         {
-            ["delegate.xml"] = Encoding.UTF8.GetBytes("""
-                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
-                  <uri name="http://bench.invalid/del/extra" uri="schemas/extra.xsd"/>
-                </catalog>
-                """),
-        };
+            delegates[string.Create(CultureInfo.InvariantCulture, $"delegate-{b}.xml")] = Encoding.UTF8.GetBytes(
+                string.Create(CultureInfo.InvariantCulture, $"""
+                    <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                      <uri name="{sampleDelegate}" uri="schemas/extra-{b}.xsd"/>
+                    </catalog>
+                    """));
+        }
 
         var schemas = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
         {
@@ -298,9 +391,17 @@ internal sealed class CatalogFixture
             delegates,
             schemas,
             rootXsd,
-            string.Create(CultureInfo.InvariantCulture, $"-//Bench//Pub {mid}//EN"),
-            string.Create(CultureInfo.InvariantCulture, $"http://bench.invalid/sys/{mid}.xsd"),
-            string.Create(CultureInfo.InvariantCulture, $"http://bench.invalid/uri/{mid}"),
+            string.Create(CultureInfo.InvariantCulture, $"-//Bench//Pub {exactMid}//EN"),
+            string.Create(CultureInfo.InvariantCulture, $"http://bench.invalid/sys/{exactMid}.xsd"),
+            string.Create(CultureInfo.InvariantCulture, $"http://bench.invalid/uri/{exactMid}"),
+            sampleRewriteExact,
+            expectedRewriteExact,
+            sampleRewriteRemainder,
+            expectedRewriteRemainder,
+            sampleSuffix,
+            expectedSuffix,
+            sampleDelegate,
+            expectedDelegate,
             sampleValidXml);
     }
 

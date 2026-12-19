@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 
@@ -99,9 +100,16 @@ internal static class XmlCatalogIdentifier
                 return new string(buf[..written]);
         }
 
-        char[] rented = new char[span.Length];
-        _ = TryNormalizePublicId(span, rented, out int len);
-        return new string(rented, 0, len);
+        char[] rented = ArrayPool<char>.Shared.Rent(span.Length);
+        try
+        {
+            _ = TryNormalizePublicId(span, rented, out int len);
+            return new string(rented, 0, len);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     internal static bool IsUrnPublicId(ReadOnlySpan<char> value) =>
@@ -116,58 +124,65 @@ internal static class XmlCatalogIdentifier
         ReadOnlySpan<char> body = urn[UrnPublicIdPrefix.Length..];
         int maxRaw = Math.Max(body.Length * 2, 16);
         char[]? rented = null;
-        Span<char> raw = maxRaw <= 256 ? stackalloc char[256] : (rented = new char[maxRaw]);
-
-        int rawLen = 0;
-        Span<byte> utf8 = stackalloc byte[16];
-        for (int i = 0; i < body.Length; i++)
+        Span<char> raw = maxRaw <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(maxRaw));
+        try
         {
-            char c = body[i];
-            if (c == '+')
+            int rawLen = 0;
+            Span<byte> utf8 = stackalloc byte[16];
+            for (int i = 0; i < body.Length; i++)
             {
-                raw[rawLen++] = ' ';
-            }
-            else if (c == ':')
-            {
-                raw[rawLen++] = '/';
-                raw[rawLen++] = '/';
-            }
-            else if (c == ';')
-            {
-                raw[rawLen++] = ':';
-                raw[rawLen++] = ':';
-            }
-            else if (c == '%' && i + 2 < body.Length &&
-                     TryParseHexByte(body[i + 1], body[i + 2], out byte firstByte))
-            {
-                i += 2;
-                if (firstByte < 0x80)
+                char c = body[i];
+                if (c == '+')
                 {
-                    raw[rawLen++] = (char)firstByte;
+                    raw[rawLen++] = ' ';
+                }
+                else if (c == ':')
+                {
+                    raw[rawLen++] = '/';
+                    raw[rawLen++] = '/';
+                }
+                else if (c == ';')
+                {
+                    raw[rawLen++] = ':';
+                    raw[rawLen++] = ':';
+                }
+                else if (c == '%' && i + 2 < body.Length &&
+                         TryParseHexByte(body[i + 1], body[i + 2], out byte firstByte))
+                {
+                    i += 2;
+                    if (firstByte < 0x80)
+                    {
+                        raw[rawLen++] = (char)firstByte;
+                    }
+                    else
+                    {
+                        // Collect consecutive percent-encoded UTF-8 bytes and decode cleanly.
+                        int utf8Len = 0;
+                        utf8[utf8Len++] = firstByte;
+                        while (utf8Len < utf8.Length && i + 3 < body.Length && body[i + 1] == '%' &&
+                               TryParseHexByte(body[i + 2], body[i + 3], out byte nextByte) && nextByte >= 0x80)
+                        {
+                            utf8[utf8Len++] = nextByte;
+                            i += 3;
+                        }
+
+                        int chars = Encoding.UTF8.GetChars(utf8[..utf8Len], raw[rawLen..]);
+                        rawLen += chars;
+                    }
                 }
                 else
                 {
-                    // Collect consecutive percent-encoded UTF-8 bytes and decode cleanly.
-                    int utf8Len = 0;
-                    utf8[utf8Len++] = firstByte;
-                    while (utf8Len < utf8.Length && i + 3 < body.Length && body[i + 1] == '%' &&
-                           TryParseHexByte(body[i + 2], body[i + 3], out byte nextByte) && nextByte >= 0x80)
-                    {
-                        utf8[utf8Len++] = nextByte;
-                        i += 3;
-                    }
-
-                    int chars = Encoding.UTF8.GetChars(utf8[..utf8Len], raw[rawLen..]);
-                    rawLen += chars;
+                    raw[rawLen++] = c;
                 }
             }
-            else
-            {
-                raw[rawLen++] = c;
-            }
-        }
 
-        return TryNormalizePublicId(raw[..rawLen], destination, out written);
+            return TryNormalizePublicId(raw[..rawLen], destination, out written);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     internal static string UnwrapUrnPublicId(string urn)
@@ -183,9 +198,16 @@ internal static class XmlCatalogIdentifier
                 return new string(stackBuf[..written]);
         }
 
-        char[] buf = new char[cap];
-        _ = TryUnwrapUrnPublicId(urn.AsSpan(), buf, out int len);
-        return new string(buf, 0, len);
+        char[] buf = ArrayPool<char>.Shared.Rent(cap);
+        try
+        {
+            _ = TryUnwrapUrnPublicId(urn.AsSpan(), buf, out int len);
+            return new string(buf, 0, len);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buf);
+        }
     }
 
     internal static bool TryParseHexByte(char hi, char lo, out byte value)
@@ -275,18 +297,16 @@ internal static class XmlCatalogIdentifier
             string basePath = pathStart >= 0 ? baseUri[pathStart..] : "/";
             int lastSlash = basePath.AsSpan().LastIndexOf('/');
             string dir = lastSlash >= 0 ? basePath[..(lastSlash + 1)] : "/";
-            string merged = RemoveDotSegments(string.Concat(dir, reference));
+            string merged = RemoveDotSegmentsCombined(dir.AsSpan(), refSpan, normalizeBackslashes: false);
             if (merged.Length == 0 || merged[0] != '/')
                 merged = string.Concat("/", merged);
             return string.Concat(authorityPrefix, merged);
         }
 
         // Plain relative or directory-like base path.
-        string normalizedBase = baseUri.Replace('\\', '/');
-        string normalizedRef = reference.Replace('\\', '/');
-        int lastSep = normalizedBase.AsSpan().LastIndexOf('/');
-        string baseDir = lastSep >= 0 ? normalizedBase[..(lastSep + 1)] : string.Empty;
-        return RemoveDotSegments(string.Concat(baseDir, normalizedRef));
+        int lastSep = baseUri.AsSpan().LastIndexOfAny('/', '\\');
+        ReadOnlySpan<char> baseDir = lastSep >= 0 ? baseUri.AsSpan(0, lastSep + 1) : [];
+        return RemoveDotSegmentsCombined(baseDir, refSpan, normalizeBackslashes: true);
     }
 
     internal static string GetDirectoryBaseUri(string uri)
@@ -294,58 +314,190 @@ internal static class XmlCatalogIdentifier
         if (string.IsNullOrEmpty(uri))
             return string.Empty;
 
-        string normalized = uri.Replace('\\', '/');
-        int lastSlash = normalized.AsSpan().LastIndexOf('/');
-        return lastSlash >= 0 ? normalized[..(lastSlash + 1)] : string.Empty;
+        ReadOnlySpan<char> span = uri.AsSpan();
+        int lastSlash = span.LastIndexOfAny('/', '\\');
+        if (lastSlash < 0)
+            return string.Empty;
+
+        ReadOnlySpan<char> dir = span[..(lastSlash + 1)];
+        if (!dir.Contains('\\'))
+            return uri[..(lastSlash + 1)];
+
+        char[]? rented = null;
+        Span<char> buf = dir.Length <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(dir.Length));
+        try
+        {
+            for (int i = 0; i < dir.Length; i++)
+                buf[i] = dir[i] == '\\' ? '/' : dir[i];
+            return new string(buf[..dir.Length]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
-    internal static string RemoveDotSegments(string path)
+    internal static string RemoveDotSegments(string path) =>
+        RemoveDotSegmentsSpan(path.AsSpan());
+
+    private static string RemoveDotSegmentsCombined(ReadOnlySpan<char> first, ReadOnlySpan<char> second, bool normalizeBackslashes)
+    {
+        int totalLen = first.Length + second.Length;
+        char[]? rented = null;
+        Span<char> combined = totalLen <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(totalLen));
+        try
+        {
+            first.CopyTo(combined);
+            second.CopyTo(combined[first.Length..]);
+            if (normalizeBackslashes)
+            {
+                for (int i = 0; i < totalLen; i++)
+                {
+                    if (combined[i] == '\\')
+                        combined[i] = '/';
+                }
+            }
+
+            return RemoveDotSegmentsSpan(combined[..totalLen]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
+    private static string RemoveDotSegmentsSpan(ReadOnlySpan<char> path)
     {
         bool rooted = path.Length > 0 && path[0] == '/';
         bool trailingSlash = path.Length > 1 && path[^1] == '/';
-        string[] rawParts = path.Split('/');
-        List<string> stack = new(rawParts.Length);
 
-        for (int i = 0; i < rawParts.Length; i++)
+        const int StackCap = 64;
+        Span<int> stackStarts = stackalloc int[StackCap];
+        Span<int> stackLengths = stackalloc int[StackCap];
+        int[]? rentedStarts = null;
+        int[]? rentedLengths = null;
+        Span<int> starts = stackStarts;
+        Span<int> lengths = stackLengths;
+        int count = 0;
+        int totalChars = 0;
+
+        try
         {
-            string part = rawParts[i];
-            if (part.Length == 0 || string.Equals(part, ".", StringComparison.Ordinal))
-                continue;
-
-            if (string.Equals(part, "..", StringComparison.Ordinal))
+            int pos = 0;
+            while (pos < path.Length)
             {
-                if (stack.Count > 0 && !string.Equals(stack[^1], "..", StringComparison.Ordinal))
+                int sepOffset = path[pos..].IndexOf('/');
+                ReadOnlySpan<char> part;
+                int segStart = pos;
+                if (sepOffset < 0)
                 {
-                    stack.RemoveAt(stack.Count - 1);
+                    part = path[pos..];
+                    pos = path.Length;
                 }
-                else if (!rooted)
+                else
                 {
-                    stack.Add("..");
+                    part = path.Slice(pos, sepOffset);
+                    pos += sepOffset + 1;
+                }
+
+                if (part.IsEmpty || (part.Length == 1 && part[0] == '.'))
+                    continue;
+
+                if (part.Length == 2 && part[0] == '.' && part[1] == '.')
+                {
+                    if (count > 0 && !path.Slice(starts[count - 1], lengths[count - 1]).SequenceEqual("..".AsSpan()))
+                    {
+                        count--;
+                        totalChars -= lengths[count];
+                    }
+                    else if (!rooted)
+                    {
+                        if (count == starts.Length)
+                            GrowSegments(ref starts, ref lengths, ref rentedStarts, ref rentedLengths, count);
+
+                        starts[count] = segStart;
+                        lengths[count] = 2;
+                        count++;
+                        totalChars += 2;
+                    }
+                }
+                else
+                {
+                    if (count == starts.Length)
+                        GrowSegments(ref starts, ref lengths, ref rentedStarts, ref rentedLengths, count);
+
+                    starts[count] = segStart;
+                    lengths[count] = part.Length;
+                    count++;
+                    totalChars += part.Length;
                 }
             }
-            else
+
+            if (count == 0)
+                return rooted ? "/" : string.Empty;
+
+            int resultLen = totalChars + (count - 1) + (rooted ? 1 : 0) + (trailingSlash ? 1 : 0);
+            char[]? rentedChars = null;
+            Span<char> dst = resultLen <= 256 ? stackalloc char[256] : (rentedChars = ArrayPool<char>.Shared.Rent(resultLen));
+            try
             {
-                stack.Add(part);
+                int dstPos = 0;
+                if (rooted)
+                    dst[dstPos++] = '/';
+                for (int i = 0; i < count; i++)
+                {
+                    if (i > 0)
+                        dst[dstPos++] = '/';
+                    int segLen = lengths[i];
+                    path.Slice(starts[i], segLen).CopyTo(dst.Slice(dstPos, segLen));
+                    dstPos += segLen;
+                }
+
+                if (trailingSlash)
+                    dst[dstPos++] = '/';
+
+                return new string(dst[..dstPos]);
+            }
+            finally
+            {
+                if (rentedChars is not null)
+                    ArrayPool<char>.Shared.Return(rentedChars);
             }
         }
-
-        if (stack.Count == 0)
-            return rooted ? "/" : string.Empty;
-
-        var sb = new StringBuilder(path.Length);
-        if (rooted)
-            sb.Append('/');
-        for (int i = 0; i < stack.Count; i++)
+        finally
         {
-            if (i > 0)
-                sb.Append('/');
-            sb.Append(stack[i]);
+            if (rentedStarts is not null)
+            {
+                ArrayPool<int>.Shared.Return(rentedStarts);
+                ArrayPool<int>.Shared.Return(rentedLengths!);
+            }
+        }
+    }
+
+    private static void GrowSegments(
+        ref Span<int> starts,
+        ref Span<int> lengths,
+        ref int[]? rentedStarts,
+        ref int[]? rentedLengths,
+        int count)
+    {
+        int newCap = starts.Length * 2;
+        int[] newStarts = ArrayPool<int>.Shared.Rent(newCap);
+        int[] newLengths = ArrayPool<int>.Shared.Rent(newCap);
+        starts[..count].CopyTo(newStarts);
+        lengths[..count].CopyTo(newLengths);
+        if (rentedStarts is not null)
+        {
+            ArrayPool<int>.Shared.Return(rentedStarts);
+            ArrayPool<int>.Shared.Return(rentedLengths!);
         }
 
-        if (trailingSlash)
-            sb.Append('/');
-
-        return sb.ToString();
+        rentedStarts = newStarts;
+        rentedLengths = newLengths;
+        starts = newStarts;
+        lengths = newLengths;
     }
 
     internal static string FormatInt(int value) => value.ToString(CultureInfo.InvariantCulture);

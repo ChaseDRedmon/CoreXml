@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -21,13 +20,21 @@ public sealed class XmlCatalog
     private readonly FrozenDictionary<string, string> _system;
     private readonly FrozenDictionary<string, string> _uri;
     private readonly RewriteEntry[] _rewriteSystem;
+    private readonly XmlCatalogRadixTrie _rewriteSystemTrie;
     private readonly RewriteEntry[] _rewriteUri;
+    private readonly XmlCatalogRadixTrie _rewriteUriTrie;
     private readonly SuffixEntry[] _systemSuffix;
+    private readonly XmlCatalogRadixTrie _systemSuffixTrie;
     private readonly SuffixEntry[] _uriSuffix;
+    private readonly XmlCatalogRadixTrie _uriSuffixTrie;
     private readonly DelegateEntry[] _delegatePublicAll;
+    private readonly XmlCatalogRadixTrie _delegatePublicAllTrie;
     private readonly DelegateEntry[] _delegatePublicPreferPublic;
+    private readonly XmlCatalogRadixTrie _delegatePublicPreferPublicTrie;
     private readonly DelegateEntry[] _delegateSystem;
+    private readonly XmlCatalogRadixTrie _delegateSystemTrie;
     private readonly DelegateEntry[] _delegateUri;
+    private readonly XmlCatalogRadixTrie _delegateUriTrie;
     private readonly NextCatalogEntry[] _nextCatalogs;
     private readonly int _maxDelegationDepth;
     private readonly int _maxNextCatalogDepth;
@@ -49,13 +56,21 @@ public sealed class XmlCatalog
         system: FrozenDictionary<string, string>.Empty,
         uri: FrozenDictionary<string, string>.Empty,
         rewriteSystem: [],
+        rewriteSystemTrie: XmlCatalogRadixTrie.Empty,
         rewriteUri: [],
+        rewriteUriTrie: XmlCatalogRadixTrie.Empty,
         systemSuffix: [],
+        systemSuffixTrie: XmlCatalogRadixTrie.Empty,
         uriSuffix: [],
+        uriSuffixTrie: XmlCatalogRadixTrie.Empty,
         delegatePublicAll: [],
+        delegatePublicAllTrie: XmlCatalogRadixTrie.Empty,
         delegatePublicPreferPublic: [],
+        delegatePublicPreferPublicTrie: XmlCatalogRadixTrie.Empty,
         delegateSystem: [],
+        delegateSystemTrie: XmlCatalogRadixTrie.Empty,
         delegateUri: [],
+        delegateUriTrie: XmlCatalogRadixTrie.Empty,
         nextCatalogs: []);
 
     internal XmlCatalog(
@@ -69,13 +84,21 @@ public sealed class XmlCatalog
         FrozenDictionary<string, string> system,
         FrozenDictionary<string, string> uri,
         RewriteEntry[] rewriteSystem,
+        XmlCatalogRadixTrie rewriteSystemTrie,
         RewriteEntry[] rewriteUri,
+        XmlCatalogRadixTrie rewriteUriTrie,
         SuffixEntry[] systemSuffix,
+        XmlCatalogRadixTrie systemSuffixTrie,
         SuffixEntry[] uriSuffix,
+        XmlCatalogRadixTrie uriSuffixTrie,
         DelegateEntry[] delegatePublicAll,
+        XmlCatalogRadixTrie delegatePublicAllTrie,
         DelegateEntry[] delegatePublicPreferPublic,
+        XmlCatalogRadixTrie delegatePublicPreferPublicTrie,
         DelegateEntry[] delegateSystem,
+        XmlCatalogRadixTrie delegateSystemTrie,
         DelegateEntry[] delegateUri,
+        XmlCatalogRadixTrie delegateUriTrie,
         NextCatalogEntry[] nextCatalogs)
     {
         BaseUri = baseUri;
@@ -88,13 +111,21 @@ public sealed class XmlCatalog
         _system = system;
         _uri = uri;
         _rewriteSystem = rewriteSystem;
+        _rewriteSystemTrie = rewriteSystemTrie;
         _rewriteUri = rewriteUri;
+        _rewriteUriTrie = rewriteUriTrie;
         _systemSuffix = systemSuffix;
+        _systemSuffixTrie = systemSuffixTrie;
         _uriSuffix = uriSuffix;
+        _uriSuffixTrie = uriSuffixTrie;
         _delegatePublicAll = delegatePublicAll;
+        _delegatePublicAllTrie = delegatePublicAllTrie;
         _delegatePublicPreferPublic = delegatePublicPreferPublic;
+        _delegatePublicPreferPublicTrie = delegatePublicPreferPublicTrie;
         _delegateSystem = delegateSystem;
+        _delegateSystemTrie = delegateSystemTrie;
         _delegateUri = delegateUri;
+        _delegateUriTrie = delegateUriTrie;
         _nextCatalogs = nextCatalogs;
     }
 
@@ -189,7 +220,7 @@ public sealed class XmlCatalog
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         XmlCatalogOptions effective = options?.Clone() ?? new XmlCatalogOptions();
-        byte[] bytes = ReadBoundedStream(utf8Xml, effective, baseUri);
+        byte[] bytes = XmlCatalogPathGuard.ReadBoundedStream(utf8Xml, effective.MaxCatalogBytes, effective, baseUri, isCatalogStream: true);
         return Parse(bytes, effective, baseUri, externalCatalogLoader: null);
     }
 
@@ -471,10 +502,11 @@ public sealed class XmlCatalog
             }
         }
 
-        DelegateEntry[] delegates = requirePreferPublic ? _delegatePublicPreferPublic : _delegatePublicAll;
-        if (delegates.Length > 0)
+        XmlCatalogRadixTrie delegateTrie = requirePreferPublic ? _delegatePublicPreferPublicTrie : _delegatePublicAllTrie;
+        if (!delegateTrie.IsEmpty)
         {
-            if (TryResolveDelegatedPublic(delegates, normalizedPublicId, normalizedString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out bool anyDelegateMatched))
+            DelegateEntry[] delegates = requirePreferPublic ? _delegatePublicPreferPublic : _delegatePublicAll;
+            if (TryResolveDelegatedPublic(delegateTrie, delegates, normalizedPublicId, normalizedString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out bool anyDelegateMatched))
                 return true;
 
             // Per OASIS §7.1.2, if any delegatePublic matched, nextCatalog entries in this catalog are NOT consulted.
@@ -610,17 +642,17 @@ public sealed class XmlCatalog
         }
 
         // 2. Longest-prefix rewriteSystem
-        if (_rewriteSystem.Length > 0 && TryMatchRewrite(_rewriteSystem, systemId, out resolvedUri))
+        if (!_rewriteSystemTrie.IsEmpty && TryMatchRewrite(_rewriteSystemTrie, _rewriteSystem, systemId, out resolvedUri))
             return true;
 
         // 3. Longest-suffix systemSuffix
-        if (_systemSuffix.Length > 0 && TryMatchSuffix(_systemSuffix, systemId, out resolvedUri))
+        if (!_systemSuffixTrie.IsEmpty && TryMatchSuffix(_systemSuffixTrie, _systemSuffix, systemId, out resolvedUri))
             return true;
 
         // 4. Longest-prefix delegateSystem (suppresses public & nextCatalog in this catalog if any match)
-        if (_delegateSystem.Length > 0)
+        if (!_delegateSystemTrie.IsEmpty)
         {
-            if (TryResolveDelegatedSystem(_delegateSystem, systemId, originalString, externalLoader, delegationDepth, out resolvedUri, out delegated))
+            if (TryResolveDelegatedSystem(_delegateSystemTrie, _delegateSystem, systemId, originalString, externalLoader, delegationDepth, out resolvedUri, out delegated))
                 return true;
         }
 
@@ -654,17 +686,17 @@ public sealed class XmlCatalog
         }
 
         // 2. Longest-prefix rewriteURI
-        if (_rewriteUri.Length > 0 && TryMatchRewrite(_rewriteUri, uri, out resolvedUri))
+        if (!_rewriteUriTrie.IsEmpty && TryMatchRewrite(_rewriteUriTrie, _rewriteUri, uri, out resolvedUri))
             return true;
 
         // 3. Longest-suffix uriSuffix
-        if (_uriSuffix.Length > 0 && TryMatchSuffix(_uriSuffix, uri, out resolvedUri))
+        if (!_uriSuffixTrie.IsEmpty && TryMatchSuffix(_uriSuffixTrie, _uriSuffix, uri, out resolvedUri))
             return true;
 
         // 4. Longest-prefix delegateURI
-        if (_delegateUri.Length > 0)
+        if (!_delegateUriTrie.IsEmpty)
         {
-            if (TryResolveDelegatedUri(_delegateUri, uri, originalString, externalLoader, delegationDepth, out resolvedUri, out bool delegated))
+            if (TryResolveDelegatedUri(_delegateUriTrie, _delegateUri, uri, originalString, externalLoader, delegationDepth, out resolvedUri, out bool delegated))
                 return true;
             if (delegated)
             {
@@ -871,15 +903,19 @@ public sealed class XmlCatalog
             }
         }
 
-        DelegateEntry[] delegates = requirePreferPublic ? _delegatePublicPreferPublic : _delegatePublicAll;
-        if (delegates.Length > 0)
-            return TryResolveDelegatedPublic(delegates, normalizedPublicId, normalizedString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
+        XmlCatalogRadixTrie delegateTrie = requirePreferPublic ? _delegatePublicPreferPublicTrie : _delegatePublicAllTrie;
+        if (!delegateTrie.IsEmpty)
+        {
+            DelegateEntry[] delegates = requirePreferPublic ? _delegatePublicPreferPublic : _delegatePublicAll;
+            return TryResolveDelegatedPublic(delegateTrie, delegates, normalizedPublicId, normalizedString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
+        }
 
         resolvedUri = null;
         return false;
     }
 
     private bool TryResolveDelegatedPublic(
+        XmlCatalogRadixTrie delegateTrie,
         DelegateEntry[] delegates,
         ReadOnlySpan<char> normalizedPublicId,
         string? normalizedString,
@@ -889,38 +925,49 @@ public sealed class XmlCatalog
         [NotNullWhen(true)] out string? resolvedUri,
         out bool matchedAny)
     {
-        matchedAny = false;
+        int term = delegateTrie.FindLastTerminal(normalizedPublicId);
+        if (term < 0)
+        {
+            matchedAny = false;
+            resolvedUri = null;
+            return false;
+        }
+
+        matchedAny = true;
         List<XmlCatalog> chain = PushActive(this);
         try
         {
-            for (int i = 0; i < delegates.Length; i++)
+            while (term >= 0)
             {
-                ref readonly DelegateEntry entry = ref delegates[i];
-                if (!normalizedPublicId.StartsWith(entry.Prefix.AsSpan(), StringComparison.Ordinal))
-                    continue;
-
-                matchedAny = true;
-                if (delegationDepth >= _maxDelegationDepth)
+                delegateTrie.GetTerminal(term, out int start, out int count, out int prev);
+                int end = start + count;
+                for (int i = start; i < end; i++)
                 {
-                    if (externalLoader is not null)
-                        throw new XmlCatalogException($"Maximum delegation depth ({XmlCatalogIdentifier.FormatInt(_maxDelegationDepth)}) exceeded.", XmlCatalogFailureKind.MaxDelegationDepthExceeded);
-                    resolvedUri = null;
-                    return false;
+                    ref readonly DelegateEntry entry = ref delegates[i];
+                    if (delegationDepth >= _maxDelegationDepth)
+                    {
+                        if (externalLoader is not null)
+                            throw new XmlCatalogException($"Maximum delegation depth ({XmlCatalogIdentifier.FormatInt(_maxDelegationDepth)}) exceeded.", XmlCatalogFailureKind.MaxDelegationDepthExceeded);
+                        resolvedUri = null;
+                        return false;
+                    }
+
+                    XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
+                    if (child is null)
+                        continue;
+
+                    if (ContainsActive(chain, child))
+                    {
+                        if (externalLoader is not null)
+                            throw new XmlCatalogException("Cyclic delegatePublic reference detected.", XmlCatalogFailureKind.CyclicReference);
+                        continue;
+                    }
+
+                    if (child.TryResolveNormalizedPublic(normalizedPublicId, normalizedString, requirePreferPublic, externalLoader, delegationDepth + 1, nextCatalogDepth: 0, out resolvedUri))
+                        return true;
                 }
 
-                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
-                if (child is null)
-                    continue;
-
-                if (ContainsActive(chain, child))
-                {
-                    if (externalLoader is not null)
-                        throw new XmlCatalogException("Cyclic delegatePublic reference detected.", XmlCatalogFailureKind.CyclicReference);
-                    continue;
-                }
-
-                if (child.TryResolveNormalizedPublic(normalizedPublicId, normalizedString, requirePreferPublic, externalLoader, delegationDepth + 1, nextCatalogDepth: 0, out resolvedUri))
-                    return true;
+                term = prev;
             }
         }
         finally
@@ -933,6 +980,7 @@ public sealed class XmlCatalog
     }
 
     private bool TryResolveDelegatedSystem(
+        XmlCatalogRadixTrie delegateTrie,
         DelegateEntry[] delegates,
         ReadOnlySpan<char> systemId,
         string? systemIdString,
@@ -941,38 +989,49 @@ public sealed class XmlCatalog
         [NotNullWhen(true)] out string? resolvedUri,
         out bool matchedAny)
     {
-        matchedAny = false;
+        int term = delegateTrie.FindLastTerminal(systemId);
+        if (term < 0)
+        {
+            matchedAny = false;
+            resolvedUri = null;
+            return false;
+        }
+
+        matchedAny = true;
         List<XmlCatalog> chain = PushActive(this);
         try
         {
-            for (int i = 0; i < delegates.Length; i++)
+            while (term >= 0)
             {
-                ref readonly DelegateEntry entry = ref delegates[i];
-                if (!systemId.StartsWith(entry.Prefix.AsSpan(), StringComparison.Ordinal))
-                    continue;
-
-                matchedAny = true;
-                if (delegationDepth >= _maxDelegationDepth)
+                delegateTrie.GetTerminal(term, out int start, out int count, out int prev);
+                int end = start + count;
+                for (int i = start; i < end; i++)
                 {
-                    if (externalLoader is not null)
-                        throw new XmlCatalogException($"Maximum delegation depth ({XmlCatalogIdentifier.FormatInt(_maxDelegationDepth)}) exceeded.", XmlCatalogFailureKind.MaxDelegationDepthExceeded);
-                    resolvedUri = null;
-                    return false;
+                    ref readonly DelegateEntry entry = ref delegates[i];
+                    if (delegationDepth >= _maxDelegationDepth)
+                    {
+                        if (externalLoader is not null)
+                            throw new XmlCatalogException($"Maximum delegation depth ({XmlCatalogIdentifier.FormatInt(_maxDelegationDepth)}) exceeded.", XmlCatalogFailureKind.MaxDelegationDepthExceeded);
+                        resolvedUri = null;
+                        return false;
+                    }
+
+                    XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
+                    if (child is null)
+                        continue;
+
+                    if (ContainsActive(chain, child))
+                    {
+                        if (externalLoader is not null)
+                            throw new XmlCatalogException("Cyclic delegateSystem reference detected.", XmlCatalogFailureKind.CyclicReference);
+                        continue;
+                    }
+
+                    if (child.TryResolveSystemCore(systemId, systemIdString, externalLoader, delegationDepth + 1, nextCatalogDepth: 0, out resolvedUri))
+                        return true;
                 }
 
-                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
-                if (child is null)
-                    continue;
-
-                if (ContainsActive(chain, child))
-                {
-                    if (externalLoader is not null)
-                        throw new XmlCatalogException("Cyclic delegateSystem reference detected.", XmlCatalogFailureKind.CyclicReference);
-                    continue;
-                }
-
-                if (child.TryResolveSystemCore(systemId, systemIdString, externalLoader, delegationDepth + 1, nextCatalogDepth: 0, out resolvedUri))
-                    return true;
+                term = prev;
             }
         }
         finally
@@ -985,6 +1044,7 @@ public sealed class XmlCatalog
     }
 
     private bool TryResolveDelegatedUri(
+        XmlCatalogRadixTrie delegateTrie,
         DelegateEntry[] delegates,
         ReadOnlySpan<char> uri,
         string? uriString,
@@ -993,38 +1053,49 @@ public sealed class XmlCatalog
         [NotNullWhen(true)] out string? resolvedUri,
         out bool matchedAny)
     {
-        matchedAny = false;
+        int term = delegateTrie.FindLastTerminal(uri);
+        if (term < 0)
+        {
+            matchedAny = false;
+            resolvedUri = null;
+            return false;
+        }
+
+        matchedAny = true;
         List<XmlCatalog> chain = PushActive(this);
         try
         {
-            for (int i = 0; i < delegates.Length; i++)
+            while (term >= 0)
             {
-                ref readonly DelegateEntry entry = ref delegates[i];
-                if (!uri.StartsWith(entry.Prefix.AsSpan(), StringComparison.Ordinal))
-                    continue;
-
-                matchedAny = true;
-                if (delegationDepth >= _maxDelegationDepth)
+                delegateTrie.GetTerminal(term, out int start, out int count, out int prev);
+                int end = start + count;
+                for (int i = start; i < end; i++)
                 {
-                    if (externalLoader is not null)
-                        throw new XmlCatalogException($"Maximum delegation depth ({XmlCatalogIdentifier.FormatInt(_maxDelegationDepth)}) exceeded.", XmlCatalogFailureKind.MaxDelegationDepthExceeded);
-                    resolvedUri = null;
-                    return false;
+                    ref readonly DelegateEntry entry = ref delegates[i];
+                    if (delegationDepth >= _maxDelegationDepth)
+                    {
+                        if (externalLoader is not null)
+                            throw new XmlCatalogException($"Maximum delegation depth ({XmlCatalogIdentifier.FormatInt(_maxDelegationDepth)}) exceeded.", XmlCatalogFailureKind.MaxDelegationDepthExceeded);
+                        resolvedUri = null;
+                        return false;
+                    }
+
+                    XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
+                    if (child is null)
+                        continue;
+
+                    if (ContainsActive(chain, child))
+                    {
+                        if (externalLoader is not null)
+                            throw new XmlCatalogException("Cyclic delegateURI reference detected.", XmlCatalogFailureKind.CyclicReference);
+                        continue;
+                    }
+
+                    if (child.TryResolveUriCore(uri, uriString, externalLoader, delegationDepth + 1, nextCatalogDepth: 0, out resolvedUri))
+                        return true;
                 }
 
-                XmlCatalog? child = ResolveChildCatalog(entry.CompiledCatalog, entry.CatalogUri, BaseUri, isDelegation: true, delegationDepth + 1, nextCatalogDepth: 0, externalLoader);
-                if (child is null)
-                    continue;
-
-                if (ContainsActive(chain, child))
-                {
-                    if (externalLoader is not null)
-                        throw new XmlCatalogException("Cyclic delegateURI reference detected.", XmlCatalogFailureKind.CyclicReference);
-                    continue;
-                }
-
-                if (child.TryResolveUriCore(uri, uriString, externalLoader, delegationDepth + 1, nextCatalogDepth: 0, out resolvedUri))
-                    return true;
+                term = prev;
             }
         }
         finally
@@ -1036,41 +1107,28 @@ public sealed class XmlCatalog
         return false;
     }
 
-    private static bool TryMatchRewrite(RewriteEntry[] entries, ReadOnlySpan<char> value, [NotNullWhen(true)] out string? resolvedUri)
+    private static bool TryMatchRewrite(XmlCatalogRadixTrie trie, RewriteEntry[] entries, ReadOnlySpan<char> value, [NotNullWhen(true)] out string? resolvedUri)
     {
-        for (int i = 0; i < entries.Length; i++)
+        if (trie.TryMatchLongest(value, out int index))
         {
-            ref readonly RewriteEntry entry = ref entries[i];
-            if (value.Length < entry.Prefix.Length)
-                continue;
-
-            if (value.StartsWith(entry.Prefix.AsSpan(), StringComparison.Ordinal))
-            {
-                ReadOnlySpan<char> remainder = value[entry.Prefix.Length..];
-                resolvedUri = remainder.IsEmpty
-                    ? entry.RewritePrefix
-                    : string.Concat(entry.RewritePrefix.AsSpan(), remainder);
-                return true;
-            }
+            ref readonly RewriteEntry entry = ref entries[index];
+            ReadOnlySpan<char> remainder = value[entry.Prefix.Length..];
+            resolvedUri = remainder.IsEmpty
+                ? entry.RewritePrefix
+                : string.Concat(entry.RewritePrefix.AsSpan(), remainder);
+            return true;
         }
 
         resolvedUri = null;
         return false;
     }
 
-    private static bool TryMatchSuffix(SuffixEntry[] entries, ReadOnlySpan<char> value, [NotNullWhen(true)] out string? resolvedUri)
+    private static bool TryMatchSuffix(XmlCatalogRadixTrie trie, SuffixEntry[] entries, ReadOnlySpan<char> value, [NotNullWhen(true)] out string? resolvedUri)
     {
-        for (int i = 0; i < entries.Length; i++)
+        if (trie.TryMatchLongestReversed(value, out int index))
         {
-            ref readonly SuffixEntry entry = ref entries[i];
-            if (value.Length < entry.Suffix.Length)
-                continue;
-
-            if (value.EndsWith(entry.Suffix.AsSpan(), StringComparison.Ordinal))
-            {
-                resolvedUri = entry.Uri;
-                return true;
-            }
+            resolvedUri = entries[index].Uri;
+            return true;
         }
 
         resolvedUri = null;
@@ -1103,54 +1161,6 @@ public sealed class XmlCatalog
         }
 
         return false;
-    }
-
-    private static byte[] ReadBoundedStream(Stream stream, XmlCatalogOptions options, string? baseUri)
-    {
-        int effectiveMax = (int)Math.Min(options.MaxCatalogBytes, Array.MaxLength);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Min(4096, Math.Max(effectiveMax, 1)));
-        int total = 0;
-        try
-        {
-            while (true)
-            {
-                if (total == effectiveMax)
-                {
-                    Span<byte> probe = stackalloc byte[1];
-                    if (stream.Read(probe) > 0)
-                    {
-                        throw XmlCatalogPathGuard.CreateException(
-                            options,
-                            XmlCatalogFailureKind.LimitExceeded,
-                            $"Catalog stream exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(options.MaxCatalogBytes)}).",
-                            $"Catalog stream '{baseUri}' exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(options.MaxCatalogBytes)}).",
-                            baseUri);
-                    }
-
-                    break;
-                }
-
-                if (total == rented.Length)
-                {
-                    int next = (int)Math.Min((long)effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                    rented.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-                    rented = grown;
-                }
-
-                int read = stream.Read(rented, total, Math.Min(rented.Length - total, effectiveMax - total));
-                if (read == 0)
-                    break;
-                total += read;
-            }
-
-            return total == 0 ? [] : rented.AsSpan(0, total).ToArray();
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-        }
     }
 
     internal readonly record struct RewriteEntry(string Prefix, string RewritePrefix);

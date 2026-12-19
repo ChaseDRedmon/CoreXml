@@ -12,6 +12,9 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="System.Text.Xml.Catalogs.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />

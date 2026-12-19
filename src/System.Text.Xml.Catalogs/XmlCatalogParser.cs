@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace System.Text.Xml.Catalogs;
@@ -44,17 +45,85 @@ internal static class XmlCatalogParser
         internal Dictionary<string, string> PublicPreferPublic { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, string> System { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, string> Uri { get; } = new(StringComparer.Ordinal);
-        internal List<(string Prefix, string RewritePrefix, int Order)> RewriteSystem { get; } = [];
-        internal List<(string Prefix, string RewritePrefix, int Order)> RewriteUri { get; } = [];
-        internal List<(string Suffix, string Uri, int Order)> SystemSuffix { get; } = [];
-        internal List<(string Suffix, string Uri, int Order)> UriSuffix { get; } = [];
-        internal List<(string Prefix, string CatalogUri, XmlCatalog? Compiled, int Order)> DelegatePublicAll { get; } = [];
-        internal List<(string Prefix, string CatalogUri, XmlCatalog? Compiled, int Order)> DelegatePublicPreferPublic { get; } = [];
-        internal List<(string Prefix, string CatalogUri, XmlCatalog? Compiled, int Order)> DelegateSystem { get; } = [];
-        internal List<(string Prefix, string CatalogUri, XmlCatalog? Compiled, int Order)> DelegateUri { get; } = [];
+        internal List<XmlCatalog.RewriteEntry> RewriteSystem { get; } = [];
+        internal List<XmlCatalog.RewriteEntry> RewriteUri { get; } = [];
+        internal List<XmlCatalog.SuffixEntry> SystemSuffix { get; } = [];
+        internal List<XmlCatalog.SuffixEntry> UriSuffix { get; } = [];
+        internal List<XmlCatalog.DelegateEntry> DelegatePublicAll { get; } = [];
+        internal List<XmlCatalog.DelegateEntry> DelegatePublicPreferPublic { get; } = [];
+        internal List<XmlCatalog.DelegateEntry> DelegateSystem { get; } = [];
+        internal List<XmlCatalog.DelegateEntry> DelegateUri { get; } = [];
         internal List<XmlCatalog.NextCatalogEntry> NextCatalogs { get; } = [];
         internal int EntryCount { get; set; }
         internal bool HasUnlinkedReferences { get; set; }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private struct CatalogAttrs
+    {
+        internal string? Prefer;
+        internal string? PublicId;
+        internal string? SystemId;
+        internal string? Name;
+        internal string? Uri;
+        internal string? SystemIdStartString;
+        internal string? UriStartString;
+        internal string? PublicIdStartString;
+        internal string? RewritePrefix;
+        internal string? SystemIdSuffix;
+        internal string? UriSuffix;
+        internal string? Catalog;
+
+        internal void Clear() => this = default;
+
+        internal void Set(scoped ReadOnlySpan<byte> localUtf8, ref Utf8XmlReader reader)
+        {
+            switch (localUtf8.Length)
+            {
+                case 3:
+                    if (localUtf8.SequenceEqual("uri"u8))
+                        Uri = reader.GetString();
+                    break;
+                case 4:
+                    if (localUtf8.SequenceEqual("name"u8))
+                        Name = reader.GetString();
+                    break;
+                case 6:
+                    if (localUtf8.SequenceEqual("prefer"u8))
+                        Prefer = reader.GetString();
+                    break;
+                case 7:
+                    if (localUtf8.SequenceEqual("catalog"u8))
+                        Catalog = reader.GetString();
+                    break;
+                case 8:
+                    if (localUtf8.SequenceEqual("publicId"u8))
+                        PublicId = reader.GetString();
+                    else if (localUtf8.SequenceEqual("systemId"u8))
+                        SystemId = reader.GetString();
+                    break;
+                case 9:
+                    if (localUtf8.SequenceEqual("uriSuffix"u8))
+                        UriSuffix = reader.GetString();
+                    break;
+                case 13:
+                    if (localUtf8.SequenceEqual("rewritePrefix"u8))
+                        RewritePrefix = reader.GetString();
+                    break;
+                case 14:
+                    if (localUtf8.SequenceEqual("uriStartString"u8))
+                        UriStartString = reader.GetString();
+                    else if (localUtf8.SequenceEqual("systemIdSuffix"u8))
+                        SystemIdSuffix = reader.GetString();
+                    break;
+                case 19:
+                    if (localUtf8.SequenceEqual("publicIdStartString"u8))
+                        PublicIdStartString = reader.GetString();
+                    else if (localUtf8.SequenceEqual("systemIdStartString"u8))
+                        SystemIdStartString = reader.GetString();
+                    break;
+            }
+        }
     }
 
     private readonly record struct Scope(XmlCatalogPrefer Prefer, string BaseUri);
@@ -65,7 +134,7 @@ internal static class XmlCatalogParser
         internal bool HasCurrent;
         internal readonly XmlCatalogOptions Options;
         internal readonly string CatalogUri;
-        internal readonly Dictionary<string, string> Attrs;
+        internal CatalogAttrs Attrs;
         internal string? XmlBase;
 
         internal TokenStream(ReadOnlySpan<byte> data, XmlCatalogOptions options, string catalogUri)
@@ -74,7 +143,7 @@ internal static class XmlCatalogParser
             HasCurrent = false;
             Options = options;
             CatalogUri = catalogUri;
-            Attrs = new Dictionary<string, string>(StringComparer.Ordinal);
+            Attrs = default;
             XmlBase = null;
         }
 
@@ -158,7 +227,7 @@ internal static class XmlCatalogParser
                 catalogUri);
         }
 
-        XmlCatalogPrefer rootPrefer = ParsePrefer(stream.Attrs, state.Options.DefaultPrefer, state.Options, catalogUri);
+        XmlCatalogPrefer rootPrefer = ParsePrefer(in stream.Attrs, state.Options.DefaultPrefer, state.Options, catalogUri);
         string rootBase = ResolveScopeBase(catalogUri, stream.XmlBase);
         var rootScope = new Scope(rootPrefer, rootBase);
 
@@ -213,7 +282,7 @@ internal static class XmlCatalogParser
 
             if (string.Equals(localName, "group", StringComparison.Ordinal))
             {
-                XmlCatalogPrefer groupPrefer = ParsePrefer(stream.Attrs, scope.Prefer, state.Options, catalogUri);
+                XmlCatalogPrefer groupPrefer = ParsePrefer(in stream.Attrs, scope.Prefer, state.Options, catalogUri);
                 string groupBase = stream.XmlBase is not null
                     ? XmlCatalogIdentifier.ResolveBaseUri(scope.BaseUri, stream.XmlBase)
                     : scope.BaseUri;
@@ -226,7 +295,7 @@ internal static class XmlCatalogParser
                 ? XmlCatalogIdentifier.ResolveBaseUri(scope.BaseUri, stream.XmlBase)
                 : scope.BaseUri;
 
-            ProcessEntry(localName, stream.Attrs, builder, state, scope.Prefer, entryBase, catalogUri, delegationDepth, nextCatalogDepth);
+            ProcessEntry(localName, in stream.Attrs, builder, state, scope.Prefer, entryBase, catalogUri, delegationDepth, nextCatalogDepth);
             SkipElementBody(ref stream);
             ns.PopScope();
         }
@@ -234,7 +303,7 @@ internal static class XmlCatalogParser
 
     private static void ProcessEntry(
         string localName,
-        Dictionary<string, string> attrs,
+        in CatalogAttrs attrs,
         CatalogBuilder builder,
         CompileState state,
         XmlCatalogPrefer effectivePrefer,
@@ -248,8 +317,8 @@ internal static class XmlCatalogParser
             case "public":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string publicId = RequireAttr(attrs, "publicId", localName, state.Options, catalogUri);
-                string uri = RequireAttr(attrs, "uri", localName, state.Options, catalogUri);
+                string publicId = RequireAttr(attrs.PublicId, "publicId", localName, state.Options, catalogUri);
+                string uri = RequireAttr(attrs.Uri, "uri", localName, state.Options, catalogUri);
                 string normalizedId = XmlCatalogIdentifier.NormalizePublicId(publicId);
                 string resolvedUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, uri);
                 // First entry wins per OASIS XML Catalogs 1.1 §7.1.2.
@@ -261,8 +330,8 @@ internal static class XmlCatalogParser
             case "system":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string systemId = RequireAttr(attrs, "systemId", localName, state.Options, catalogUri);
-                string uri = RequireAttr(attrs, "uri", localName, state.Options, catalogUri);
+                string systemId = RequireAttr(attrs.SystemId, "systemId", localName, state.Options, catalogUri);
+                string uri = RequireAttr(attrs.Uri, "uri", localName, state.Options, catalogUri);
                 string resolvedUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, uri);
                 builder.System.TryAdd(systemId, resolvedUri);
                 break;
@@ -270,8 +339,8 @@ internal static class XmlCatalogParser
             case "uri":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string name = RequireAttr(attrs, "name", localName, state.Options, catalogUri);
-                string uri = RequireAttr(attrs, "uri", localName, state.Options, catalogUri);
+                string name = RequireAttr(attrs.Name, "name", localName, state.Options, catalogUri);
+                string uri = RequireAttr(attrs.Uri, "uri", localName, state.Options, catalogUri);
                 string resolvedUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, uri);
                 builder.Uri.TryAdd(name, resolvedUri);
                 break;
@@ -279,76 +348,77 @@ internal static class XmlCatalogParser
             case "rewriteSystem":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string start = RequireAttr(attrs, "systemIdStartString", localName, state.Options, catalogUri);
-                string prefix = RequireAttr(attrs, "rewritePrefix", localName, state.Options, catalogUri);
+                string start = RequireAttr(attrs.SystemIdStartString, "systemIdStartString", localName, state.Options, catalogUri);
+                string prefix = RequireAttr(attrs.RewritePrefix, "rewritePrefix", localName, state.Options, catalogUri);
                 string resolvedPrefix = XmlCatalogIdentifier.ResolveBaseUri(entryBase, prefix);
-                builder.RewriteSystem.Add((start, resolvedPrefix, builder.EntryCount));
+                builder.RewriteSystem.Add(new XmlCatalog.RewriteEntry(start, resolvedPrefix));
                 break;
             }
             case "rewriteURI":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string start = RequireAttr(attrs, "uriStartString", localName, state.Options, catalogUri);
-                string prefix = RequireAttr(attrs, "rewritePrefix", localName, state.Options, catalogUri);
+                string start = RequireAttr(attrs.UriStartString, "uriStartString", localName, state.Options, catalogUri);
+                string prefix = RequireAttr(attrs.RewritePrefix, "rewritePrefix", localName, state.Options, catalogUri);
                 string resolvedPrefix = XmlCatalogIdentifier.ResolveBaseUri(entryBase, prefix);
-                builder.RewriteUri.Add((start, resolvedPrefix, builder.EntryCount));
+                builder.RewriteUri.Add(new XmlCatalog.RewriteEntry(start, resolvedPrefix));
                 break;
             }
             case "systemSuffix":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string suffix = RequireAttr(attrs, "systemIdSuffix", localName, state.Options, catalogUri);
-                string uri = RequireAttr(attrs, "uri", localName, state.Options, catalogUri);
+                string suffix = RequireAttr(attrs.SystemIdSuffix, "systemIdSuffix", localName, state.Options, catalogUri);
+                string uri = RequireAttr(attrs.Uri, "uri", localName, state.Options, catalogUri);
                 string resolvedUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, uri);
-                builder.SystemSuffix.Add((suffix, resolvedUri, builder.EntryCount));
+                builder.SystemSuffix.Add(new XmlCatalog.SuffixEntry(suffix, resolvedUri));
                 break;
             }
             case "uriSuffix":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string suffix = RequireAttr(attrs, "uriSuffix", localName, state.Options, catalogUri);
-                string uri = RequireAttr(attrs, "uri", localName, state.Options, catalogUri);
+                string suffix = RequireAttr(attrs.UriSuffix, "uriSuffix", localName, state.Options, catalogUri);
+                string uri = RequireAttr(attrs.Uri, "uri", localName, state.Options, catalogUri);
                 string resolvedUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, uri);
-                builder.UriSuffix.Add((suffix, resolvedUri, builder.EntryCount));
+                builder.UriSuffix.Add(new XmlCatalog.SuffixEntry(suffix, resolvedUri));
                 break;
             }
             case "delegatePublic":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string start = RequireAttr(attrs, "publicIdStartString", localName, state.Options, catalogUri);
-                string catalogRef = RequireAttr(attrs, "catalog", localName, state.Options, catalogUri);
+                string start = RequireAttr(attrs.PublicIdStartString, "publicIdStartString", localName, state.Options, catalogUri);
+                string catalogRef = RequireAttr(attrs.Catalog, "catalog", localName, state.Options, catalogUri);
                 string normalizedStart = XmlCatalogIdentifier.NormalizePublicId(start);
                 string resolvedCatalogUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, catalogRef);
                 XmlCatalog? child = TryLoadChildCatalog(resolvedCatalogUri, state, isDelegation: true, delegationDepth, nextCatalogDepth, builder, catalogUri);
-                builder.DelegatePublicAll.Add((normalizedStart, resolvedCatalogUri, child, builder.EntryCount));
+                var entry = new XmlCatalog.DelegateEntry(normalizedStart, resolvedCatalogUri, child);
+                builder.DelegatePublicAll.Add(entry);
                 if (effectivePrefer == XmlCatalogPrefer.Public)
-                    builder.DelegatePublicPreferPublic.Add((normalizedStart, resolvedCatalogUri, child, builder.EntryCount));
+                    builder.DelegatePublicPreferPublic.Add(entry);
                 break;
             }
             case "delegateSystem":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string start = RequireAttr(attrs, "systemIdStartString", localName, state.Options, catalogUri);
-                string catalogRef = RequireAttr(attrs, "catalog", localName, state.Options, catalogUri);
+                string start = RequireAttr(attrs.SystemIdStartString, "systemIdStartString", localName, state.Options, catalogUri);
+                string catalogRef = RequireAttr(attrs.Catalog, "catalog", localName, state.Options, catalogUri);
                 string resolvedCatalogUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, catalogRef);
                 XmlCatalog? child = TryLoadChildCatalog(resolvedCatalogUri, state, isDelegation: true, delegationDepth, nextCatalogDepth, builder, catalogUri);
-                builder.DelegateSystem.Add((start, resolvedCatalogUri, child, builder.EntryCount));
+                builder.DelegateSystem.Add(new XmlCatalog.DelegateEntry(start, resolvedCatalogUri, child));
                 break;
             }
             case "delegateURI":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string start = RequireAttr(attrs, "uriStartString", localName, state.Options, catalogUri);
-                string catalogRef = RequireAttr(attrs, "catalog", localName, state.Options, catalogUri);
+                string start = RequireAttr(attrs.UriStartString, "uriStartString", localName, state.Options, catalogUri);
+                string catalogRef = RequireAttr(attrs.Catalog, "catalog", localName, state.Options, catalogUri);
                 string resolvedCatalogUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, catalogRef);
                 XmlCatalog? child = TryLoadChildCatalog(resolvedCatalogUri, state, isDelegation: true, delegationDepth, nextCatalogDepth, builder, catalogUri);
-                builder.DelegateUri.Add((start, resolvedCatalogUri, child, builder.EntryCount));
+                builder.DelegateUri.Add(new XmlCatalog.DelegateEntry(start, resolvedCatalogUri, child));
                 break;
             }
             case "nextCatalog":
             {
                 IncrementEntryCount(builder, state, catalogUri);
-                string catalogRef = RequireAttr(attrs, "catalog", localName, state.Options, catalogUri);
+                string catalogRef = RequireAttr(attrs.Catalog, "catalog", localName, state.Options, catalogUri);
                 string resolvedCatalogUri = XmlCatalogIdentifier.ResolveBaseUri(entryBase, catalogRef);
                 XmlCatalog? child = TryLoadChildCatalog(resolvedCatalogUri, state, isDelegation: false, delegationDepth, nextCatalogDepth, builder, catalogUri);
                 builder.NextCatalogs.Add(new XmlCatalog.NextCatalogEntry(resolvedCatalogUri, child));
@@ -474,31 +544,15 @@ internal static class XmlCatalogParser
         XmlCatalogPrefer rootPrefer,
         XmlCatalogOptions options)
     {
-        builder.RewriteSystem.Sort(static (a, b) =>
-        {
-            int cmp = b.Prefix.Length.CompareTo(a.Prefix.Length);
-            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-        });
-        builder.RewriteUri.Sort(static (a, b) =>
-        {
-            int cmp = b.Prefix.Length.CompareTo(a.Prefix.Length);
-            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-        });
-        builder.SystemSuffix.Sort(static (a, b) =>
-        {
-            int cmp = b.Suffix.Length.CompareTo(a.Suffix.Length);
-            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-        });
-        builder.UriSuffix.Sort(static (a, b) =>
-        {
-            int cmp = b.Suffix.Length.CompareTo(a.Suffix.Length);
-            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-        });
+        XmlCatalogRadixTrie rewriteSysTrie = XmlCatalogRadixTrie.BuildFirstMatch(builder.RewriteSystem, static e => e.Prefix, reversed: false);
+        XmlCatalogRadixTrie rewriteUriTrie = XmlCatalogRadixTrie.BuildFirstMatch(builder.RewriteUri, static e => e.Prefix, reversed: false);
+        XmlCatalogRadixTrie sysSuffixTrie = XmlCatalogRadixTrie.BuildFirstMatch(builder.SystemSuffix, static e => e.Suffix, reversed: true);
+        XmlCatalogRadixTrie uriSuffixTrie = XmlCatalogRadixTrie.BuildFirstMatch(builder.UriSuffix, static e => e.Suffix, reversed: true);
 
-        XmlCatalog.DelegateEntry[] delPubAll = SortDelegates(builder.DelegatePublicAll);
-        XmlCatalog.DelegateEntry[] delPubPref = SortDelegates(builder.DelegatePublicPreferPublic);
-        XmlCatalog.DelegateEntry[] delSys = SortDelegates(builder.DelegateSystem);
-        XmlCatalog.DelegateEntry[] delUri = SortDelegates(builder.DelegateUri);
+        XmlCatalogRadixTrie delPubAllTrie = XmlCatalogRadixTrie.BuildGrouped(builder.DelegatePublicAll, static e => e.Prefix, out XmlCatalog.DelegateEntry[] delPubAll);
+        XmlCatalogRadixTrie delPubPrefTrie = XmlCatalogRadixTrie.BuildGrouped(builder.DelegatePublicPreferPublic, static e => e.Prefix, out XmlCatalog.DelegateEntry[] delPubPref);
+        XmlCatalogRadixTrie delSysTrie = XmlCatalogRadixTrie.BuildGrouped(builder.DelegateSystem, static e => e.Prefix, out XmlCatalog.DelegateEntry[] delSys);
+        XmlCatalogRadixTrie delUriTrie = XmlCatalogRadixTrie.BuildGrouped(builder.DelegateUri, static e => e.Prefix, out XmlCatalog.DelegateEntry[] delUri);
 
         return new XmlCatalog(
             baseUri: rootBase,
@@ -510,57 +564,26 @@ internal static class XmlCatalogParser
             publicPreferPublic: builder.PublicPreferPublic.Count == 0 ? FrozenDictionary<string, string>.Empty : builder.PublicPreferPublic.ToFrozenDictionary(StringComparer.Ordinal),
             system: builder.System.Count == 0 ? FrozenDictionary<string, string>.Empty : builder.System.ToFrozenDictionary(StringComparer.Ordinal),
             uri: builder.Uri.Count == 0 ? FrozenDictionary<string, string>.Empty : builder.Uri.ToFrozenDictionary(StringComparer.Ordinal),
-            rewriteSystem: ToRewriteArray(builder.RewriteSystem),
-            rewriteUri: ToRewriteArray(builder.RewriteUri),
-            systemSuffix: ToSuffixArray(builder.SystemSuffix),
-            uriSuffix: ToSuffixArray(builder.UriSuffix),
+            rewriteSystem: builder.RewriteSystem.Count == 0 ? [] : [.. builder.RewriteSystem],
+            rewriteSystemTrie: rewriteSysTrie,
+            rewriteUri: builder.RewriteUri.Count == 0 ? [] : [.. builder.RewriteUri],
+            rewriteUriTrie: rewriteUriTrie,
+            systemSuffix: builder.SystemSuffix.Count == 0 ? [] : [.. builder.SystemSuffix],
+            systemSuffixTrie: sysSuffixTrie,
+            uriSuffix: builder.UriSuffix.Count == 0 ? [] : [.. builder.UriSuffix],
+            uriSuffixTrie: uriSuffixTrie,
             delegatePublicAll: delPubAll,
+            delegatePublicAllTrie: delPubAllTrie,
             delegatePublicPreferPublic: delPubPref,
+            delegatePublicPreferPublicTrie: delPubPrefTrie,
             delegateSystem: delSys,
+            delegateSystemTrie: delSysTrie,
             delegateUri: delUri,
+            delegateUriTrie: delUriTrie,
             nextCatalogs: builder.NextCatalogs.Count == 0 ? [] : [.. builder.NextCatalogs])
         {
             HasUnlinkedReferences = builder.HasUnlinkedReferences,
         };
-    }
-
-    private static XmlCatalog.RewriteEntry[] ToRewriteArray(List<(string Prefix, string RewritePrefix, int Order)> list)
-    {
-        if (list.Count == 0)
-            return [];
-
-        var result = new XmlCatalog.RewriteEntry[list.Count];
-        for (int i = 0; i < list.Count; i++)
-            result[i] = new XmlCatalog.RewriteEntry(list[i].Prefix, list[i].RewritePrefix);
-        return result;
-    }
-
-    private static XmlCatalog.SuffixEntry[] ToSuffixArray(List<(string Suffix, string Uri, int Order)> list)
-    {
-        if (list.Count == 0)
-            return [];
-
-        var result = new XmlCatalog.SuffixEntry[list.Count];
-        for (int i = 0; i < list.Count; i++)
-            result[i] = new XmlCatalog.SuffixEntry(list[i].Suffix, list[i].Uri);
-        return result;
-    }
-
-    private static XmlCatalog.DelegateEntry[] SortDelegates(List<(string Prefix, string CatalogUri, XmlCatalog? Compiled, int Order)> list)
-    {
-        if (list.Count == 0)
-            return [];
-
-        list.Sort(static (a, b) =>
-        {
-            int cmp = b.Prefix.Length.CompareTo(a.Prefix.Length);
-            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-        });
-
-        var result = new XmlCatalog.DelegateEntry[list.Count];
-        for (int i = 0; i < list.Count; i++)
-            result[i] = new XmlCatalog.DelegateEntry(list[i].Prefix, list[i].CatalogUri, list[i].Compiled);
-        return result;
     }
 
     private static void IncrementEntryCount(CatalogBuilder builder, CompileState state, string catalogUri)
@@ -579,13 +602,13 @@ internal static class XmlCatalogParser
     }
 
     private static string RequireAttr(
-        Dictionary<string, string> attrs,
+        string? value,
         string name,
         string elementName,
         XmlCatalogOptions options,
         string catalogUri)
     {
-        if (!attrs.TryGetValue(name, out string? value) || value.Length == 0)
+        if (string.IsNullOrEmpty(value))
         {
             throw XmlCatalogPathGuard.CreateException(
                 options,
@@ -599,12 +622,13 @@ internal static class XmlCatalogParser
     }
 
     private static XmlCatalogPrefer ParsePrefer(
-        Dictionary<string, string> attrs,
+        in CatalogAttrs attrs,
         XmlCatalogPrefer fallback,
         XmlCatalogOptions options,
         string catalogUri)
     {
-        if (!attrs.TryGetValue("prefer", out string? value))
+        string? value = attrs.Prefer;
+        if (value is null)
             return fallback;
 
         if (string.Equals(value, "public", StringComparison.Ordinal))
@@ -631,8 +655,7 @@ internal static class XmlCatalogParser
 
     private static void ReadAttributesAndAdvance(ref TokenStream stream, Utf8XmlNamespaceResolver ns)
     {
-        Dictionary<string, string> attrs = stream.Attrs;
-        attrs.Clear();
+        stream.Attrs.Clear();
         stream.XmlBase = null;
 
         while (stream.MoveNext() && stream.Reader.TokenType == XmlTokenType.Attribute)
@@ -663,7 +686,7 @@ internal static class XmlCatalogParser
             }
             else if (prefixUtf8.IsEmpty)
             {
-                attrs[DecodeCatalogAttrName(localUtf8)] = stream.Reader.GetString();
+                stream.Attrs.Set(localUtf8, ref stream.Reader);
             }
         }
     }
@@ -704,20 +727,6 @@ internal static class XmlCatalogParser
         12 => localUtf8.SequenceEqual("systemSuffix"u8) ? "systemSuffix" : Encoding.UTF8.GetString(localUtf8),
         13 => localUtf8.SequenceEqual("rewriteSystem"u8) ? "rewriteSystem" : Encoding.UTF8.GetString(localUtf8),
         14 => localUtf8.SequenceEqual("delegatePublic"u8) ? "delegatePublic" : localUtf8.SequenceEqual("delegateSystem"u8) ? "delegateSystem" : Encoding.UTF8.GetString(localUtf8),
-        _ => Encoding.UTF8.GetString(localUtf8),
-    };
-
-    private static string DecodeCatalogAttrName(ReadOnlySpan<byte> localUtf8) => localUtf8.Length switch
-    {
-        3 => localUtf8.SequenceEqual("uri"u8) ? "uri" : Encoding.UTF8.GetString(localUtf8),
-        4 => localUtf8.SequenceEqual("name"u8) ? "name" : Encoding.UTF8.GetString(localUtf8),
-        6 => localUtf8.SequenceEqual("prefer"u8) ? "prefer" : Encoding.UTF8.GetString(localUtf8),
-        7 => localUtf8.SequenceEqual("catalog"u8) ? "catalog" : Encoding.UTF8.GetString(localUtf8),
-        8 => localUtf8.SequenceEqual("publicId"u8) ? "publicId" : localUtf8.SequenceEqual("systemId"u8) ? "systemId" : Encoding.UTF8.GetString(localUtf8),
-        9 => localUtf8.SequenceEqual("uriSuffix"u8) ? "uriSuffix" : Encoding.UTF8.GetString(localUtf8),
-        13 => localUtf8.SequenceEqual("rewritePrefix"u8) ? "rewritePrefix" : Encoding.UTF8.GetString(localUtf8),
-        14 => localUtf8.SequenceEqual("uriStartString"u8) ? "uriStartString" : localUtf8.SequenceEqual("systemIdSuffix"u8) ? "systemIdSuffix" : Encoding.UTF8.GetString(localUtf8),
-        19 => localUtf8.SequenceEqual("publicIdStartString"u8) ? "publicIdStartString" : localUtf8.SequenceEqual("systemIdStartString"u8) ? "systemIdStartString" : Encoding.UTF8.GetString(localUtf8),
         _ => Encoding.UTF8.GetString(localUtf8),
     };
 }

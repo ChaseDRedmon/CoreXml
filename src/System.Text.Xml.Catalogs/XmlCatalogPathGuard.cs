@@ -118,44 +118,121 @@ internal static class XmlCatalogPathGuard
         if (IsUncPath(pathPart.AsSpan()))
             throw CreateException(options, XmlCatalogFailureKind.UncPathProhibited, "UNC paths are prohibited.", $"UNC path prohibited: '{pathPart}'.");
 
-        string normalized = pathPart.Replace('\\', '/');
-        string[] rawParts = normalized.Split('/');
-        List<string> stack = new(rawParts.Length);
-        for (int i = 0; i < rawParts.Length; i++)
-        {
-            string part = rawParts[i];
-            if (part.Length == 0 || string.Equals(part, ".", StringComparison.Ordinal))
-                continue;
+        ReadOnlySpan<char> pathSpan = pathPart.AsSpan();
+        const int StackCap = 64;
+        Span<int> stackStarts = stackalloc int[StackCap];
+        Span<int> stackLengths = stackalloc int[StackCap];
+        int[]? rentedStarts = null;
+        int[]? rentedLengths = null;
+        Span<int> starts = stackStarts;
+        Span<int> lengths = stackLengths;
+        int count = 0;
+        int totalChars = 0;
 
-            if (string.Equals(part, "..", StringComparison.Ordinal))
+        try
+        {
+            int pos = 0;
+            while (pos < pathSpan.Length)
             {
-                if (stack.Count == 0)
+                int sepOffset = pathSpan[pos..].IndexOfAny('/', '\\');
+                ReadOnlySpan<char> part;
+                int segStart = pos;
+                if (sepOffset < 0)
                 {
-                    throw CreateException(
-                        options,
-                        XmlCatalogFailureKind.PathTraversal,
-                        "Access denied: resolved target URI traverses above the virtual catalog root.",
-                        $"Access denied: virtual target '{targetUri}' traverses above root.");
+                    part = pathSpan[pos..];
+                    pos = pathSpan.Length;
+                }
+                else
+                {
+                    part = pathSpan.Slice(pos, sepOffset);
+                    pos += sepOffset + 1;
                 }
 
-                stack.RemoveAt(stack.Count - 1);
+                if (part.IsEmpty || (part.Length == 1 && part[0] == '.'))
+                    continue;
+
+                if (part.Length == 2 && part[0] == '.' && part[1] == '.')
+                {
+                    if (count == 0)
+                    {
+                        throw CreateException(
+                            options,
+                            XmlCatalogFailureKind.PathTraversal,
+                            "Access denied: resolved target URI traverses above the virtual catalog root.",
+                            $"Access denied: virtual target '{targetUri}' traverses above root.");
+                    }
+
+                    count--;
+                    totalChars -= lengths[count];
+                }
+                else
+                {
+                    if (count == starts.Length)
+                    {
+                        int newCap = starts.Length * 2;
+                        int[] newStarts = ArrayPool<int>.Shared.Rent(newCap);
+                        int[] newLengths = ArrayPool<int>.Shared.Rent(newCap);
+                        starts[..count].CopyTo(newStarts);
+                        lengths[..count].CopyTo(newLengths);
+                        if (rentedStarts is not null)
+                        {
+                            ArrayPool<int>.Shared.Return(rentedStarts);
+                            ArrayPool<int>.Shared.Return(rentedLengths!);
+                        }
+
+                        rentedStarts = newStarts;
+                        rentedLengths = newLengths;
+                        starts = newStarts;
+                        lengths = newLengths;
+                    }
+
+                    starts[count] = segStart;
+                    lengths[count] = part.Length;
+                    count++;
+                    totalChars += part.Length;
+                }
             }
-            else
+
+            if (count == 0)
             {
-                stack.Add(part);
+                throw CreateException(
+                    options,
+                    XmlCatalogFailureKind.InvalidUri,
+                    "Catalog target URI does not identify a resource.",
+                    $"Catalog target URI '{targetUri}' does not identify a resource.");
+            }
+
+            int resultLen = totalChars + (count - 1);
+            char[]? rentedChars = null;
+            Span<char> dst = resultLen <= 256 ? stackalloc char[256] : (rentedChars = ArrayPool<char>.Shared.Rent(resultLen));
+            try
+            {
+                int dstPos = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    if (i > 0)
+                        dst[dstPos++] = '/';
+                    int segLen = lengths[i];
+                    pathSpan.Slice(starts[i], segLen).CopyTo(dst.Slice(dstPos, segLen));
+                    dstPos += segLen;
+                }
+
+                return new string(dst[..resultLen]);
+            }
+            finally
+            {
+                if (rentedChars is not null)
+                    ArrayPool<char>.Shared.Return(rentedChars);
             }
         }
-
-        if (stack.Count == 0)
+        finally
         {
-            throw CreateException(
-                options,
-                XmlCatalogFailureKind.InvalidUri,
-                "Catalog target URI does not identify a resource.",
-                $"Catalog target URI '{targetUri}' does not identify a resource.");
+            if (rentedStarts is not null)
+            {
+                ArrayPool<int>.Shared.Return(rentedStarts);
+                ArrayPool<int>.Shared.Return(rentedLengths!);
+            }
         }
-
-        return string.Join('/', stack);
     }
 
     internal static bool IsForbiddenScheme(ReadOnlySpan<char> value)
@@ -234,7 +311,7 @@ internal static class XmlCatalogPathGuard
                 return exact;
             }
 
-            return ReadBoundedStreamFallback(stream, effectiveMax, maxBytes, verifiedPath, options);
+            return ReadBoundedStream(stream, maxBytes, options, verifiedPath, isCatalogStream: false);
         }
         catch (XmlCatalogException)
         {
@@ -482,17 +559,29 @@ internal static class XmlCatalogPathGuard
         ref int symlinkHops,
         XmlCatalogOptions options)
     {
-        string normalized = relativePath.Replace('\\', '/');
-        string[] segments = normalized.Split('/');
+        ReadOnlySpan<char> span = relativePath.AsSpan();
         string current = rootNoSep;
+        int pos = 0;
 
-        for (int i = 0; i < segments.Length; i++)
+        while (pos < span.Length)
         {
-            string segment = segments[i];
-            if (segment.Length == 0 || string.Equals(segment, ".", StringComparison.Ordinal))
+            int sepOffset = span[pos..].IndexOfAny('/', '\\');
+            ReadOnlySpan<char> segment;
+            if (sepOffset < 0)
+            {
+                segment = span[pos..];
+                pos = span.Length;
+            }
+            else
+            {
+                segment = span.Slice(pos, sepOffset);
+                pos += sepOffset + 1;
+            }
+
+            if (segment.IsEmpty || (segment.Length == 1 && segment[0] == '.'))
                 continue;
 
-            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            if (segment.Length == 2 && segment[0] == '.' && segment[1] == '.')
             {
                 if (string.Equals(current, rootNoSep, s_pathComparison))
                 {
@@ -517,7 +606,7 @@ internal static class XmlCatalogPathGuard
                 continue;
             }
 
-            string candidate = Path.Combine(current, segment);
+            string candidate = Path.Join(current, segment);
             current = ResolveSegmentSymlinks(candidate, rootNoSep, canonicalRootWithSep, ref symlinkHops, options);
         }
 
@@ -577,55 +666,40 @@ internal static class XmlCatalogPathGuard
         }
     }
 
-    private static byte[] ReadBoundedStreamFallback(
+    internal static byte[] ReadBoundedStream(
         Stream stream,
-        int effectiveMax,
         long maxBytes,
-        string verifiedPath,
-        XmlCatalogOptions options)
+        XmlCatalogOptions options,
+        string? uri,
+        bool isCatalogStream)
     {
-        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Min(4096, Math.Max(effectiveMax, 1)));
-        int total = 0;
-        try
+        int effectiveMax = (int)Math.Min(maxBytes, Array.MaxLength);
+        using var writer = new XmlPooledBufferWriter(
+            initialCapacity: Math.Min(4096, Math.Max(effectiveMax, 1)),
+            zeroBuffersOnDispose: true,
+            maxBytes: effectiveMax);
+
+        if (!writer.TryReadFrom(stream))
         {
-            while (true)
+            string formattedLimit = XmlCatalogIdentifier.FormatLong(maxBytes);
+            if (isCatalogStream)
             {
-                if (total == effectiveMax)
-                {
-                    Span<byte> probe = stackalloc byte[1];
-                    if (stream.Read(probe) > 0)
-                    {
-                        throw CreateException(
-                            options,
-                            XmlCatalogFailureKind.LimitExceeded,
-                            $"Resource size exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(maxBytes)}).",
-                            $"Resource '{verifiedPath}' exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(maxBytes)}).",
-                            verifiedPath);
-                    }
-
-                    break;
-                }
-
-                if (total == rented.Length)
-                {
-                    int next = (int)Math.Min((long)effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                    rented.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-                    rented = grown;
-                }
-
-                int read = stream.Read(rented, total, Math.Min(rented.Length - total, effectiveMax - total));
-                if (read == 0)
-                    break;
-                total += read;
+                throw CreateException(
+                    options,
+                    XmlCatalogFailureKind.LimitExceeded,
+                    $"Catalog stream exceeds MaxCatalogBytes ({formattedLimit}).",
+                    $"Catalog stream '{uri}' exceeds MaxCatalogBytes ({formattedLimit}).",
+                    uri);
             }
 
-            return total == 0 ? [] : rented.AsSpan(0, total).ToArray();
+            throw CreateException(
+                options,
+                XmlCatalogFailureKind.LimitExceeded,
+                $"Resource size exceeds MaxCatalogBytes ({formattedLimit}).",
+                $"Resource '{uri}' exceeds MaxCatalogBytes ({formattedLimit}).",
+                uri);
         }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-        }
+
+        return writer.ToArray();
     }
 }
