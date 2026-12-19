@@ -82,7 +82,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
 
         WriteGzipTrailer(countingOut, crc, isize);
@@ -144,9 +144,9 @@ public static class As4GzipCodec
                 int read;
                 while ((read = deflate.Read(outBuf, 0, ChunkSize)) > 0)
                 {
-                    totalOut += read;
-                    if (totalOut > maxUncompressedBytes)
+                    if (read > maxUncompressedBytes - totalOut)
                         throw As4Exception.Create(As4FailureKind.CompressionLimitExceeded, "AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
+                    totalOut += read;
 
                     long compressedSoFar = headerBytes + tail.TotalBytesReadFromUnderlying;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
@@ -167,7 +167,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(outBuf);
+            ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
         }
     }
 
@@ -193,9 +193,9 @@ public static class As4GzipCodec
                 int read;
                 while ((read = await deflate.ReadAsync(outBuf.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
                 {
-                    totalOut += read;
-                    if (totalOut > maxUncompressedBytes)
+                    if (read > maxUncompressedBytes - totalOut)
                         throw As4Exception.Create(As4FailureKind.CompressionLimitExceeded, "AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
+                    totalOut += read;
 
                     long compressedSoFar = headerBytes + tail.TotalBytesReadFromUnderlying;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
@@ -215,7 +215,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(outBuf);
+            ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
         }
     }
 
@@ -528,10 +528,18 @@ public static class As4GzipCodec
 
         public void ReadAndVerifyEofTrailerSync(Span<byte> trailer, uint expectedCrc, uint expectedIsize)
         {
-            while (!_eof)
-                FillSync(minBytes: 9);
-
             int remaining = _filled - _pos;
+            if (remaining > 8)
+                throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
+
+            while (remaining <= 8 && !_eof)
+            {
+                FillSync(minBytes: 9);
+                remaining = _filled - _pos;
+                if (remaining > 8)
+                    throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
+            }
+
             if (remaining != 8)
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < 8 ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
 
@@ -542,10 +550,18 @@ public static class As4GzipCodec
 
         public async ValueTask ReadAndVerifyEofTrailerAsync(byte[] trailer, uint expectedCrc, uint expectedIsize, CancellationToken cancellationToken)
         {
-            while (!_eof)
-                await FillAsync(minBytes: 9, cancellationToken).ConfigureAwait(false);
-
             int remaining = _filled - _pos;
+            if (remaining > 8)
+                throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
+
+            while (remaining <= 8 && !_eof)
+            {
+                await FillAsync(minBytes: 9, cancellationToken).ConfigureAwait(false);
+                remaining = _filled - _pos;
+                if (remaining > 8)
+                    throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
+            }
+
             if (remaining != 8)
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < 8 ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
 
@@ -629,7 +645,7 @@ public static class As4GzipCodec
         protected override void Dispose(bool disposing)
         {
             if (disposing)
-                ArrayPool<byte>.Shared.Return(_buf);
+                ArrayPool<byte>.Shared.Return(_buf, clearArray: true);
             base.Dispose(disposing);
         }
 
@@ -670,9 +686,9 @@ public static class As4GzipCodec
 
         private void Charge(int count)
         {
-            BytesWritten += count;
-            if (BytesWritten > maxBytes)
+            if (count > maxBytes - BytesWritten)
                 throw As4Exception.Create(kind, code);
+            BytesWritten += count;
         }
 
         public override bool CanRead => false;

@@ -253,7 +253,7 @@ public static class As4MessageProtector
                         }
                         finally
                         {
-                            System.Buffers.ArrayPool<byte>.Shared.Return(copyBuf);
+                            System.Buffers.ArrayPool<byte>.Shared.Return(copyBuf, clearArray: true);
                         }
                         Stream readStream = spill.OpenReadStream();
                         openedSignStreams.Add(readStream);
@@ -368,7 +368,6 @@ public static class As4MessageProtector
                         if (pMode.RequireEncryption)
                         {
                             byte[] plaintextToEncrypt;
-                            bool zeroPlaintext = true;
                             if (compressedBuffer is not null)
                             {
                                 plaintextToEncrypt = compressedBuffer.ToArray();
@@ -380,7 +379,6 @@ public static class As4MessageProtector
                             else
                             {
                                 plaintextToEncrypt = att.Payload.ToArray();
-                                zeroPlaintext = false;
                             }
 
                             var encOpts = new XmlEncryptionOptions
@@ -418,8 +416,7 @@ public static class As4MessageProtector
                             }
                             finally
                             {
-                                if (zeroPlaintext)
-                                    CryptographicOperations.ZeroMemory(plaintextToEncrypt);
+                                CryptographicOperations.ZeroMemory(plaintextToEncrypt);
                             }
 
                             if (compressedBuffer is not null)

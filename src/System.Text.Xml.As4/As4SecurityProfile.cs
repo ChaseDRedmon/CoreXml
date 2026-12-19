@@ -213,6 +213,7 @@ public sealed class As4SecurityProfile
             || uri.Contains("rsa-oaep-mgf1p", StringComparison.OrdinalIgnoreCase)
             || string.Equals(uri, "http://www.w3.org/TR/1999/REC-xpath-19991116", StringComparison.Ordinal)
             || string.Equals(uri, "http://www.w3.org/TR/1999/REC-xslt-19991116", StringComparison.Ordinal)
+            || string.Equals(uri, "http://www.w3.org/2002/06/xmldsig-filter2", StringComparison.Ordinal)
             || string.Equals(uri, "http://www.w3.org/2000/09/xmldsig#rsa-sha1", StringComparison.Ordinal)
             || string.Equals(uri, "http://www.w3.org/2000/09/xmldsig#dsa-sha1", StringComparison.Ordinal)
             || string.Equals(uri, "http://www.w3.org/2000/09/xmldsig#sha1", StringComparison.Ordinal);

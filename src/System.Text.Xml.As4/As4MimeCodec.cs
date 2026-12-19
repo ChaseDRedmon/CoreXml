@@ -200,6 +200,8 @@ internal static class As4MimeCodec
 
                     if (isSoapRoot)
                     {
+                        if (!partCt.TrimStart().StartsWith("application/soap+xml", StringComparison.OrdinalIgnoreCase))
+                            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNEXPECTED_SOAP_MEDIA_TYPE");
                         if (soapEnvelope is not null)
                             throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_SOAP_ROOT_PART");
 
@@ -208,9 +210,9 @@ internal static class As4MimeCodec
                         int n;
                         while ((n = await section.Body.ReadAsync(copyBuf.AsMemory(0, CopyChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
                         {
-                            readTotal += n;
-                            if (readTotal > limits.MaxEnvelopeBytes)
+                            if (n > limits.MaxEnvelopeBytes - readTotal)
                                 throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ENVELOPE_BYTES");
+                            readTotal += n;
                             ms.Write(copyBuf, 0, n);
                         }
                         soapEnvelope = ms.ToArray();
@@ -231,9 +233,9 @@ internal static class As4MimeCodec
                             int n;
                             while ((n = await section.Body.ReadAsync(copyBuf.AsMemory(0, CopyChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
                             {
-                                totalAttachmentBytes += n;
-                                if (totalAttachmentBytes > limits.MaxTotalAttachmentBytes)
+                                if (n > limits.MaxTotalAttachmentBytes - totalAttachmentBytes)
                                     throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_TOTAL_ATTACHMENT_BYTES");
+                                totalAttachmentBytes += n;
                                 await spill.WriteAsync(copyBuf.AsMemory(0, n), cancellationToken).ConfigureAwait(false);
                             }
                         }
@@ -276,7 +278,7 @@ internal static class As4MimeCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(copyBuf);
+            ArrayPool<byte>.Shared.Return(copyBuf, clearArray: true);
         }
     }
 

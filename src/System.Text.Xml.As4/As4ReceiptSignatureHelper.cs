@@ -14,6 +14,8 @@ namespace System.Text.Xml.As4;
 /// </summary>
 internal static class As4ReceiptSignatureHelper
 {
+    private const string ExcC14nNs = "http://www.w3.org/2001/10/xml-exc-c14n#";
+
     internal static byte[] SignReceiptEnvelope(
         byte[] soapEnvelopeUtf8,
         string messagingWsuId,
@@ -57,32 +59,40 @@ internal static class As4ReceiptSignatureHelper
                 ])));
         }
 
-        var refs = new List<(string Uri, string DigestB64)>(targets.Count);
-        for (int i = 0; i < targets.Count; i++)
+        byte[] signedInfoUtf8;
+        byte[] canonicalSignedInfo;
+        try
         {
-            byte[] digest = Utf8Canonicalizer.ComputeDigest(
-                soapEnvelopeUtf8,
-                pMode.DigestAlgorithm,
+            var refs = new List<(string Uri, string DigestB64)>(targets.Count);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                byte[] digest = Utf8Canonicalizer.ComputeDigest(
+                    soapEnvelopeUtf8,
+                    pMode.DigestAlgorithm,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = pMode.CanonicalizationAlgorithm,
+                        TargetSelector = targets[i].Selector,
+                        Limits = xmlLimits,
+                    });
+                refs.Add(("#" + targets[i].WsuId, Convert.ToBase64String(digest)));
+            }
+
+            signedInfoUtf8 = BuildSignedInfoUtf8(c14nAlgUri, sigAlgUri, digestAlgUri, refs, limits);
+            canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                signedInfoUtf8,
                 new XmlCanonicalizationOptions
                 {
                     Algorithm = pMode.CanonicalizationAlgorithm,
-                    TargetSelector = targets[i].Selector,
                     Limits = xmlLimits,
                 });
-            refs.Add(("#" + targets[i].WsuId, Convert.ToBase64String(digest)));
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw As4SecurityProfile.MapSecurityException(ex);
         }
 
-        byte[] signedInfoUtf8 = BuildSignedInfoUtf8(c14nAlgUri, sigAlgUri, digestAlgUri, refs, limits);
-        byte[] canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-            signedInfoUtf8,
-            new XmlCanonicalizationOptions
-            {
-                Algorithm = pMode.CanonicalizationAlgorithm,
-                Limits = xmlLimits,
-            });
-
         byte[] sigBytes = SignBytes(canonicalSignedInfo, sigAlg, credentials, profile, customProvider);
-
         byte[] sigXml = BuildSignatureElementUtf8(signedInfoUtf8, sigBytes, credentials.Certificate, limits);
         return SpliceIntoSecurity(soapEnvelopeUtf8, sigXml);
     }
@@ -157,13 +167,21 @@ internal static class As4ReceiptSignatureHelper
         if (candidates is null || candidates.Count == 0)
             throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_NO_TRUSTED_CANDIDATE");
 
-        byte[] canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-            signedInfoXml,
-            new XmlCanonicalizationOptions
-            {
-                Algorithm = c14nAlg,
-                Limits = xmlLimits,
-            });
+        byte[] canonicalSignedInfo;
+        try
+        {
+            canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                signedInfoXml,
+                new XmlCanonicalizationOptions
+                {
+                    Algorithm = c14nAlg,
+                    Limits = xmlLimits,
+                });
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw As4SecurityProfile.MapSecurityException(ex);
+        }
 
         XmlVerifiedSigner? verifiedSigner = null;
         for (int i = 0; i < candidates.Count; i++)
@@ -184,7 +202,7 @@ internal static class As4ReceiptSignatureHelper
         if (verifiedSigner is null)
             throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNATURE_INVALID");
 
-        // Verify every referenced target digest strictly before returning.
+        // Verify every referenced target digest and declared transform strictly before returning.
         var seen = new Dictionary<string, bool>(declaredRefs.Count, StringComparer.Ordinal);
         for (int i = 0; i < declaredRefs.Count; i++)
         {
@@ -192,19 +210,47 @@ internal static class As4ReceiptSignatureHelper
             if (!seen.TryAdd(r.Uri, true) || !expectedSelectors.TryGetValue(r.Uri, out XmlTargetSelector? selector))
                 throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_REFERENCE_URI");
 
+            if (As4SecurityProfile.IsPermanentlyBannedUri(r.DigestMethodAlgorithm))
+                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_BANNED_ALGORITHM_URI");
             if (!profile.IsDigestAlgorithmAllowed(r.DigestMethodAlgorithm, out XmlDigestAlgorithm dAlg))
                 throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG");
 
-            byte[] expectedDigest = Convert.FromBase64String(r.DigestValueBase64);
-            byte[] actualDigest = Utf8Canonicalizer.ComputeDigest(
-                soapEnvelopeUtf8,
-                dAlg,
-                new XmlCanonicalizationOptions
-                {
-                    Algorithm = c14nAlg,
-                    TargetSelector = selector,
-                    Limits = xmlLimits,
-                });
+            if (r.TransformAlgorithms is not { Count: 1 })
+                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_TRANSFORM");
+
+            string tAlgUri = r.TransformAlgorithms[0];
+            if (As4SecurityProfile.IsPermanentlyBannedUri(tAlgUri))
+                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_BANNED_ALGORITHM_URI");
+            if (!profile.IsCanonicalizationAlgorithmAllowed(tAlgUri, out XmlCanonicalizationAlgorithm refC14nAlg))
+                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_TRANSFORM");
+
+            IReadOnlyList<string> inclusivePrefixes = [];
+            if (!string.IsNullOrEmpty(r.InclusiveNamespacesPrefixList))
+            {
+                if (refC14nAlg is not (XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments))
+                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNEXPECTED_INCLUSIVE_PREFIXES");
+                inclusivePrefixes = r.InclusiveNamespacesPrefixList.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
+
+            byte[] expectedDigest = DecodeStrictBase64(r.DigestValueBase64, "AS4_INVALID_DIGEST_BASE64");
+            byte[] actualDigest;
+            try
+            {
+                actualDigest = Utf8Canonicalizer.ComputeDigest(
+                    soapEnvelopeUtf8,
+                    dAlg,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = refC14nAlg,
+                        InclusiveNamespacePrefixes = inclusivePrefixes,
+                        TargetSelector = selector,
+                        Limits = xmlLimits,
+                    });
+            }
+            catch (XmlSecurityException ex)
+            {
+                throw As4SecurityProfile.MapSecurityException(ex);
+            }
 
             if (expectedDigest.Length != actualDigest.Length || !CryptographicOperations.FixedTimeEquals(expectedDigest, actualDigest))
                 throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_REFERENCE_DIGEST_MISMATCH");
@@ -333,7 +379,14 @@ internal static class As4ReceiptSignatureHelper
         {
             if (effective is null || !effective.Supports(alg))
                 throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");
-            return effective.Sign(data, alg, creds);
+            try
+            {
+                return effective.Sign(data, alg, creds);
+            }
+            catch (CryptographicException ex)
+            {
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGN_FAILED", ex);
+            }
         }
 
         HashAlgorithmName hash = alg switch
@@ -343,21 +396,28 @@ internal static class As4ReceiptSignatureHelper
             _ => HashAlgorithmName.SHA512,
         };
 
-        if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
+        try
         {
-            using ECDsa? ownedEc = creds.EcdsaPrivateKey is null ? creds.Certificate?.GetECDsaPrivateKey() : null;
-            ECDsa ec = creds.EcdsaPrivateKey ?? ownedEc ?? throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE");
-            return ec.SignData(data, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-        }
+            if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
+            {
+                using ECDsa? ownedEc = creds.EcdsaPrivateKey is null ? creds.Certificate?.GetECDsaPrivateKey() : null;
+                ECDsa ec = creds.EcdsaPrivateKey ?? ownedEc ?? throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE");
+                return ec.SignData(data, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            }
 
-        using RSA? ownedRsa = creds.RsaPrivateKey is null ? creds.Certificate?.GetRSAPrivateKey() : null;
-        RSA rsa = creds.RsaPrivateKey ?? ownedRsa ?? throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE");
-        if (rsa.KeySize < profile.MinimumRsaKeySizeBits)
-            throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_RSA_KEY_TOO_SMALL");
-        RSASignaturePadding padding = alg is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
-            ? RSASignaturePadding.Pss
-            : RSASignaturePadding.Pkcs1;
-        return rsa.SignData(data, hash, padding);
+            using RSA? ownedRsa = creds.RsaPrivateKey is null ? creds.Certificate?.GetRSAPrivateKey() : null;
+            RSA rsa = creds.RsaPrivateKey ?? ownedRsa ?? throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE");
+            if (rsa.KeySize < profile.MinimumRsaKeySizeBits)
+                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_RSA_KEY_TOO_SMALL");
+            RSASignaturePadding padding = alg is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
+                ? RSASignaturePadding.Pss
+                : RSASignaturePadding.Pkcs1;
+            return rsa.SignData(data, hash, padding);
+        }
+        catch (CryptographicException ex)
+        {
+            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGN_FAILED", ex);
+        }
     }
 
     private static bool VerifyBytes(
@@ -378,22 +438,84 @@ internal static class As4ReceiptSignatureHelper
             _ => HashAlgorithmName.SHA512,
         };
 
-        if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
+        try
         {
-            using ECDsa? ec = cert.GetECDsaPublicKey();
-            return ec is not null && ec.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-        }
+            if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
+            {
+                using ECDsa? ec = cert.GetECDsaPublicKey();
+                return ec is not null && ec.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            }
 
-        using RSA? rsa = cert.GetRSAPublicKey();
-        if (rsa is null || rsa.KeySize < minRsaBits)
+            using RSA? rsa = cert.GetRSAPublicKey();
+            if (rsa is null || rsa.KeySize < minRsaBits)
+                return false;
+            RSASignaturePadding padding = alg is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
+                ? RSASignaturePadding.Pss
+                : RSASignaturePadding.Pkcs1;
+            return rsa.VerifyData(data, sig, hash, padding);
+        }
+        catch (CryptographicException)
+        {
             return false;
-        RSASignaturePadding padding = alg is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
-            ? RSASignaturePadding.Pss
-            : RSASignaturePadding.Pkcs1;
-        return rsa.VerifyData(data, sig, hash, padding);
+        }
+    }
+
+    private static byte[] DecodeStrictBase64(string value, string failureCode)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw As4Exception.Create(As4FailureKind.SignatureFailed, failureCode);
+        try
+        {
+            return Convert.FromBase64String(value);
+        }
+        catch (FormatException ex)
+        {
+            throw As4Exception.Create(As4FailureKind.SignatureFailed, failureCode, ex);
+        }
     }
 
     private static void ExtractSignatureParts(
+        ReadOnlySpan<byte> envelope,
+        As4Limits limits,
+        out byte[] signedInfoXml,
+        out string c14nUri,
+        out string sigAlgUri,
+        out byte[] signatureValue,
+        out byte[]? certDer,
+        out List<EbMs3NonRepudiationReference> refs)
+    {
+        try
+        {
+            ExtractSignaturePartsCore(
+                envelope,
+                limits,
+                out signedInfoXml,
+                out c14nUri,
+                out sigAlgUri,
+                out signatureValue,
+                out certDer,
+                out refs);
+        }
+        catch (As4Exception)
+        {
+            throw;
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw As4Exception.Create(
+                ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxAttributesExceeded
+                    ? As4FailureKind.LimitExceeded
+                    : As4FailureKind.SignatureFailed,
+                ex.FailureKind == XmlProcessingFailureKind.DtdProhibited ? "AS4_DTD_PROHIBITED" : "AS4_MALFORMED_RECEIPT_SIGNATURE",
+                ex);
+        }
+        catch (FormatException ex)
+        {
+            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MALFORMED_RECEIPT_SIGNATURE", ex);
+        }
+    }
+
+    private static void ExtractSignaturePartsCore(
         ReadOnlySpan<byte> envelope,
         As4Limits limits,
         out byte[] signedInfoXml,
@@ -408,18 +530,34 @@ internal static class As4ReceiptSignatureHelper
             MaxDepth = limits.MaxXmlDepth,
             MaxAttributes = limits.MaxXmlAttributes,
             SkipComments = false,
+            SkipProcessingInstructions = false,
             SkipWhitespace = true,
         }));
 
-        int depth = 0;
+        var elemStack = new List<(string Ns, string Local)>();
+        var nsScopes = new List<Dictionary<string, string>>();
         int sigDepth = -1;
+        int sigCount = 0;
         int signedInfoDepth = -1;
+        int signedInfoCount = 0;
         int signedInfoStart = -1;
         int signedInfoEnd = -1;
+        int c14nCount = 0;
+        int sigMethodCount = 0;
+        int sigValCount = 0;
+        int keyInfoDepth = -1;
+        int keyInfoCount = 0;
+        int x509DataDepth = -1;
+        int x509DataCount = 0;
+        int x509CertCount = 0;
         int refDepth = -1;
+        int transformsDepth = -1;
+        int transformsCount = 0;
+        int transformDepth = -1;
+        int digestMethodCount = 0;
+        int digestValCount = 0;
         int textMode = 0; // 1 = SigVal, 2 = Cert, 3 = DigestVal
         var textBuf = new StringBuilder();
-        var nsScopes = new List<Dictionary<string, string>>();
         string? foundC14n = null;
         string? foundSigAlg = null;
         string? foundSigVal = null;
@@ -427,6 +565,7 @@ internal static class As4ReceiptSignatureHelper
         string? curRefUri = null;
         string? curDigestAlg = null;
         string? curDigestVal = null;
+        string? curPrefixList = null;
         var curTransforms = new List<string>();
         refs = [];
 
@@ -436,96 +575,217 @@ internal static class As4ReceiptSignatureHelper
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int startOff = checked((int)reader.TokenStartIndex);
-                depth++;
                 string pfx = reader.PrefixSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(reader.PrefixSpan);
                 string local = Encoding.UTF8.GetString(reader.LocalNameSpan);
                 var scope = new Dictionary<string, string>(StringComparer.Ordinal);
-                string? algAttr = null;
-                string? uriAttr = null;
+                var rawAttrs = new List<(string Prefix, string Local, string Value)>();
 
                 hasToken = reader.Read();
                 while (hasToken && reader.TokenType == XmlTokenType.Attribute)
                 {
                     string ap = reader.PrefixSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(reader.PrefixSpan);
                     string al = Encoding.UTF8.GetString(reader.LocalNameSpan);
-                    string av = Encoding.UTF8.GetString(reader.ValueSpan);
+                    string av = ReadValueString(ref reader);
                     if (ap.Length == 0 && string.Equals(al, "xmlns", StringComparison.Ordinal))
                         scope[string.Empty] = av;
                     else if (string.Equals(ap, "xmlns", StringComparison.Ordinal))
                         scope[al] = av;
-                    else if (ap.Length == 0 && string.Equals(al, "Algorithm", StringComparison.Ordinal))
-                        algAttr = av;
-                    else if (ap.Length == 0 && string.Equals(al, "URI", StringComparison.Ordinal))
-                        uriAttr = av;
+                    else
+                        rawAttrs.Add((ap, al, av));
                     hasToken = reader.Read();
                 }
 
                 nsScopes.Add(scope);
-                string ns = ResolveNs(nsScopes, pfx);
-
-                if (sigDepth < 0 && depth == 4 && string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) && string.Equals(local, "Signature", StringComparison.Ordinal))
+                string ns = ResolveNsStrict(nsScopes, pfx);
+                string? algAttr = null;
+                string? uriAttr = null;
+                string? prefixListAttr = null;
+                for (int i = 0; i < rawAttrs.Count; i++)
                 {
+                    string ans = rawAttrs[i].Prefix.Length == 0 ? string.Empty : ResolveNsStrict(nsScopes, rawAttrs[i].Prefix);
+                    if (ans.Length == 0 && string.Equals(rawAttrs[i].Local, "Algorithm", StringComparison.Ordinal))
+                        algAttr = rawAttrs[i].Value;
+                    else if (ans.Length == 0 && string.Equals(rawAttrs[i].Local, "URI", StringComparison.Ordinal))
+                        uriAttr = rawAttrs[i].Value;
+                    else if (ans.Length == 0 && string.Equals(rawAttrs[i].Local, "PrefixList", StringComparison.Ordinal))
+                        prefixListAttr = rawAttrs[i].Value;
+                }
+
+                int depth = elemStack.Count + 1;
+                if (sigDepth < 0 && depth == 4 &&
+                    string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) &&
+                    string.Equals(local, "Signature", StringComparison.Ordinal) &&
+                    MatchesSecurityParent(elemStack))
+                {
+                    if (++sigCount > 1)
+                        throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_SIGNATURE");
                     sigDepth = depth;
                 }
-                else if (sigDepth == 4 && depth == 5 && string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal))
+                else if (sigDepth == 4 && depth == 5)
                 {
+                    if (!string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal))
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_DS_CHILD");
                     if (string.Equals(local, "SignedInfo", StringComparison.Ordinal))
                     {
+                        if (++signedInfoCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_SIGNED_INFO");
                         signedInfoDepth = depth;
                         signedInfoStart = startOff;
                     }
                     else if (string.Equals(local, "SignatureValue", StringComparison.Ordinal))
                     {
+                        if (++sigValCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_SIGNATURE_VALUE");
                         textMode = 1;
                         textBuf.Clear();
                     }
+                    else if (string.Equals(local, "KeyInfo", StringComparison.Ordinal))
+                    {
+                        if (++keyInfoCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_KEY_INFO");
+                        keyInfoDepth = depth;
+                    }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_DS_CHILD");
+                    }
                 }
-                else if (signedInfoDepth == 5 && depth == 6 && string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal))
+                else if (signedInfoDepth == 5 && depth == 6)
                 {
+                    if (!string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal))
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_SIGNED_INFO_CHILD");
                     if (string.Equals(local, "CanonicalizationMethod", StringComparison.Ordinal))
+                    {
+                        if (++c14nCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_C14N_METHOD");
                         foundC14n = algAttr;
+                    }
                     else if (string.Equals(local, "SignatureMethod", StringComparison.Ordinal))
+                    {
+                        if (++sigMethodCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_SIG_METHOD");
                         foundSigAlg = algAttr;
+                    }
                     else if (string.Equals(local, "Reference", StringComparison.Ordinal))
                     {
                         refDepth = depth;
+                        transformsCount = 0;
+                        digestMethodCount = 0;
+                        digestValCount = 0;
                         curRefUri = uriAttr;
                         curDigestAlg = null;
                         curDigestVal = null;
+                        curPrefixList = null;
                         curTransforms = [];
                     }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_SIGNED_INFO_CHILD");
+                    }
                 }
-                else if (refDepth == 6 && depth == 7 && string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal))
+                else if (refDepth == 6 && depth == 7)
                 {
-                    if (string.Equals(local, "DigestMethod", StringComparison.Ordinal))
+                    if (!string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal))
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_REF_CHILD");
+                    if (string.Equals(local, "Transforms", StringComparison.Ordinal))
+                    {
+                        if (++transformsCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_TRANSFORMS");
+                        transformsDepth = depth;
+                    }
+                    else if (string.Equals(local, "DigestMethod", StringComparison.Ordinal))
+                    {
+                        if (++digestMethodCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_DIGEST_METHOD");
                         curDigestAlg = algAttr;
+                    }
                     else if (string.Equals(local, "DigestValue", StringComparison.Ordinal))
                     {
+                        if (++digestValCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_DIGEST_VALUE");
                         textMode = 3;
                         textBuf.Clear();
                     }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_REF_CHILD");
+                    }
                 }
-                else if (refDepth == 6 && depth == 8 && string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) && string.Equals(local, "Transform", StringComparison.Ordinal))
+                else if (transformsDepth == 7 && depth == 8)
                 {
+                    if (!string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) ||
+                        !string.Equals(local, "Transform", StringComparison.Ordinal))
+                    {
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_TRANSFORMS_CHILD");
+                    }
+                    transformDepth = depth;
                     if (!string.IsNullOrEmpty(algAttr))
                         curTransforms.Add(algAttr);
                 }
-                else if (sigDepth == 4 && depth == 7 && string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) && string.Equals(local, "X509Certificate", StringComparison.Ordinal))
+                else if (transformDepth == 8 && depth == 9)
                 {
-                    textMode = 2;
-                    textBuf.Clear();
+                    if (string.Equals(ns, ExcC14nNs, StringComparison.Ordinal) &&
+                        string.Equals(local, "InclusiveNamespaces", StringComparison.Ordinal))
+                    {
+                        curPrefixList = prefixListAttr;
+                    }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNEXPECTED_TRANSFORM_PARAM");
+                    }
                 }
+                else if (keyInfoDepth == 5 && depth == 6)
+                {
+                    if (string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) &&
+                        string.Equals(local, "X509Data", StringComparison.Ordinal))
+                    {
+                        if (++x509DataCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_X509_DATA");
+                        x509DataDepth = depth;
+                    }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_KEY_INFO_CHILD");
+                    }
+                }
+                else if (x509DataDepth == 6 && depth == 7)
+                {
+                    if (string.Equals(ns, As4Namespaces.XmlDsig, StringComparison.Ordinal) &&
+                        string.Equals(local, "X509Certificate", StringComparison.Ordinal))
+                    {
+                        if (++x509CertCount > 1)
+                            throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_X509_CERT");
+                        textMode = 2;
+                        textBuf.Clear();
+                    }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_X509_DATA_CHILD");
+                    }
+                }
+                else if (sigDepth == 4 && depth > 4)
+                {
+                    throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_DS_CHILD");
+                }
+
+                elemStack.Add((ns, local));
                 continue;
             }
 
+            if (textMode != 0 && reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_COMMENT_IN_IDENTIFIER");
+
             if (textMode != 0 && reader.TokenType is XmlTokenType.Text or XmlTokenType.CData)
-                textBuf.Append(Encoding.UTF8.GetString(reader.ValueSpan));
+                textBuf.Append(ReadValueString(ref reader));
             else if (reader.TokenType == XmlTokenType.EndElement)
             {
+                int depth = elemStack.Count;
                 if (textMode == 1) { foundSigVal = textBuf.ToString().Trim(); textMode = 0; }
                 else if (textMode == 2) { foundCert = textBuf.ToString().Trim(); textMode = 0; }
                 else if (textMode == 3) { curDigestVal = textBuf.ToString().Trim(); textMode = 0; }
 
+                if (depth == transformDepth) transformDepth = -1;
+                if (depth == transformsDepth) transformsDepth = -1;
                 if (depth == refDepth)
                 {
                     if (!string.IsNullOrEmpty(curRefUri) && !string.IsNullOrEmpty(curDigestAlg) && !string.IsNullOrEmpty(curDigestVal))
@@ -534,7 +794,8 @@ internal static class As4ReceiptSignatureHelper
                             curRefUri,
                             curDigestAlg,
                             curDigestVal,
-                            curTransforms.Count > 0 ? curTransforms : null));
+                            curTransforms.Count > 0 ? curTransforms : null,
+                            curPrefixList));
                     }
                     refDepth = -1;
                 }
@@ -543,9 +804,11 @@ internal static class As4ReceiptSignatureHelper
                     signedInfoEnd = checked((int)reader.BytesConsumed);
                     signedInfoDepth = -1;
                 }
+                if (depth == x509DataDepth) x509DataDepth = -1;
+                if (depth == keyInfoDepth) keyInfoDepth = -1;
                 if (depth == sigDepth) sigDepth = -1;
                 if (nsScopes.Count > 0) nsScopes.RemoveAt(nsScopes.Count - 1);
-                depth--;
+                if (elemStack.Count > 0) elemStack.RemoveAt(elemStack.Count - 1);
             }
 
             hasToken = reader.Read();
@@ -557,17 +820,51 @@ internal static class As4ReceiptSignatureHelper
         signedInfoXml = envelope.Slice(signedInfoStart, signedInfoEnd - signedInfoStart).ToArray();
         c14nUri = foundC14n;
         sigAlgUri = foundSigAlg;
-        signatureValue = Convert.FromBase64String(foundSigVal);
-        certDer = foundCert is null ? null : Convert.FromBase64String(foundCert);
+        signatureValue = DecodeStrictBase64(foundSigVal, "AS4_INVALID_SIGNATURE_BASE64");
+        certDer = foundCert is null ? null : DecodeStrictBase64(foundCert, "AS4_INVALID_CERT_BASE64");
     }
 
-    private static string ResolveNs(List<Dictionary<string, string>> scopes, string prefix)
+    private static bool MatchesSecurityParent(List<(string Ns, string Local)> elemStack) =>
+        elemStack.Count == 3 &&
+        string.Equals(elemStack[0].Ns, As4Namespaces.Soap12, StringComparison.Ordinal) &&
+        string.Equals(elemStack[0].Local, "Envelope", StringComparison.Ordinal) &&
+        string.Equals(elemStack[1].Ns, As4Namespaces.Soap12, StringComparison.Ordinal) &&
+        string.Equals(elemStack[1].Local, "Header", StringComparison.Ordinal) &&
+        string.Equals(elemStack[2].Ns, As4Namespaces.Wsse, StringComparison.Ordinal) &&
+        string.Equals(elemStack[2].Local, "Security", StringComparison.Ordinal);
+
+    private static string ResolveNsStrict(List<Dictionary<string, string>> scopes, string prefix)
     {
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+            return "http://www.w3.org/XML/1998/namespace";
         for (int i = scopes.Count - 1; i >= 0; i--)
         {
             if (scopes[i].TryGetValue(prefix, out string? uri))
                 return uri;
         }
-        return string.Empty;
+        if (prefix.Length == 0)
+            return string.Empty;
+        throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
+    }
+
+    private static string ReadValueString(ref Utf8XmlReader reader)
+    {
+        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
+            return Encoding.UTF8.GetString(reader.ValueSpan);
+
+        int len = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
+        if (len == 0)
+            return string.Empty;
+        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+        try
+        {
+            if (!reader.TryCopyValueTo(rented, out int written))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_VALUE_COPY_FAILED");
+            return Encoding.UTF8.GetString(rented.AsSpan(0, written));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
     }
 }

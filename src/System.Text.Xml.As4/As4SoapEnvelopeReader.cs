@@ -28,6 +28,35 @@ internal static class As4SoapEnvelopeReader
 {
     private const string ExcC14nNs = "http://www.w3.org/2001/10/xml-exc-c14n#";
 
+    internal static bool TryParseXsdDateTimeWithTimezone(string value, out DateTimeOffset result)
+    {
+        result = default;
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        string s = value.Trim();
+        int tIdx = s.IndexOf('T', StringComparison.Ordinal);
+        if (tIdx <= 0 || tIdx == s.Length - 1)
+            return false;
+
+        // Require explicit UTC 'Z' or +/-HH:MM timezone designator after 'T'.
+        ReadOnlySpan<char> timePart = s.AsSpan(tIdx + 1);
+        bool hasTimezone = timePart[^1] == 'Z';
+        if (!hasTimezone && timePart.Length >= 6)
+        {
+            char sign = timePart[^6];
+            hasTimezone = (sign == '+' || sign == '-') && timePart[^3] == ':';
+        }
+        if (!hasTimezone)
+            return false;
+
+        return DateTimeOffset.TryParse(
+            s,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind | DateTimeStyles.AdjustToUniversal,
+            out result);
+    }
+
     internal static As4SoapEnvelopeInfo Inspect(ReadOnlySpan<byte> envelopeUtf8, As4Limits limits)
     {
         if (envelopeUtf8.IsEmpty)
@@ -129,6 +158,7 @@ internal static class As4SoapEnvelopeReader
                             HandleEndElement();
                             break;
                         case XmlTokenType.Comment:
+                        case XmlTokenType.ProcessingInstruction:
                             if (_tsChildMode != 0 || _refChildMode != 0)
                                 throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_COMMENT_IN_IDENTIFIER");
                             break;
@@ -373,7 +403,7 @@ internal static class As4SoapEnvelopeReader
             if (_tsChildMode != 0 && _timestampDepth == 4 && depth == 5)
             {
                 string txt = _tsText?.ToString().Trim() ?? string.Empty;
-                if (!DateTimeOffset.TryParse(txt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsed))
+                if (!TryParseXsdDateTimeWithTimezone(txt, out DateTimeOffset parsed))
                     throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
                 if (_tsChildMode == 1) _createdUtc = parsed;
                 else _expiresUtc = parsed;
@@ -466,7 +496,7 @@ internal static class As4SoapEnvelopeReader
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

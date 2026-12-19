@@ -549,7 +549,7 @@ public static class EbMs3HeaderSerializer
                     case "Timestamp":
                         if (ts is not null) throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_TIMESTAMP");
                         string tsText = ReadIdentifierText("Timestamp");
-                        if (!DateTimeOffset.TryParse(tsText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsedTs))
+                        if (!As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(tsText, out DateTimeOffset parsedTs))
                             throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
                         ts = parsedTs;
                         break;
@@ -1162,7 +1162,7 @@ public static class EbMs3HeaderSerializer
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

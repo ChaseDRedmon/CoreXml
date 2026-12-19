@@ -212,7 +212,7 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (buffer.IsEmpty)
             return;
 
-        if (_length + buffer.Length > _maxBytes)
+        if (buffer.Length > _maxBytes - _length)
             throw As4Exception.Create(_limitKind, _limitCode);
 
         if (_file is not null)
@@ -222,7 +222,7 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
             return;
         }
 
-        if (_length + buffer.Length > _inMemoryThreshold)
+        if (buffer.Length > _inMemoryThreshold - _length)
         {
             SpillToDisk(buffer);
             _length += buffer.Length;
@@ -239,7 +239,7 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (buffer.IsEmpty)
             return ValueTask.CompletedTask;
 
-        if (_length + buffer.Length > _maxBytes)
+        if (buffer.Length > _maxBytes - _length)
             throw As4Exception.Create(_limitKind, _limitCode);
 
         if (_file is not null)
@@ -248,7 +248,7 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
             return _file.WriteAsync(buffer, cancellationToken);
         }
 
-        if (_length + buffer.Length > _inMemoryThreshold)
+        if (buffer.Length > _inMemoryThreshold - _length)
         {
             SpillToDisk(buffer.Span);
             _length += buffer.Length;

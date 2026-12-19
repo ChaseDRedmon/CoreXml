@@ -274,6 +274,8 @@ public static class As4MessageValidator
         for (int i = 0; i < encDescriptors.Count; i++)
         {
             DetachedEncryptedDataDescriptor desc = encDescriptors[i];
+            if (!string.Equals(desc.TypeUri, As4Namespaces.SwA11AttachmentContentOnly, StringComparison.Ordinal))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_CIPHER_TYPE_URI");
             if (!XmlXopCid.TryParseCidHref(desc.CipherReferenceUri, out string? descCid))
                 throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_CIPHER_REF_CID");
             if (!descriptorByCid.TryAdd(descCid, desc))
@@ -396,6 +398,9 @@ public static class As4MessageValidator
             // STEP 3 (AS4 §3.1): Verify WS-Security signature covering eb:Messaging, s:Body, wsu:Timestamp, and ALL uncompressed cid: attachments!
             XmlVerifiedSigner? verifiedSigner = null;
             var verifiedRefs = new List<EbMs3NonRepudiationReference>();
+            if (envInfo.HasSignature && options.TrustPolicy is null)
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
+
             if (envInfo.HasSignature && messaging.SignalMessage?.Receipt is not null)
             {
                 (verifiedSigner, List<EbMs3NonRepudiationReference> receiptVerifiedRefs) = As4ReceiptSignatureHelper.VerifyReceiptEnvelope(

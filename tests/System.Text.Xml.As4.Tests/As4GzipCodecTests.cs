@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.As4;
 using Xunit;
@@ -97,5 +98,28 @@ public sealed class As4GzipCodecTests
         badMagic[0] = 0x00;
         Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
             As4GzipCodec.Decompress(badMagic, 1024 * 1024, 100.0)).FailureKind);
+    }
+
+    [Fact]
+    public async Task Decompress_Rejects_Large_Trailing_And_MultiMember_Without_Hanging()
+    {
+        byte[] m1 = As4GzipCodec.Compress("first-member-payload"u8, 1024);
+        byte[] largeTrailing = [.. m1, .. new byte[80 * 1024]];
+
+        Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(largeTrailing, 1024 * 1024, 100.0)).FailureKind);
+
+        using (var inStream = new MemoryStream(largeTrailing))
+        using (var outStream = new MemoryStream())
+        {
+            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+                await As4GzipCodec.DecompressAsync(inStream, outStream, 1024 * 1024, 100.0));
+            Assert.Equal(As4FailureKind.InvalidGzip, ex.FailureKind);
+        }
+
+        byte[] largeSecondMember = As4GzipCodec.Compress(RandomNumberGenerator.GetBytes(80 * 1024), 256 * 1024);
+        byte[] multiMemberLarge = [.. m1, .. largeSecondMember];
+        Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
+            As4GzipCodec.Decompress(multiMemberLarge, 1024 * 1024, 100.0)).FailureKind);
     }
 }

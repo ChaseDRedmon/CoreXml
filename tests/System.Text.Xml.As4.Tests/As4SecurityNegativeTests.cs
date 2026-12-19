@@ -26,6 +26,7 @@ public sealed class As4SecurityNegativeTests
         Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmlenc#rsa-1_5"));
         Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/TR/1999/REC-xpath-19991116"));
         Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/TR/1999/REC-xslt-19991116"));
+        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2002/06/xmldsig-filter2"));
         Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmldsig-more#md5"));
     }
 
@@ -329,5 +330,196 @@ public sealed class As4SecurityNegativeTests
         Assert.DoesNotContain(refs, r => string.Equals(r, "System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, r => string.Equals(r, "System.Xml.XDocument", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(refs, r => string.Equals(r, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Validator_Rejects_Mismatched_EncryptedData_Type_And_Signed_With_Null_TrustPolicy()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=tp-tx.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=tp-rx.example.invalid", receiverRsa, now);
+
+        As4PMode pMode = As4PMode.CreateEDelivery115("type-check");
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("type-1@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            Attachments = [new As4AttachmentInput("type-att@tx.example.invalid", "application/xml", "<Ok/>"u8.ToArray())],
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx"),
+            TimeProvider = clock,
+        });
+
+        byte[] wire = await sent.ToWireBytesAsync();
+
+        // 1. Mutate EncryptedData/@Type from SwA Attachment-Content-Only to xmlenc#Content.
+        string wireStr = Encoding.UTF8.GetString(wire);
+        byte[] badTypeWire = Encoding.UTF8.GetBytes(wireStr.Replace(
+            As4Namespaces.SwA11AttachmentContentOnly,
+            "http://www.w3.org/2001/04/xmlenc#Content",
+            StringComparison.Ordinal));
+        using (var ms = new MemoryStream(badTypeWire))
+        {
+            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
+                {
+                    PMode = pMode,
+                    TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                    RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
+                    TimeProvider = clock,
+                }));
+            Assert.Equal(As4FailureKind.InvalidMessage, ex.FailureKind);
+        }
+
+        // 2. Signed incoming message with RequireSignature=false and TrustPolicy=null -> As4Exception, NOT NullReferenceException!
+        var optionalSigMode = new As4PMode("opt-sig", As4Mep.OneWayPush, As4SecurityProfile.EDelivery115)
+        {
+            RequireSignature = false,
+            RequireEncryption = true,
+        };
+        using (var ms = new MemoryStream(wire))
+        {
+            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
+                {
+                    PMode = optionalSigMode,
+                    TrustPolicy = null,
+                    RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
+                    TimeProvider = clock,
+                }));
+            Assert.Equal(As4FailureKind.SignatureFailed, ex.FailureKind);
+        }
+    }
+
+    [Fact]
+    public async Task ReceiptSignature_Rejects_Wrapped_BadTransform_Duplicates_And_Comments()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=rsig-tx.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=rsig-rx.example.invalid", receiverRsa, now);
+
+        As4PMode pMode = As4PMode.CreateEDelivery115("rsig-mode");
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("rsig-1@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            Attachments = [new As4AttachmentInput("rsig-att@tx.example.invalid", "application/xml", "<Ok/>"u8.ToArray())],
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx"),
+            TimeProvider = clock,
+        });
+
+        using var ms = new MemoryStream(await sent.ToWireBytesAsync());
+        using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
+        {
+            PMode = pMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+            RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
+            TimeProvider = clock,
+        });
+
+        byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
+            received,
+            "rcpt-hard@rx.example.invalid",
+            pMode,
+            signingCredentials: XmlSigningCredentials.FromCertificate(receiverCert),
+            timeProvider: clock);
+        string xml = Encoding.UTF8.GetString(receiptSoap);
+        var opts = new As4ValidationOptions
+        {
+            PMode = pMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([receiverCert], timeProvider: clock),
+            TimeProvider = clock,
+        };
+
+        // 1. Wrapped ds:Signature outside wsse:Security.
+        int sigStart = xml.IndexOf("<ds:Signature ", StringComparison.Ordinal);
+        int sigEnd = xml.IndexOf("</ds:Signature>", sigStart, StringComparison.Ordinal) + "</ds:Signature>".Length;
+        string sigBlock = xml[sigStart..sigEnd];
+        string withoutSig = xml.Remove(sigStart, sigEnd - sigStart);
+        string wrapped = withoutSig.Replace("<wsse:Security ", $"<x:Wrap xmlns:x=\"urn:evil\">{sigBlock}</x:Wrap><wsse:Security ", StringComparison.Ordinal);
+        await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(wrapped), opts));
+
+        // 2. Non-allowlisted ds:Transform (xmldsig-filter2).
+        string badTransform = xml.Replace(
+            "<ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"",
+            "<ds:Transform Algorithm=\"http://www.w3.org/2002/06/xmldsig-filter2\"",
+            StringComparison.Ordinal);
+        As4Exception btEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(badTransform), opts));
+        Assert.Equal(As4FailureKind.AlgorithmNotAllowed, btEx.FailureKind);
+
+        // 3. Duplicate SignatureValue.
+        string dupSigVal = xml.Replace(
+            "</ds:SignatureValue>",
+            "</ds:SignatureValue><ds:SignatureValue>AAAA</ds:SignatureValue>",
+            StringComparison.Ordinal);
+        As4Exception dsvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(dupSigVal), opts));
+        Assert.Equal(As4FailureKind.DuplicateElement, dsvEx.FailureKind);
+
+        // 4. Comment inside SignatureValue.
+        string commentSigVal = xml.Replace(
+            "<ds:SignatureValue>",
+            "<ds:SignatureValue><!--inject-->",
+            StringComparison.Ordinal);
+        As4Exception csvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(commentSigVal), opts));
+        Assert.Equal(As4FailureKind.InvalidMessage, csvEx.FailureKind);
+
+        // 5. Comment inside DigestValue.
+        string commentDigestVal = xml.Replace(
+            "<ds:DigestValue>",
+            "<ds:DigestValue><!--inject-->",
+            StringComparison.Ordinal);
+        As4Exception cdvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(commentDigestVal), opts));
+        Assert.Equal(As4FailureKind.InvalidMessage, cdvEx.FailureKind);
+    }
+
+    [Fact]
+    public void Timestamp_Requires_Timezone_And_ReplayCache_Evicts_Shorter_Lived_Entry()
+    {
+        // Timezone-less and date-only timestamps must fail closed.
+        string naiveXml = """
+            <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
+              <eb:SignalMessage>
+                <eb:MessageInfo><eb:Timestamp>2026-12-19T04:00:00</eb:Timestamp><eb:MessageId>naive</eb:MessageId></eb:MessageInfo>
+                <eb:PullRequest/>
+              </eb:SignalMessage>
+            </eb:Messaging>
+            """;
+        Assert.Equal(As4FailureKind.TimestampInvalid, Assert.Throws<As4Exception>(() =>
+            EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(naiveXml))).FailureKind);
+
+        string dateOnlyXml = """
+            <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
+              <eb:SignalMessage>
+                <eb:MessageInfo><eb:Timestamp>2026-12-19</eb:Timestamp><eb:MessageId>date-only</eb:MessageId></eb:MessageInfo>
+                <eb:PullRequest/>
+              </eb:SignalMessage>
+            </eb:Messaging>
+            """;
+        Assert.Equal(As4FailureKind.TimestampInvalid, Assert.Throws<As4Exception>(() =>
+            EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(dateOnlyXml))).FailureKind);
+
+        // PriorityQueue replay cache evicts shorter-lived entry even if inserted after a longer-lived entry.
+        DateTimeOffset t0 = new(2026, 12, 19, 4, 0, 0, TimeSpan.Zero);
+        var clock = new FixedTimeProvider(t0);
+        var cache = new BoundedAs4ReplayCache(maxEntries: 2, timeProvider: clock);
+        Assert.True(cache.TryAccept("long-lived", t0, t0.AddMinutes(30)));
+        Assert.True(cache.TryAccept("short-lived", t0, t0.AddMinutes(2)));
+        Assert.False(cache.TryAccept("saturated", t0, t0.AddMinutes(5)));
+
+        clock.Advance(TimeSpan.FromMinutes(3));
+        Assert.True(cache.TryAccept("after-short-evicted", t0.AddMinutes(3), t0.AddMinutes(10)));
+        Assert.Equal(2, cache.Count);
     }
 }

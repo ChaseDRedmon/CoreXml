@@ -19,7 +19,7 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<string, DateTimeOffset> _entries;
-    private readonly Queue<(string MessageId, DateTimeOffset ExpiresAtUtc)> _expiryQueue;
+    private readonly PriorityQueue<string, DateTimeOffset> _expiryQueue;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>Gets the maximum number of active message IDs tracked by this cache.</summary>
@@ -44,7 +44,7 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
         MaxEntries = maxEntries;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _entries = new Dictionary<string, DateTimeOffset>(Math.Min(maxEntries, 256), StringComparer.Ordinal);
-        _expiryQueue = new Queue<(string, DateTimeOffset)>(Math.Min(maxEntries, 256));
+        _expiryQueue = new PriorityQueue<string, DateTimeOffset>(Math.Min(maxEntries, 256));
     }
 
     /// <inheritdoc />
@@ -65,16 +65,15 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
                 return false;
 
             _entries.Add(messageId, effectiveExpiry);
-            _expiryQueue.Enqueue((messageId, effectiveExpiry));
+            _expiryQueue.Enqueue(messageId, effectiveExpiry);
             return true;
         }
     }
 
     private void PurgeExpired(DateTimeOffset now)
     {
-        while (_expiryQueue.Count > 0)
+        while (_expiryQueue.TryPeek(out string? id, out DateTimeOffset exp))
         {
-            (string id, DateTimeOffset exp) = _expiryQueue.Peek();
             if (exp > now)
                 break;
 
