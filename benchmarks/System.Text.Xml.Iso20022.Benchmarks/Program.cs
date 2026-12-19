@@ -194,7 +194,7 @@ public static class Program
         var rows = new List<BenchRow>();
 
         Console.WriteLine();
-        Console.WriteLine("engine | msg | tx | stage | wire_B | ms | tx/s | MiB/s | B/tx | gen0 | gen1 | gen2 | peak_rss_MiB");
+        Console.WriteLine("engine | msg | tx | stage | wire_B | ms | tx/s | MiB/s | B/tx | gen0 | gen1 | gen2 | working_set_MiB");
 
         foreach (int tx in batchSizes)
         {
@@ -281,7 +281,7 @@ public static class Program
         if (csvPath is not null)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("runtime,engine,message,tx_count,stage,wire_bytes,mean_ms,tx_per_s,mib_per_s,bytes_per_tx,gen0,gen1,gen2,peak_rss_mib");
+            sb.AppendLine("runtime,engine,message,tx_count,stage,wire_bytes,mean_ms,tx_per_s,mib_per_s,bytes_per_tx,gen0,gen1,gen2,working_set_mib");
             foreach (BenchRow m in rows)
             {
                 sb.AppendLine(string.Format(
@@ -316,11 +316,13 @@ public static class Program
         Iso20022EnvelopeValidationResult cr = Iso20022EnvelopeReader.ValidateEnvelope(camtXml, new() { CharacterSet = Iso20022CharacterSet.FinX, CompiledSchema = stxCamtSchema });
         if (!cr.IsValid || cr.TransactionCount != 10) throw new InvalidOperationException("STX camt verify failed: " + string.Join("; ", cr.Diagnostics));
 
-        using (var xr = XmlReader.Create(new MemoryStream(painXml), new XmlReaderSettings { ValidationType = ValidationType.Schema, Schemas = bclPainSchema, DtdProcessing = DtdProcessing.Prohibit }))
+        using (var ms = new MemoryStream(painXml, writable: false))
+        using (var xr = XmlReader.Create(ms, new XmlReaderSettings { ValidationType = ValidationType.Schema, Schemas = bclPainSchema, DtdProcessing = DtdProcessing.Prohibit }))
         {
             _ = painSerializer.Deserialize(xr);
         }
-        using (var xr = XmlReader.Create(new MemoryStream(camtXml), new XmlReaderSettings { ValidationType = ValidationType.Schema, Schemas = bclCamtSchema, DtdProcessing = DtdProcessing.Prohibit }))
+        using (var ms = new MemoryStream(camtXml, writable: false))
+        using (var xr = XmlReader.Create(ms, new XmlReaderSettings { ValidationType = ValidationType.Schema, Schemas = bclCamtSchema, DtdProcessing = DtdProcessing.Prohibit }))
         {
             _ = camtSerializer.Deserialize(xr);
         }

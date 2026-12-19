@@ -271,8 +271,8 @@ public static class Iso20022EnvelopeReader
 
         Iso20022EnvelopeValidationResult result = state.Complete(utf8Xml.Length);
 
-        // Optional offline XSD 1.0 validation
-        if (opts.CompiledSchema is not null && state.Diagnostics.Count < opts.MaxDiagnostics)
+        // Optional offline XSD 1.0 validation (skipped on fatal syntax/DTD/limit errors)
+        if (opts.CompiledSchema is not null && !state.HasFatalError && state.Diagnostics.Count < opts.MaxDiagnostics)
         {
             XmlSchemaValidationResult xsdResult = opts.CompiledSchema.Validate(utf8Xml, opts.SchemaValidationOptions);
             if (!xsdResult.IsValid)
@@ -293,6 +293,7 @@ public static class Iso20022EnvelopeReader
     }
 
     /// <summary>Streams and validates a UTF-8 ISO 20022 envelope from a <see cref="Stream"/> without buffering the entire payload or closing the stream.</summary>
+    /// <remarks>When <see cref="Iso20022EnvelopeValidationOptions.CompiledSchema"/> is configured, <paramref name="utf8Stream"/> must be seekable; non-seekable streams fail closed with <see cref="NotSupportedException"/>.</remarks>
     public static Iso20022EnvelopeValidationResult ValidateEnvelope(
         Stream utf8Stream,
         Iso20022EnvelopeValidationOptions? options = null,
@@ -301,13 +302,20 @@ public static class Iso20022EnvelopeReader
         ArgumentNullException.ThrowIfNull(utf8Stream);
         Iso20022EnvelopeValidationOptions opts = options ?? Iso20022EnvelopeValidationOptions.Default;
 
-        if (opts.CompiledSchema is not null && utf8Stream.CanSeek)
+        if (opts.CompiledSchema is not null)
         {
-            long startPos = utf8Stream.Position;
-            Iso20022EnvelopeValidationResult envelopeResult = ValidateStreamCore(utf8Stream, opts, onTransaction);
-            utf8Stream.Position = startPos;
-            if (envelopeResult.Diagnostics.Count < opts.MaxDiagnostics)
+            if (!utf8Stream.CanSeek)
             {
+                throw new NotSupportedException(
+                    "Non-seekable streams cannot be validated with Iso20022EnvelopeValidationOptions.CompiledSchema in two passes. " +
+                    "Use a seekable Stream, buffer to ReadOnlySpan<byte>, or validate with XmlCompiledSchema.ValidateAsync directly.");
+            }
+
+            long startPos = utf8Stream.Position;
+            Iso20022EnvelopeValidationResult envelopeResult = ValidateStreamCore(utf8Stream, opts, onTransaction, out bool hasFatalError);
+            if (!hasFatalError && envelopeResult.Diagnostics.Count < opts.MaxDiagnostics)
+            {
+                utf8Stream.Position = startPos;
                 var combined = new List<Iso20022ValidationDiagnostic>(envelopeResult.Diagnostics);
                 XmlSchemaValidationResult xsdResult = opts.CompiledSchema.Validate(utf8Stream, opts.SchemaValidationOptions);
                 if (!xsdResult.IsValid)
@@ -332,10 +340,11 @@ public static class Iso20022EnvelopeReader
             return envelopeResult;
         }
 
-        return ValidateStreamCore(utf8Stream, opts, onTransaction);
+        return ValidateStreamCore(utf8Stream, opts, onTransaction, out _);
     }
 
     /// <summary>Asynchronously streams and validates a UTF-8 ISO 20022 envelope from a <see cref="Stream"/> without closing it.</summary>
+    /// <remarks>When <see cref="Iso20022EnvelopeValidationOptions.CompiledSchema"/> is configured, <paramref name="utf8Stream"/> must be seekable; non-seekable streams fail closed with <see cref="NotSupportedException"/>.</remarks>
     public static async ValueTask<Iso20022EnvelopeValidationResult> ValidateEnvelopeAsync(
         Stream utf8Stream,
         Iso20022EnvelopeValidationOptions? options = null,
@@ -344,7 +353,14 @@ public static class Iso20022EnvelopeReader
     {
         ArgumentNullException.ThrowIfNull(utf8Stream);
         Iso20022EnvelopeValidationOptions opts = options ?? Iso20022EnvelopeValidationOptions.Default;
-        long startPos = opts.CompiledSchema is not null && utf8Stream.CanSeek ? utf8Stream.Position : -1;
+        if (opts.CompiledSchema is not null && !utf8Stream.CanSeek)
+        {
+            throw new NotSupportedException(
+                "Non-seekable streams cannot be validated with Iso20022EnvelopeValidationOptions.CompiledSchema in two passes. " +
+                "Use a seekable Stream, buffer to ReadOnlySpan<byte>, or validate with XmlCompiledSchema.ValidateAsync directly.");
+        }
+
+        long startPos = opts.CompiledSchema is not null ? utf8Stream.Position : -1;
 
         var state = new EnvelopeScanState(opts, onTransaction);
         var readerOptions = new Utf8XmlReaderOptions
@@ -368,12 +384,12 @@ public static class Iso20022EnvelopeReader
                 {
                     if (buffer.Length >= opts.MaxDocumentBytes || buffer.Length >= 4 * 1024 * 1024)
                     {
-                        state.AddDiagnostic(Iso20022ErrorCode.LimitExceeded, "Single XML token exceeds streaming buffer limit.");
+                        state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Single XML token exceeds streaming buffer limit.");
                         break;
                     }
                     byte[] grown = ArrayPool<byte>.Shared.Rent(Math.Min(buffer.Length * 2, 4 * 1024 * 1024));
                     buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer);
+                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
                     buffer = grown;
                 }
 
@@ -383,7 +399,7 @@ public static class Iso20022EnvelopeReader
 
                 if (totalConsumed + buffered > opts.MaxDocumentBytes)
                 {
-                    state.AddDiagnostic(Iso20022ErrorCode.LimitExceeded, "ISO 20022 envelope exceeds MaxDocumentBytes.");
+                    state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "ISO 20022 envelope exceeds MaxDocumentBytes.");
                     break;
                 }
 
@@ -393,6 +409,7 @@ public static class Iso20022EnvelopeReader
                     Iso20022ValidationDiagnostic? err = Iso20022Utf8Guard.ValidatePreamble(buffer.AsSpan(0, buffered));
                     if (err is not null)
                     {
+                        state.MarkFatal();
                         state.Diagnostics.Add(err);
                         break;
                     }
@@ -417,11 +434,11 @@ public static class Iso20022EnvelopeReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
 
         Iso20022EnvelopeValidationResult result = state.Complete(totalConsumed);
-        if (opts.CompiledSchema is not null && startPos >= 0 && result.Diagnostics.Count < opts.MaxDiagnostics)
+        if (opts.CompiledSchema is not null && !state.HasFatalError && startPos >= 0 && result.Diagnostics.Count < opts.MaxDiagnostics)
         {
             utf8Stream.Position = startPos;
             XmlSchemaValidationResult xsdResult = await opts.CompiledSchema.ValidateAsync(utf8Stream, opts.SchemaValidationOptions, cancellationToken).ConfigureAwait(false);
@@ -447,7 +464,8 @@ public static class Iso20022EnvelopeReader
     private static Iso20022EnvelopeValidationResult ValidateStreamCore(
         Stream utf8Stream,
         Iso20022EnvelopeValidationOptions opts,
-        Action<Iso20022TransactionSummary>? onTransaction)
+        Action<Iso20022TransactionSummary>? onTransaction,
+        out bool hasFatalError)
     {
         var state = new EnvelopeScanState(opts, onTransaction);
         var readerOptions = new Utf8XmlReaderOptions
@@ -470,12 +488,12 @@ public static class Iso20022EnvelopeReader
                 {
                     if (buffer.Length >= opts.MaxDocumentBytes || buffer.Length >= 4 * 1024 * 1024)
                     {
-                        state.AddDiagnostic(Iso20022ErrorCode.LimitExceeded, "Single XML token exceeds streaming buffer limit.");
+                        state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Single XML token exceeds streaming buffer limit.");
                         break;
                     }
                     byte[] grown = ArrayPool<byte>.Shared.Rent(Math.Min(buffer.Length * 2, 4 * 1024 * 1024));
                     buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer);
+                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
                     buffer = grown;
                 }
 
@@ -485,7 +503,7 @@ public static class Iso20022EnvelopeReader
 
                 if (totalConsumed + buffered > opts.MaxDocumentBytes)
                 {
-                    state.AddDiagnostic(Iso20022ErrorCode.LimitExceeded, "ISO 20022 envelope exceeds MaxDocumentBytes.");
+                    state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "ISO 20022 envelope exceeds MaxDocumentBytes.");
                     break;
                 }
 
@@ -495,6 +513,7 @@ public static class Iso20022EnvelopeReader
                     Iso20022ValidationDiagnostic? err = Iso20022Utf8Guard.ValidatePreamble(buffer.AsSpan(0, buffered));
                     if (err is not null)
                     {
+                        state.MarkFatal();
                         state.Diagnostics.Add(err);
                         break;
                     }
@@ -519,9 +538,10 @@ public static class Iso20022EnvelopeReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
 
+        hasFatalError = state.HasFatalError;
         return state.Complete(totalConsumed);
     }
 
@@ -612,8 +632,10 @@ public static class Iso20022EnvelopeReader
         private string _pendingPrefix = string.Empty;
         private string _pendingLocalName = string.Empty;
 
-        // Current text accumulator (only for leaf elements we actually validate or extract metadata from)
+        // Current text accumulator (bounded to prevent memory exhaustion on oversized elements)
+        private const int MaxElementTextChars = 256 * 1024;
         private readonly StringBuilder _textBuffer = new(128);
+        private bool _fatal;
         private bool _inCriticalElement;
         private bool _inAppHdr;
         private bool _inDocument;
@@ -622,6 +644,9 @@ public static class Iso20022EnvelopeReader
         private int _documentCount;
 
         // Header metadata fields
+        private bool _hasBizMsgIdr;
+        private bool _hasMsgDefIdr;
+        private bool _hasCreDt;
         private string _bizMsgIdr = string.Empty;
         private string _msgDefIdr = string.Empty;
         private string? _bizSvc;
@@ -654,7 +679,8 @@ public static class Iso20022EnvelopeReader
         public string? DocumentId { get; private set; }
         public int SignatureCount { get; private set; }
         public List<Iso20022ValidationDiagnostic> Diagnostics { get; } = [];
-        public bool Stopped => Diagnostics.Count >= _options.MaxDiagnostics;
+        public bool HasFatalError => _fatal;
+        public bool Stopped => _fatal || Diagnostics.Count >= _options.MaxDiagnostics;
 
         public EnvelopeScanState(
             Iso20022EnvelopeValidationOptions options,
@@ -701,7 +727,15 @@ public static class Iso20022EnvelopeReader
                 case XmlTokenType.Text:
                 case XmlTokenType.CData:
                     if (!_inSignature && _stack.Count > 0)
-                        _textBuffer.Append(reader.GetString());
+                    {
+                        string chunk = reader.GetString();
+                        if (_textBuffer.Length + chunk.Length > MaxElementTextChars)
+                        {
+                            AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Element text exceeds maximum permitted length.");
+                            return;
+                        }
+                        _textBuffer.Append(chunk);
+                    }
                     break;
 
                 case XmlTokenType.Comment:
@@ -748,8 +782,15 @@ public static class Iso20022EnvelopeReader
 
             string nsUri = ResolveNamespace(_pendingPrefix);
             int depth = _stack.Count;
+            if (depth > 0)
+            {
+                ElementFrame parent = _stack[depth - 1];
+                if (!parent.HasChildElements)
+                    _stack[depth - 1] = parent with { HasChildElements = true };
+            }
+
             bool isCritical = _options.IsCriticalElement(_pendingLocalName);
-            var frame = new ElementFrame(_pendingLocalName, nsUri, nsStart, ccyValue, isCritical);
+            var frame = new ElementFrame(_pendingLocalName, nsUri, nsStart, ccyValue, isCritical, HasChildElements: false);
             _stack.Add(frame);
             _textBuffer.Clear();
 
@@ -845,10 +886,7 @@ public static class Iso20022EnvelopeReader
             if (!_inSignature && !_trackStructureOnly)
             {
                 string text = _textBuffer.Length > 0 ? _textBuffer.ToString() : string.Empty;
-                if (text.Length > 0)
-                {
-                    ValidateAndExtractLeaf(frame, parentName, grandParentName, greatGrandParentName, text);
-                }
+                ValidateAndExtractLeaf(frame, parentName, grandParentName, greatGrandParentName, text);
             }
 
             // Emit streaming transaction summary on close
@@ -902,8 +940,36 @@ public static class Iso20022EnvelopeReader
             string text)
         {
             string local = frame.LocalName;
+            bool isAmountElement = frame.CurrencyAttribute is not null ||
+                                   local is "InstdAmt" or "IntrBkSttlmAmt" or "EqvtAmt" or "CtrlSum" ||
+                                   (string.Equals(local, "Amt", StringComparison.Ordinal) && !frame.HasChildElements);
+            bool isDateElement = string.Equals(local, "CreDt", StringComparison.Ordinal) ||
+                                 string.Equals(local, "CreDtTm", StringComparison.Ordinal);
+            string? codeListName = _inDocument && string.Equals(local, "Cd", StringComparison.Ordinal)
+                ? parentName switch
+                {
+                    "Purp" => Iso20022CodeListProvider.ExternalPurpose1Code,
+                    "CtgyPurp" => Iso20022CodeListProvider.ExternalCategoryPurpose1Code,
+                    "Rsn" => Iso20022CodeListProvider.ExternalReturnReason1Code,
+                    "ClrSysId" => Iso20022CodeListProvider.ExternalClearingSystemIdentification1Code,
+                    "Tp" when grandParentName is "ChrgsInf" or "Chrg" or "ChrgTp" ||
+                              greatGrandParentName is "ChrgsInf" => Iso20022CodeListProvider.ExternalChargeType1Code,
+                    _ => null,
+                }
+                : null;
+            bool isHeaderLeaf = _inAppHdr && local is "BizMsgIdr" or "MsgDefIdr" or "BizSvc" or "CreDt" or "BICFI";
 
-            if (_options.ValidateCharacterSet)
+            // Reject mixed content / unexpected child elements inside amount, date, header leaf, or code-list elements
+            if (frame.HasChildElements && (isAmountElement || isDateElement || isHeaderLeaf || codeListName is not null))
+            {
+                AddDiagnostic(Iso20022ErrorCode.MalformedEnvelope, "Unexpected child element inside leaf ISO 20022 element.");
+                return;
+            }
+
+            if (text.Length == 0 && !isAmountElement && !isDateElement && !isHeaderLeaf && codeListName is null)
+                return;
+
+            if (_options.ValidateCharacterSet && text.Length > 0)
             {
                 bool allowMultiline = _options.AllowMultilineAddressFields && string.Equals(local, "AdrLine", StringComparison.Ordinal);
                 Iso20022CharsetValidationResult cs = Iso20022CharsetValidator.Validate(text, _options.CharacterSet, allowMultiline);
@@ -925,15 +991,33 @@ public static class Iso20022EnvelopeReader
                 switch (local)
                 {
                     case "BizMsgIdr":
+                        if (_hasBizMsgIdr)
+                        {
+                            AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <BizMsgIdr> element detected inside <AppHdr>.");
+                            return;
+                        }
+                        _hasBizMsgIdr = true;
                         _bizMsgIdr = text;
                         break;
                     case "MsgDefIdr":
+                        if (_hasMsgDefIdr)
+                        {
+                            AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <MsgDefIdr> element detected inside <AppHdr>.");
+                            return;
+                        }
+                        _hasMsgDefIdr = true;
                         _msgDefIdr = text;
                         break;
                     case "BizSvc":
                         _bizSvc = text;
                         break;
                     case "CreDt":
+                        if (_hasCreDt)
+                        {
+                            AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <CreDt> element detected inside <AppHdr>.");
+                            return;
+                        }
+                        _hasCreDt = true;
                         _rawCreDt = text;
                         if (_options.ValidateDateTimeTimezone)
                         {
@@ -976,9 +1060,8 @@ public static class Iso20022EnvelopeReader
                         Diagnostics.Add(new Iso20022ValidationDiagnostic(err!.ErrorCode, err.Message, BuildCurrentPath()));
                 }
 
-                // Exact decimal & currency validation on amount elements
-                if (frame.CurrencyAttribute is string ccy ||
-                    local is "InstdAmt" or "IntrBkSttlmAmt" or "EqvtAmt" or "CtrlSum")
+                // Exact decimal & currency validation on amount elements (including empty elements)
+                if (isAmountElement)
                 {
                     string ccyStr = frame.CurrencyAttribute ?? string.Empty;
                     if (_options.ValidateDecimals)
@@ -1012,31 +1095,17 @@ public static class Iso20022EnvelopeReader
                     _txEndToEndId = text;
                 }
 
-                // External code list validation
-                if (_options.ValidateCodeLists && string.Equals(local, "Cd", StringComparison.Ordinal))
+                // External code list validation (including empty elements)
+                if (_options.ValidateCodeLists && codeListName is not null)
                 {
-                    string? listName = parentName switch
-                    {
-                        "Purp" => Iso20022CodeListProvider.ExternalPurpose1Code,
-                        "CtgyPurp" => Iso20022CodeListProvider.ExternalCategoryPurpose1Code,
-                        "Rsn" => Iso20022CodeListProvider.ExternalReturnReason1Code,
-                        "ClrSysId" => Iso20022CodeListProvider.ExternalClearingSystemIdentification1Code,
-                        "Tp" when grandParentName is "ChrgsInf" or "Chrg" or "ChrgTp" ||
-                                  greatGrandParentName is "ChrgsInf" => Iso20022CodeListProvider.ExternalChargeType1Code,
-                        _ => null,
-                    };
+                    if (string.Equals(parentName, "Purp", StringComparison.Ordinal) && _inTransaction)
+                        _txPurposeCode = text;
 
-                    if (listName is not null)
+                    if (!_options.CodeListProvider.IsValidExternalCode(codeListName, text))
                     {
-                        if (string.Equals(parentName, "Purp", StringComparison.Ordinal) && _inTransaction)
-                            _txPurposeCode = text;
-
-                        if (!_options.CodeListProvider.IsValidExternalCode(listName, text))
-                        {
-                            AddDiagnostic(
-                                Iso20022ErrorCode.UnknownExternalCode,
-                                $"Value is not present in offline external code list '{listName}'.");
-                        }
+                        AddDiagnostic(
+                            Iso20022ErrorCode.UnknownExternalCode,
+                            $"Value is not present in offline external code list '{codeListName}'.");
                     }
                 }
             }
@@ -1062,15 +1131,30 @@ public static class Iso20022EnvelopeReader
             return string.Empty;
         }
 
+        public void MarkFatal() => _fatal = true;
+
         public void RecordReaderException(Exception ex)
         {
-            Iso20022ErrorCode code = ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase) ||
-                                     ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                ? Iso20022ErrorCode.DtdProhibited
-                : ex is XmlProcessingException xmlEx && xmlEx.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded
-                    ? Iso20022ErrorCode.LimitExceeded
-                    : Iso20022ErrorCode.MalformedEnvelope;
+            _fatal = true;
+            Iso20022ErrorCode code = ex is XmlProcessingException xmlEx
+                ? xmlEx.FailureKind switch
+                {
+                    XmlProcessingFailureKind.DtdProhibited => Iso20022ErrorCode.DtdProhibited,
+                    XmlProcessingFailureKind.MaxDepthExceeded or
+                    XmlProcessingFailureKind.MaxAttributesExceeded or
+                    XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded or
+                    XmlProcessingFailureKind.MaxNameLengthExceeded or
+                    XmlProcessingFailureKind.MaxSizeExceeded => Iso20022ErrorCode.LimitExceeded,
+                    _ => Iso20022ErrorCode.MalformedEnvelope,
+                }
+                : Iso20022ErrorCode.MalformedEnvelope;
             AddDiagnostic(code, ex.Message);
+        }
+
+        public void AddFatalDiagnostic(Iso20022ErrorCode code, string message)
+        {
+            _fatal = true;
+            AddDiagnostic(code, message);
         }
 
         public void AddDiagnostic(Iso20022ErrorCode code, string message)
@@ -1081,22 +1165,33 @@ public static class Iso20022EnvelopeReader
 
         public Iso20022EnvelopeValidationResult Complete(long bytesConsumed)
         {
-            if (_inStartTag)
-                CommitStartTag();
-
-            if (_appHdrCount == 0 && Diagnostics.Count < _options.MaxDiagnostics)
-                Diagnostics.Add(new(Iso20022ErrorCode.MissingAppHdr, "ISO 20022 envelope is missing required <AppHdr> element."));
-            if (_documentCount == 0 && Diagnostics.Count < _options.MaxDiagnostics)
-                Diagnostics.Add(new(Iso20022ErrorCode.MissingDocument, "ISO 20022 envelope is missing required <Document> element."));
-
-            if (!_trackStructureOnly && _options.RequireMsgDefIdrMatch &&
-                _appHdrCount == 1 && _documentCount == 1 &&
-                !string.IsNullOrEmpty(_msgDefIdr) && !string.IsNullOrEmpty(DocumentMessageDefId) &&
-                !string.Equals(_msgDefIdr, DocumentMessageDefId, StringComparison.Ordinal))
+            if (!_fatal)
             {
-                Diagnostics.Add(new(
-                    Iso20022ErrorCode.EnvelopeSwapDetected,
-                    $"BAH <MsgDefIdr> ('{_msgDefIdr}') does not match <Document> namespace definition ('{DocumentMessageDefId}')."));
+                if (_inStartTag)
+                    CommitStartTag();
+
+                if (_appHdrCount == 0 && Diagnostics.Count < _options.MaxDiagnostics)
+                    Diagnostics.Add(new(Iso20022ErrorCode.MissingAppHdr, "ISO 20022 envelope is missing required <AppHdr> element."));
+                if (_documentCount == 0 && Diagnostics.Count < _options.MaxDiagnostics)
+                    Diagnostics.Add(new(Iso20022ErrorCode.MissingDocument, "ISO 20022 envelope is missing required <Document> element."));
+
+                if (!_trackStructureOnly && _options.RequireMsgDefIdrMatch &&
+                    _appHdrCount == 1 && _documentCount == 1 && Diagnostics.Count < _options.MaxDiagnostics)
+                {
+                    if (!_hasMsgDefIdr || string.IsNullOrWhiteSpace(_msgDefIdr))
+                    {
+                        Diagnostics.Add(new(
+                            Iso20022ErrorCode.EnvelopeSwapDetected,
+                            "BAH is missing required <MsgDefIdr> element matching the <Document> namespace definition."));
+                    }
+                    else if (!string.IsNullOrEmpty(DocumentMessageDefId) &&
+                             !string.Equals(_msgDefIdr, DocumentMessageDefId, StringComparison.Ordinal))
+                    {
+                        Diagnostics.Add(new(
+                            Iso20022ErrorCode.EnvelopeSwapDetected,
+                            "BAH <MsgDefIdr> does not match <Document> namespace definition identifier."));
+                    }
+                }
             }
 
             Iso20022MessageHeader? header = _appHdrCount >= 1 && AppHdrNamespaceUri is not null
@@ -1148,7 +1243,7 @@ public static class Iso20022EnvelopeReader
 
         private readonly record struct NsBinding(string Prefix, string Uri);
         private readonly record struct PendingAttr(string Prefix, string LocalName, string Value);
-        private readonly record struct ElementFrame(string LocalName, string NamespaceUri, int NsStart, string? CurrencyAttribute, bool IsCritical);
+        private readonly record struct ElementFrame(string LocalName, string NamespaceUri, int NsStart, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
     }
 }
 

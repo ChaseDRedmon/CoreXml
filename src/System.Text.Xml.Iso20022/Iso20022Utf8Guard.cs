@@ -32,6 +32,14 @@ internal static class Iso20022Utf8Guard
             return new(Iso20022ErrorCode.BomNotAllowed, "UTF-16 byte-order mark is prohibited for ISO 20022 messages.", position: 0);
         }
 
+        // Reject BOM-less UTF-32 LE/BE starting with '<' padded with three 0x00 bytes
+        if (utf8Bytes.Length >= 4 &&
+            ((utf8Bytes[0] == (byte)'<' && utf8Bytes[1] == 0x00 && utf8Bytes[2] == 0x00 && utf8Bytes[3] == 0x00) ||
+             (utf8Bytes[0] == 0x00 && utf8Bytes[1] == 0x00 && utf8Bytes[2] == 0x00 && utf8Bytes[3] == (byte)'<')))
+        {
+            return new(Iso20022ErrorCode.InvalidEncoding, "UTF-32 encoded XML is prohibited; strict UTF-8 without BOM is required.", position: 0);
+        }
+
         // Reject BOM-less UTF-16 starting with '<' interleaved with 0x00
         if (utf8Bytes.Length >= 2 &&
             ((utf8Bytes[0] == 0x00 && utf8Bytes[1] == (byte)'<') ||

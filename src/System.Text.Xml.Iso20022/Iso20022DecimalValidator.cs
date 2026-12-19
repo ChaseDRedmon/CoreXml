@@ -233,7 +233,15 @@ public static class Iso20022DecimalValidator
             return Iso20022DecimalValidationResult.Invalid(Iso20022ErrorCode.DecimalFormatViolation, "Decimal amount cannot be empty.");
 
         if (utf8LexicalValue.Length > 128)
+        {
+            for (int i = 0; i < utf8LexicalValue.Length; i++)
+            {
+                byte b = utf8LexicalValue[i];
+                if (!((b >= '0' && b <= '9') || b is (byte)'.' or (byte)'-' or (byte)'+'))
+                    return Iso20022DecimalValidationResult.Invalid(Iso20022ErrorCode.DecimalFormatViolation, "Decimal amount contains prohibited syntax.");
+            }
             return Iso20022DecimalValidationResult.Invalid(Iso20022ErrorCode.DecimalPrecisionExceeded, "Decimal amount exceeds maximum lexical length.");
+        }
 
         Span<char> valueChars = stackalloc char[utf8LexicalValue.Length];
         for (int i = 0; i < utf8LexicalValue.Length; i++)

@@ -439,6 +439,185 @@ public sealed class Iso20022SecurityAndEnvelopeTests
         Iso20022ValidationException commentEx = await Assert.ThrowsAsync<Iso20022ValidationException>(async () =>
             await Iso20022Verifier.VerifyEnvelopeAsync(Encoding.UTF8.GetBytes(commented), trust));
         Assert.Equal(Iso20022ErrorCode.ForbiddenNodeInCriticalElement, commentEx.ErrorCode);
+
+        // 7. Structural slot relocation XSW (signed <Document> wrapped in unexpected element; digest stays intact!)
+        string relocated = $"{signedAXml[..docStartA]}<Wrapper>{signedAXml[docStartA..docEndA]}</Wrapper>{signedAXml[docEndA..]}";
+        await Assert.ThrowsAsync<Iso20022ValidationException>(async () =>
+            await Iso20022Verifier.VerifyEnvelopeAsync(Encoding.UTF8.GetBytes(relocated), trust));
+
+        // 8. Invalid digest algorithm rejected in profile factory
+        Assert.Throws<Iso20022ValidationException>(() =>
+            Iso20022SignatureProfile.Create("bad-digest", XmlSignatureAlgorithm.RsaSha256, (XmlDigestAlgorithm)999, XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments));
+    }
+
+    [Fact]
+    public async Task EnvelopeReader_fails_closed_on_non_seekable_stream_with_compiled_schema()
+    {
+        var resolver = new DictionaryXmlSchemaResolver()
+            .Add("bah.xsd", SyntheticBahXsd, Iso20022Constants.Head001V03Namespace)
+            .Add("pain.xsd", SyntheticPainXsd, "urn:iso:std:iso:20022:tech:xsd:pain.001.001.11");
+        XmlCompiledSchema compiled = XmlCompiledSchema.Compile(
+            SyntheticEnvelopeXsd,
+            new XmlSchemaCompilationOptions { Resolver = resolver });
+
+        byte[] xml = BuildSyntheticEnvelope();
+        var options = new Iso20022EnvelopeValidationOptions { CompiledSchema = compiled };
+
+        using var s1 = new NonSeekableOneByteStream(xml);
+        Assert.Throws<NotSupportedException>(() => Iso20022EnvelopeReader.ValidateEnvelope(s1, options));
+
+        using var s2 = new NonSeekableOneByteStream(xml);
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await Iso20022EnvelopeReader.ValidateEnvelopeAsync(s2, options));
+    }
+
+    [Fact]
+    public void EnvelopeReader_rejects_omitted_empty_and_duplicate_header_ids_and_empty_or_mixed_leaves()
+    {
+        string clean = Encoding.UTF8.GetString(BuildSyntheticEnvelope());
+
+        // Omitted <MsgDefIdr>
+        string omittedMsgDef = clean.Replace("<MsgDefIdr>pain.001.001.11</MsgDefIdr>", "", StringComparison.Ordinal);
+        Iso20022EnvelopeValidationResult rOmitted = Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(omittedMsgDef));
+        Assert.False(rOmitted.IsValid);
+        Assert.Contains(rOmitted.Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.EnvelopeSwapDetected);
+
+        // Empty <MsgDefIdr/>
+        string emptyMsgDef = clean.Replace("<MsgDefIdr>pain.001.001.11</MsgDefIdr>", "<MsgDefIdr/>", StringComparison.Ordinal);
+        Iso20022EnvelopeValidationResult rEmptyMsgDef = Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(emptyMsgDef));
+        Assert.False(rEmptyMsgDef.IsValid);
+        Assert.Contains(rEmptyMsgDef.Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.EnvelopeSwapDetected);
+
+        // Duplicate <MsgDefIdr>
+        string dupMsgDef = clean.Replace("<MsgDefIdr>pain.001.001.11</MsgDefIdr>", "<MsgDefIdr>pain.001.001.11</MsgDefIdr><MsgDefIdr>pain.001.001.11</MsgDefIdr>", StringComparison.Ordinal);
+        Iso20022EnvelopeValidationResult rDupMsgDef = Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(dupMsgDef));
+        Assert.False(rDupMsgDef.IsValid);
+        Assert.Contains(rDupMsgDef.Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.DuplicateEnvelopeSection);
+
+        // Duplicate <BizMsgIdr> and <CreDt>
+        string dupBizMsg = clean.Replace("<BizMsgIdr>MSG-2025-0001</BizMsgIdr>", "<BizMsgIdr>MSG-2025-0001</BizMsgIdr><BizMsgIdr>MSG-2025-0002</BizMsgIdr>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(dupBizMsg)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.DuplicateEnvelopeSection);
+
+        // Empty <InstdAmt Ccy="EUR"/>
+        string emptyAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<InstdAmt Ccy=\"EUR\"/>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(emptyAmt)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.DecimalFormatViolation);
+
+        // Empty <Amt Ccy="USD"/>
+        string emptyBareAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<Amt Ccy=\"USD\"/>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(emptyBareAmt)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.DecimalFormatViolation);
+
+        // Empty <CreDt/>
+        string emptyCreDt = clean.Replace("<CreDt>2025-05-01T08:15:30Z</CreDt>", "<CreDt/>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(emptyCreDt)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.DateTimeFormatViolation);
+
+        // Empty <Purp><Cd/></Purp>
+        string emptyCd = clean.Replace("<Cd>SALA</Cd>", "<Cd/>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(emptyCd)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.UnknownExternalCode);
+
+        // Mixed content inside amount element
+        string mixedAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<InstdAmt Ccy=\"EUR\">10.00<X/>99</InstdAmt>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(mixedAmt)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.MalformedEnvelope);
+
+        // Container <Amt><InstdAmt Ccy="EUR">10.00</InstdAmt></Amt> remains valid
+        string containerAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<Amt><InstdAmt Ccy=\"EUR\">10.00</InstdAmt></Amt>", StringComparison.Ordinal);
+        Assert.True(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(containerAmt)).IsValid);
+    }
+
+    [Fact]
+    public void EnvelopeReader_halts_immediately_on_dtd_and_handles_split_bom_and_encoding_and_utf32()
+    {
+        byte[] clean = BuildSyntheticEnvelope();
+
+        // DTD on stream terminates with exactly 1 DtdProhibited diagnostic
+        string withDtd = "<!DOCTYPE BusinessMessage []>" + Encoding.UTF8.GetString(clean).Replace("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "", StringComparison.Ordinal);
+        using var dtdStream = new MemoryStream(Encoding.UTF8.GetBytes(withDtd), writable: false);
+        Iso20022EnvelopeValidationResult dtdResult = Iso20022EnvelopeReader.ValidateEnvelope(dtdStream);
+        Assert.False(dtdResult.IsValid);
+        Assert.Single(dtdResult.Diagnostics);
+        Assert.Equal(Iso20022ErrorCode.DtdProhibited, dtdResult.Diagnostics[0].ErrorCode);
+
+        // Split UTF-8 BOM delivered 1 byte per Read call
+        byte[] utf8Bom = [0xEF, 0xBB, 0xBF, .. clean];
+        using var splitBomStream = new NonSeekableOneByteStream(utf8Bom);
+        Iso20022EnvelopeValidationResult splitBomRes = Iso20022EnvelopeReader.ValidateEnvelope(splitBomStream);
+        Assert.False(splitBomRes.IsValid);
+        Assert.Equal(Iso20022ErrorCode.BomNotAllowed, splitBomRes.Diagnostics[0].ErrorCode);
+
+        // Split non-UTF-8 encoding declaration delivered 1 byte per Read call
+        string latin1 = Encoding.UTF8.GetString(clean).Replace("encoding=\"UTF-8\"", "encoding=\"ISO-8859-1\"", StringComparison.Ordinal);
+        using var splitDeclStream = new NonSeekableOneByteStream(Encoding.UTF8.GetBytes(latin1));
+        Iso20022EnvelopeValidationResult splitDeclRes = Iso20022EnvelopeReader.ValidateEnvelope(splitDeclStream);
+        Assert.False(splitDeclRes.IsValid);
+        Assert.Equal(Iso20022ErrorCode.InvalidEncoding, splitDeclRes.Diagnostics[0].ErrorCode);
+
+        // BOM-less UTF-32 LE and BE
+        byte[] utf32Le = [0x3C, 0x00, 0x00, 0x00, 0x3F, 0x00, 0x00, 0x00];
+        byte[] utf32Be = [0x00, 0x00, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x3F];
+        Assert.Equal(Iso20022ErrorCode.InvalidEncoding, Iso20022EnvelopeReader.ValidateEnvelope(utf32Le).Diagnostics[0].ErrorCode);
+        Assert.Equal(Iso20022ErrorCode.InvalidEncoding, Iso20022EnvelopeReader.ValidateEnvelope(utf32Be).Diagnostics[0].ErrorCode);
+    }
+
+    [Fact]
+    public async Task SignEnvelopeAsync_validates_envelope_options_before_signing()
+    {
+        using RSA rsa = RSA.Create(2048);
+        using X509Certificate2 cert = CreateSelfSignedRsaCert(rsa);
+        var creds = XmlSigningCredentials.FromCertificate(cert);
+
+        // Invalid JPY decimal scale in document
+        string badAmount = Encoding.UTF8.GetString(BuildSyntheticEnvelope())
+            .Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<InstdAmt Ccy=\"JPY\">10.5</InstdAmt>", StringComparison.Ordinal);
+        Iso20022ValidationException ex1 = await Assert.ThrowsAsync<Iso20022ValidationException>(async () =>
+            await Iso20022Signer.SignEnvelopeAsync(Encoding.UTF8.GetBytes(badAmount), creds));
+        Assert.Equal(Iso20022ErrorCode.CurrencyScaleMismatch, ex1.ErrorCode);
+
+        // Invalid FIN-X character when FinX profile requested
+        string badChar = Encoding.UTF8.GetString(BuildSyntheticEnvelope())
+            .Replace("E2E-1", "E2E_1", StringComparison.Ordinal);
+        Iso20022ValidationException ex2 = await Assert.ThrowsAsync<Iso20022ValidationException>(async () =>
+            await Iso20022Signer.SignEnvelopeAsync(
+                Encoding.UTF8.GetBytes(badChar),
+                creds,
+                new Iso20022SigningOptions
+                {
+                    EnvelopeOptions = new Iso20022EnvelopeValidationOptions { CharacterSet = Iso20022CharacterSet.FinX },
+                }));
+        Assert.Equal(Iso20022ErrorCode.CharacterSetViolation, ex2.ErrorCode);
+
+        // Naive timestamp rejected prior to signing
+        string naiveCreDt = Encoding.UTF8.GetString(BuildSyntheticEnvelope())
+            .Replace("2025-05-01T08:15:30Z", "2025-05-01T08:15:30", StringComparison.Ordinal);
+        Iso20022ValidationException ex3 = await Assert.ThrowsAsync<Iso20022ValidationException>(async () =>
+            await Iso20022Signer.SignEnvelopeAsync(Encoding.UTF8.GetBytes(naiveCreDt), creds));
+        Assert.Equal(Iso20022ErrorCode.TimezoneRequired, ex3.ErrorCode);
+    }
+
+    private sealed class NonSeekableOneByteStream(byte[] data) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_pos >= data.Length || count <= 0)
+                return 0;
+            buffer[offset] = data[_pos++];
+            return 1;
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_pos >= data.Length || buffer.Length <= 0)
+                return ValueTask.FromResult(0);
+            buffer.Span[0] = data[_pos++];
+            return ValueTask.FromResult(1);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static X509Certificate2 CreateSelfSignedRsaCert(RSA rsa)

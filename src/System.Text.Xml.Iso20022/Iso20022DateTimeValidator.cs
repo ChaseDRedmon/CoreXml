@@ -77,7 +77,7 @@ public static class Iso20022DateTimeValidator
                 return false;
             }
 
-            // Convert up to 7 digits to .NET ticks (100ns units); reject non-zero sub-tick precision? Keep exact 7-digit truncation only if trailing zeros.
+            // Convert up to 7 digits to .NET ticks (100ns units); reject non-zero sub-tick precision fail-closed.
             long scale = 1_000_000;
             for (int i = 0; i < fracLen; i++)
             {
@@ -86,6 +86,11 @@ public static class Iso20022DateTimeValidator
                 {
                     ticksFraction += digit * scale;
                     scale /= 10;
+                }
+                else if (digit != 0)
+                {
+                    error = new(Iso20022ErrorCode.DateTimeFormatViolation, "Timestamp contains non-zero sub-100ns fractional digits that cannot be represented losslessly.");
+                    return false;
                 }
             }
         }

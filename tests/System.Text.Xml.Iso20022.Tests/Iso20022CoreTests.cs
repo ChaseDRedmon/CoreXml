@@ -125,6 +125,12 @@ public sealed class Iso20022CoreTests
         // UTF-8 overload
         Assert.True(Iso20022DecimalValidator.Validate("123.45"u8, "USD"u8).IsValid);
         Assert.Equal(Iso20022ErrorCode.CurrencyScaleMismatch, Iso20022DecimalValidator.Validate("123.4"u8, "JPY"u8).ErrorCode);
+
+        // >128-byte non-numeric garbage must report DecimalFormatViolation, not DecimalPrecisionExceeded
+        byte[] garbage = Encoding.ASCII.GetBytes(new string('X', 200));
+        Assert.Equal(Iso20022ErrorCode.DecimalFormatViolation, Iso20022DecimalValidator.Validate(garbage, "USD"u8).ErrorCode);
+        byte[] longDigits = Encoding.ASCII.GetBytes(new string('1', 200));
+        Assert.Equal(Iso20022ErrorCode.DecimalPrecisionExceeded, Iso20022DecimalValidator.Validate(longDigits, "USD"u8).ErrorCode);
     }
 
     [Fact]
@@ -154,6 +160,11 @@ public sealed class Iso20022CoreTests
         Assert.False(Iso20022DateTimeValidator.TryParseUtc("2025-03-15T14:30:45z", out _, out _));
         Assert.False(Iso20022DateTimeValidator.TryParseUtc("2025-03-15T14:30:45+15:00", out _, out _));
         Assert.False(Iso20022DateTimeValidator.TryParseUtc("2025-03-15T24:00:00Z", out _, out _));
+
+        // Sub-100ns fractional digits: reject non-zero, allow trailing zero
+        Assert.True(Iso20022DateTimeValidator.TryParseUtc("2025-03-15T14:30:45.12345670Z", out _, out _));
+        Assert.False(Iso20022DateTimeValidator.TryParseUtc("2025-03-15T14:30:45.12345678Z", out _, out Iso20022ValidationDiagnostic? subTickErr));
+        Assert.Equal(Iso20022ErrorCode.DateTimeFormatViolation, subTickErr!.ErrorCode);
     }
 
     [Fact]

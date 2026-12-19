@@ -100,6 +100,13 @@ public sealed class Iso20022SignatureProfile
                 "Only modern RSA, RSA-PSS, and ECDSA SHA-256/384/512 signature algorithms are permitted.");
         }
 
+        if (digestAlgorithm is not (XmlDigestAlgorithm.Sha256 or XmlDigestAlgorithm.Sha384 or XmlDigestAlgorithm.Sha512))
+        {
+            throw new Iso20022ValidationException(
+                Iso20022ErrorCode.WeakAlgorithmRejected,
+                "Only SHA-256, SHA-384, and SHA-512 digest algorithms are permitted.");
+        }
+
         if (canonicalizationAlgorithm is not (
             XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or
             XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments))
@@ -294,8 +301,32 @@ public static class Iso20022Signer
         ArgumentNullException.ThrowIfNull(credentials);
         Iso20022SigningOptions opts = options ?? Iso20022SigningOptions.Default;
 
+        var preSignEnvelopeOpts = new Iso20022EnvelopeValidationOptions
+        {
+            CharacterSet = opts.EnvelopeOptions.CharacterSet,
+            AllowMultilineAddressFields = opts.EnvelopeOptions.AllowMultilineAddressFields,
+            CodeListProvider = opts.EnvelopeOptions.CodeListProvider,
+            DecimalOptions = opts.EnvelopeOptions.DecimalOptions,
+            CompiledSchema = opts.EnvelopeOptions.CompiledSchema,
+            SchemaValidationOptions = opts.EnvelopeOptions.SchemaValidationOptions,
+            MaxDocumentBytes = opts.EnvelopeOptions.MaxDocumentBytes,
+            MaxDepth = opts.EnvelopeOptions.MaxDepth,
+            MaxDiagnostics = opts.EnvelopeOptions.MaxDiagnostics,
+            ValidateDecimals = opts.EnvelopeOptions.ValidateDecimals,
+            ValidateDateTimeTimezone = opts.EnvelopeOptions.ValidateDateTimeTimezone,
+            ValidateCharacterSet = opts.EnvelopeOptions.ValidateCharacterSet,
+            ValidateCodeLists = opts.EnvelopeOptions.ValidateCodeLists,
+            RequireMsgDefIdrMatch = opts.EnvelopeOptions.RequireMsgDefIdrMatch,
+            AllowSignatureElement = false,
+            AdditionalCriticalElements = opts.EnvelopeOptions.AdditionalCriticalElements,
+        };
+
+        Iso20022EnvelopeValidationResult validated = Iso20022EnvelopeReader.ValidateEnvelope(utf8Envelope.Span, preSignEnvelopeOpts);
+        if (!validated.IsValid)
+            throw Iso20022ValidationException.FromDiagnostic(validated.Diagnostics[0]);
+
         Iso20022EnvelopeReader.EnvelopeStructureInfo info =
-            Iso20022EnvelopeReader.InspectEnvelopeStructure(utf8Envelope.Span, opts.EnvelopeOptions);
+            Iso20022EnvelopeReader.InspectEnvelopeStructure(utf8Envelope.Span, preSignEnvelopeOpts);
 
         if (info.HasSignature)
             throw new Iso20022ValidationException(Iso20022ErrorCode.DuplicateEnvelopeSection, "Envelope already contains a <ds:Signature> element.");
@@ -459,33 +490,43 @@ public static class Iso20022Verifier
             // Step 3: Re-parse strictly from the verified canonical slices (NEVER from unverified input!)
             byte[] verifiedAppHdrBytes = appHdrSel.ToUtf8Bytes();
             byte[] verifiedDocBytes = docSel.ToUtf8Bytes();
-
-            byte[] syntheticVerifiedEnvelope = BuildCanonicalEnvelope(info.RootLocalName, info.RootNamespaceUri, verifiedAppHdrBytes, verifiedDocBytes);
-            Iso20022EnvelopeValidationOptions postVerifyOpts = new()
+            byte[]? syntheticVerifiedEnvelope = null;
+            try
             {
-                CharacterSet = opts.EnvelopeOptions.CharacterSet,
-                AllowMultilineAddressFields = opts.EnvelopeOptions.AllowMultilineAddressFields,
-                CodeListProvider = opts.EnvelopeOptions.CodeListProvider,
-                DecimalOptions = opts.EnvelopeOptions.DecimalOptions,
-                CompiledSchema = opts.EnvelopeOptions.CompiledSchema,
-                SchemaValidationOptions = opts.EnvelopeOptions.SchemaValidationOptions,
-                MaxDocumentBytes = opts.EnvelopeOptions.MaxDocumentBytes,
-                MaxDepth = opts.EnvelopeOptions.MaxDepth,
-                MaxDiagnostics = opts.EnvelopeOptions.MaxDiagnostics,
-                ValidateDecimals = opts.EnvelopeOptions.ValidateDecimals,
-                ValidateDateTimeTimezone = opts.EnvelopeOptions.ValidateDateTimeTimezone,
-                ValidateCharacterSet = opts.EnvelopeOptions.ValidateCharacterSet,
-                ValidateCodeLists = opts.EnvelopeOptions.ValidateCodeLists,
-                RequireMsgDefIdrMatch = opts.RequireMsgDefIdrMatch,
-                AllowSignatureElement = false,
-                AdditionalCriticalElements = opts.EnvelopeOptions.AdditionalCriticalElements,
-            };
+                syntheticVerifiedEnvelope = BuildCanonicalEnvelope(info.RootLocalName, info.RootNamespaceUri, verifiedAppHdrBytes, verifiedDocBytes);
+                Iso20022EnvelopeValidationOptions postVerifyOpts = new()
+                {
+                    CharacterSet = opts.EnvelopeOptions.CharacterSet,
+                    AllowMultilineAddressFields = opts.EnvelopeOptions.AllowMultilineAddressFields,
+                    CodeListProvider = opts.EnvelopeOptions.CodeListProvider,
+                    DecimalOptions = opts.EnvelopeOptions.DecimalOptions,
+                    CompiledSchema = opts.EnvelopeOptions.CompiledSchema,
+                    SchemaValidationOptions = opts.EnvelopeOptions.SchemaValidationOptions,
+                    MaxDocumentBytes = opts.EnvelopeOptions.MaxDocumentBytes,
+                    MaxDepth = opts.EnvelopeOptions.MaxDepth,
+                    MaxDiagnostics = opts.EnvelopeOptions.MaxDiagnostics,
+                    ValidateDecimals = opts.EnvelopeOptions.ValidateDecimals,
+                    ValidateDateTimeTimezone = opts.EnvelopeOptions.ValidateDateTimeTimezone,
+                    ValidateCharacterSet = opts.EnvelopeOptions.ValidateCharacterSet,
+                    ValidateCodeLists = opts.EnvelopeOptions.ValidateCodeLists,
+                    RequireMsgDefIdrMatch = opts.RequireMsgDefIdrMatch,
+                    AllowSignatureElement = false,
+                    AdditionalCriticalElements = opts.EnvelopeOptions.AdditionalCriticalElements,
+                };
 
-            Iso20022EnvelopeValidationResult validated = Iso20022EnvelopeReader.ValidateEnvelope(syntheticVerifiedEnvelope, postVerifyOpts);
-            if (!validated.IsValid)
-                throw Iso20022ValidationException.FromDiagnostic(validated.Diagnostics[0]);
+                Iso20022EnvelopeValidationResult validated = Iso20022EnvelopeReader.ValidateEnvelope(syntheticVerifiedEnvelope, postVerifyOpts);
+                if (!validated.IsValid)
+                    throw Iso20022ValidationException.FromDiagnostic(validated.Diagnostics[0]);
 
-            return new Iso20022VerifiedEnvelope(bundle, appHdrSel, docSel, validated.Header!, validated.Document!);
+                return new Iso20022VerifiedEnvelope(bundle, appHdrSel, docSel, validated.Header!, validated.Document!);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(verifiedAppHdrBytes);
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(verifiedDocBytes);
+                if (syntheticVerifiedEnvelope is not null)
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(syntheticVerifiedEnvelope);
+            }
         }
         catch
         {
