@@ -104,6 +104,7 @@ internal static partial class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifyXPath2AndSchematron();
             VerifyLinkingAndXPointer();
             VerifyCatalogsOfflineSchema();
             VerifySvgSanitizer();
@@ -428,8 +429,8 @@ internal static partial class AotGateProgram
         Require(s_compiledSchema.Validate(catalogXml).IsValid, "XSD valid document rejected");
         Require(!s_compiledSchema.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"not-an-int\">x</d:item></d:catalog>").IsValid, "XSD invalid document accepted");
 
-        // 3. System.Text.Xml.Schematron
-        Require(s_compiledSchematron.Validate(catalogXml).IsValid, "Schematron valid document rejected");
+        // 3. System.Text.Xml.Schematron (XPath 1.0)
+        Require(s_compiledSchematron.Validate(doc).IsValid, "Schematron valid document rejected");
         SchematronReport badSch = s_compiledSchematron.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
         Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
 
