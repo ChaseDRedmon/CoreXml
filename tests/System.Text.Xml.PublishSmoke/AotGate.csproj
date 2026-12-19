@@ -15,6 +15,7 @@
     <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Net.Http.Xml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Net.Http.Xml.dll</StxHttpAssembly>
     <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
     <StxXPathAssembly Condition="'$(StxXPathAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath.dll</StxXPathAssembly>
+    <StxTriviaAssembly Condition="'$(StxTriviaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Trivia/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Trivia.dll</StxTriviaAssembly>
     <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.dll</StxCryptographyAssembly>
     <StxSchemaAssembly Condition="'$(StxSchemaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schema/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schema.dll</StxSchemaAssembly>
     <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Schematron.dll</StxSchematronAssembly>
@@ -41,6 +42,7 @@
     <Reference Include="System.Net.Http.Xml" HintPath="$(StxHttpAssembly)" />
     <Reference Include="System.Text.Xml.AspNetCore" HintPath="$(StxAspNetCoreAssembly)" />
     <Reference Include="System.Text.Xml.XPath" HintPath="$(StxXPathAssembly)" />
+    <Reference Include="System.Text.Xml.Trivia" HintPath="$(StxTriviaAssembly)" />
     <Reference Include="System.Text.Xml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
     <Reference Include="System.Text.Xml.Schema" HintPath="$(StxSchemaAssembly)" />
     <Reference Include="System.Text.Xml.Schematron" HintPath="$(StxSchematronAssembly)" />
@@ -58,6 +60,7 @@
     <Error Condition="!Exists('$(StxHttpAssembly)')" Text="Selected System.Net.Http.Xml DLL is missing." />
     <Error Condition="!Exists('$(StxAspNetCoreAssembly)')" Text="Selected System.Text.Xml.AspNetCore DLL is missing." />
     <Error Condition="!Exists('$(StxXPathAssembly)')" Text="Selected System.Text.Xml.XPath DLL is missing." />
+    <Error Condition="!Exists('$(StxTriviaAssembly)')" Text="Selected System.Text.Xml.Trivia DLL is missing." />
     <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected System.Text.Xml.Cryptography DLL is missing." />
     <Error Condition="!Exists('$(StxSchemaAssembly)')" Text="Selected System.Text.Xml.Schema DLL is missing." />
     <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected System.Text.Xml.Schematron DLL is missing." />
