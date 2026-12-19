@@ -5,7 +5,7 @@ Offline-first, AOT-compatible ETSI EN 319 132-1 V1.3.1 XAdES Baseline signing an
 ## Capabilities
 
 - **XAdES Baseline levels:** `BaselineB` (B-B), `BaselineT` (B-T), `BaselineLT` (B-LT), and `BaselineLTA` (B-LTA).
-- **Packaging modes:** `Enveloped`, `Detached`, and `Enveloping`.
+- **Packaging modes:** `Enveloped`, `Detached` (single- and multi-resource overloads), and `Enveloping`.
 - **Owned XML and ASN.1 engines:** Zero dependency on `System.Xml.XmlReader`, `System.Xml.XmlWriter`, `System.Xml.XmlDocument`, `System.Security.Cryptography.Xml.SignedXml`, or external crypto/HTTP libraries. RFC 3161 timestamps, RFC 5035 `IssuerSerial`, X.509 CRLs, and RFC 6960 OCSP responses are parsed and validated using BCL `System.Formats.Asn1`.
 - **Modern algorithms:** RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, and ECDSA-SHA256/384/512 (NIST P-256/P-384/P-521) with Canonical XML 1.1 (`http://www.w3.org/2006/12/xml-c14n11`) by default.
 - **Security hardening:**
@@ -21,9 +21,9 @@ Offline-first, AOT-compatible ETSI EN 319 132-1 V1.3.1 XAdES Baseline signing an
 - Supply `IXmlSignerTrustPolicy` and/or `IXadesTimestampTrustValidator` to verify TSA certificates during verification.
 - `XadesTimestampCodec` provides deterministic DER encoding and strict validation of RFC 3161 timestamp tokens via `System.Formats.Asn1`.
 
-## Deferred Scope
+## Companion Containers
 
-- `System.Text.Xml.Packaging.Asic` (ASiC-S / ASiC-E containers) is explicitly deferred pending `System.Text.Xml.Packaging.Zip` (issue #951).
+- `System.Text.Xml.Packaging.Asic` builds ETSI EN 319 162-1 `ASiC-S` and `ASiC-E` signed containers over this package and `System.Text.Xml.Packaging.Zip`.
 
 ## Standards References
 

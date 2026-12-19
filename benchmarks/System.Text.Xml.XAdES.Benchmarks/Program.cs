@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Globalization;
+using System.IO.Compression;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -8,6 +9,7 @@ using System.Security.Cryptography.Xml;
 using System.Text;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Cryptography.XAdES;
+using System.Text.Xml.Packaging.Asic;
 using System.Xml;
 
 namespace SystemTextXml.XAdES.Benchmarks;
@@ -20,6 +22,7 @@ internal static class Program
     {
         bool verifyOnly = args.Contains("--verify", StringComparer.Ordinal);
         bool quick = args.Contains("--quick", StringComparer.Ordinal);
+        bool asicOnly = args.Contains("--asic-only", StringComparer.Ordinal);
 
         using var pki = new BenchPki();
         int[] payloadSizes = verifyOnly ? [64 * 1024] : [64 * 1024, 1024 * 1024, 16 * 1024 * 1024];
@@ -42,68 +45,160 @@ internal static class Program
             var caTrust = new PinnedCertificateTrustPolicy([pki.CaCert], timeProvider, requireDigitalSignatureKeyUsage: false);
 
             // Baseline DOM SignedXml (SHA-256 + Exc-C14N + Enveloped)
-            byte[] domSigned = SignDomBaseline(payload, pki.SignerRsa, pki.SignerCert);
-            if (!VerifyDomBaseline(domSigned, pki.SignerCert))
-                throw new InvalidOperationException("DOM SignedXml baseline failed verification.");
+            if (!asicOnly)
+            {
+                byte[] domSigned = SignDomBaseline(payload, pki.SignerRsa, pki.SignerCert);
+                if (!VerifyDomBaseline(domSigned, pki.SignerCert))
+                    throw new InvalidOperationException("DOM SignedXml baseline failed verification.");
+
+                if (!verifyOnly)
+                {
+                    await RunBenchAsync($"DOM-SignedXml-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
+                    {
+                        _ = SignDomBaseline(payload, pki.SignerRsa, pki.SignerCert);
+                        return ValueTask.CompletedTask;
+                    });
+                    await RunBenchAsync($"DOM-SignedXml-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
+                    {
+                        if (!VerifyDomBaseline(domSigned, pki.SignerCert))
+                            throw new InvalidOperationException("DOM verify failed.");
+                        return ValueTask.CompletedTask;
+                    });
+                }
+
+                foreach (XadesLevel level in new[] { XadesLevel.BaselineB, XadesLevel.BaselineT, XadesLevel.BaselineLT, XadesLevel.BaselineLTA })
+                {
+                    var signOpts = new XadesSigningOptions
+                    {
+                        Level = level,
+                        Packaging = XadesPackaging.Enveloped,
+                        SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+                        DigestAlgorithm = XmlDigestAlgorithm.Sha256,
+                        CanonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+                        SigningTimeUtc = BaseTimeUtc,
+                        TimestampClient = level >= XadesLevel.BaselineT ? pki.TsaClient : null,
+                        RevocationProvider = level >= XadesLevel.BaselineLT ? pki.RevocationProvider : null,
+                        Limits = limits,
+                    };
+                    var verifyOpts = new XadesVerificationOptions
+                    {
+                        MinimumLevel = level,
+                        ExpectedPackaging = XadesPackaging.Enveloped,
+                        TimestampTrustPolicy = tsaTrust,
+                        RevocationTrustPolicy = caTrust,
+                        RequireRevocationSignatures = level >= XadesLevel.BaselineLT,
+                        EvaluationTimeUtc = BaseTimeUtc,
+                        Limits = CreateLimitsForPayload(sizeBytes + 256 * 1024),
+                    };
+
+                    byte[] signed = await XadesSigner.SignAsync(payload, creds, signOpts);
+                    XadesVerificationResult res = XadesVerifier.Verify(signed, signerTrust, verifyOpts);
+                    if (!res.IsValid || res.VerifiedLevel != level)
+                        throw new InvalidOperationException($"XAdES {level} verification failed for {sizeKiB} KiB.");
+
+                    if (verifyOnly)
+                    {
+                        Console.WriteLine($"VERIFY_OK XAdES-{level} {sizeKiB}KiB signedBytes={signed.Length}");
+                        continue;
+                    }
+
+                    await RunBenchAsync($"XAdES-{level}-Sign", sizeBytes, sizeKiB, warmup, iterations, async () =>
+                    {
+                        _ = await XadesSigner.SignAsync(payload, creds, signOpts);
+                    });
+                    await RunBenchAsync($"XAdES-{level}-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
+                    {
+                        _ = XadesVerifier.Verify(signed, signerTrust, verifyOpts);
+                        return ValueTask.CompletedTask;
+                    });
+                }
+            }
+
+            // ASiC-S and ASiC-E vs SignedXml + ZipArchive baseline
+            AsicLimits asicLimits = new()
+            {
+                MaxEntryBytes = Math.Max(64L * 1024 * 1024, sizeBytes + 4 * 1024 * 1024),
+                MaxTotalBytes = Math.Max(256L * 1024 * 1024, sizeBytes * 4L + 16 * 1024 * 1024),
+            };
+            byte[] zipBaseline = SignZipArchiveSignedXmlBaseline(payload, pki.SignerRsa, pki.SignerCert);
+            if (!VerifyZipArchiveSignedXmlBaseline(zipBaseline, pki.SignerCert))
+                throw new InvalidOperationException("ZipArchive+SignedXml baseline failed verification.");
 
             if (!verifyOnly)
             {
-                await RunBenchAsync($"DOM-SignedXml-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
+                await RunBenchAsync("ZipArchive-SignedXml-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
-                    _ = SignDomBaseline(payload, pki.SignerRsa, pki.SignerCert);
+                    _ = SignZipArchiveSignedXmlBaseline(payload, pki.SignerRsa, pki.SignerCert);
                     return ValueTask.CompletedTask;
                 });
-                await RunBenchAsync($"DOM-SignedXml-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
+                await RunBenchAsync("ZipArchive-SignedXml-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
-                    if (!VerifyDomBaseline(domSigned, pki.SignerCert))
-                        throw new InvalidOperationException("DOM verify failed.");
+                    if (!VerifyZipArchiveSignedXmlBaseline(zipBaseline, pki.SignerCert))
+                        throw new InvalidOperationException("ZipArchive+SignedXml verify failed.");
                     return ValueTask.CompletedTask;
                 });
             }
-
-            foreach (XadesLevel level in new[] { XadesLevel.BaselineB, XadesLevel.BaselineT, XadesLevel.BaselineLT, XadesLevel.BaselineLTA })
+            else
             {
-                var signOpts = new XadesSigningOptions
+                Console.WriteLine($"VERIFY_OK ZipArchive-SignedXml {sizeKiB}KiB zipBytes={zipBaseline.Length}");
+            }
+
+            foreach (AsicContainerKind asicKind in new[] { AsicContainerKind.AsicS, AsicContainerKind.AsicE })
+            {
+                AsicEntryInput[] asicEntries = asicKind == AsicContainerKind.AsicS
+                    ? [new AsicEntryInput("payload.xml", payload, "application/xml", CompressionLevel.Fastest)]
+                    :
+                    [
+                        new AsicEntryInput("payload.xml", payload, "application/xml", CompressionLevel.Fastest),
+                        new AsicEntryInput("meta/summary.txt", "synthetic-summary"u8.ToArray(), "text/plain", CompressionLevel.Fastest),
+                    ];
+                var asicSignOpts = new AsicSigningOptions
                 {
-                    Level = level,
-                    Packaging = XadesPackaging.Enveloped,
+                    Kind = asicKind,
+                    XadesLevel = XadesLevel.BaselineB,
                     SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
                     DigestAlgorithm = XmlDigestAlgorithm.Sha256,
                     CanonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
                     SigningTimeUtc = BaseTimeUtc,
-                    TimestampClient = level >= XadesLevel.BaselineT ? pki.TsaClient : null,
-                    RevocationProvider = level >= XadesLevel.BaselineLT ? pki.RevocationProvider : null,
-                    Limits = limits,
+                    CompressionLevel = CompressionLevel.Fastest,
+                    Limits = asicLimits,
                 };
-                var verifyOpts = new XadesVerificationOptions
+                var asicVerifyOpts = new AsicVerificationOptions
                 {
-                    MinimumLevel = level,
-                    ExpectedPackaging = XadesPackaging.Enveloped,
-                    TimestampTrustPolicy = tsaTrust,
-                    RevocationTrustPolicy = caTrust,
-                    RequireRevocationSignatures = level >= XadesLevel.BaselineLT,
+                    ExpectedKind = asicKind,
+                    MinimumLevel = XadesLevel.BaselineB,
                     EvaluationTimeUtc = BaseTimeUtc,
-                    Limits = CreateLimitsForPayload(sizeBytes + 256 * 1024),
+                    Limits = asicLimits,
                 };
 
-                byte[] signed = await XadesSigner.SignAsync(payload, creds, signOpts);
-                XadesVerificationResult res = XadesVerifier.Verify(signed, signerTrust, verifyOpts);
-                if (!res.IsValid || res.VerifiedLevel != level)
-                    throw new InvalidOperationException($"XAdES {level} verification failed for {sizeKiB} KiB.");
+                byte[] asicBytes;
+                using (var ms = new MemoryStream())
+                {
+                    await AsicContainerWriter.CreateAndSignAsync(ms, asicEntries, creds, asicSignOpts);
+                    asicBytes = ms.ToArray();
+                }
+                using (var ms = new MemoryStream(asicBytes))
+                {
+                    AsicVerificationResult ar = AsicContainerReader.Verify(ms, signerTrust, asicVerifyOpts);
+                    if (ar.Kind != asicKind || ar.Entries.Count != asicEntries.Length)
+                        throw new InvalidOperationException($"{asicKind} verify failed for {sizeKiB} KiB.");
+                }
 
                 if (verifyOnly)
                 {
-                    Console.WriteLine($"VERIFY_OK XAdES-{level} {sizeKiB}KiB signedBytes={signed.Length}");
+                    Console.WriteLine($"VERIFY_OK {asicKind}-B {sizeKiB}KiB zipBytes={asicBytes.Length}");
                     continue;
                 }
 
-                await RunBenchAsync($"XAdES-{level}-Sign", sizeBytes, sizeKiB, warmup, iterations, async () =>
+                await RunBenchAsync($"{asicKind}-B-Sign", sizeBytes, sizeKiB, warmup, iterations, async () =>
                 {
-                    _ = await XadesSigner.SignAsync(payload, creds, signOpts);
+                    using var ms = new MemoryStream();
+                    await AsicContainerWriter.CreateAndSignAsync(ms, asicEntries, creds, asicSignOpts);
                 });
-                await RunBenchAsync($"XAdES-{level}-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
+                await RunBenchAsync($"{asicKind}-B-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
-                    _ = XadesVerifier.Verify(signed, signerTrust, verifyOpts);
+                    using var ms = new MemoryStream(asicBytes, writable: false);
+                    _ = AsicContainerReader.Verify(ms, signerTrust, asicVerifyOpts);
                     return ValueTask.CompletedTask;
                 });
             }
@@ -224,6 +319,36 @@ internal static class Program
         var signedXml = new SignedXml(doc);
         signedXml.LoadXml((XmlElement)nodes[0]!);
         return signedXml.CheckSignature(cert, verifySignatureOnly: true);
+    }
+
+    private static byte[] SignZipArchiveSignedXmlBaseline(byte[] payloadUtf8, RSA rsa, X509Certificate2 cert)
+    {
+        byte[] signed = SignDomBaseline(payloadUtf8, rsa, cert);
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            ZipArchiveEntry mime = zip.CreateEntry("mimetype", CompressionLevel.NoCompression);
+            using (Stream s = mime.Open())
+                s.Write(Encoding.ASCII.GetBytes(AsicConstants.AsicSMediaType));
+
+            ZipArchiveEntry entry = zip.CreateEntry("payload.xml", CompressionLevel.Fastest);
+            using (Stream s = entry.Open())
+                s.Write(signed);
+        }
+        return ms.ToArray();
+    }
+
+    private static bool VerifyZipArchiveSignedXmlBaseline(byte[] zipBytes, X509Certificate2 cert)
+    {
+        using var ms = new MemoryStream(zipBytes, writable: false);
+        using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+        ZipArchiveEntry? entry = zip.GetEntry("payload.xml");
+        if (entry is null)
+            return false;
+        using Stream s = entry.Open();
+        using var buf = new MemoryStream();
+        s.CopyTo(buf);
+        return VerifyDomBaseline(buf.ToArray(), cert);
     }
 
     private sealed class BenchPki : IDisposable

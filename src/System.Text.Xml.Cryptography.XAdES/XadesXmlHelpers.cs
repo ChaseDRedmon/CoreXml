@@ -364,6 +364,29 @@ internal static class XadesXmlHelpers
         ReadOnlySpan<byte> signedPropertiesDigest,
         XmlCanonicalizationAlgorithm signedPropsC14nAlg)
     {
+        WriteSignedInfoXml(
+            writer,
+            includeXmlns,
+            c14nAlg,
+            sigAlg,
+            digestAlg,
+            [(targetRefUri, targetDigest.ToArray(), targetTransforms)],
+            signedPropertiesId,
+            signedPropertiesDigest,
+            signedPropsC14nAlg);
+    }
+
+    public static void WriteSignedInfoXml(
+        Utf8XmlWriter writer,
+        bool includeXmlns,
+        XmlCanonicalizationAlgorithm c14nAlg,
+        XmlSignatureAlgorithm sigAlg,
+        XmlDigestAlgorithm digestAlg,
+        IReadOnlyList<(string Uri, ReadOnlyMemory<byte> Digest, IReadOnlyList<XmlTransformAlgorithm> Transforms)> targetReferences,
+        string signedPropertiesId,
+        ReadOnlySpan<byte> signedPropertiesDigest,
+        XmlCanonicalizationAlgorithm signedPropsC14nAlg)
+    {
         writer.StartElement("SignedInfo");
         if (includeXmlns)
             writer.Attribute("xmlns", XadesConstants.XmlDsigNamespace);
@@ -376,8 +399,12 @@ internal static class XadesXmlHelpers
         writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(sigAlg));
         writer.EndElement();
 
-        // Target reference
-        WriteReferenceXml(writer, targetRefUri, referenceType: null, targetTransforms, digestAlg, targetDigest);
+        // Target reference(s) in deterministic order
+        for (int i = 0; i < targetReferences.Count; i++)
+        {
+            (string uri, ReadOnlyMemory<byte> digest, IReadOnlyList<XmlTransformAlgorithm> transforms) = targetReferences[i];
+            WriteReferenceXml(writer, uri, referenceType: null, transforms, digestAlg, digest.Span);
+        }
 
         // SignedProperties reference
         WriteReferenceXml(
@@ -461,9 +488,66 @@ internal static class XadesXmlHelpers
         int exclusiveArchiveTimestampIndex,
         XadesLimits limits)
     {
-        XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
         HashAlgorithmName hashName = XadesConstants.GetHashAlgorithmName(atsDigestAlg);
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+        return FinalizeArchiveTimestampImprint(
+            signedDocUtf8,
+            sigElem,
+            packaging,
+            hasher,
+            dataAlreadyFed: false,
+            atsC14nAlg,
+            targetC14nAlg,
+            targetTransforms,
+            envelopingObjectId,
+            detachedPayload,
+            unsignedSigProps,
+            exclusiveArchiveTimestampIndex,
+            limits);
+    }
+
+    public static byte[] ComputeArchiveTimestampImprintFromPrefedHasher(
+        ReadOnlySpan<byte> signedDocUtf8,
+        XmlElementView sigElem,
+        XadesPackaging packaging,
+        IncrementalHash prefedDataHasher,
+        XmlCanonicalizationAlgorithm atsC14nAlg,
+        XmlElementView? unsignedSigProps,
+        int exclusiveArchiveTimestampIndex,
+        XadesLimits limits)
+    {
+        return FinalizeArchiveTimestampImprint(
+            signedDocUtf8,
+            sigElem,
+            packaging,
+            prefedDataHasher,
+            dataAlreadyFed: true,
+            atsC14nAlg,
+            targetC14nAlg: atsC14nAlg,
+            targetTransforms: [],
+            envelopingObjectId: null,
+            detachedPayload: null,
+            unsignedSigProps,
+            exclusiveArchiveTimestampIndex,
+            limits);
+    }
+
+    private static byte[] FinalizeArchiveTimestampImprint(
+        ReadOnlySpan<byte> signedDocUtf8,
+        XmlElementView sigElem,
+        XadesPackaging packaging,
+        IncrementalHash hasher,
+        bool dataAlreadyFed,
+        XmlCanonicalizationAlgorithm atsC14nAlg,
+        XmlCanonicalizationAlgorithm targetC14nAlg,
+        IReadOnlyList<XmlTransformAlgorithm> targetTransforms,
+        string? envelopingObjectId,
+        XadesDetachedPayload? detachedPayload,
+        XmlElementView? unsignedSigProps,
+        int exclusiveArchiveTimestampIndex,
+        XadesLimits limits)
+    {
+        XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
         using var hashSink = new IncrementalHashBufferWriter(hasher);
 
         XmlExpandedName[] sigPath = packaging == XadesPackaging.Enveloped
@@ -471,44 +555,47 @@ internal static class XadesXmlHelpers
             : [DsSignatureName];
 
         // Step 1: Referenced signed data object(s) in order.
-        switch (packaging)
+        if (!dataAlreadyFed)
         {
-            case XadesPackaging.Enveloped:
+            switch (packaging)
             {
-                XmlExpandedName rootName = new(sigElem.OwnerDocument.RootElement.LocalName, sigElem.OwnerDocument.RootElement.NamespaceUri);
-                _ = Utf8Canonicalizer.Canonicalize(
-                    signedDocUtf8,
-                    hashSink,
-                    new XmlCanonicalizationOptions
-                    {
-                        Algorithm = targetC14nAlg,
-                        TargetSelector = XmlTargetSelector.ForWholeDocument(rootName),
-                        ExcludeEnvelopedSignature = true,
-                        Limits = xmlLimits,
-                    });
-                break;
-            }
-            case XadesPackaging.Enveloping:
-            {
-                if (string.IsNullOrEmpty(envelopingObjectId))
-                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_OBJECT_ID", "Enveloping object ID is missing.");
-                _ = Utf8Canonicalizer.Canonicalize(
-                    signedDocUtf8,
-                    hashSink,
-                    new XmlCanonicalizationOptions
-                    {
-                        Algorithm = targetC14nAlg,
-                        TargetSelector = XmlTargetSelector.ForIdentifiedElement(DsObjectName, XmlIdAttributeRule.Id, sigPath),
-                        Limits = xmlLimits,
-                    });
-                break;
-            }
-            case XadesPackaging.Detached:
-            {
-                if (detachedPayload is null)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_DETACHED", "Detached resource is required for ArchiveTimeStamp.");
-                AppendDetachedPayload(hashSink, hasher, detachedPayload.Value, targetC14nAlg, targetTransforms, xmlLimits);
-                break;
+                case XadesPackaging.Enveloped:
+                {
+                    XmlExpandedName rootName = new(sigElem.OwnerDocument.RootElement.LocalName, sigElem.OwnerDocument.RootElement.NamespaceUri);
+                    _ = Utf8Canonicalizer.Canonicalize(
+                        signedDocUtf8,
+                        hashSink,
+                        new XmlCanonicalizationOptions
+                        {
+                            Algorithm = targetC14nAlg,
+                            TargetSelector = XmlTargetSelector.ForWholeDocument(rootName),
+                            ExcludeEnvelopedSignature = true,
+                            Limits = xmlLimits,
+                        });
+                    break;
+                }
+                case XadesPackaging.Enveloping:
+                {
+                    if (string.IsNullOrEmpty(envelopingObjectId))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_OBJECT_ID", "Enveloping object ID is missing.");
+                    _ = Utf8Canonicalizer.Canonicalize(
+                        signedDocUtf8,
+                        hashSink,
+                        new XmlCanonicalizationOptions
+                        {
+                            Algorithm = targetC14nAlg,
+                            TargetSelector = XmlTargetSelector.ForIdentifiedElement(DsObjectName, XmlIdAttributeRule.Id, sigPath),
+                            Limits = xmlLimits,
+                        });
+                    break;
+                }
+                case XadesPackaging.Detached:
+                {
+                    if (detachedPayload is null)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_DETACHED", "Detached resource is required for ArchiveTimeStamp.");
+                    AppendDetachedPayload(hashSink, hasher, detachedPayload.Value, targetC14nAlg, targetTransforms, xmlLimits);
+                    break;
+                }
             }
         }
 

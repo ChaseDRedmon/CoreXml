@@ -17,7 +17,8 @@ public static class XadesVerifier
 {
     /// <summary>
     /// Verifies an enveloped or enveloping XAdES signature offline with zero network calls.
-    /// For detached signatures, use <see cref="VerifyDetached"/>.
+    /// For detached signatures, use <see cref="VerifyDetached(ReadOnlySpan{byte}, string, ReadOnlyMemory{byte}, XmlDetachedContentKind, IXmlSignerTrustPolicy, XadesVerificationOptions?, CancellationToken)"/>
+    /// or <see cref="VerifyDetached(ReadOnlySpan{byte}, IReadOnlyList{XmlDetachedResource}, IXmlSignerTrustPolicy, XadesVerificationOptions?, CancellationToken)"/>.
     /// </summary>
     public static XadesVerificationResult Verify(
         ReadOnlySpan<byte> signedXmlUtf8,
@@ -30,7 +31,7 @@ public static class XadesVerifier
         if (effective.ExpectedPackaging == XadesPackaging.Detached)
             throw new ArgumentException("Use VerifyDetached for detached XAdES signatures.", nameof(options));
 
-        return VerifyCore(signedXmlUtf8, detachedPayload: null, trustPolicy, effective, cancellationToken);
+        return VerifyCore(signedXmlUtf8, detachedResources: null, trustPolicy, effective, cancellationToken);
     }
 
     /// <summary>
@@ -54,13 +55,45 @@ public static class XadesVerifier
         if (effective.ExpectedPackaging is not null && effective.ExpectedPackaging != XadesPackaging.Detached)
             throw new ArgumentException("Options.ExpectedPackaging conflicts with VerifyDetached.", nameof(options));
 
-        var detached = new XadesDetachedPayload(referenceUri, content, contentKind);
-        return VerifyCore(detachedSignatureXmlUtf8, detached, trustPolicy, effective, cancellationToken);
+        XmlDetachedResource detached = contentKind switch
+        {
+            XmlDetachedContentKind.BinaryOctets => XmlDetachedResource.FromBinary(referenceUri, content),
+            XmlDetachedContentKind.Base64Text => XmlDetachedResource.FromBase64(referenceUri, content),
+            XmlDetachedContentKind.CanonicalizedXml => XmlDetachedResource.FromXml(referenceUri, content),
+            _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
+        };
+        return VerifyCore(detachedSignatureXmlUtf8, detachedResources: [detached], trustPolicy, effective, cancellationToken);
+    }
+
+    /// <summary>
+    /// Verifies a detached XAdES signature against one or more caller-supplied detached resources (binary octets,
+    /// Base64 text, or XML, including streaming sources) offline with zero network calls.
+    /// Every signed <c>ds:Reference</c> (excluding <c>SignedProperties</c>) must match the supplied resource set 1-to-1.
+    /// </summary>
+    public static XadesVerificationResult VerifyDetached(
+        ReadOnlySpan<byte> detachedSignatureXmlUtf8,
+        IReadOnlyList<XmlDetachedResource> resources,
+        IXmlSignerTrustPolicy trustPolicy,
+        XadesVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        if (resources.Count == 0)
+            throw new ArgumentException("At least one detached resource is required.", nameof(resources));
+
+        XadesVerificationOptions effective = options ?? XadesVerificationOptions.Default;
+        if (effective.ExpectedPackaging is not null && effective.ExpectedPackaging != XadesPackaging.Detached)
+            throw new ArgumentException("Options.ExpectedPackaging conflicts with VerifyDetached.", nameof(options));
+
+        XadesSigner.ValidateDetachedResourceList(resources, effective.Limits);
+
+        return VerifyCore(detachedSignatureXmlUtf8, resources, trustPolicy, effective, cancellationToken);
     }
 
     private static XadesVerificationResult VerifyCore(
         ReadOnlySpan<byte> signedXmlUtf8,
-        XadesDetachedPayload? detachedPayload,
+        IReadOnlyList<XmlDetachedResource>? detachedResources,
         IXmlSignerTrustPolicy trustPolicy,
         XadesVerificationOptions options,
         CancellationToken cancellationToken)
@@ -91,11 +124,11 @@ public static class XadesVerifier
         if (doc.RootElement.LocalNameEquals("Signature") && doc.RootElement.NamespaceUriEquals(XadesConstants.XmlDsigNamespace))
         {
             sigElem = doc.RootElement;
-            packaging = detachedPayload is not null ? XadesPackaging.Detached : XadesPackaging.Enveloping;
+            packaging = detachedResources is not null ? XadesPackaging.Detached : XadesPackaging.Enveloping;
         }
         else
         {
-            if (detachedPayload is not null)
+            if (detachedResources is not null)
                 throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_PACKAGING_MISMATCH", "Detached XAdES signature root element must be ds:Signature.");
             sigElem = XadesXmlHelpers.FindDirectChild(doc.RootElement, "Signature", XadesConstants.XmlDsigNamespace)
                 ?? throw new XmlSecurityException(XmlSecurityFailureKind.TargetNotFound, "STX_XADES_SIGNATURE_NOT_DIRECT_CHILD", "Enveloped ds:Signature must be a direct child of the document root element.");
@@ -240,12 +273,10 @@ public static class XadesVerifier
             }
         }
 
-        if (refs.Count != 2)
-            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_REFERENCE_COUNT_MISMATCH", "XAdES Baseline requires exactly two ds:Reference elements (target and SignedProperties).");
-
-        // Identify SignedProperties reference vs target reference.
+        // Identify SignedProperties reference vs target data reference(s).
         ParsedReference? spRef = null;
-        ParsedReference? targetRef = null;
+        var targetRefs = new List<ParsedReference>(refs.Count);
+        var seenTargetUris = new HashSet<string>(refs.Count, StringComparer.Ordinal);
         for (int i = 0; i < refs.Count; i++)
         {
             if (string.Equals(refs[i].Type, XadesConstants.SignedPropertiesReferenceType, StringComparison.Ordinal))
@@ -254,19 +285,33 @@ public static class XadesVerifier
                     throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_MULTIPLE_SP_REFS", "Multiple SignedProperties references found.");
                 spRef = refs[i];
             }
-            else if (targetRef is null)
+            else
             {
-                targetRef = refs[i];
+                if (!seenTargetUris.Add(refs[i].Uri))
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_REFERENCE_URI", "Duplicate ds:Reference URI found in ds:SignedInfo.");
+                targetRefs.Add(refs[i]);
             }
         }
 
         if (spRef is null)
             throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_MISSING_SP_REFERENCE", "Missing ds:Reference with Type=\"http://uri.etsi.org/01903#SignedProperties\".");
-        if (targetRef is null)
+        if (targetRefs.Count == 0)
             throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_MISSING_TARGET_REFERENCE", "Missing target data ds:Reference.");
+
+        if (packaging == XadesPackaging.Detached)
+        {
+            if (targetRefs.Count != detachedResources!.Count)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_REFERENCE_COUNT_MISMATCH", "Detached signature ds:Reference count does not match supplied resource count.");
+        }
+        else if (targetRefs.Count != 1)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_REFERENCE_COUNT_MISMATCH", "Enveloped and enveloping XAdES Baseline require exactly two ds:Reference elements (target and SignedProperties).");
+        }
 
         if (!string.Equals(spRef.Uri, "#" + signedPropsId, StringComparison.Ordinal))
             throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_SP_REF_URI_MISMATCH", "SignedProperties reference URI does not match xades:SignedProperties/@Id.");
+
+        ParsedReference firstTargetRef = targetRefs[0];
 
         // 9. Resolve and evaluate untrusted KeyInfo hint against caller trust policy BEFORE signature crypto.
         XmlSignerHint hint = ExtractSignerHint(keyInfo, limits);
@@ -346,40 +391,8 @@ public static class XadesVerifier
         if (!CryptographicOperations.FixedTimeEquals(actualSpDigest, spRef.DigestBytes))
             throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_SP_DIGEST_MISMATCH", "xades:SignedProperties digest mismatch.");
 
-        // 13. Verify target reference digest according to packaging mode.
-        XmlCanonicalizationAlgorithm targetC14nAlg = c14nAlg;
-        string? envelopingObjectId = null;
-        VerifyTargetReference(
-            signedXmlUtf8,
-            doc,
-            packaging,
-            targetRef,
-            objectElems,
-            qpObjectElem!.Value,
-            detachedPayload,
-            sigPath,
-            c14nAlg,
-            options,
-            limits,
-            out targetC14nAlg,
-            out envelopingObjectId);
-
-        // 14. Validate any UnsignedProperties (ALWAYS validate if present — never ignore forged timestamps/revocation!).
-        XadesLevel verifiedLevel = XadesLevel.BaselineB;
-        var verifiedSigTimestamps = new List<XadesTimestampInfo>();
-        var verifiedArchiveTimestamps = new List<XadesTimestampInfo>();
-        var sigTsIndices = new List<int>();
-        var certValueIndices = new List<int>();
-        var coveringRevIndices = new List<int>();
-        var archiveTsIndices = new List<int>();
-        int certValueCount = 0;
-        int crlValueCount = 0;
-        int ocspValueCount = 0;
-        int totalRevocationEntries = 0;
-        bool allRevocationSigsVerified = true;
-        bool revocationCoversSigner = false;
-
-        // Reject duplicate UnsignedProperties / UnsignedSignatureProperties siblings (anti-XSW / ambiguity).
+        // Reject duplicate UnsignedProperties / UnsignedSignatureProperties siblings (anti-XSW / ambiguity)
+        // before verifying target references so ArchiveTimeStamp hashers can be fed in a single streaming pass.
         XmlElementView? unsignedProps = null;
         foreach (XmlElementView qpChild in qpElem.Value.EnumerateElements())
         {
@@ -405,229 +418,397 @@ public static class XadesVerifier
             }
         }
 
-        if (unsignedSigProps is { } usp)
+        // Pre-allocate per-ArchiveTimeStamp IncrementalHash instances for single-pass detached verification (including streams).
+        Dictionary<int, IncrementalHash>? detachedAtsHashers = null;
+        IncrementalHash[]? detachedAtsHasherList = null;
+        if (packaging == XadesPackaging.Detached && unsignedSigProps is { } preUsp)
         {
-            int childIndex = 0;
-            foreach (XmlElementView child in usp.EnumerateElements())
+            int preIdx = 0;
+            int atsSeen = 0;
+            foreach (XmlElementView child in preUsp.EnumerateElements())
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("SignatureTimeStamp"))
+                if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
                 {
-                    if (verifiedSigTimestamps.Count >= limits.MaxTimestampCount)
-                        throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many SignatureTimeStamp elements.");
-
-                    XmlCanonicalizationAlgorithm tsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
-                    byte[] tokenDer = ReadEncapsulatedTimeStamp(child, limits);
-                    XadesTimestampInfo unverified = XadesTimestampCodec.ParseTimestampToken(tokenDer, limits);
-                    if (!Contains(options.AllowedDigestAlgorithms, unverified.DigestAlgorithm))
-                        throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "SignatureTimeStamp uses a disallowed digest algorithm.");
-
-                    byte[] expectedImprint = XadesXmlHelpers.ComputeCanonicalDigest(
-                        signedXmlUtf8,
-                        unverified.DigestAlgorithm,
-                        tsC14n,
-                        XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignatureValueName, sigPath),
-                        excludeEnvelopedSignature: false,
-                        limits);
-
-                    XadesTimestampInfo verified = XadesTimestampCodec.ParseAndValidateTimestampToken(
-                        tokenDer,
-                        expectedImprint,
-                        options.AllowedDigestAlgorithms,
-                        limits,
-                        options.TimestampTrustPolicy,
-                        options.TimestampTrustValidator,
-                        options.MinimumRsaKeySizeBits,
-                        options.EvaluationTimeUtc);
-                    verifiedSigTimestamps.Add(verified);
-                    sigTsIndices.Add(childIndex);
-                }
-                else if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("CertificateValues"))
-                {
-                    int localCount = 0;
-                    foreach (XmlElementView certElem in child.EnumerateElements())
+                    atsSeen++;
+                    if (atsSeen > limits.MaxTimestampCount)
                     {
-                        if (!certElem.NamespaceUriEquals(XadesConstants.Xades132Namespace) || !certElem.LocalNameEquals("EncapsulatedX509Certificate"))
-                            continue;
-                        certValueCount++;
-                        localCount++;
-                        if (certValueCount > limits.MaxCertificateCount)
-                            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_CERTS", "Too many certificates in CertificateValues.");
-                        byte[] certDer = XadesXmlHelpers.DecodeBase64Bounded(certElem.GetInnerText(), limits.MaxCertificateDerBytes, "STX_XADES_CERT_SIZE_INVALID");
-                        using X509Certificate2 _ = XadesTimestampCodec.LoadCertificateBounded(certDer, limits.MaxCertificateDerBytes);
-                    }
-                    if (localCount > 0)
-                        certValueIndices.Add(childIndex);
-                }
-                else if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("RevocationValues"))
-                {
-                    DateTimeOffset revEvalTime = options.EvaluationTimeUtc
-                        ?? (verifiedSigTimestamps.Count > 0 ? verifiedSigTimestamps[0].GenTimeUtc : DateTimeOffset.UtcNow);
-                    bool anyCoveringHere = false;
-
-                    if (XadesXmlHelpers.FindDirectChild(child, "CRLValues", XadesConstants.Xades132Namespace) is { } crlVals)
-                    {
-                        foreach (XmlElementView crlElem in crlVals.EnumerateElements())
-                        {
-                            if (!crlElem.NamespaceUriEquals(XadesConstants.Xades132Namespace) || !crlElem.LocalNameEquals("EncapsulatedCRLValue"))
-                                continue;
-                            crlValueCount++;
-                            totalRevocationEntries++;
-                            if (crlValueCount > limits.MaxCrlCount)
-                                throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_CRLS", "Too many CRLs in CRLValues.");
-                            byte[] crlDer = XadesXmlHelpers.DecodeBase64Bounded(crlElem.GetInnerText(), limits.MaxCrlDerBytes, "STX_XADES_CRL_SIZE_INVALID");
-                            bool covers = XadesRevocationCodec.ValidateCrlDer(
-                                crlDer,
-                                verifiedCert,
-                                options.AllowedDigestAlgorithms,
-                                limits,
-                                options.RevocationTrustPolicy,
-                                options.RequireRevocationSignatures,
-                                options.MinimumRsaKeySizeBits,
-                                revEvalTime,
-                                out bool sigVerified);
-                            allRevocationSigsVerified &= sigVerified;
-                            if (covers)
-                            {
-                                revocationCoversSigner = true;
-                                anyCoveringHere = true;
-                            }
-                        }
-                    }
-
-                    if (XadesXmlHelpers.FindDirectChild(child, "OCSPValues", XadesConstants.Xades132Namespace) is { } ocspVals)
-                    {
-                        foreach (XmlElementView ocspElem in ocspVals.EnumerateElements())
-                        {
-                            if (!ocspElem.NamespaceUriEquals(XadesConstants.Xades132Namespace) || !ocspElem.LocalNameEquals("EncapsulatedOCSPValue"))
-                                continue;
-                            ocspValueCount++;
-                            totalRevocationEntries++;
-                            if (ocspValueCount > limits.MaxOcspCount)
-                                throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_OCSPS", "Too many OCSP responses in OCSPValues.");
-                            byte[] ocspDer = XadesXmlHelpers.DecodeBase64Bounded(ocspElem.GetInnerText(), limits.MaxOcspDerBytes, "STX_XADES_OCSP_SIZE_INVALID");
-                            bool covers = XadesRevocationCodec.ValidateOcspResponseDer(
-                                ocspDer,
-                                verifiedCert,
-                                options.AllowedDigestAlgorithms,
-                                limits,
-                                options.RevocationTrustPolicy,
-                                options.RequireRevocationSignatures,
-                                options.MinimumRsaKeySizeBits,
-                                revEvalTime,
-                                out bool sigVerified);
-                            allRevocationSigsVerified &= sigVerified;
-                            if (covers)
-                            {
-                                revocationCoversSigner = true;
-                                anyCoveringHere = true;
-                            }
-                        }
-                    }
-
-                    if (anyCoveringHere)
-                        coveringRevIndices.Add(childIndex);
-                }
-                else if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
-                {
-                    if (verifiedArchiveTimestamps.Count >= limits.MaxTimestampCount)
+                        DisposeHashers(detachedAtsHasherList);
                         throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
-
-                    XmlCanonicalizationAlgorithm atsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                    }
+                    _ = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
                     byte[] atsTokenDer = ReadEncapsulatedTimeStamp(child, limits);
                     XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
                     if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
+                    {
+                        DisposeHashers(detachedAtsHasherList);
                         throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "ArchiveTimeStamp uses a disallowed digest algorithm.");
-
-                    byte[] expectedAtsImprint = XadesXmlHelpers.ComputeArchiveTimestampImprint(
-                        signedXmlUtf8,
-                        sigElem,
-                        packaging,
-                        unverifiedAts.DigestAlgorithm,
-                        atsC14n,
-                        targetC14nAlg,
-                        targetRef.Transforms,
-                        envelopingObjectId,
-                        detachedPayload,
-                        usp,
-                        exclusiveArchiveTimestampIndex: childIndex,
-                        limits);
-
-                    XadesTimestampInfo verifiedAts = XadesTimestampCodec.ParseAndValidateTimestampToken(
-                        atsTokenDer,
-                        expectedAtsImprint,
-                        options.AllowedDigestAlgorithms,
-                        limits,
-                        options.TimestampTrustPolicy,
-                        options.TimestampTrustValidator,
-                        options.MinimumRsaKeySizeBits,
-                        options.EvaluationTimeUtc);
-                    verifiedArchiveTimestamps.Add(verifiedAts);
-                    archiveTsIndices.Add(childIndex);
+                    }
+                    detachedAtsHashers ??= new Dictionary<int, IncrementalHash>();
+                    detachedAtsHashers[preIdx] = IncrementalHash.CreateHash(XadesConstants.GetHashAlgorithmName(unverifiedAts.DigestAlgorithm));
                 }
-
-                childIndex++;
+                preIdx++;
             }
+            if (detachedAtsHashers is not null)
+                detachedAtsHasherList = [.. detachedAtsHashers.Values];
         }
 
-        // Compute highest verified XAdES level (never promote to B-LT/B-LTA without verified, covering revocation signatures;
-        // never promote to B-LTA unless SignatureTimeStamp, CertificateValues, and covering RevocationValues strictly precede the ATS).
-        if (verifiedSigTimestamps.Count > 0)
+        try
         {
-            verifiedLevel = XadesLevel.BaselineT;
-            bool revocationQualified = certValueCount > 0
-                && totalRevocationEntries > 0
-                && allRevocationSigsVerified
-                && revocationCoversSigner;
-
-            if (revocationQualified)
+            // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
+            XmlCanonicalizationAlgorithm targetC14nAlg = c14nAlg;
+            string? envelopingObjectId = null;
+            if (packaging == XadesPackaging.Detached)
             {
-                verifiedLevel = XadesLevel.BaselineLT;
-                for (int i = 0; i < archiveTsIndices.Count; i++)
+                VerifyDetachedTargetReferences(
+                    targetRefs,
+                    detachedResources!,
+                    c14nAlg,
+                    options,
+                    limits,
+                    detachedAtsHasherList,
+                    cancellationToken);
+            }
+            else
+            {
+                VerifySingleXmlTargetReference(
+                    signedXmlUtf8,
+                    doc,
+                    packaging,
+                    firstTargetRef,
+                    objectElems,
+                    qpObjectElem!.Value,
+                    sigPath,
+                    c14nAlg,
+                    options,
+                    limits,
+                    out targetC14nAlg,
+                    out envelopingObjectId);
+            }
+
+            // 14. Validate any UnsignedProperties (ALWAYS validate if present — never ignore forged timestamps/revocation!).
+            XadesLevel verifiedLevel = XadesLevel.BaselineB;
+            var verifiedSigTimestamps = new List<XadesTimestampInfo>();
+            var verifiedArchiveTimestamps = new List<XadesTimestampInfo>();
+            var sigTsIndices = new List<int>();
+            var certValueIndices = new List<int>();
+            var coveringRevIndices = new List<int>();
+            var archiveTsIndices = new List<int>();
+            int certValueCount = 0;
+            int crlValueCount = 0;
+            int ocspValueCount = 0;
+            int totalRevocationEntries = 0;
+            bool allRevocationSigsVerified = true;
+            bool revocationCoversSigner = false;
+
+            if (unsignedSigProps is { } usp)
+            {
+                int childIndex = 0;
+                foreach (XmlElementView child in usp.EnumerateElements())
                 {
-                    int atsIdx = archiveTsIndices[i];
-                    if (HasElementBefore(sigTsIndices, atsIdx) &&
-                        HasElementBefore(certValueIndices, atsIdx) &&
-                        HasElementBefore(coveringRevIndices, atsIdx))
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("SignatureTimeStamp"))
                     {
-                        verifiedLevel = XadesLevel.BaselineLTA;
-                        break;
+                        if (verifiedSigTimestamps.Count >= limits.MaxTimestampCount)
+                            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many SignatureTimeStamp elements.");
+
+                        XmlCanonicalizationAlgorithm tsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                        byte[] tokenDer = ReadEncapsulatedTimeStamp(child, limits);
+                        XadesTimestampInfo unverified = XadesTimestampCodec.ParseTimestampToken(tokenDer, limits);
+                        if (!Contains(options.AllowedDigestAlgorithms, unverified.DigestAlgorithm))
+                            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "SignatureTimeStamp uses a disallowed digest algorithm.");
+
+                        byte[] expectedImprint = XadesXmlHelpers.ComputeCanonicalDigest(
+                            signedXmlUtf8,
+                            unverified.DigestAlgorithm,
+                            tsC14n,
+                            XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignatureValueName, sigPath),
+                            excludeEnvelopedSignature: false,
+                            limits);
+
+                        XadesTimestampInfo verified = XadesTimestampCodec.ParseAndValidateTimestampToken(
+                            tokenDer,
+                            expectedImprint,
+                            options.AllowedDigestAlgorithms,
+                            limits,
+                            options.TimestampTrustPolicy,
+                            options.TimestampTrustValidator,
+                            options.MinimumRsaKeySizeBits,
+                            options.EvaluationTimeUtc);
+                        verifiedSigTimestamps.Add(verified);
+                        sigTsIndices.Add(childIndex);
+                    }
+                    else if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("CertificateValues"))
+                    {
+                        int localCount = 0;
+                        foreach (XmlElementView certElem in child.EnumerateElements())
+                        {
+                            if (!certElem.NamespaceUriEquals(XadesConstants.Xades132Namespace) || !certElem.LocalNameEquals("EncapsulatedX509Certificate"))
+                                continue;
+                            certValueCount++;
+                            localCount++;
+                            if (certValueCount > limits.MaxCertificateCount)
+                                throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_CERTS", "Too many certificates in CertificateValues.");
+                            byte[] certDer = XadesXmlHelpers.DecodeBase64Bounded(certElem.GetInnerText(), limits.MaxCertificateDerBytes, "STX_XADES_CERT_SIZE_INVALID");
+                            using X509Certificate2 _ = XadesTimestampCodec.LoadCertificateBounded(certDer, limits.MaxCertificateDerBytes);
+                        }
+                        if (localCount > 0)
+                            certValueIndices.Add(childIndex);
+                    }
+                    else if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("RevocationValues"))
+                    {
+                        DateTimeOffset revEvalTime = options.EvaluationTimeUtc
+                            ?? (verifiedSigTimestamps.Count > 0 ? verifiedSigTimestamps[0].GenTimeUtc : DateTimeOffset.UtcNow);
+                        bool anyCoveringHere = false;
+
+                        if (XadesXmlHelpers.FindDirectChild(child, "CRLValues", XadesConstants.Xades132Namespace) is { } crlVals)
+                        {
+                            foreach (XmlElementView crlElem in crlVals.EnumerateElements())
+                            {
+                                if (!crlElem.NamespaceUriEquals(XadesConstants.Xades132Namespace) || !crlElem.LocalNameEquals("EncapsulatedCRLValue"))
+                                    continue;
+                                crlValueCount++;
+                                totalRevocationEntries++;
+                                if (crlValueCount > limits.MaxCrlCount)
+                                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_CRLS", "Too many CRLs in CRLValues.");
+                                byte[] crlDer = XadesXmlHelpers.DecodeBase64Bounded(crlElem.GetInnerText(), limits.MaxCrlDerBytes, "STX_XADES_CRL_SIZE_INVALID");
+                                bool covers = XadesRevocationCodec.ValidateCrlDer(
+                                    crlDer,
+                                    verifiedCert,
+                                    options.AllowedDigestAlgorithms,
+                                    limits,
+                                    options.RevocationTrustPolicy,
+                                    options.RequireRevocationSignatures,
+                                    options.MinimumRsaKeySizeBits,
+                                    revEvalTime,
+                                    out bool sigVerified);
+                                allRevocationSigsVerified &= sigVerified;
+                                if (covers)
+                                {
+                                    revocationCoversSigner = true;
+                                    anyCoveringHere = true;
+                                }
+                            }
+                        }
+
+                        if (XadesXmlHelpers.FindDirectChild(child, "OCSPValues", XadesConstants.Xades132Namespace) is { } ocspVals)
+                        {
+                            foreach (XmlElementView ocspElem in ocspVals.EnumerateElements())
+                            {
+                                if (!ocspElem.NamespaceUriEquals(XadesConstants.Xades132Namespace) || !ocspElem.LocalNameEquals("EncapsulatedOCSPValue"))
+                                    continue;
+                                ocspValueCount++;
+                                totalRevocationEntries++;
+                                if (ocspValueCount > limits.MaxOcspCount)
+                                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_OCSPS", "Too many OCSP responses in OCSPValues.");
+                                byte[] ocspDer = XadesXmlHelpers.DecodeBase64Bounded(ocspElem.GetInnerText(), limits.MaxOcspDerBytes, "STX_XADES_OCSP_SIZE_INVALID");
+                                bool covers = XadesRevocationCodec.ValidateOcspResponseDer(
+                                    ocspDer,
+                                    verifiedCert,
+                                    options.AllowedDigestAlgorithms,
+                                    limits,
+                                    options.RevocationTrustPolicy,
+                                    options.RequireRevocationSignatures,
+                                    options.MinimumRsaKeySizeBits,
+                                    revEvalTime,
+                                    out bool sigVerified);
+                                allRevocationSigsVerified &= sigVerified;
+                                if (covers)
+                                {
+                                    revocationCoversSigner = true;
+                                    anyCoveringHere = true;
+                                }
+                            }
+                        }
+
+                        if (anyCoveringHere)
+                            coveringRevIndices.Add(childIndex);
+                    }
+                    else if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
+                    {
+                        if (verifiedArchiveTimestamps.Count >= limits.MaxTimestampCount)
+                            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
+
+                        XmlCanonicalizationAlgorithm atsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                        byte[] atsTokenDer = ReadEncapsulatedTimeStamp(child, limits);
+                        XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
+                        if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
+                            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "ArchiveTimeStamp uses a disallowed digest algorithm.");
+
+                        byte[] expectedAtsImprint = packaging == XadesPackaging.Detached && detachedAtsHashers is not null && detachedAtsHashers.TryGetValue(childIndex, out IncrementalHash? prefed)
+                            ? XadesXmlHelpers.ComputeArchiveTimestampImprintFromPrefedHasher(
+                                signedXmlUtf8,
+                                sigElem,
+                                packaging,
+                                prefed,
+                                atsC14n,
+                                usp,
+                                exclusiveArchiveTimestampIndex: childIndex,
+                                limits)
+                            : XadesXmlHelpers.ComputeArchiveTimestampImprint(
+                                signedXmlUtf8,
+                                sigElem,
+                                packaging,
+                                unverifiedAts.DigestAlgorithm,
+                                atsC14n,
+                                targetC14nAlg,
+                                firstTargetRef.Transforms,
+                                envelopingObjectId,
+                                detachedPayload: null,
+                                usp,
+                                exclusiveArchiveTimestampIndex: childIndex,
+                                limits);
+
+                        XadesTimestampInfo verifiedAts = XadesTimestampCodec.ParseAndValidateTimestampToken(
+                            atsTokenDer,
+                            expectedAtsImprint,
+                            options.AllowedDigestAlgorithms,
+                            limits,
+                            options.TimestampTrustPolicy,
+                            options.TimestampTrustValidator,
+                            options.MinimumRsaKeySizeBits,
+                            options.EvaluationTimeUtc);
+                        verifiedArchiveTimestamps.Add(verifiedAts);
+                        archiveTsIndices.Add(childIndex);
+                    }
+
+                    childIndex++;
+                }
+            }
+
+            // Compute highest verified XAdES level (never promote to B-LT/B-LTA without verified, covering revocation signatures;
+            // never promote to B-LTA unless SignatureTimeStamp, CertificateValues, and covering RevocationValues strictly precede the ATS).
+            if (verifiedSigTimestamps.Count > 0)
+            {
+                verifiedLevel = XadesLevel.BaselineT;
+                bool revocationQualified = certValueCount > 0
+                    && totalRevocationEntries > 0
+                    && allRevocationSigsVerified
+                    && revocationCoversSigner;
+
+                if (revocationQualified)
+                {
+                    verifiedLevel = XadesLevel.BaselineLT;
+                    for (int i = 0; i < archiveTsIndices.Count; i++)
+                    {
+                        int atsIdx = archiveTsIndices[i];
+                        if (HasElementBefore(sigTsIndices, atsIdx) &&
+                            HasElementBefore(certValueIndices, atsIdx) &&
+                            HasElementBefore(coveringRevIndices, atsIdx))
+                        {
+                            verifiedLevel = XadesLevel.BaselineLTA;
+                            break;
+                        }
                     }
                 }
             }
+
+            if (verifiedLevel < options.MinimumLevel)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_LEVEL_NOT_MET", $"Signature satisfies {verifiedLevel}, below required {options.MinimumLevel}.");
+
+            var verifiedRefUris = new string[targetRefs.Count + 1];
+            for (int i = 0; i < targetRefs.Count; i++)
+                verifiedRefUris[i] = targetRefs[i].Uri;
+            verifiedRefUris[targetRefs.Count] = spRef.Uri;
+
+            return new XadesVerificationResult(
+                verifiedLevel,
+                packaging,
+                sigId,
+                sigValId,
+                signedPropsId,
+                sigAlg,
+                firstTargetRef.DigestAlgorithm,
+                c14nAlg,
+                verifiedSigner,
+                claimedSigningTime,
+                verifiedSigTimestamps,
+                certValueCount,
+                crlValueCount,
+                ocspValueCount,
+                verifiedArchiveTimestamps,
+                firstTargetRef.Uri,
+                verifiedRefUris);
         }
-
-        if (verifiedLevel < options.MinimumLevel)
-            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_LEVEL_NOT_MET", $"Signature satisfies {verifiedLevel}, below required {options.MinimumLevel}.");
-
-        return new XadesVerificationResult(
-            verifiedLevel,
-            packaging,
-            sigId,
-            sigValId,
-            signedPropsId,
-            sigAlg,
-            targetRef.DigestAlgorithm,
-            c14nAlg,
-            verifiedSigner,
-            claimedSigningTime,
-            verifiedSigTimestamps,
-            certValueCount,
-            crlValueCount,
-            ocspValueCount,
-            verifiedArchiveTimestamps,
-            targetRef.Uri,
-            [targetRef.Uri, spRef.Uri]);
+        finally
+        {
+            DisposeHashers(detachedAtsHasherList);
+        }
     }
 
-    private static void VerifyTargetReference(
+    private static void DisposeHashers(IncrementalHash[]? hashers)
+    {
+        if (hashers is null)
+            return;
+        for (int i = 0; i < hashers.Length; i++)
+            hashers[i].Dispose();
+    }
+
+    private static void VerifyDetachedTargetReferences(
+        IReadOnlyList<ParsedReference> targetRefs,
+        IReadOnlyList<XmlDetachedResource> resources,
+        XmlCanonicalizationAlgorithm defaultC14n,
+        XadesVerificationOptions options,
+        XadesLimits limits,
+        IReadOnlyList<IncrementalHash>? teeHashers,
+        CancellationToken cancellationToken)
+    {
+        var byUri = new Dictionary<string, XmlDetachedResource>(resources.Count, StringComparer.Ordinal);
+        for (int i = 0; i < resources.Count; i++)
+            byUri[resources[i].ReferenceUri] = resources[i];
+
+        XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
+        for (int i = 0; i < targetRefs.Count; i++)
+        {
+            ParsedReference targetRef = targetRefs[i];
+            if (!byUri.Remove(targetRef.Uri, out XmlDetachedResource? res))
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TARGET_URI_MISMATCH", $"Detached reference URI '{targetRef.Uri}' does not match any caller-supplied resource.");
+
+            XmlCanonicalizationAlgorithm targetC14nAlg;
+            switch (res.ContentKind)
+            {
+                case XmlDetachedContentKind.BinaryOctets:
+                    if (targetRef.Transforms.Count != 0)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
+                    targetC14nAlg = defaultC14n;
+                    break;
+                case XmlDetachedContentKind.Base64Text:
+                    if (targetRef.Transforms.Count != 1 || targetRef.Transforms[0] != XmlTransformAlgorithm.Base64)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached Base64 reference must declare Base64 transform.");
+                    targetC14nAlg = defaultC14n;
+                    break;
+                case XmlDetachedContentKind.CanonicalizedXml:
+                    targetC14nAlg = ResolveSingleC14nTransform(targetRef.Transforms, defaultC14n, options.AllowedCanonicalizationAlgorithms);
+                    break;
+                default:
+                    throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached content kind.");
+            }
+
+            ValueTask<(byte[] Digest, long ConsumedBytes)> vt = res.ComputeDigestAndTeeAsync(
+                targetRef.DigestAlgorithm,
+                xmlLimits,
+                overrideInclusivePrefixes: null,
+                targetC14nAlg,
+                teeHashers,
+                cancellationToken);
+            (byte[] actualDigest, _) = vt.IsCompletedSuccessfully
+                ? vt.Result
+                : vt.AsTask().GetAwaiter().GetResult();
+
+            if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
+        }
+
+        if (byUri.Count != 0)
+            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_MISSING_TARGET_REFERENCE", "Not all caller-supplied detached resources were covered by ds:Reference elements.");
+    }
+
+    private static void VerifySingleXmlTargetReference(
         ReadOnlySpan<byte> signedXmlUtf8,
         StxDomDocument doc,
         XadesPackaging packaging,
         ParsedReference targetRef,
         List<XmlElementView> objectElems,
         XmlElementView qpObjectElem,
-        XadesDetachedPayload? detachedPayload,
         XmlExpandedName[] sigPath,
         XmlCanonicalizationAlgorithm defaultC14n,
         XadesVerificationOptions options,
@@ -696,37 +877,6 @@ public static class XadesVerifier
                     limits);
                 if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
                     throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", "Enveloping target ds:Object digest mismatch.");
-                break;
-            }
-
-            case XadesPackaging.Detached:
-            {
-                XadesDetachedPayload dp = detachedPayload!.Value;
-                if (!string.Equals(targetRef.Uri, dp.ReferenceUri, StringComparison.Ordinal))
-                    throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TARGET_URI_MISMATCH", "Detached reference URI does not match caller-supplied resource URI.");
-
-                switch (dp.ContentKind)
-                {
-                    case XmlDetachedContentKind.BinaryOctets:
-                        if (targetRef.Transforms.Count != 0)
-                            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
-                        targetC14nAlg = defaultC14n;
-                        break;
-                    case XmlDetachedContentKind.Base64Text:
-                        if (targetRef.Transforms.Count != 1 || targetRef.Transforms[0] != XmlTransformAlgorithm.Base64)
-                            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached Base64 reference must declare Base64 transform.");
-                        targetC14nAlg = defaultC14n;
-                        break;
-                    case XmlDetachedContentKind.CanonicalizedXml:
-                        targetC14nAlg = ResolveSingleC14nTransform(targetRef.Transforms, defaultC14n, options.AllowedCanonicalizationAlgorithms);
-                        break;
-                    default:
-                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached content kind.");
-                }
-
-                byte[] actualDigest = XadesXmlHelpers.ComputeDetachedDigest(dp, targetRef.DigestAlgorithm, targetC14nAlg, limits);
-                if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
-                    throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", "Detached target digest mismatch.");
                 break;
             }
 

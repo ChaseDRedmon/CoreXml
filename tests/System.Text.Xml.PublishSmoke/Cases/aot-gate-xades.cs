@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Cryptography.XAdES;
+using System.Text.Xml.Packaging.Asic;
 
 namespace SystemTextXml.PublishSmoke;
 
@@ -74,6 +75,78 @@ internal static class AotGateXades
             });
         if (!resEc.IsValid || resEc.SignatureAlgorithm != XmlSignatureAlgorithm.EcdsaSha256)
             throw new InvalidOperationException("AOT XAdES ECDSA B-B verification failed.");
+
+        // ASiC-S (B-T) sign + verify round-trip under NativeAOT
+        using (var asicSStream = new MemoryStream())
+        {
+            await AsicContainerWriter.CreateAndSignAsync(
+                asicSStream,
+                [new AsicEntryInput("order.xml", payload, "application/xml")],
+                XmlSigningCredentials.FromRsa(rsa, signerCert),
+                new AsicSigningOptions
+                {
+                    Kind = AsicContainerKind.AsicS,
+                    XadesLevel = XadesLevel.BaselineT,
+                    SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+                    SigningTimeUtc = now,
+                    TimestampClient = tsaClient,
+                },
+                leaveOpen: true);
+            asicSStream.Position = 0;
+            using AsicContainerReader asicSReader = AsicContainerReader.Open(
+                asicSStream,
+                new AsicVerificationOptions
+                {
+                    ExpectedKind = AsicContainerKind.AsicS,
+                    MinimumLevel = XadesLevel.BaselineT,
+                    TimestampTrustPolicy = tsaTrust,
+                    EvaluationTimeUtc = now,
+                },
+                leaveOpen: true);
+            AsicVerificationResult asicSRes = asicSReader.Verify(signerTrust);
+            if (asicSRes.Kind != AsicContainerKind.AsicS || asicSRes.Entries.Count != 1 || asicSRes.SignatureResults[0].VerifiedLevel != XadesLevel.BaselineT)
+                throw new InvalidOperationException("AOT ASiC-S B-T verification failed.");
+            if (!asicSReader.ReadVerifiedEntryBytes("order.xml").AsSpan().SequenceEqual(payload))
+                throw new InvalidOperationException("AOT ASiC-S payload mismatch.");
+        }
+
+        // ASiC-E (ECDSA B-B, multi-entry with manifest bijection) sign + verify round-trip under NativeAOT
+        using (var asicEStream = new MemoryStream())
+        {
+            byte[] binEntry = [0x01, 0x02, 0x03, 0x04, 0x55];
+            await AsicContainerWriter.CreateAndSignAsync(
+                asicEStream,
+                [
+                    new AsicEntryInput("order.xml", payload, "application/xml"),
+                    new AsicEntryInput("data/blob.bin", binEntry, "application/octet-stream"),
+                ],
+                XmlSigningCredentials.FromEcdsa(ecdsa, ecCert),
+                new AsicSigningOptions
+                {
+                    Kind = AsicContainerKind.AsicE,
+                    XadesLevel = XadesLevel.BaselineB,
+                    SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256,
+                    SigningTimeUtc = now,
+                },
+                leaveOpen: true);
+            asicEStream.Position = 0;
+            using AsicContainerReader asicEReader = AsicContainerReader.Open(
+                asicEStream,
+                new AsicVerificationOptions
+                {
+                    ExpectedKind = AsicContainerKind.AsicE,
+                    MinimumLevel = XadesLevel.BaselineB,
+                    EvaluationTimeUtc = now,
+                },
+                leaveOpen: true);
+            AsicVerificationResult asicERes = asicEReader.Verify(ecTrust);
+            if (asicERes.Kind != AsicContainerKind.AsicE || !asicERes.ManifestPresent || asicERes.Entries.Count != 2)
+                throw new InvalidOperationException("AOT ASiC-E B-B verification failed.");
+            if (!asicEReader.ReadVerifiedEntryBytes("data/blob.bin").AsSpan().SequenceEqual(binEntry))
+                throw new InvalidOperationException("AOT ASiC-E payload mismatch.");
+        }
+
+        Console.WriteLine("  OK System.Text.Xml.Cryptography.XAdES + System.Text.Xml.Packaging.Asic (ASiC-S B-T + ASiC-E ECDSA B-B)");
     }
 
     private static X509Certificate2 CreateCert(string subject, RSA rsa, DateTimeOffset notBefore, DateTimeOffset notAfter, bool tsa)
