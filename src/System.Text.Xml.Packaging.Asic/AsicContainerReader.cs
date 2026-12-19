@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Cryptography.XAdES;
@@ -41,7 +43,7 @@ public sealed class AsicContainerReader : IDisposable
 
         try
         {
-            XmlZipPackageLimits zipLimits = effective.Limits.ToZipLimits();
+            XmlZipPackageLimits zipLimits = effective.Limits.ToZipLimits(forReader: true);
             XmlZipPackageReader zipReader = XmlZipPackageReader.Open(stream, zipLimits, leaveOpen);
             return new AsicContainerReader(zipReader, effective);
         }
@@ -68,7 +70,7 @@ public sealed class AsicContainerReader : IDisposable
 
     /// <summary>
     /// Validates the ASiC stored-first <c>mimetype</c>, container structure, ODF 1.2 manifest bijection (ASiC-E),
-    /// <c>asic:XAdESSignatures</c> wrappers, and every embedded XAdES signature offline.
+    /// <c>asic:XAdESSignatures</c> wrappers, and every embedded XAdES signature offline in a single streaming pass per entry.
     /// </summary>
     public AsicVerificationResult Verify(
         IXmlSignerTrustPolicy trustPolicy,
@@ -101,7 +103,6 @@ public sealed class AsicContainerReader : IDisposable
 
             if (AsicUriCodec.IsMetaInfPath(path))
             {
-                // Enforce exact uppercase "META-INF/" prefix (reject case variants like meta-inf/).
                 if (!path.StartsWith(AsicConstants.MetaInfPrefix, StringComparison.Ordinal))
                     throw new AsicException(AsicFailureKind.UnexpectedMetaInfEntry, "STX_ASIC_METAINF_CASE", $"Unexpected META-INF casing on entry '{path}'.", path);
 
@@ -146,14 +147,15 @@ public sealed class AsicContainerReader : IDisposable
 
         signatureFiles.Sort(StringComparer.Ordinal);
 
-        // 4. For ASiC-E, require and validate META-INF/manifest.xml with exact 1-to-1 bijection to payload entries.
+        // 4. For ASiC-E, require and validate META-INF/manifest.xml ONCE (reused across all signatures).
         AsicManifestDocument? manifest = null;
+        byte[]? manifestBytes = null;
         if (kind == AsicContainerKind.AsicE)
         {
             if (manifestPath is null)
                 throw new AsicException(AsicFailureKind.InvalidManifest, "STX_ASIC_MANIFEST_MISSING", "ASiC-E container is missing required META-INF/manifest.xml.", AsicConstants.ManifestEntryPath);
 
-            byte[] manifestBytes = ReadBoundedEntryBytes(manifestPath, limits.MaxManifestBytes, "STX_ASIC_MANIFEST_TOO_LARGE");
+            manifestBytes = ReadBoundedEntryBytes(manifestPath, limits.MaxManifestBytes, "STX_ASIC_MANIFEST_TOO_LARGE");
             manifest = AsicManifestCodec.ParseAndValidateManifest(manifestBytes, limits);
 
             var payloadPathSet = new HashSet<string>(payloadEntries.Count, StringComparer.Ordinal);
@@ -173,34 +175,36 @@ public sealed class AsicContainerReader : IDisposable
             }
         }
 
-        // Build canonical expected entry metadata & URIs.
+        // Build canonical expected URI metadata (actual lengths populated from real streaming read below).
         int expectedCoveredCount = kind == AsicContainerKind.AsicE ? payloadEntries.Count + 1 : 1;
         if (expectedCoveredCount + 1 > limits.MaxReferencesPerSignature)
             throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_REFERENCES", "Required signature reference count exceeds MaxReferencesPerSignature.");
 
-        var verifiedEntriesList = new List<AsicVerifiedEntry>(payloadEntries.Count);
-        var verifiedEntriesMap = new Dictionary<string, AsicVerifiedEntry>(payloadEntries.Count, StringComparer.Ordinal);
-        long totalPayloadBytes = 0;
+        var entryUris = new string[payloadEntries.Count];
+        var uriToPath = new Dictionary<string, string>(expectedCoveredCount, StringComparer.Ordinal);
+        var expectedUris = new List<string>(expectedCoveredCount);
         for (int i = 0; i < payloadEntries.Count; i++)
         {
-            XmlZipEntryInfo entry = payloadEntries[i];
-            string uri = AsicUriCodec.EncodeEntryPathToReferenceUri(entry.NormalizedPath, limits.MaxPathLength);
-            string? entryMediaType = manifest?.FileEntries[entry.NormalizedPath];
-            var verified = new AsicVerifiedEntry(entry.NormalizedPath, uri, entryMediaType, entry.UncompressedLength);
-            verifiedEntriesList.Add(verified);
-            verifiedEntriesMap[entry.NormalizedPath] = verified;
-            totalPayloadBytes += entry.UncompressedLength;
+            string path = payloadEntries[i].NormalizedPath;
+            string uri = AsicUriCodec.EncodeEntryPathToReferenceUri(path, limits.MaxPathLength);
+            entryUris[i] = uri;
+            uriToPath[uri] = path;
+            expectedUris.Add(uri);
         }
 
-        string? manifestUri = kind == AsicContainerKind.AsicE
-            ? AsicUriCodec.EncodeEntryPathToReferenceUri(AsicConstants.ManifestEntryPath, limits.MaxPathLength)
-            : null;
+        string? manifestUri = null;
+        if (kind == AsicContainerKind.AsicE)
+        {
+            manifestUri = AsicUriCodec.EncodeEntryPathToReferenceUri(AsicConstants.ManifestEntryPath, limits.MaxPathLength);
+            uriToPath[manifestUri] = AsicConstants.ManifestEntryPath;
+            expectedUris.Add(manifestUri);
+        }
 
-        // Build XAdES verification options (zero ambient network, RequireRevocationSignatures defaults to true).
         XadesVerificationOptions xadesOptions = BuildXadesVerificationOptions(limits);
 
-        // 5. Extract and verify EVERY signature in EVERY META-INF/signatures*.xml file.
-        var allSigResults = new List<XadesVerificationResult>(signatureFiles.Count);
+        // 5. Read and extract all signatures up front, discovering needed digest algorithms and ATS specs.
+        var extractedSigs = new List<ExtractedSignature>(signatureFiles.Count);
+        var neededDigestAlgs = new HashSet<XmlDigestAlgorithm>();
         for (int sIdx = 0; sIdx < signatureFiles.Count; sIdx++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -210,44 +214,156 @@ public sealed class AsicContainerReader : IDisposable
 
             for (int fIdx = 0; fIdx < sigFragments.Count; fIdx++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 ReadOnlyMemory<byte> sigFragment = sigFragments[fIdx];
-
-                var streamsToDispose = new List<Stream>(expectedCoveredCount);
                 try
                 {
-                    var resources = new List<XmlDetachedResource>(expectedCoveredCount);
-                    for (int pIdx = 0; pIdx < verifiedEntriesList.Count; pIdx++)
-                    {
-                        AsicVerifiedEntry ve = verifiedEntriesList[pIdx];
-                        Stream stream = OpenZipEntryStream(ve.Path);
-                        streamsToDispose.Add(stream);
-                        resources.Add(XmlDetachedResource.FromBinary(ve.ReferenceUri, stream));
-                    }
-
-                    if (kind == AsicContainerKind.AsicE)
-                    {
-                        Stream manifestStream = OpenZipEntryStream(AsicConstants.ManifestEntryPath);
-                        streamsToDispose.Add(manifestStream);
-                        resources.Add(XmlDetachedResource.FromBinary(manifestUri!, manifestStream));
-                    }
-
-                    XadesVerificationResult sigResult = XadesVerifier.VerifyDetached(
+                    XadesVerifier.InspectDetachedBinarySignature(
                         sigFragment.Span,
-                        resources,
+                        xadesOptions,
+                        out List<(string Uri, XmlDigestAlgorithm DigestAlgorithm)> targetRefs,
+                        out List<(int ChildIndex, XmlDigestAlgorithm DigestAlgorithm)> atsSpecs);
+
+                    for (int r = 0; r < targetRefs.Count; r++)
+                        neededDigestAlgs.Add(targetRefs[r].DigestAlgorithm);
+
+                    bool matchesCanonicalOrder = MatchesOrder(targetRefs, expectedUris);
+                    extractedSigs.Add(new ExtractedSignature(sigPath, sigFragment, targetRefs, atsSpecs, matchesCanonicalOrder));
+                }
+                catch (XmlSecurityException ex)
+                {
+                    throw MapSecurityException(ex, sigPath);
+                }
+            }
+        }
+
+        if (extractedSigs.Count == 0)
+            throw new AsicException(AsicFailureKind.MissingSignature, "STX_ASIC_NO_SIGNATURES", "Container contains zero verifiable signatures.");
+
+        // 6. Single streaming pass over each payload entry (ONE open stream at a time!).
+        //    Enforces actual decompressed entry size <= MaxEntryBytes and checked total <= MaxTotalBytes.
+        var precomputedDigests = new Dictionary<(string Uri, XmlDigestAlgorithm Alg), byte[]>(expectedCoveredCount * Math.Max(1, neededDigestAlgs.Count));
+        var actualEntryLengths = new long[payloadEntries.Count];
+        long totalPayloadBytes = 0;
+        var sigAtsHashers = new Dictionary<int, IncrementalHash>[extractedSigs.Count];
+        var canonicalAtsTeeHashers = new List<IncrementalHash>();
+
+        try
+        {
+            for (int sIdx = 0; sIdx < extractedSigs.Count; sIdx++)
+            {
+                ExtractedSignature sig = extractedSigs[sIdx];
+                if (sig.AtsSpecs.Count == 0 || !sig.MatchesCanonicalOrder)
+                    continue;
+
+                var map = new Dictionary<int, IncrementalHash>(sig.AtsSpecs.Count);
+                sigAtsHashers[sIdx] = map;
+                for (int a = 0; a < sig.AtsSpecs.Count; a++)
+                {
+                    (int childIdx, XmlDigestAlgorithm alg) = sig.AtsSpecs[a];
+                    IncrementalHash h = IncrementalHash.CreateHash(GetHashAlgorithmName(alg));
+                    map[childIdx] = h;
+                    canonicalAtsTeeHashers.Add(h);
+                }
+            }
+
+            XmlDigestAlgorithm[] algList = [.. neededDigestAlgs];
+            for (int pIdx = 0; pIdx < payloadEntries.Count; pIdx++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string path = payloadEntries[pIdx].NormalizedPath;
+                string uri = entryUris[pIdx];
+
+                long entryBytes = HashSingleEntryStream(
+                    path,
+                    algList,
+                    canonicalAtsTeeHashers,
+                    limits,
+                    ref totalPayloadBytes,
+                    out byte[][] digests);
+
+                actualEntryLengths[pIdx] = entryBytes;
+                for (int a = 0; a < algList.Length; a++)
+                    precomputedDigests[(uri, algList[a])] = digests[a];
+            }
+
+            // Hash already-read META-INF/manifest.xml directly in memory (zero re-decompression).
+            if (kind == AsicContainerKind.AsicE && manifestBytes is not null && manifestUri is not null)
+            {
+                for (int a = 0; a < algList.Length; a++)
+                    precomputedDigests[(manifestUri, algList[a])] = ComputeHash(algList[a], manifestBytes);
+
+                for (int t = 0; t < canonicalAtsTeeHashers.Count; t++)
+                    canonicalAtsTeeHashers[t].AppendData(manifestBytes);
+            }
+
+            // If any B-LTA signature used a non-canonical reference order, feed its ATS hashers in its exact SignedInfo order (1 stream at a time).
+            for (int sIdx = 0; sIdx < extractedSigs.Count; sIdx++)
+            {
+                ExtractedSignature sig = extractedSigs[sIdx];
+                if (sig.AtsSpecs.Count == 0 || sig.MatchesCanonicalOrder)
+                    continue;
+
+                var map = new Dictionary<int, IncrementalHash>(sig.AtsSpecs.Count);
+                sigAtsHashers[sIdx] = map;
+                var tee = new List<IncrementalHash>(sig.AtsSpecs.Count);
+                for (int a = 0; a < sig.AtsSpecs.Count; a++)
+                {
+                    (int childIdx, XmlDigestAlgorithm alg) = sig.AtsSpecs[a];
+                    IncrementalHash h = IncrementalHash.CreateHash(GetHashAlgorithmName(alg));
+                    map[childIdx] = h;
+                    tee.Add(h);
+                }
+
+                long sigPassBytes = 0;
+                for (int r = 0; r < sig.TargetRefs.Count; r++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string refUri = sig.TargetRefs[r].Uri;
+                    if (!uriToPath.TryGetValue(refUri, out string? path))
+                        throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_PARTIAL_COVERAGE", $"Signature in '{sig.SignatureFile}' references unknown entry '{refUri}'.", sig.SignatureFile);
+
+                    if (kind == AsicContainerKind.AsicE && string.Equals(path, AsicConstants.ManifestEntryPath, StringComparison.Ordinal))
+                    {
+                        for (int t = 0; t < tee.Count; t++)
+                            tee[t].AppendData(manifestBytes!);
+                    }
+                    else
+                    {
+                        _ = HashSingleEntryStream(path, [], tee, limits, ref sigPassBytes, out _);
+                    }
+                }
+            }
+
+            // 7. Verify EVERY signature against trust policy and enforce cross-file unique ds:Signature/@Id.
+            var allSigResults = new List<XadesVerificationResult>(extractedSigs.Count);
+            var seenSignatureIds = new HashSet<string>(extractedSigs.Count, StringComparer.Ordinal);
+            for (int sIdx = 0; sIdx < extractedSigs.Count; sIdx++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ExtractedSignature sig = extractedSigs[sIdx];
+                try
+                {
+                    XadesVerificationResult sigResult = XadesVerifier.VerifyDetachedBinaryPrehashed(
+                        sig.Fragment.Span,
+                        expectedUris,
+                        precomputedDigests,
+                        sigAtsHashers[sIdx],
                         trustPolicy,
                         xadesOptions,
                         cancellationToken);
 
+                    if (!seenSignatureIds.Add(sigResult.SignatureId))
+                        throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_DUPLICATE_SIGNATURE_ID", $"Duplicate ds:Signature/@Id '{sigResult.SignatureId}' detected across container signature files.", sig.SignatureFile);
+
                     // Defense-in-depth: confirm every required entry URI is present in VerifiedReferenceUris.
                     var covered = new HashSet<string>(sigResult.VerifiedReferenceUris, StringComparer.Ordinal);
-                    for (int pIdx = 0; pIdx < verifiedEntriesList.Count; pIdx++)
+                    for (int pIdx = 0; pIdx < entryUris.Length; pIdx++)
                     {
-                        if (!covered.Contains(verifiedEntriesList[pIdx].ReferenceUri))
-                            throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_PARTIAL_COVERAGE", $"Signature in '{sigPath}' does not cover entry '{verifiedEntriesList[pIdx].Path}'.", sigPath);
+                        if (!covered.Contains(entryUris[pIdx]))
+                            throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_PARTIAL_COVERAGE", $"Signature in '{sig.SignatureFile}' does not cover entry '{payloadEntries[pIdx].NormalizedPath}'.", sig.SignatureFile);
                     }
                     if (kind == AsicContainerKind.AsicE && !covered.Contains(manifestUri!))
-                        throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_MANIFEST_NOT_SIGNED", $"Signature in '{sigPath}' does not cover META-INF/manifest.xml.", sigPath);
+                        throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_MANIFEST_NOT_SIGNED", $"Signature in '{sig.SignatureFile}' does not cover META-INF/manifest.xml.", sig.SignatureFile);
 
                     allSigResults.Add(sigResult);
                 }
@@ -257,39 +373,43 @@ public sealed class AsicContainerReader : IDisposable
                 }
                 catch (XmlSecurityException ex)
                 {
-                    AsicFailureKind failureKind = ex.FailureCode switch
-                    {
-                        "STX_XADES_REFERENCE_COUNT_MISMATCH" or "STX_XADES_MISSING_TARGET_REFERENCE" => AsicFailureKind.PartialCoverage,
-                        _ when ex.FailureKind == XmlSecurityFailureKind.LimitExceeded => AsicFailureKind.LimitExceeded,
-                        _ => AsicFailureKind.SignatureVerificationFailed,
-                    };
-                    throw new AsicException(failureKind, ex.FailureCode, ex.Message, sigPath, ex);
+                    throw MapSecurityException(ex, sig.SignatureFile);
                 }
-                catch (XmlZipPackageException ex)
+            }
+
+            var verifiedEntriesList = new List<AsicVerifiedEntry>(payloadEntries.Count);
+            var verifiedEntriesMap = new Dictionary<string, AsicVerifiedEntry>(payloadEntries.Count, StringComparer.Ordinal);
+            for (int i = 0; i < payloadEntries.Count; i++)
+            {
+                string path = payloadEntries[i].NormalizedPath;
+                string? entryMediaType = manifest?.FileEntries[path];
+                var verified = new AsicVerifiedEntry(path, entryUris[i], entryMediaType, actualEntryLengths[i]);
+                verifiedEntriesList.Add(verified);
+                verifiedEntriesMap[path] = verified;
+            }
+
+            _verifiedPayloadEntries = verifiedEntriesMap;
+            _verifiedResult = new AsicVerificationResult(
+                kind,
+                mediaType,
+                manifestPresent: kind == AsicContainerKind.AsicE,
+                verifiedEntriesList,
+                signatureFiles,
+                allSigResults,
+                totalPayloadBytes);
+            return _verifiedResult;
+        }
+        finally
+        {
+            for (int sIdx = 0; sIdx < sigAtsHashers.Length; sIdx++)
+            {
+                if (sigAtsHashers[sIdx] is { } map)
                 {
-                    throw MapZipException(ex);
-                }
-                finally
-                {
-                    for (int dIdx = 0; dIdx < streamsToDispose.Count; dIdx++)
-                        streamsToDispose[dIdx].Dispose();
+                    foreach (IncrementalHash h in map.Values)
+                        h.Dispose();
                 }
             }
         }
-
-        if (allSigResults.Count == 0)
-            throw new AsicException(AsicFailureKind.MissingSignature, "STX_ASIC_NO_SIGNATURES", "Container contains zero verifiable signatures.");
-
-        _verifiedPayloadEntries = verifiedEntriesMap;
-        _verifiedResult = new AsicVerificationResult(
-            kind,
-            mediaType,
-            manifestPresent: kind == AsicContainerKind.AsicE,
-            verifiedEntriesList,
-            signatureFiles,
-            allSigResults,
-            totalPayloadBytes);
-        return _verifiedResult;
     }
 
     /// <summary>Reads the bytes of a verified payload entry. Throws if <see cref="Verify(IXmlSignerTrustPolicy, CancellationToken)"/> has not succeeded.</summary>
@@ -322,6 +442,71 @@ public sealed class AsicContainerReader : IDisposable
         {
             _disposed = true;
             _zipReader.Dispose();
+        }
+    }
+
+    private long HashSingleEntryStream(
+        string path,
+        XmlDigestAlgorithm[] digestAlgs,
+        List<IncrementalHash> teeHashers,
+        AsicLimits limits,
+        ref long totalPayloadBytes,
+        out byte[][] digests)
+    {
+        var hashers = new IncrementalHash[digestAlgs.Length];
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            for (int i = 0; i < digestAlgs.Length; i++)
+                hashers[i] = IncrementalHash.CreateHash(GetHashAlgorithmName(digestAlgs[i]));
+
+            long entryBytes = 0;
+            using (Stream stream = OpenZipEntryStream(path))
+            {
+                while (true)
+                {
+                    int read = stream.Read(buffer, 0, buffer.Length);
+                    if (read == 0)
+                        break;
+
+                    try
+                    {
+                        entryBytes = checked(entryBytes + read);
+                        totalPayloadBytes = checked(totalPayloadBytes + read);
+                    }
+                    catch (OverflowException ex)
+                    {
+                        throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_TOTAL_BYTES", "Aggregate payload bytes overflowed 64-bit integer.", path, ex);
+                    }
+
+                    if (entryBytes > limits.MaxEntryBytes)
+                        throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_ENTRY_BYTES", $"Entry '{path}' exceeds MaxEntryBytes.", path);
+                    if (totalPayloadBytes > limits.MaxTotalBytes)
+                        throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_TOTAL_BYTES", "Aggregate payload bytes exceed MaxTotalBytes.", path);
+
+                    ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
+                    for (int i = 0; i < hashers.Length; i++)
+                        hashers[i].AppendData(slice);
+                    for (int i = 0; i < teeHashers.Count; i++)
+                        teeHashers[i].AppendData(slice);
+                }
+            }
+
+            digests = new byte[hashers.Length][];
+            for (int i = 0; i < hashers.Length; i++)
+                digests[i] = hashers[i].GetHashAndReset();
+            return entryBytes;
+        }
+        catch (XmlZipPackageException ex)
+        {
+            throw MapZipException(ex);
+        }
+        finally
+        {
+            for (int i = 0; i < hashers.Length; i++)
+                hashers[i]?.Dispose();
+            CryptographicOperations.ZeroMemory(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -358,7 +543,6 @@ public sealed class AsicContainerReader : IDisposable
             else
                 throw new AsicException(AsicFailureKind.InvalidMimetype, "STX_ASIC_MIMETYPE_UNKNOWN", $"Unrecognized ASiC mimetype '{detected}'.", AsicConstants.MimetypeEntryPath);
 
-            // Now strictly enforce raw local header invariants (index 0, offset 0, stored method 0, zero extra field, no data descriptor).
             _zipReader.ValidateStoredFirstEntry(detected);
             return (kind, detected);
         }
@@ -392,20 +576,28 @@ public sealed class AsicContainerReader : IDisposable
     {
         using Stream stream = OpenZipEntryStream(path);
         using var ms = new MemoryStream(Math.Min(maxBytes, 4096));
-        byte[] buffer = new byte[4096];
-        int total = 0;
-        while (true)
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
+        try
         {
-            int toRead = Math.Min(buffer.Length, Math.Max(1, maxBytes - total + 1));
-            int read = stream.Read(buffer, 0, toRead);
-            if (read == 0)
-                break;
-            total += read;
-            if (total > maxBytes)
-                throw new AsicException(AsicFailureKind.LimitExceeded, limitCode, string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."), path);
-            ms.Write(buffer, 0, read);
+            int total = 0;
+            while (true)
+            {
+                int toRead = Math.Min(buffer.Length, Math.Max(1, maxBytes - total + 1));
+                int read = stream.Read(buffer, 0, toRead);
+                if (read == 0)
+                    break;
+                total += read;
+                if (total > maxBytes)
+                    throw new AsicException(AsicFailureKind.LimitExceeded, limitCode, string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."), path);
+                ms.Write(buffer, 0, read);
+            }
+            return ms.ToArray();
         }
-        return ms.ToArray();
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     private Stream OpenZipEntryStream(string path)
@@ -429,6 +621,45 @@ public sealed class AsicContainerReader : IDisposable
             throw new AsicException(AsicFailureKind.MissingEntry, "STX_ASIC_ENTRY_NOT_VERIFIED", $"Entry '{path}' is not a verified payload entry.", path);
     }
 
+    private static bool MatchesOrder(List<(string Uri, XmlDigestAlgorithm DigestAlgorithm)> targetRefs, List<string> expectedUris)
+    {
+        if (targetRefs.Count != expectedUris.Count)
+            return false;
+        for (int i = 0; i < expectedUris.Count; i++)
+        {
+            if (!string.Equals(targetRefs[i].Uri, expectedUris[i], StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => HashAlgorithmName.SHA256,
+        XmlDigestAlgorithm.Sha384 => HashAlgorithmName.SHA384,
+        XmlDigestAlgorithm.Sha512 => HashAlgorithmName.SHA512,
+        _ => throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "STX_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
+    };
+
+    private static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => SHA256.HashData(data),
+        XmlDigestAlgorithm.Sha384 => SHA384.HashData(data),
+        XmlDigestAlgorithm.Sha512 => SHA512.HashData(data),
+        _ => throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "STX_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
+    };
+
+    private static AsicException MapSecurityException(XmlSecurityException ex, string sigPath)
+    {
+        AsicFailureKind failureKind = ex.FailureCode switch
+        {
+            "STX_XADES_REFERENCE_COUNT_MISMATCH" or "STX_XADES_MISSING_TARGET_REFERENCE" => AsicFailureKind.PartialCoverage,
+            _ when ex.FailureKind == XmlSecurityFailureKind.LimitExceeded => AsicFailureKind.LimitExceeded,
+            _ => AsicFailureKind.SignatureVerificationFailed,
+        };
+        return new AsicException(failureKind, ex.FailureCode, ex.Message, sigPath, ex);
+    }
+
     private static AsicException MapZipException(XmlZipPackageException ex, AsicFailureKind? overrideKind = null)
     {
         AsicFailureKind kind = overrideKind ?? ex.FailureKind switch
@@ -444,4 +675,11 @@ public sealed class AsicContainerReader : IDisposable
         };
         return new AsicException(kind, $"STX_ASIC_ZIP_{ex.FailureKind}", ex.Message, ex.EntryPath, ex);
     }
+
+    private sealed record ExtractedSignature(
+        string SignatureFile,
+        ReadOnlyMemory<byte> Fragment,
+        List<(string Uri, XmlDigestAlgorithm DigestAlgorithm)> TargetRefs,
+        List<(int ChildIndex, XmlDigestAlgorithm DigestAlgorithm)> AtsSpecs,
+        bool MatchesCanonicalOrder);
 }

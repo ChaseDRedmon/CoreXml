@@ -48,6 +48,9 @@ internal static class AsicUriCodec
         if (path.Contains("//", StringComparison.Ordinal))
             throw new AsicException(AsicFailureKind.InvalidPath, "STX_ASIC_INVALID_PATH", "Archive entry path contains empty segment.", path);
 
+        if (!path.IsNormalized(NormalizationForm.FormC))
+            throw new AsicException(AsicFailureKind.InvalidPath, "STX_ASIC_NON_NFC_PATH", "Archive entry path must be Unicode NFC normalized.", path);
+
         for (int i = 0; i < path.Length; i++)
         {
             char c = path[i];
@@ -103,88 +106,28 @@ internal static class AsicUriCodec
         return uri;
     }
 
-    public static string DecodeAndValidateReferenceUri(string uri)
-    {
-        if (string.IsNullOrEmpty(uri))
-            throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "Reference URI cannot be empty.");
-        if (uri.Length > 2048)
-            throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_URI_TOO_LONG", "Reference URI exceeds maximum length (2048).");
-        if (uri[0] == '/' || uri[^1] == '/')
-            throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "ASiC reference URI must be a relative path without leading or trailing '/'.");
-        if (uri.Contains('#', StringComparison.Ordinal) || uri.Contains('?', StringComparison.Ordinal) || uri.Contains('\\', StringComparison.Ordinal))
-            throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "ASiC reference URI cannot contain fragments, queries, or backslashes.");
-
-        // Reject URI schemes (e.g., http:, file:, jar:, cid:)
-        int colon = uri.IndexOf(':', StringComparison.Ordinal);
-        if (colon >= 0)
-        {
-            int firstSlash = uri.IndexOf('/', StringComparison.Ordinal);
-            if (firstSlash < 0 || colon < firstSlash)
-                throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_ABSOLUTE_URI_FORBIDDEN", "ASiC reference URI cannot specify a URI scheme.");
-        }
-
-        byte[] decodedBytes = new byte[uri.Length];
-        int written = 0;
-        for (int i = 0; i < uri.Length; i++)
-        {
-            char c = uri[i];
-            if (char.IsWhiteSpace(c) || char.IsControl(c))
-                throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "ASiC reference URI contains whitespace or control characters.");
-
-            if (c == '%')
-            {
-                if (i + 2 >= uri.Length)
-                    throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "Truncated percent-encoding in ASiC reference URI.");
-                int hi = FromHex(uri[i + 1]);
-                int lo = FromHex(uri[i + 2]);
-                if (hi < 0 || lo < 0)
-                    throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "Invalid percent-encoding in ASiC reference URI.");
-                byte b = (byte)((hi << 4) | lo);
-                if (b is (byte)'/' or (byte)'\\' or 0)
-                    throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_ENCODED_SEPARATOR_FORBIDDEN", "Encoded path separator or NUL byte is forbidden in ASiC reference URI.");
-                if (b < 0x20 || b == 0x7F)
-                    throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "Encoded control character is forbidden in ASiC reference URI.");
-                decodedBytes[written++] = b;
-                i += 2;
-            }
-            else if (c > 0x7F)
-            {
-                throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "Unencoded non-ASCII character in ASiC reference URI.");
-            }
-            else
-            {
-                decodedBytes[written++] = (byte)c;
-            }
-        }
-
-        string decoded;
-        try
-        {
-            decoded = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
-                .GetString(decodedBytes.AsSpan(0, written));
-        }
-        catch (DecoderFallbackException ex)
-        {
-            throw new AsicException(AsicFailureKind.InvalidUri, "STX_ASIC_INVALID_URI", "ASiC reference URI does not decode to valid UTF-8.", innerException: ex);
-        }
-
-        _ = ValidateEntryPath(decoded, 2048, allowSubdirectories: true);
-        return decoded;
-    }
-
     public static void ValidateMediaType(string mediaType, string entryPath)
     {
         if (string.IsNullOrWhiteSpace(mediaType))
             throw new AsicException(AsicFailureKind.InvalidManifest, "STX_ASIC_INVALID_MEDIA_TYPE", "Manifest media-type cannot be empty.", entryPath);
         if (mediaType.Length > 255)
             throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_MEDIA_TYPE_TOO_LONG", "Manifest media-type exceeds 255 characters.", entryPath);
+
+        int slash = mediaType.IndexOf('/', StringComparison.Ordinal);
+        if (slash <= 0 || slash == mediaType.Length - 1 || mediaType.AsSpan(slash + 1).Contains('/'))
+            throw new AsicException(AsicFailureKind.InvalidManifest, "STX_ASIC_INVALID_MEDIA_TYPE", "Manifest media-type must be in 'type/subtype' format.", entryPath);
+
         for (int i = 0; i < mediaType.Length; i++)
         {
-            char c = mediaType[i];
-            if (c <= 0x20 || c >= 0x7F)
+            if (i == slash)
+                continue;
+            if (!IsMediaTypeTokenChar(mediaType[i]))
                 throw new AsicException(AsicFailureKind.InvalidManifest, "STX_ASIC_INVALID_MEDIA_TYPE", "Manifest media-type contains invalid characters.", entryPath);
         }
     }
+
+    private static bool IsMediaTypeTokenChar(char c) =>
+        char.IsAsciiLetterOrDigit(c) || c is '!' or '#' or '$' or '&' or '-' or '^' or '_' or '.' or '+';
 
     private static bool IsSafeFileNameChar(char c) =>
         char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-';
@@ -198,12 +141,4 @@ internal static class AsicUriCodec
     private static bool IsSafeSubDelim(byte b) =>
         b is (byte)'!' or (byte)'$' or (byte)'&' or (byte)'\'' or (byte)'(' or (byte)')'
             or (byte)'*' or (byte)'+' or (byte)',' or (byte)';' or (byte)'=';
-
-    private static int FromHex(char c) => c switch
-    {
-        >= '0' and <= '9' => c - '0',
-        >= 'A' and <= 'F' => c - 'A' + 10,
-        >= 'a' and <= 'f' => c - 'a' + 10,
-        _ => -1,
-    };
 }

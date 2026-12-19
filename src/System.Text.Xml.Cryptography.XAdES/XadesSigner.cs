@@ -35,7 +35,7 @@ public static class XadesSigner
         if (effective.Packaging == XadesPackaging.Detached)
             throw new ArgumentException("Use SignDetachedAsync for detached XAdES signatures.", nameof(options));
 
-        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ public static class XadesSigner
             _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
         };
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -95,7 +95,23 @@ public static class XadesSigner
 
         ValidateDetachedResourceList(resources, effective.Limits);
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, credentials, effective, cancellationToken);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, detachedPayloadMaxBytes: null, credentials, effective, cancellationToken);
+    }
+
+    internal static ValueTask<byte[]> SignDetachedWithSeparatePayloadLimitAsync(
+        IReadOnlyList<XmlDetachedResource> resources,
+        long maxDetachedPayloadBytes,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (options.Packaging != XadesPackaging.Detached)
+            throw new ArgumentException("Options.Packaging must be XadesPackaging.Detached.", nameof(options));
+
+        ValidateDetachedResourceList(resources, options.Limits);
+        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, maxDetachedPayloadBytes, credentials, options, cancellationToken);
     }
 
     internal static void ValidateDetachedResourceList(IReadOnlyList<XmlDetachedResource> resources, XadesLimits limits)
@@ -116,8 +132,12 @@ public static class XadesSigner
                 throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Detached resource at index {i} has an empty URI."), nameof(resources));
             if (uri[0] == '#')
                 throw new ArgumentException("Detached reference URI cannot start with '#'.", nameof(resources));
+            if (uri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("MIME Content-ID ('cid:') reference URIs are not permitted in XAdES detached signatures.", nameof(resources));
             if (uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
                 throw new ArgumentException("Detached reference URI must be <= 2048 chars without whitespace or control characters.", nameof(resources));
+            if (res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0)
+                throw new ArgumentException("InclusiveNamespacePrefixes are not supported on XAdES detached CanonicalizedXml resources.", nameof(resources));
             if (!seenUris.Add(uri))
                 throw new ArgumentException($"Duplicate detached reference URI '{uri}'.", nameof(resources));
         }
@@ -126,6 +146,7 @@ public static class XadesSigner
     private static async ValueTask<byte[]> SignCoreAsync(
         ReadOnlyMemory<byte> xmlPayloadUtf8,
         IReadOnlyList<XmlDetachedResource>? detachedResources,
+        long? detachedPayloadMaxBytes,
         XmlSigningCredentials credentials,
         XadesSigningOptions options,
         CancellationToken cancellationToken)
@@ -296,6 +317,16 @@ public static class XadesSigner
                 case XadesPackaging.Detached:
                 {
                     XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
+                    if (detachedPayloadMaxBytes is { } payloadMax)
+                    {
+                        int capped = (int)Math.Min(payloadMax, int.MaxValue - 1024);
+                        xmlLimits = xmlLimits with
+                        {
+                            MaxInputBytes = Math.Max(xmlLimits.MaxInputBytes, capped),
+                            MaxDecodedBase64Bytes = Math.Max(xmlLimits.MaxDecodedBase64Bytes, capped),
+                            MaxExpandedCanonicalBytes = Math.Max(xmlLimits.MaxExpandedCanonicalBytes, capped),
+                        };
+                    }
                     IReadOnlyList<IncrementalHash>? tee = detachedAtsDataHasher is not null ? [detachedAtsDataHasher] : null;
                     for (int i = 0; i < detachedResources!.Count; i++)
                     {

@@ -20,6 +20,7 @@
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="System.Text.Xml.Packaging.Asic" />
     <InternalsVisibleTo Include="System.Text.Xml.Cryptography.XAdES.Tests" />
     <InternalsVisibleTo Include="System.Text.Xml.Packaging.Asic.Tests" />
   </ItemGroup>

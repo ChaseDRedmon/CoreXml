@@ -452,7 +452,8 @@ public sealed class XmlDetachedResource
         {
             if (sizeHint > _buffer.Length)
             {
-                ArrayPool<byte>.Shared.Return(_buffer);
+                CryptographicOperations.ZeroMemory(_buffer);
+                ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
                 _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(sizeHint, 4096));
             }
             return _buffer;
@@ -465,7 +466,10 @@ public sealed class XmlDetachedResource
             byte[] buf = _buffer;
             _buffer = [];
             if (buf.Length > 0)
-                ArrayPool<byte>.Shared.Return(buf);
+            {
+                CryptographicOperations.ZeroMemory(buf);
+                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            }
         }
     }
 

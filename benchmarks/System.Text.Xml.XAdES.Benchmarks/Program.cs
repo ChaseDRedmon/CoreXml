@@ -126,12 +126,13 @@ internal static class Program
 
             if (!verifyOnly)
             {
-                await RunBenchAsync("ZipArchive-SignedXml-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
+                Console.WriteLine("# Note: ZipArchive-SignedXml-1Entry-VerifySigOnly is a non-ASiC single-entry Enveloped Exc-C14N baseline (verifySignatureOnly: true; no mimetype/manifest/bomb/trust checks).");
+                await RunBenchAsync("ZipArchive-SignedXml-1Entry-VerifySigOnly-Sign", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
                     _ = SignZipArchiveSignedXmlBaseline(payload, pki.SignerRsa, pki.SignerCert);
                     return ValueTask.CompletedTask;
                 });
-                await RunBenchAsync("ZipArchive-SignedXml-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
+                await RunBenchAsync("ZipArchive-SignedXml-1Entry-VerifySigOnly-Verify", sizeBytes, sizeKiB, warmup, iterations, () =>
                 {
                     if (!VerifyZipArchiveSignedXmlBaseline(zipBaseline, pki.SignerCert))
                         throw new InvalidOperationException("ZipArchive+SignedXml verify failed.");
@@ -140,7 +141,7 @@ internal static class Program
             }
             else
             {
-                Console.WriteLine($"VERIFY_OK ZipArchive-SignedXml {sizeKiB}KiB zipBytes={zipBaseline.Length}");
+                Console.WriteLine($"VERIFY_OK ZipArchive-SignedXml-1Entry-VerifySigOnly {sizeKiB}KiB zipBytes={zipBaseline.Length}");
             }
 
             foreach (AsicContainerKind asicKind in new[] { AsicContainerKind.AsicS, AsicContainerKind.AsicE })

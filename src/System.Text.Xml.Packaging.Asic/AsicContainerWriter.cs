@@ -124,7 +124,7 @@ public static class AsicContainerWriter
         byte[] signatureXml;
         try
         {
-            signatureXml = await XadesSigner.SignDetachedAsync(resources, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
+            signatureXml = await XadesSigner.SignDetachedWithSeparatePayloadLimitAsync(resources, limits.MaxEntryBytes, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
         }
         catch (XmlSecurityException ex)
         {

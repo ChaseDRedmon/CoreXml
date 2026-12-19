@@ -554,21 +554,190 @@ public sealed class AsicContainerTests
             signerTrust,
             new AsicVerificationOptions { MinimumLevel = XadesLevel.BaselineLT, TimestampTrustPolicy = tsaTrust }));
 
-        // Multiple signature files (META-INF/signatures.xml and META-INF/signatures-2.xml)
-        byte[] baseAsicE = await CreateValidAsicBytesAsync(AsicContainerKind.AsicE, creds);
-        byte[] twoSigFiles = RewriteRawZip(baseAsicE, entries =>
+        // Multiple signature files (META-INF/signatures.xml and META-INF/signatures-2.xml) with DISTINCT unique signature IDs
+        // AND payloadBytes <= MaxTotalBytes < sigCount * payloadBytes (proving single-pass verification + post-verify read works!).
+        byte[] mediumPayload = new byte[128 * 1024];
+        RandomNumberGenerator.Fill(mediumPayload);
+        AsicEntryInput[] multiEntries =
+        [
+            new AsicEntryInput("invoice.xml", mediumPayload, "application/octet-stream", CompressionLevel.NoCompression),
+            new AsicEntryInput("attachments/receipt.pdf", SamplePdf, "application/pdf", CompressionLevel.NoCompression),
+        ];
+        byte[] manifestBytes = AsicManifestCodec.WriteManifest(multiEntries, AsicConstants.AsicEMediaType, AsicLimits.Default);
+        XmlDetachedResource[] sigRes1 =
+        [
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+        ];
+        XmlDetachedResource[] sigRes2 =
+        [
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+        ];
+        byte[] sig1 = await XadesSigner.SignDetachedAsync(sigRes1, creds, new XadesSigningOptions { Packaging = XadesPackaging.Detached, SignatureId = "sig-1", SignatureValueId = "sigval-1", SignedPropertiesId = "sp-1" });
+        byte[] sig2 = await XadesSigner.SignDetachedAsync(sigRes2, creds, new XadesSigningOptions { Packaging = XadesPackaging.Detached, SignatureId = "sig-2", SignatureValueId = "sigval-2", SignedPropertiesId = "sp-2" });
+
+        using var twoStream = new MemoryStream();
+        using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(twoStream, leaveOpen: true))
         {
-            entries["META-INF/signatures-2.xml"] = entries[AsicConstants.DefaultSignaturesEntryPath];
+            writer.WriteStoredFirstEntry(AsicConstants.AsicEMediaType);
+            writer.AddEntry("invoice.xml", mediumPayload, CompressionLevel.NoCompression);
+            writer.AddEntry("attachments/receipt.pdf", SamplePdf, CompressionLevel.NoCompression);
+            writer.AddEntry(AsicConstants.ManifestEntryPath, manifestBytes, CompressionLevel.NoCompression);
+            writer.AddEntry("META-INF/signatures.xml", AsicSignaturesXmlCodec.WrapSignatures([sig1], AsicLimits.Default));
+            writer.AddEntry("META-INF/signatures-2.xml", AsicSignaturesXmlCodec.WrapSignatures([sig2], AsicLimits.Default));
+            writer.Finish();
+        }
+        twoStream.Position = 0;
+
+        // MaxTotalBytes = 160 KiB: single payload pass (~128 KiB) fits, 2 * payload (~256 KiB) would NOT.
+        var tightLimits = new AsicLimits { MaxTotalBytes = 160 * 1024 };
+        using (AsicContainerReader twoReader = AsicContainerReader.Open(twoStream, new AsicVerificationOptions { Limits = tightLimits }, leaveOpen: true))
+        {
+            AsicVerificationResult twoRes = twoReader.Verify(signerTrust);
+            Assert.Equal(2, twoRes.SignatureFiles.Count);
+            Assert.Equal(2, twoRes.SignatureResults.Count);
+            Assert.Equal(mediumPayload.Length + SamplePdf.Length, twoRes.TotalVerifiedPayloadBytes);
+            // Post-Verify() read must also succeed!
+            Assert.Equal(mediumPayload.Length, twoReader.ReadVerifiedEntryBytes("invoice.xml").Length);
+        }
+
+        // Duplicate ds:Signature/@Id across two signature files must FAIL!
+        twoStream.Position = 0;
+        byte[] dupCrossFile = RewriteRawZip(twoStream.ToArray(), entries =>
+        {
+            entries["META-INF/signatures-2.xml"] = entries["META-INF/signatures.xml"];
         }, storeMimetypeFirst: true);
-        using var twoStream = new MemoryStream(twoSigFiles);
-        AsicVerificationResult twoRes = AsicContainerReader.Verify(twoStream, signerTrust, leaveOpen: true);
-        Assert.Equal(2, twoRes.SignatureFiles.Count);
-        Assert.Equal(2, twoRes.SignatureResults.Count);
+        AssertThrowsAsic(dupCrossFile, signerTrust, AsicFailureKind.InvalidSignatureWrapper);
 
         // Unverified read throws InvalidOperationException
         twoStream.Position = 0;
         using AsicContainerReader unverifiedReader = AsicContainerReader.Open(twoStream, leaveOpen: true);
         Assert.Throws<InvalidOperationException>(() => unverifiedReader.ReadVerifiedEntryBytes("invoice.xml"));
+    }
+
+    [Fact]
+    public async Task Asic_And_Xades_Round2_Review_Hardening_Matrix()
+    {
+        using var pki = new SyntheticPki();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([pki.SignerRsaCert], enforceValidityWindow: false);
+        byte[] validAsicE = await CreateValidAsicBytesAsync(AsicContainerKind.AsicE, creds);
+
+        // 1. CDATA inside <asic:XAdESSignatures>
+        byte[] cdataWrapper = RewriteRawZip(validAsicE, entries =>
+        {
+            string s = Encoding.UTF8.GetString(entries[AsicConstants.DefaultSignaturesEntryPath]);
+            entries[AsicConstants.DefaultSignaturesEntryPath] = Encoding.UTF8.GetBytes(
+                s.Replace("</asic:XAdESSignatures>", "<![CDATA[sneaky]]></asic:XAdESSignatures>", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+        AssertThrowsAsic(cdataWrapper, signerTrust, AsicFailureKind.InvalidSignatureWrapper);
+
+        // 2. Nested <asic:XAdESSignatures>
+        byte[] nestedWrapper = RewriteRawZip(validAsicE, entries =>
+        {
+            string s = Encoding.UTF8.GetString(entries[AsicConstants.DefaultSignaturesEntryPath]);
+            entries[AsicConstants.DefaultSignaturesEntryPath] = Encoding.UTF8.GetBytes(
+                s.Replace("</asic:XAdESSignatures>", "<asic:XAdESSignatures/></asic:XAdESSignatures>", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+        AssertThrowsAsic(nestedWrapper, signerTrust, AsicFailureKind.InvalidSignatureWrapper);
+
+        // 3. Duplicate ds:Signature/@Id within a single wrapper
+        byte[] dupInnerId = RewriteRawZip(validAsicE, entries =>
+        {
+            string s = Encoding.UTF8.GetString(entries[AsicConstants.DefaultSignaturesEntryPath]);
+            int start = s.IndexOf("<Signature ", StringComparison.Ordinal);
+            int end = s.IndexOf("</Signature>", start, StringComparison.Ordinal) + "</Signature>".Length;
+            string sigFrag = s[start..end];
+            entries[AsicConstants.DefaultSignaturesEntryPath] = Encoding.UTF8.GetBytes(
+                s.Replace("</asic:XAdESSignatures>", sigFrag + "</asic:XAdESSignatures>", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+        AssertThrowsAsic(dupInnerId, signerTrust, AsicFailureKind.InvalidSignatureWrapper);
+
+        // 4. Non-whitespace text & CDATA inside META-INF/manifest.xml
+        byte[] textManifest = RewriteRawZip(validAsicE, entries =>
+        {
+            string m = Encoding.UTF8.GetString(entries[AsicConstants.ManifestEntryPath]);
+            entries[AsicConstants.ManifestEntryPath] = Encoding.UTF8.GetBytes(
+                m.Replace("</manifest:manifest>", "smuggled</manifest:manifest>", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+        AssertThrowsAsic(textManifest, signerTrust, AsicFailureKind.InvalidManifest);
+
+        byte[] cdataManifest = RewriteRawZip(validAsicE, entries =>
+        {
+            string m = Encoding.UTF8.GetString(entries[AsicConstants.ManifestEntryPath]);
+            entries[AsicConstants.ManifestEntryPath] = Encoding.UTF8.GetBytes(
+                m.Replace("</manifest:manifest>", "<![CDATA[x]]></manifest:manifest>", StringComparison.Ordinal));
+        }, storeMimetypeFirst: true);
+        AssertThrowsAsic(cdataManifest, signerTrust, AsicFailureKind.InvalidManifest);
+
+        // 5. NFC / NFD collision: writer rejects non-NFC path
+        string nfdName = "cafe\u0301.xml";
+        using (var ms = new MemoryStream())
+        {
+            await Assert.ThrowsAsync<AsicException>(async () =>
+                await AsicContainerWriter.CreateAndSignAsync(ms, [new AsicEntryInput(nfdName, SampleXml, "application/xml")], creds));
+        }
+
+        // 6. Percent-encoding attacks in ds:Reference/@URI (doc%2Exml, caf%c3%a9.xml, %2F, %2E%2E)
+        foreach (string badUri in new[] { "doc%2Exml", "caf%c3%a9.xml", "a%2Fb.xml", "%2E%2E/evil.xml" })
+        {
+            byte[] badRef = RewriteRawZip(validAsicE, entries =>
+            {
+                string s = Encoding.UTF8.GetString(entries[AsicConstants.DefaultSignaturesEntryPath]);
+                entries[AsicConstants.DefaultSignaturesEntryPath] = Encoding.UTF8.GetBytes(
+                    s.Replace("URI=\"invoice.xml\"", $"URI=\"{badUri}\"", StringComparison.Ordinal));
+            }, storeMimetypeFirst: true);
+            AssertThrowsAsic(badRef, signerTrust, AsicFailureKind.SignatureVerificationFailed);
+        }
+
+        // 7. Media type missing '/' rejected by writer and reader
+        using (var ms = new MemoryStream())
+        {
+            await Assert.ThrowsAsync<AsicException>(async () =>
+                await AsicContainerWriter.CreateAndSignAsync(ms, [new AsicEntryInput("invoice.xml", SampleXml, "notamimetype")], creds));
+        }
+
+        // 8. Reversed resource order in XadesVerifier.VerifyDetached still succeeds (exact 1-to-1 bijection)
+        XmlDetachedResource[] origOrder =
+        [
+            XmlDetachedResource.FromBinary("first.bin", SampleBin),
+            XmlDetachedResource.FromBinary("second.bin", SamplePdf),
+        ];
+        byte[] multiSig = await XadesSigner.SignDetachedAsync(origOrder, creds, new XadesSigningOptions { Packaging = XadesPackaging.Detached });
+        XadesVerificationResult revRes = XadesVerifier.VerifyDetached(
+            multiSig,
+            [
+                XmlDetachedResource.FromBinary("second.bin", SamplePdf),
+                XmlDetachedResource.FromBinary("first.bin", SampleBin),
+            ],
+            signerTrust);
+        Assert.Equal(3, revRes.VerifiedReferenceUris.Count);
+
+        // 9. cid: URI rejected by XAdES detached signing & verification
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await XadesSigner.SignDetachedAsync(
+                [XmlDetachedResource.ForAttachmentContentId("cid:part1@example.invalid", SampleBin)],
+                creds,
+                new XadesSigningOptions { Packaging = XadesPackaging.Detached }));
+
+        // 10. Non-empty InclusiveNamespacePrefixes rejected cleanly on XAdES detached CanonicalizedXml
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await XadesSigner.SignDetachedAsync(
+                [XmlDetachedResource.FromXml("doc.xml", SampleXml, inclusiveNamespacePrefixes: ["p"])],
+                creds,
+                new XadesSigningOptions { Packaging = XadesPackaging.Detached }));
+
+        // 11. Bloated signature XML > MaxSignatureFileBytes rejected even when MaxEntryBytes = 64 MiB
+        var bloatedLimits = new AsicLimits { MaxSignatureFileBytes = 2048, MaxEntryBytes = 64L * 1024 * 1024 };
+        using (var bloatedStream = new MemoryStream(validAsicE))
+        {
+            AsicException ex = Assert.Throws<AsicException>(() =>
+                AsicContainerReader.Verify(bloatedStream, signerTrust, new AsicVerificationOptions { Limits = bloatedLimits }));
+            Assert.Equal(AsicFailureKind.LimitExceeded, ex.FailureKind);
+        }
     }
 
     [Fact]
@@ -788,6 +957,14 @@ public sealed class AsicContainerTests
             data.AsSpan(_pos, n).CopyTo(buffer.AsSpan(offset, n));
             _pos += n;
             return n;
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int n = Math.Min(buffer.Length, data.Length - _pos);
+            if (n <= 0) return ValueTask.FromResult(0);
+            data.AsSpan(_pos, n).CopyTo(buffer.Span);
+            _pos += n;
+            return ValueTask.FromResult(n);
         }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();

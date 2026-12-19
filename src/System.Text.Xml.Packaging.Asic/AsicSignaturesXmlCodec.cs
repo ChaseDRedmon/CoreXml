@@ -8,6 +8,7 @@ namespace System.Text.Xml.Packaging.Asic;
 internal static class AsicSignaturesXmlCodec
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+    private const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
 
     public static byte[] WrapSignatures(IReadOnlyList<byte[]> signatureFragmentsUtf8, AsicLimits limits)
     {
@@ -101,7 +102,8 @@ internal static class AsicSignaturesXmlCodec
                 foreach (XmlAttributeView attr in elem.EnumerateAttributes())
                 {
                     bool isId = (attr.NamespaceUri.Length == 0 && (attr.LocalNameEquals("Id"u8) || attr.LocalNameEquals("ID"u8)))
-                        || (attr.NamespaceUriEquals(XmlNamespace) && attr.LocalNameEquals("id"u8));
+                        || (attr.NamespaceUriEquals(XmlNamespace) && attr.LocalNameEquals("id"u8))
+                        || (attr.NamespaceUriEquals(WsuNamespace) && attr.LocalNameEquals("Id"u8));
                     if (isId && !seenIds.Add(attr.Value))
                         throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_DUPLICATE_ID", $"Duplicate ID attribute '{attr.Value}' detected inside '{entryPath}'.", entryPath);
                 }
@@ -117,7 +119,7 @@ internal static class AsicSignaturesXmlCodec
                 if (sigElems.Count >= limits.MaxSignaturesPerFile)
                     throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_SIGNATURES", $"Signature file '{entryPath}' exceeds MaxSignaturesPerFile.", entryPath);
 
-                byte[] standalone = ExtractStandaloneElement(wrapperXmlUtf8, child);
+                byte[] standalone = ExtractStandaloneElement(wrapperXmlUtf8, child, entryPath, limits);
                 sigElems.Add(standalone);
             }
 
@@ -153,19 +155,26 @@ internal static class AsicSignaturesXmlCodec
             {
                 depth--;
             }
-            else if (depth == 1 && reader.TokenType == XmlTokenType.Text)
+            else if (depth == 1)
             {
-                ReadOnlySpan<byte> val = reader.ValueSpan;
-                for (int i = 0; i < val.Length; i++)
+                if (reader.TokenType == XmlTokenType.Text)
                 {
-                    if (val[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-                        throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_UNEXPECTED_WRAPPER_TEXT", $"Unexpected non-whitespace text inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
+                    ReadOnlySpan<byte> val = reader.ValueSpan;
+                    for (int i = 0; i < val.Length; i++)
+                    {
+                        if (val[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                            throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_UNEXPECTED_WRAPPER_TEXT", $"Unexpected non-whitespace text inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
+                    }
+                }
+                else if (reader.TokenType == XmlTokenType.CData)
+                {
+                    throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_UNEXPECTED_WRAPPER_TOKEN", $"Disallowed token {reader.TokenType} inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
                 }
             }
         }
     }
 
-    private static byte[] ExtractStandaloneElement(ReadOnlySpan<byte> docUtf8, XmlElementView element)
+    private static byte[] ExtractStandaloneElement(ReadOnlySpan<byte> docUtf8, XmlElementView element, string entryPath, AsicLimits limits)
     {
         ReadOnlySpan<byte> raw = docUtf8.Slice(element.RawUtf8StartOffset, element.RawUtf8Length);
         int firstTagEnd = element.StartTagEndOffset - element.RawUtf8StartOffset;
@@ -187,17 +196,32 @@ internal static class AsicSignaturesXmlCodec
         }
 
         var ownDeclared = new HashSet<string>(StringComparer.Ordinal);
-        var tagReader = new Utf8XmlReader(raw);
-        if (tagReader.Read() && tagReader.TokenType == XmlTokenType.StartElement)
+        try
         {
-            while (tagReader.Read() && tagReader.TokenType == XmlTokenType.Attribute)
+            var tagReader = new Utf8XmlReader(
+                raw,
+                isFinalBlock: true,
+                new Utf8XmlReaderState(new Utf8XmlReaderOptions
+                {
+                    MaxDepth = limits.MaxXmlDepth,
+                    MaxAttributes = limits.MaxAttributesPerElement,
+                    MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
+                }));
+            if (tagReader.Read() && tagReader.TokenType == XmlTokenType.StartElement)
             {
-                ReadOnlySpan<byte> name = tagReader.NameSpan;
-                if (name.SequenceEqual("xmlns"u8))
-                    ownDeclared.Add(string.Empty);
-                else if (name.StartsWith("xmlns:"u8))
-                    ownDeclared.Add(Encoding.UTF8.GetString(name[6..]));
+                while (tagReader.Read() && tagReader.TokenType == XmlTokenType.Attribute)
+                {
+                    ReadOnlySpan<byte> name = tagReader.NameSpan;
+                    if (name.SequenceEqual("xmlns"u8))
+                        ownDeclared.Add(string.Empty);
+                    else if (name.StartsWith("xmlns:"u8))
+                        ownDeclared.Add(Encoding.UTF8.GetString(name[6..]));
+                }
             }
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_SIGNATURES_MALFORMED", $"Signature element in '{entryPath}' is malformed or exceeds XML limits.", entryPath, ex);
         }
 
         var extraNs = new StringBuilder();

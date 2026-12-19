@@ -197,12 +197,36 @@ internal static class AsicManifestCodec
                     MaxAttributes = limits.MaxAttributesPerElement,
                     MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
                 }));
+            int depth = 0;
             while (reader.Read())
             {
                 if (reader.TokenType == XmlTokenType.Comment)
                     throw new AsicException(failureKind, failureCode, $"XML comments are forbidden in '{entryPath}'.", entryPath);
                 if (reader.TokenType == XmlTokenType.ProcessingInstruction)
                     throw new AsicException(failureKind, failureCode, $"XML processing instructions are forbidden in '{entryPath}'.", entryPath);
+                if (reader.TokenType == XmlTokenType.StartElement)
+                {
+                    if (!reader.IsEmptyElement)
+                        depth++;
+                }
+                else if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    depth--;
+                }
+                else if (string.Equals(entryPath, AsicConstants.ManifestEntryPath, StringComparison.Ordinal) && depth >= 1)
+                {
+                    if (reader.TokenType == XmlTokenType.CData)
+                        throw new AsicException(failureKind, failureCode, $"CDATA sections are forbidden in '{entryPath}'.", entryPath);
+                    if (reader.TokenType == XmlTokenType.Text)
+                    {
+                        ReadOnlySpan<byte> val = reader.ValueSpan;
+                        for (int i = 0; i < val.Length; i++)
+                        {
+                            if (val[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                                throw new AsicException(failureKind, failureCode, $"Unexpected non-whitespace text in '{entryPath}'.", entryPath);
+                        }
+                    }
+                }
             }
         }
         catch (AsicException)

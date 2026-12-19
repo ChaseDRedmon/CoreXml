@@ -162,21 +162,37 @@ public sealed record AsicLimits
     /// <summary>Gets whether nested ZIP archives are permitted (default <see langword="false"/>).</summary>
     public bool AllowNestedArchives { get => _allowNestedArchives; init => _allowNestedArchives = value; }
 
-    internal XmlZipPackageLimits ToZipLimits() => new()
+    internal XmlZipPackageLimits ToZipLimits(bool forReader = false)
     {
-        MaxEntries = MaxEntries,
-        MaxEntryBytes = MaxEntryBytes,
-        MaxTotalBytes = MaxTotalBytes,
-        MaxCompressionRatio = MaxCompressionRatio,
-        MaxPathLength = MaxPathLength,
-        AllowNestedArchives = AllowNestedArchives,
-    };
+        long zipMaxTotal = MaxTotalBytes;
+        if (forReader)
+        {
+            // Reserve room for 1 full payload verification pass + post-Verify() caller reads + metadata files;
+            // AsicContainerReader strictly enforces actual payload bytes <= MaxTotalBytes on the verification pass.
+            long sigBudget = (long)MaxSignatureFiles * MaxSignatureFileBytes;
+            long reserve = MaxTotalBytes;
+            reserve = reserve <= long.MaxValue - MaxTotalBytes ? reserve + MaxTotalBytes : long.MaxValue;
+            reserve = reserve <= long.MaxValue - MaxManifestBytes ? reserve + MaxManifestBytes : long.MaxValue;
+            reserve = reserve <= long.MaxValue - sigBudget ? reserve + sigBudget : long.MaxValue;
+            zipMaxTotal = reserve;
+        }
+
+        return new XmlZipPackageLimits
+        {
+            MaxEntries = MaxEntries,
+            MaxEntryBytes = MaxEntryBytes,
+            MaxTotalBytes = zipMaxTotal,
+            MaxCompressionRatio = MaxCompressionRatio,
+            MaxPathLength = MaxPathLength,
+            AllowNestedArchives = AllowNestedArchives,
+        };
+    }
 
     internal XadesLimits ToXadesLimits()
     {
-        int maxEntryInt = (int)Math.Min(MaxEntryBytes, int.MaxValue - 1024);
-        int maxXmlInput = Math.Max(2 * 1024 * 1024, Math.Max(MaxSignatureFileBytes, maxEntryInt));
-        int maxDecoded = Math.Max(4 * 1024 * 1024, maxXmlInput);
+        // Bound XML signature parsing strictly to MaxSignatureFileBytes (never inflated by MaxEntryBytes).
+        int maxXmlInput = MaxSignatureFileBytes;
+        int maxDecoded = Math.Max(2 * 1024 * 1024, MaxSignatureFileBytes);
         return new XadesLimits
         {
             MaxInputBytes = maxXmlInput,
