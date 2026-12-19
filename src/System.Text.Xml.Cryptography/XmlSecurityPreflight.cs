@@ -215,6 +215,28 @@ public static partial class XmlSecurityPreflight
         ExtraTargetSpec[]? extraSpecs = extraction.ExtraTargets is { Count: > 0 } et
             ? PrepareExtraTargets(et, signatureProfile)
             : null;
+        XmlTargetSelector? allowedNestedSigParent = extraction.AllowedNestedSignatureParent;
+        byte[]? nestedParentLocalUtf8 = null;
+        byte[]? nestedParentNsUtf8 = null;
+        (byte[] Local, byte[] Ns)[]? nestedParentAncestorsUtf8 = null;
+        int nestedParentAncestorCount = 0;
+        if (allowedNestedSigParent is not null && !allowedNestedSigParent.IsWholeDocument && allowedNestedSigParent.ElementName is { } npn)
+        {
+            nestedParentLocalUtf8 = Encoding.UTF8.GetBytes(npn.Name);
+            nestedParentNsUtf8 = npn.Namespace.Length == 0 ? [] : Encoding.UTF8.GetBytes(npn.Namespace);
+            nestedParentAncestorCount = allowedNestedSigParent.ExpectedAncestorPath.Count;
+            if (nestedParentAncestorCount > 0)
+            {
+                nestedParentAncestorsUtf8 = new (byte[] Local, byte[] Ns)[nestedParentAncestorCount];
+                for (int i = 0; i < nestedParentAncestorCount; i++)
+                {
+                    XmlExpandedName anc = allowedNestedSigParent.ExpectedAncestorPath[i];
+                    nestedParentAncestorsUtf8[i] = (
+                        Encoding.UTF8.GetBytes(anc.Name),
+                        anc.Namespace.Length == 0 ? [] : Encoding.UTF8.GetBytes(anc.Namespace));
+                }
+            }
+        }
         bool trackIds = idRule is not null || extraSpecs is not null;
 
         int nsMaxBindings = isFragmentMode
@@ -246,6 +268,10 @@ public static partial class XmlSecurityPreflight
         int decodedChars = 0;
         int decodedBase64Bytes = 0;
         int signatureCount = 0;
+        int nestedSignatureDepth = -1;
+        int nestedSignatureCount = 0;
+        bool isOuterSigParentTargetMode = extraction.Mode == PreflightMode.MultiSignatureSign ||
+            (extraction.Mode == PreflightMode.MultiSignatureVerify && extraction.HasSignatureParentSelector);
         int referenceCount = 0;
         int certificateCount = 0;
         int encryptedNodeCount = 0;
@@ -360,14 +386,42 @@ public static partial class XmlSecurityPreflight
                     if (!nsResolver.TryLookupNamespace(elemPrefixSpan, isAttribute: false, out ReadOnlySpan<byte> elemNsSpan))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
 
-                    // Determine strict per-frame cryptographic role using immediate parent only.
-                    ElementRole role = ClassifyCryptoRole(
-                        elemNsSpan,
-                        elemLocalSpan,
-                        parentRole,
-                        signatureProfile is not null,
-                        encryptionProfile is not null,
-                        extraction.Mode);
+                    // Determine strict per-frame cryptographic role using immediate parent only,
+                    // while tolerating a single allowed nested ds:Signature subtree under AllowedNestedSignatureParent.
+                    bool wasInNestedSignature = nestedSignatureDepth > 0;
+                    bool startsNestedSignature = false;
+                    if (!wasInNestedSignature &&
+                        nestedParentLocalUtf8 is not null &&
+                        parentIdx >= 0 &&
+                        parentRole == ElementRole.None &&
+                        elementStack[parentIdx].MatchesNestedSignatureParent &&
+                        !(isOuterSigParentTargetMode && elementStack[parentIdx].IsTarget) &&
+                        elemNsSpan.SequenceEqual(XmlDsigNamespaceUtf8) &&
+                        elemLocalSpan.SequenceEqual("Signature"u8))
+                    {
+                        nestedSignatureCount++;
+                        if (nestedSignatureCount > 1)
+                        {
+                            throw XmlSecurityException.Create(
+                                extraction.Mode == PreflightMode.MultiSignatureVerify
+                                    ? XmlSecurityFailureKind.AmbiguousTarget
+                                    : XmlSecurityFailureKind.ProfileMismatch,
+                                "STX_SEC_MULTIPLE_SIGNATURES");
+                        }
+                        nestedSignatureDepth = depth;
+                        startsNestedSignature = true;
+                    }
+
+                    ElementRole role = startsNestedSignature
+                        ? ElementRole.None
+                        : ClassifyCryptoRole(
+                            elemNsSpan,
+                            elemLocalSpan,
+                            parentRole,
+                            signatureProfile is not null,
+                            encryptionProfile is not null,
+                            extraction.Mode,
+                            wasInNestedSignature);
 
                     // Resolve attribute namespaces, enforce expanded-name uniqueness, and inspect profile attributes.
                     string? matchedIdOnThisElement = null;
@@ -541,6 +595,18 @@ public static partial class XmlSecurityPreflight
                         elemLocalSpan.SequenceEqual(expectedAncestorsUtf8[depth - 1].Local) &&
                         elemNsSpan.SequenceEqual(expectedAncestorsUtf8[depth - 1].Ns);
 
+                    bool matchesNestedParentAncestorSlot = nestedParentAncestorsUtf8 is not null &&
+                        depth <= nestedParentAncestorCount &&
+                        (depth == 1 || elementStack[parentIdx].MatchesNestedParentAncestorSlot) &&
+                        elemLocalSpan.SequenceEqual(nestedParentAncestorsUtf8[depth - 1].Local) &&
+                        elemNsSpan.SequenceEqual(nestedParentAncestorsUtf8[depth - 1].Ns);
+
+                    bool matchesNestedSignatureParent = nestedParentLocalUtf8 is not null &&
+                        elemLocalSpan.SequenceEqual(nestedParentLocalUtf8) &&
+                        elemNsSpan.SequenceEqual(nestedParentNsUtf8!) &&
+                        elementStack.Count == nestedParentAncestorCount &&
+                        (nestedParentAncestorCount == 0 || elementStack[parentIdx].MatchesNestedParentAncestorSlot);
+
                     // Match extra targets (MultiSignatureSign / MultiSignatureVerify)
                     ulong matchedExtraTargetMask = 0;
                     ulong extraAncestorSlotMask = 0;
@@ -609,6 +675,8 @@ public static partial class XmlSecurityPreflight
                         elemStart,
                         isTarget,
                         matchesAncestorSlot,
+                        matchesNestedParentAncestorSlot,
+                        matchesNestedSignatureParent,
                         role,
                         inSignatureKeyInfo,
                         matchesAnyExtraTarget,
@@ -855,7 +923,7 @@ public static partial class XmlSecurityPreflight
                     }
 
                     // Extraction hooks run after preflight structural/quota/allowlist validation.
-                    if (extraction.Mode != PreflightMode.None)
+                    if (extraction.Mode != PreflightMode.None && nestedSignatureDepth < 0)
                     {
                         OnStartElementExtraction(
                             ref extraction,
@@ -1033,7 +1101,7 @@ public static partial class XmlSecurityPreflight
                             break;
                     }
 
-                    if (extraction.Mode != PreflightMode.None)
+                    if (extraction.Mode != PreflightMode.None && nestedSignatureDepth < 0)
                     {
                         OnEndElementExtraction(
                             ref extraction,
@@ -1044,6 +1112,9 @@ public static partial class XmlSecurityPreflight
                             frame.IsTarget,
                             frame.Role);
                     }
+
+                    if (depth == nestedSignatureDepth)
+                        nestedSignatureDepth = -1;
 
                     nsResolver.PopScope();
                 }
@@ -1330,10 +1401,25 @@ public static partial class XmlSecurityPreflight
         ElementRole parentRole,
         bool hasSigProfile,
         bool hasEncProfile,
-        PreflightMode mode)
+        PreflightMode mode,
+        bool inNestedSignature)
     {
         if (ns.SequenceEqual(XmlDsigNamespaceUtf8))
         {
+            if (inNestedSignature)
+            {
+                if (local.SequenceEqual("Signature"u8))
+                {
+                    throw XmlSecurityException.Create(
+                        mode == PreflightMode.MultiSignatureVerify
+                            ? XmlSecurityFailureKind.AmbiguousTarget
+                            : XmlSecurityFailureKind.ProfileMismatch,
+                        "STX_SEC_MULTIPLE_SIGNATURES");
+                }
+                if (local.SequenceEqual("RetrievalMethod"u8))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_EXTERNAL_KEY_REF");
+                return ElementRole.None;
+            }
             if (local.SequenceEqual("Signature"u8))
                 return parentRole == ElementRole.None ? ElementRole.DsSignature : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DS_STRUCTURE");
             if (local.SequenceEqual("SignedInfo"u8))
@@ -1672,6 +1758,8 @@ public static partial class XmlSecurityPreflight
         int startOffset,
         bool isTarget,
         bool matchesAncestorSlot,
+        bool matchesNestedParentAncestorSlot,
+        bool matchesNestedSignatureParent,
         ElementRole role,
         bool inSignatureKeyInfo,
         bool matchesAnyExtraTarget,
@@ -1681,6 +1769,8 @@ public static partial class XmlSecurityPreflight
         internal readonly int StartOffset = startOffset;
         internal readonly bool IsTarget = isTarget;
         internal readonly bool MatchesAncestorSlot = matchesAncestorSlot;
+        internal readonly bool MatchesNestedParentAncestorSlot = matchesNestedParentAncestorSlot;
+        internal readonly bool MatchesNestedSignatureParent = matchesNestedSignatureParent;
         internal readonly ElementRole Role = role;
         internal readonly bool InSignatureKeyInfo = inSignatureKeyInfo;
         internal readonly bool MatchesAnyExtraTarget = matchesAnyExtraTarget;

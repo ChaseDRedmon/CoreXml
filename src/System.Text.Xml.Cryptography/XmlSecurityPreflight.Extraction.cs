@@ -56,6 +56,7 @@ internal ref struct PreflightExtractionState
     public bool HasSignatureParentSelector;
     public ReadOnlySpan<(byte[] Prefix, byte[] Uri)> InheritedNamespaces;
     public IReadOnlyList<XmlTargetSelector>? ExtraTargets;
+    public XmlTargetSelector? AllowedNestedSignatureParent;
 
     public readonly bool NeedsElementQName =>
         Mode is PreflightMode.EncryptionEncrypt or PreflightMode.EnvelopedSign or PreflightMode.MultiSignatureSign;

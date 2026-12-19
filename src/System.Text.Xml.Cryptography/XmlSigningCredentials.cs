@@ -138,6 +138,13 @@ public sealed class XmlSigningOptions
     /// <summary>Gets or initializes an optional non-empty <c>ds:KeyName</c> hint to embed in <c>ds:KeyInfo</c>.</summary>
     public string? KeyName { get; init; }
 
+    /// <summary>
+    /// Gets or initializes an optional parent element selector whose direct child <c>ds:Signature</c>
+    /// (e.g., an enveloped signature inside <c>wsse:Security/saml:Assertion</c>) is tolerated during
+    /// multi-reference signing or verification without triggering <c>STX_SEC_MULTIPLE_SIGNATURES</c>.
+    /// </summary>
+    public XmlTargetSelector? AllowedNestedSignatureParent { get; init; }
+
     /// <summary>Gets or initializes optional Exclusive C14N <c>InclusiveNamespaces PrefixList</c> tokens (valid NCNames or <c>#default</c>).</summary>
     public IReadOnlyList<string> InclusiveNamespacePrefixes
     {
@@ -196,4 +203,11 @@ public sealed class XmlVerificationOptions
 
     /// <summary>Gets or initializes an optional bounded concurrent admission gate.</summary>
     public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
+
+    /// <summary>
+    /// Gets or initializes an optional parent element selector whose direct child <c>ds:Signature</c>
+    /// (e.g., an enveloped signature inside <c>wsse:Security/saml:Assertion</c>) is tolerated during
+    /// multi-reference signing or verification without triggering <c>STX_SEC_MULTIPLE_SIGNATURES</c>.
+    /// </summary>
+    public XmlTargetSelector? AllowedNestedSignatureParent { get; init; }
 }
