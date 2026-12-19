@@ -205,6 +205,194 @@ public sealed class CatalogIntegrationTests
         Assert.Equal("dtd/syspref.dtd", resolved.ResolvedUri);
     }
 
+    [Fact]
+    public void ResolveUriBytes_And_ResolveSystemBytes_Classify_Unlinked_Delegate_And_NextCatalog_Virtual()
+    {
+        const string rootCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <delegateURI uriStartString="http://delegated.invalid/uri/" catalog="sub/delegate-uri.xml"/>
+              <delegateSystem systemIdStartString="http://delegated.invalid/sys/" catalog="sub/delegate-sys.xml"/>
+              <nextCatalog catalog="sub/next.xml"/>
+            </catalog>
+            """;
+        const string delegateUriXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://delegated.invalid/uri/ok.xsd" uri="../schemas/ok.xsd"/>
+              <uri name="http://delegated.invalid/uri/missing.xsd" uri="../schemas/missing-uri.xsd"/>
+            </catalog>
+            """;
+        const string delegateSysXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="http://delegated.invalid/sys/ok.xsd" uri="../schemas/ok.xsd"/>
+              <system systemId="http://delegated.invalid/sys/missing.xsd" uri="../schemas/missing-sys.xsd"/>
+            </catalog>
+            """;
+        const string nextCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="urn:test:next:ok" uri="../schemas/ok.xsd"/>
+              <uri name="urn:test:next:missing" uri="../schemas/missing-next.xsd"/>
+              <uri name="http://next.invalid/missing.xsd" uri="../schemas/missing-next-http.xsd"/>
+              <system systemId="urn:test:next:sys:missing" uri="../schemas/missing-next-sys.xsd"/>
+            </catalog>
+            """;
+
+        byte[] okBytes = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'/>");
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["sub/delegate-uri.xml"] = Encoding.UTF8.GetBytes(delegateUriXml),
+            ["sub/delegate-sys.xml"] = Encoding.UTF8.GetBytes(delegateSysXml),
+            ["sub/next.xml"] = Encoding.UTF8.GetBytes(nextCatalogXml),
+            ["schemas/ok.xsd"] = okBytes,
+        };
+
+        int schemaFetchCount = 0;
+        XmlCatalog root = XmlCatalog.Parse(rootCatalogXml);
+        var resolver = new CatalogRestrictedResolver(
+            root,
+            key =>
+            {
+                if (key.StartsWith("schemas/", StringComparison.Ordinal))
+                    schemaFetchCount++;
+                return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // Empty inputs
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes(string.Empty, out ReadOnlyMemory<byte> emptyBytes, out string? emptyResolved));
+        Assert.True(emptyBytes.IsEmpty);
+        Assert.Null(emptyResolved);
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveSystemBytes(string.Empty, out emptyBytes, out emptyResolved));
+        Assert.True(emptyBytes.IsEmpty);
+        Assert.Null(emptyResolved);
+
+        // Valid via delegateURI (single fetch)
+        schemaFetchCount = 0;
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("http://delegated.invalid/uri/ok.xsd", out ReadOnlyMemory<byte> bytes, out string? resolved));
+        Assert.Equal(1, schemaFetchCount);
+        Assert.Equal(okBytes, bytes.ToArray());
+        Assert.Equal("schemas/ok.xsd", resolved);
+        Assert.True(resolver.TryResolveUriBytes("http://delegated.invalid/uri/ok.xsd", out _, out string? tryResolved));
+        Assert.Equal("schemas/ok.xsd", tryResolved);
+
+        // Valid via delegateSystem
+        schemaFetchCount = 0;
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveSystemBytes("http://delegated.invalid/sys/ok.xsd", out bytes, out resolved));
+        Assert.Equal(1, schemaFetchCount);
+        Assert.Equal(okBytes, bytes.ToArray());
+        Assert.Equal("schemas/ok.xsd", resolved);
+        Assert.True(resolver.TryResolveSystemBytes("http://delegated.invalid/sys/ok.xsd", out _, out tryResolved));
+        Assert.Equal("schemas/ok.xsd", tryResolved);
+
+        // Valid via nextCatalog
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("urn:test:next:ok", out bytes, out resolved));
+        Assert.Equal(okBytes, bytes.ToArray());
+        Assert.Equal("schemas/ok.xsd", resolved);
+
+        // Mapped-missing via delegateURI, delegateSystem, nextCatalog
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("http://delegated.invalid/uri/missing.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.False(resolver.TryResolveUriBytes("http://delegated.invalid/uri/missing.xsd", out _, out _));
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveSystemBytes("http://delegated.invalid/sys/missing.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.False(resolver.TryResolveSystemBytes("http://delegated.invalid/sys/missing.xsd", out _, out _));
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("urn:test:next:missing", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("http://next.invalid/missing.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveSystemBytes("urn:test:next:sys:missing", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        // Unmapped (including prefix matching delegateURI whose child catalog has no entry)
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes("http://delegated.invalid/uri/unmapped.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes("http://other.invalid/unmapped.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveSystemBytes("http://other.invalid/unmapped.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolveUriBytes_And_ResolveSystemBytes_Classify_Unlinked_And_Respect_PrivacySafeDiagnostics_Filesystem(bool privacySafe)
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            string subDir = Path.Combine(tempDir, "sub");
+            string schemasDir = Path.Combine(tempDir, "schemas");
+            Directory.CreateDirectory(subDir);
+            Directory.CreateDirectory(schemasDir);
+
+            File.WriteAllText(Path.Combine(subDir, "delegate.xml"), """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="http://delegated.invalid/ok.xsd" uri="../schemas/ok.xsd"/>
+                  <uri name="http://delegated.invalid/missing.xsd" uri="../schemas/missing.xsd"/>
+                </catalog>
+                """);
+            File.WriteAllText(Path.Combine(subDir, "next.xml"), """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <system systemId="urn:test:missing-sys" uri="../schemas/missing-sys.xsd"/>
+                </catalog>
+                """);
+            string okPath = Path.Combine(schemasDir, "ok.xsd");
+            File.WriteAllText(okPath, "<ok/>");
+
+            XmlCatalog root = XmlCatalog.Parse("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <delegateURI uriStartString="http://delegated.invalid/" catalog="sub/delegate.xml"/>
+                  <nextCatalog catalog="sub/next.xml"/>
+                </catalog>
+                """);
+
+            var resolver = new CatalogRestrictedResolver(
+                root,
+                tempDir,
+                new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe });
+
+            Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("http://delegated.invalid/ok.xsd", out ReadOnlyMemory<byte> bytes, out string? resolved));
+            Assert.Equal("<ok/>", Encoding.UTF8.GetString(bytes.Span));
+            if (privacySafe)
+            {
+                Assert.Equal("schemas/ok.xsd", resolved);
+                Assert.DoesNotContain(tempDir, resolved, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(Path.GetFullPath(okPath), resolved);
+            }
+
+            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("http://delegated.invalid/missing.xsd", out bytes, out resolved));
+            Assert.True(bytes.IsEmpty);
+            Assert.Null(resolved);
+
+            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveSystemBytes("urn:test:missing-sys", out bytes, out resolved));
+            Assert.True(bytes.IsEmpty);
+            Assert.Null(resolved);
+
+            Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes("http://unmapped.invalid/missing.xsd", out bytes, out resolved));
+            Assert.True(bytes.IsEmpty);
+            Assert.Null(resolved);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-{Guid.NewGuid():N}");
