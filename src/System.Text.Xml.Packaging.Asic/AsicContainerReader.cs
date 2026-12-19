@@ -337,31 +337,44 @@ public sealed class AsicContainerReader : IDisposable
                     canonicalAtsTeeHashers[t].AppendData(manifestBytes);
             }
 
-            // If any B-LTA signature used a non-canonical reference order, feed its ATS hashers in its exact SignedInfo order (1 stream at a time).
+            // Coalesce non-canonical B-LTA signatures by their exact SignedInfo URI order so identical
+            // non-canonical orderings share a single streaming pass (1 stream open at a time), bounded by MaxSignatureFiles.
+            var nonCanonicalGroups = new Dictionary<string, (ExtractedSignature Representative, List<IncrementalHash> TeeHashers)>(StringComparer.Ordinal);
             for (int sIdx = 0; sIdx < extractedSigs.Count; sIdx++)
             {
                 ExtractedSignature sig = extractedSigs[sIdx];
                 if (sig.AtsSpecs.Count == 0 || sig.MatchesCanonicalOrder)
                     continue;
 
+                string orderKey = BuildOrderKey(sig.TargetRefs);
+                if (!nonCanonicalGroups.TryGetValue(orderKey, out (ExtractedSignature Representative, List<IncrementalHash> TeeHashers) group))
+                {
+                    if (nonCanonicalGroups.Count >= limits.MaxSignatureFiles)
+                        throw new AsicException(AsicFailureKind.LimitExceeded, "STX_ASIC_LIMIT_NONCANONICAL_ORDERS", "Distinct non-canonical B-LTA reference orderings exceed MaxSignatureFiles.", sig.SignatureFile);
+                    group = (sig, new List<IncrementalHash>(sig.AtsSpecs.Count));
+                    nonCanonicalGroups[orderKey] = group;
+                }
+
                 var map = new Dictionary<int, IncrementalHash>(sig.AtsSpecs.Count);
                 sigAtsHashers[sIdx] = map;
-                var tee = new List<IncrementalHash>(sig.AtsSpecs.Count);
                 for (int a = 0; a < sig.AtsSpecs.Count; a++)
                 {
                     XadesArchiveTimestampSpec spec = sig.AtsSpecs[a];
                     IncrementalHash h = IncrementalHash.CreateHash(GetHashAlgorithmName(spec.DigestAlgorithm));
                     map[spec.ChildIndex] = h;
-                    tee.Add(h);
+                    group.TeeHashers.Add(h);
                 }
+            }
 
+            foreach ((ExtractedSignature rep, List<IncrementalHash> tee) in nonCanonicalGroups.Values)
+            {
                 long sigPassBytes = 0;
-                for (int r = 0; r < sig.TargetRefs.Count; r++)
+                for (int r = 0; r < rep.TargetRefs.Count; r++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    string refUri = sig.TargetRefs[r].Uri;
+                    string refUri = rep.TargetRefs[r].Uri;
                     if (!uriToPath.TryGetValue(refUri, out string? path))
-                        throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_PARTIAL_COVERAGE", $"Signature in '{sig.SignatureFile}' references unknown entry '{refUri}'.", sig.SignatureFile);
+                        throw new AsicException(AsicFailureKind.PartialCoverage, "STX_ASIC_PARTIAL_COVERAGE", $"Signature in '{rep.SignatureFile}' references unknown entry '{refUri}'.", rep.SignatureFile);
 
                     if (kind == AsicContainerKind.AsicE && string.Equals(path, AsicConstants.ManifestEntryPath, StringComparison.Ordinal))
                     {
@@ -660,6 +673,20 @@ public sealed class AsicContainerReader : IDisposable
             throw new InvalidOperationException("Call Verify() successfully before reading ASiC payload entries.");
         if (!_verifiedPayloadEntries.ContainsKey(path))
             throw new AsicException(AsicFailureKind.MissingEntry, "STX_ASIC_ENTRY_NOT_VERIFIED", $"Entry '{path}' is not a verified payload entry.", path);
+    }
+
+    private static string BuildOrderKey(IReadOnlyList<XadesDetachedTargetReference> targetRefs)
+    {
+        if (targetRefs.Count == 1)
+            return targetRefs[0].Uri;
+        var sb = new StringBuilder();
+        for (int i = 0; i < targetRefs.Count; i++)
+        {
+            if (i > 0)
+                sb.Append('\0');
+            sb.Append(targetRefs[i].Uri);
+        }
+        return sb.ToString();
     }
 
     private static bool MatchesOrder(IReadOnlyList<XadesDetachedTargetReference> targetRefs, List<string> expectedUris)

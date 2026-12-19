@@ -120,8 +120,6 @@ public static class XadesSigner
                 throw new ArgumentException("MIME Content-ID ('cid:') reference URIs are not permitted in XAdES detached signatures.", nameof(resources));
             if (uri.Length > 2048 || ContainsWhitespaceOrControl(uri))
                 throw new ArgumentException("Detached reference URI must be <= 2048 chars without whitespace or control characters.", nameof(resources));
-            if (res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0)
-                throw new ArgumentException("InclusiveNamespacePrefixes are not supported on XAdES detached CanonicalizedXml resources.", nameof(resources));
             if (!seenUris.Add(uri))
                 throw new ArgumentException($"Duplicate detached reference URI '{uri}'.", nameof(resources));
         }
@@ -185,7 +183,7 @@ public static class XadesSigner
 
         string? envelopingObjectId = null;
         XmlTransformAlgorithm c14nTransform = XadesConstants.MapCanonicalizationToTransform(c14nAlg);
-        var targetRefSpecs = new List<(string Uri, ReadOnlyMemory<byte> Digest, IReadOnlyList<XmlTransformAlgorithm> Transforms)>(
+        var targetRefSpecs = new List<XadesTargetReferenceSpec>(
             detachedResources?.Count ?? 1);
         string firstTargetRefUri;
         XmlTransformAlgorithm[] firstTargetTransforms;
@@ -269,7 +267,7 @@ public static class XadesSigner
                         XmlTargetSelector.ForWholeDocument(rootName),
                         excludeEnvelopedSignature: false,
                         limits);
-                    targetRefSpecs.Add((firstTargetRefUri, targetDigest, firstTargetTransforms));
+                    targetRefSpecs.Add(new XadesTargetReferenceSpec(firstTargetRefUri, targetDigest, firstTargetTransforms));
                     break;
                 }
 
@@ -293,7 +291,7 @@ public static class XadesSigner
                         XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.DsObjectName, XmlIdAttributeRule.Id, [XadesXmlHelpers.DsSignatureName]),
                         excludeEnvelopedSignature: false,
                         limits);
-                    targetRefSpecs.Add((firstTargetRefUri, targetDigest, firstTargetTransforms));
+                    targetRefSpecs.Add(new XadesTargetReferenceSpec(firstTargetRefUri, targetDigest, firstTargetTransforms));
                     break;
                 }
 
@@ -314,6 +312,15 @@ public static class XadesSigner
                     for (int i = 0; i < detachedResources!.Count; i++)
                     {
                         XmlDetachedResource res = detachedResources[i];
+                        IReadOnlyList<string>? inclusivePrefixes = res.ContentKind == XmlDetachedContentKind.CanonicalizedXml && res.InclusiveNamespacePrefixes.Count > 0
+                            ? res.InclusiveNamespacePrefixes
+                            : null;
+                        if (inclusivePrefixes is not null &&
+                            c14nAlg is not (XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments))
+                        {
+                            throw new ArgumentException("InclusiveNamespacePrefixes require Exclusive C14N canonicalization on detached CanonicalizedXml resources.", nameof(options));
+                        }
+
                         XmlTransformAlgorithm[] transforms = GetDetachedTransforms(res.ContentKind, c14nTransform);
                         XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(
                             digestAlg,
@@ -322,7 +329,7 @@ public static class XadesSigner
                             c14nAlg,
                             tee,
                             cancellationToken).ConfigureAwait(false);
-                        targetRefSpecs.Add((res.ReferenceUri, digestResult.Digest, transforms));
+                        targetRefSpecs.Add(new XadesTargetReferenceSpec(res.ReferenceUri, digestResult.Digest, transforms, inclusivePrefixes));
                     }
                     break;
                 }
@@ -764,7 +771,7 @@ public static class XadesSigner
         XmlCanonicalizationAlgorithm c14nAlg,
         XmlSignatureAlgorithm sigAlg,
         XmlDigestAlgorithm digestAlg,
-        IReadOnlyList<(string Uri, ReadOnlyMemory<byte> Digest, IReadOnlyList<XmlTransformAlgorithm> Transforms)> targetReferences,
+        IReadOnlyList<XadesTargetReferenceSpec> targetReferences,
         string signedPropertiesId,
         ReadOnlySpan<byte> signedPropertiesDigest,
         XmlCanonicalizationAlgorithm signedPropsC14nAlg,

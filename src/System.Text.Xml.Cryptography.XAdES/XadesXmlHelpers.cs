@@ -13,6 +13,12 @@ internal readonly record struct XadesDetachedPayload(
     ReadOnlyMemory<byte> Content,
     XmlDetachedContentKind ContentKind);
 
+internal readonly record struct XadesTargetReferenceSpec(
+    string Uri,
+    ReadOnlyMemory<byte> Digest,
+    IReadOnlyList<XmlTransformAlgorithm> Transforms,
+    IReadOnlyList<string>? InclusiveNamespacePrefixes = null);
+
 internal static class XadesXmlHelpers
 {
     private const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
@@ -370,7 +376,7 @@ internal static class XadesXmlHelpers
             c14nAlg,
             sigAlg,
             digestAlg,
-            [(targetRefUri, targetDigest.ToArray(), targetTransforms)],
+            [new XadesTargetReferenceSpec(targetRefUri, targetDigest.ToArray(), targetTransforms)],
             signedPropertiesId,
             signedPropertiesDigest,
             signedPropsC14nAlg);
@@ -382,7 +388,7 @@ internal static class XadesXmlHelpers
         XmlCanonicalizationAlgorithm c14nAlg,
         XmlSignatureAlgorithm sigAlg,
         XmlDigestAlgorithm digestAlg,
-        IReadOnlyList<(string Uri, ReadOnlyMemory<byte> Digest, IReadOnlyList<XmlTransformAlgorithm> Transforms)> targetReferences,
+        IReadOnlyList<XadesTargetReferenceSpec> targetReferences,
         string signedPropertiesId,
         ReadOnlySpan<byte> signedPropertiesDigest,
         XmlCanonicalizationAlgorithm signedPropsC14nAlg)
@@ -402,8 +408,8 @@ internal static class XadesXmlHelpers
         // Target reference(s) in deterministic order
         for (int i = 0; i < targetReferences.Count; i++)
         {
-            (string uri, ReadOnlyMemory<byte> digest, IReadOnlyList<XmlTransformAlgorithm> transforms) = targetReferences[i];
-            WriteReferenceXml(writer, uri, referenceType: null, transforms, digestAlg, digest.Span);
+            XadesTargetReferenceSpec spec = targetReferences[i];
+            WriteReferenceXml(writer, spec.Uri, referenceType: null, spec.Transforms, digestAlg, spec.Digest.Span, spec.InclusiveNamespacePrefixes);
         }
 
         // SignedProperties reference
@@ -413,7 +419,8 @@ internal static class XadesXmlHelpers
             XadesConstants.SignedPropertiesReferenceType,
             [XadesConstants.MapCanonicalizationToTransform(signedPropsC14nAlg)],
             digestAlg,
-            signedPropertiesDigest);
+            signedPropertiesDigest,
+            inclusiveNamespacePrefixes: null);
 
         writer.EndElement(); // SignedInfo
     }
@@ -424,7 +431,8 @@ internal static class XadesXmlHelpers
         string? referenceType,
         IReadOnlyList<XmlTransformAlgorithm> transforms,
         XmlDigestAlgorithm digestAlg,
-        ReadOnlySpan<byte> digestBytes)
+        ReadOnlySpan<byte> digestBytes,
+        IReadOnlyList<string>? inclusiveNamespacePrefixes)
     {
         writer.StartElement("Reference");
         writer.Attribute("URI", uri);
@@ -436,8 +444,17 @@ internal static class XadesXmlHelpers
             writer.StartElement("Transforms");
             for (int i = 0; i < transforms.Count; i++)
             {
+                XmlTransformAlgorithm transform = transforms[i];
                 writer.StartElement("Transform");
-                writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(transforms[i]));
+                writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(transform));
+                if (inclusiveNamespacePrefixes is { Count: > 0 } &&
+                    transform is XmlTransformAlgorithm.ExclusiveC14n10WithoutComments or XmlTransformAlgorithm.ExclusiveC14n10WithComments)
+                {
+                    writer.StartElement("InclusiveNamespaces");
+                    writer.Attribute("xmlns", XadesConstants.ExcC14nNamespace);
+                    writer.Attribute("PrefixList", string.Join(' ', inclusiveNamespacePrefixes));
+                    writer.EndElement();
+                }
                 writer.EndElement();
             }
             writer.EndElement();

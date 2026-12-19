@@ -121,6 +121,7 @@ public static class XadesVerifier
         }
 
         var targetRefs = new List<XadesDetachedTargetReference>();
+        var seenTargetUris = new HashSet<string>(StringComparer.Ordinal);
         int refCount = 0;
         foreach (XmlElementView siChild in signedInfo.EnumerateElements())
         {
@@ -131,7 +132,13 @@ public static class XadesVerifier
                     throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_REFERENCES", "Too many ds:Reference elements.");
                 ParsedReference parsed = ParseReference(siChild, effective, limits);
                 if (!string.Equals(parsed.Type, XadesConstants.SignedPropertiesReferenceType, StringComparison.Ordinal))
+                {
+                    if (parsed.Transforms.Count != 0)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
+                    if (!seenTargetUris.Add(parsed.Uri))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_REFERENCE", $"Duplicate target ds:Reference URI '{parsed.Uri}'.");
                     targetRefs.Add(new XadesDetachedTargetReference(parsed.Uri, parsed.DigestAlgorithm));
+                }
             }
         }
 
@@ -927,14 +934,14 @@ public static class XadesVerifier
             ValueTask<XmlDetachedDigestResult> vt = res.ComputeDigestAsync(
                 targetRef.DigestAlgorithm,
                 xmlLimits,
-                overrideInclusivePrefixes: null,
+                overrideInclusivePrefixes: res.ContentKind == XmlDetachedContentKind.CanonicalizedXml ? targetRef.InclusiveNamespacePrefixes ?? [] : null,
                 targetC14nAlg,
                 teeHashers,
                 cancellationToken);
             if (!vt.IsCompletedSuccessfully)
             {
-                if (vt.IsFaulted)
-                    vt.GetAwaiter().GetResult(); // propagate synchronous exception cleanly without blocking
+                if (vt.IsFaulted || vt.IsCanceled)
+                    vt.GetAwaiter().GetResult(); // propagate synchronous exception or cancellation cleanly without blocking
                 throw new InvalidOperationException("Synchronous VerifyDetached does not support truly asynchronous Stream or PipeReader sources.");
             }
             byte[] actualDigest = vt.Result.Digest;
@@ -1098,6 +1105,7 @@ public static class XadesVerifier
         string? type = refElem.GetAttribute("Type");
 
         var transforms = new List<XmlTransformAlgorithm>(2);
+        IReadOnlyList<string>? inclusivePrefixes = null;
         if (XadesXmlHelpers.FindDirectChild(refElem, "Transforms", XadesConstants.XmlDsigNamespace) is { } transformsElem)
         {
             foreach (XmlElementView tElem in transformsElem.EnumerateElements())
@@ -1107,6 +1115,19 @@ public static class XadesVerifier
                 string? tAlgUri = tElem.GetAttribute("Algorithm");
                 if (!XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(tAlgUri, out XmlTransformAlgorithm tAlg))
                     throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_TRANSFORM", "Reference transform is unsupported or disallowed.");
+
+                foreach (XmlElementView paramElem in tElem.EnumerateElements())
+                {
+                    if (tAlg is not (XmlTransformAlgorithm.ExclusiveC14n10WithoutComments or XmlTransformAlgorithm.ExclusiveC14n10WithComments))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNEXPECTED_TRANSFORM_CHILD", "Transform parameters are only permitted on Exclusive C14N transforms.");
+                    if (!paramElem.NamespaceUriEquals(XadesConstants.ExcC14nNamespace) || !paramElem.LocalNameEquals("InclusiveNamespaces"))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNEXPECTED_TRANSFORM_CHILD", "Unexpected parameter element inside Exclusive C14N transform.");
+                    if (inclusivePrefixes is not null)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "STX_XADES_DUPLICATE_INCLUSIVE_NAMESPACES", "Multiple ec:InclusiveNamespaces elements inside ds:Transform.");
+
+                    inclusivePrefixes = ParseInclusiveNamespacePrefixList(paramElem.GetAttribute("PrefixList"));
+                }
+
                 transforms.Add(tAlg);
                 if (transforms.Count > 4)
                     throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TRANSFORMS", "Too many transforms on ds:Reference.");
@@ -1128,7 +1149,26 @@ public static class XadesVerifier
         if (digestBytes.Length != XadesConstants.GetDigestLength(dAlg))
             throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_BAD_DIGEST_LENGTH", "Reference DigestValue length does not match declared algorithm.");
 
-        return new ParsedReference(uri, type, transforms, dAlg, digestBytes);
+        return new ParsedReference(uri, type, transforms, dAlg, digestBytes, inclusivePrefixes);
+    }
+
+    private static List<string> ParseInclusiveNamespacePrefixList(string? prefixListAttr)
+    {
+        if (string.IsNullOrWhiteSpace(prefixListAttr))
+            return [];
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string[] tokens = prefixListAttr.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string token = tokens[i];
+            if (!string.Equals(token, "#default", StringComparison.Ordinal) && !XmlName.IsValidNCName(token))
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_PREFIX_LIST", $"Invalid Exclusive C14N PrefixList token '{token}'.");
+            if (seen.Add(token))
+                result.Add(token);
+        }
+        return result;
     }
 
     private static XmlCanonicalizationAlgorithm ResolveSingleC14nTransform(
@@ -1244,5 +1284,6 @@ public static class XadesVerifier
         string? Type,
         IReadOnlyList<XmlTransformAlgorithm> Transforms,
         XmlDigestAlgorithm DigestAlgorithm,
-        byte[] DigestBytes);
+        byte[] DigestBytes,
+        IReadOnlyList<string>? InclusiveNamespacePrefixes = null);
 }

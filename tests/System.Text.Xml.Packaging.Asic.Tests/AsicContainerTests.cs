@@ -942,6 +942,107 @@ public sealed class AsicContainerTests
     }
 
     [Fact]
+    public async Task MultipleNonCanonicalOrder_BLTA_Signatures_VerifyWithoutExhaustingZipBudget()
+    {
+        using var pki = new SyntheticPki();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([pki.SignerRsaCert], enforceValidityWindow: false);
+        var tsaTrust = new PinnedCertificateTrustPolicy([pki.TsaCert], enforceValidityWindow: false);
+        var caTrust = new PinnedCertificateTrustPolicy([pki.CaCert], enforceValidityWindow: false);
+
+        byte[] mediumPayload = new byte[128 * 1024];
+        RandomNumberGenerator.Fill(mediumPayload);
+        AsicEntryInput[] entries =
+        [
+            new AsicEntryInput("invoice.xml", mediumPayload, "application/octet-stream", CompressionLevel.NoCompression),
+            new AsicEntryInput("attachments/receipt.pdf", SamplePdf, "application/pdf", CompressionLevel.NoCompression),
+        ];
+        byte[] manifestBytes = AsicManifestCodec.WriteManifest(entries, AsicConstants.AsicEMediaType, AsicLimits.Default);
+
+        XadesSigningOptions MakeSignOpts(string suffix) => new()
+        {
+            Level = XadesLevel.BaselineLTA,
+            Packaging = XadesPackaging.Detached,
+            SignatureId = "sig-" + suffix,
+            SignatureValueId = "sigval-" + suffix,
+            SignedPropertiesId = "sp-" + suffix,
+            SigningTimeUtc = pki.BaseTimeUtc,
+            TimestampClient = pki.CreateOfflineTsaClient(),
+            RevocationProvider = pki.CreateOfflineRevocationProvider(),
+        };
+
+        // Order A (non-canonical): receipt.pdf, invoice.xml, manifest.xml
+        byte[] sig1 = await XadesSigner.SignDetachedAsync(
+        [
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+        ], creds, MakeSignOpts("1"));
+
+        // Order B (distinct non-canonical): manifest.xml, receipt.pdf, invoice.xml
+        byte[] sig2 = await XadesSigner.SignDetachedAsync(
+        [
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+        ], creds, MakeSignOpts("2"));
+
+        // Order A again (coalesces with sig1 into a single pass)
+        byte[] sig3 = await XadesSigner.SignDetachedAsync(
+        [
+            XmlDetachedResource.FromBinary("attachments/receipt.pdf", SamplePdf),
+            XmlDetachedResource.FromBinary("invoice.xml", mediumPayload),
+            XmlDetachedResource.FromBinary(AsicConstants.ManifestEntryPath, manifestBytes),
+        ], creds, MakeSignOpts("3"));
+
+        using var ms = new MemoryStream();
+        using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            writer.WriteStoredFirstEntry(AsicConstants.AsicEMediaType);
+            writer.AddEntry("invoice.xml", mediumPayload, CompressionLevel.NoCompression);
+            writer.AddEntry("attachments/receipt.pdf", SamplePdf, CompressionLevel.NoCompression);
+            writer.AddEntry(AsicConstants.ManifestEntryPath, manifestBytes, CompressionLevel.NoCompression);
+            writer.AddEntry("META-INF/signatures.xml", AsicSignaturesXmlCodec.WrapSignatures([sig1], AsicLimits.Default));
+            writer.AddEntry("META-INF/signatures-2.xml", AsicSignaturesXmlCodec.WrapSignatures([sig2], AsicLimits.Default));
+            writer.AddEntry("META-INF/signatures-3.xml", AsicSignaturesXmlCodec.WrapSignatures([sig3], AsicLimits.Default));
+            writer.Finish();
+        }
+        ms.Position = 0;
+
+        var tightLimits = new AsicLimits { MaxTotalBytes = 160 * 1024 };
+        using AsicContainerReader reader = AsicContainerReader.Open(
+            ms,
+            new AsicVerificationOptions
+            {
+                ExpectedKind = AsicContainerKind.AsicE,
+                MinimumLevel = XadesLevel.BaselineLTA,
+                TimestampTrustPolicy = tsaTrust,
+                RevocationTrustPolicy = caTrust,
+                EvaluationTimeUtc = pki.BaseTimeUtc,
+                Limits = tightLimits,
+            },
+            leaveOpen: true);
+
+        AsicVerificationResult result = reader.Verify(signerTrust);
+        Assert.Equal(3, result.SignatureResults.Count);
+        Assert.All(result.SignatureResults, r => Assert.Equal(XadesLevel.BaselineLTA, r.VerifiedLevel));
+        Assert.Equal(mediumPayload.Length, reader.ReadVerifiedEntryBytes("invoice.xml").Length);
+    }
+
+    [Fact]
+    public void AsicLimits_ToXadesLimits_AlignsMaxDecodedWithMaxSignatureFileBytes()
+    {
+        const int customSigLimit = 64 * 1024;
+        var asicLimits = new AsicLimits { MaxSignatureFileBytes = customSigLimit };
+        XadesLimits xadesLimits = asicLimits.ToXadesLimits();
+
+        Assert.Equal(customSigLimit, xadesLimits.MaxInputBytes);
+        Assert.Equal(customSigLimit, xadesLimits.MaxDecodedCharacters);
+        Assert.Equal(customSigLimit, xadesLimits.MaxDecodedBase64Bytes);
+        Assert.Equal(customSigLimit, xadesLimits.MaxExpandedCanonicalBytes);
+    }
+
+    [Fact]
     public async Task DirectoryEntries_AllowMetaInfAndManifestParents_RejectUnexpectedDirectories()
     {
         using var pki = new SyntheticPki();
