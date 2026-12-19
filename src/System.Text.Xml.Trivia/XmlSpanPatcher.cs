@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace System.Text.Xml.Trivia;
 
@@ -11,12 +12,15 @@ public sealed class XmlSpanPatcher
 {
     private readonly List<RangeEdit> _rangeEdits = [];
     private readonly SortedSet<int> _emptyReplacementOffsets = [];
-    private readonly Dictionary<int, byte[]> _emptyReplacements = [];
+    private readonly Dictionary<int, ArenaSlice> _emptyReplacements = [];
     private readonly SortedSet<int> _insertionOffsets = [];
-    private readonly Dictionary<int, List<byte[]>> _insertions = [];
-    private HashSet<(XmlTriviaElement Element, string Name)>? _addedAttributes;
-    private Dictionary<XmlTriviaElement, int>? _addedAttributeCounts;
-    private Dictionary<XmlTriviaElement, int>? _removedAttributeCounts;
+    private readonly Dictionary<int, InsertionChain> _insertions = [];
+    private List<InsertionNode>? _insertionNodes;
+    private HashSet<(int ElementIndex, string Name)>? _addedAttributes;
+    private Dictionary<int, int>? _addedAttributeCounts;
+    private Dictionary<int, int>? _removedAttributeCounts;
+    private PatchArena _arena;
+    private long _totalDelta;
     private int _editCount;
 
     /// <summary>Initializes a new patcher targeting <paramref name="document"/>.</summary>
@@ -42,8 +46,20 @@ public sealed class XmlSpanPatcher
         ArgumentNullException.ThrowIfNull(value);
         EnsureOwned(attribute);
 
-        byte[] escaped = XmlTriviaTextCodec.EscapeAttributeValueUtf8(value, attribute.QuoteChar, Document.Options.XmlVersion);
-        AddReplacement(attribute.RawValueSpan, escaped);
+        XmlTriviaSpan span = attribute.RawValueSpan;
+        int insertAt = ValidateReplacementSpan(span);
+        int arenaStart = _arena.Length;
+        try
+        {
+            XmlTriviaTextCodec.WriteEscapedAttributeValueUtf8(value, attribute.QuoteChar, Document.Options.XmlVersion, ref _arena, out int written);
+            CommitReplacement(span, insertAt, new ArenaSlice(arenaStart, written));
+        }
+        catch
+        {
+            _arena.Rollback(arenaStart);
+            throw;
+        }
+
         return this;
     }
 
@@ -65,17 +81,18 @@ public sealed class XmlSpanPatcher
             return ReplaceAttributeValue(existing, value);
         }
 
-        byte[] nameBytes = XmlTriviaTextCodec.EncodeStrictUtf8(name);
-        XmlTriviaScanner.ValidateAttributeName(nameBytes, Document.Options);
+        int insertOffset = element.OpenTagClosingTriviaSpan.Start;
+        EnsureNotStrictlyInsideRange(insertOffset, "insertion");
 
-        if (_addedAttributes is not null && _addedAttributes.Contains((element, name)))
+        int elemIndex = element.ElementIndex;
+        if (_addedAttributes is not null && _addedAttributes.Contains((elemIndex, name)))
         {
             throw new InvalidOperationException($"Attribute '{name}' has already been added to element '{element.Name}'.");
         }
 
-        int added = _addedAttributeCounts is not null && _addedAttributeCounts.TryGetValue(element, out int a) ? a : 0;
-        int removed = _removedAttributeCounts is not null && _removedAttributeCounts.TryGetValue(element, out int r) ? r : 0;
-        int effectiveCount = element.Attributes.Count - removed + added;
+        int added = _addedAttributeCounts is not null && _addedAttributeCounts.TryGetValue(elemIndex, out int a) ? a : 0;
+        int removed = _removedAttributeCounts is not null && _removedAttributeCounts.TryGetValue(elemIndex, out int r) ? r : 0;
+        int effectiveCount = Document.GetElementAttrCount(elemIndex) - removed + added;
         if (effectiveCount >= Document.Options.MaxAttributes)
         {
             throw new XmlProcessingException(
@@ -83,24 +100,30 @@ public sealed class XmlSpanPatcher
                 XmlProcessingFailureKind.MaxAttributesExceeded);
         }
 
-        byte[] escapedValue = XmlTriviaTextCodec.EscapeAttributeValueUtf8(value, '"', Document.Options.XmlVersion);
-        byte[] replacement = new byte[1 + nameBytes.Length + 2 + escapedValue.Length + 1];
-        int offset = 0;
-        replacement[offset++] = (byte)' ';
-        nameBytes.CopyTo(replacement.AsSpan(offset));
-        offset += nameBytes.Length;
-        replacement[offset++] = (byte)'=';
-        replacement[offset++] = (byte)'"';
-        escapedValue.CopyTo(replacement.AsSpan(offset));
-        offset += escapedValue.Length;
-        replacement[offset] = (byte)'"';
+        int arenaStart = _arena.Length;
+        try
+        {
+            _arena.WriteByte((byte)' ');
+            int nameLen = _arena.WriteUtf8(name.AsSpan());
+            XmlTriviaScanner.ValidateAttributeName(_arena.Slice(arenaStart + 1, nameLen), Document.Options);
+            _arena.WriteBytes("=\""u8);
+            XmlTriviaTextCodec.WriteEscapedAttributeValueUtf8(value, '"', Document.Options.XmlVersion, ref _arena, out _);
+            _arena.WriteByte((byte)'"');
 
-        AddInsertion(element.OpenTagClosingTriviaSpan.Start, replacement);
+            int sliceLen = _arena.Length - arenaStart;
+            CommitInsertion(insertOffset, new ArenaSlice(arenaStart, sliceLen));
 
-        _addedAttributes ??= new HashSet<(XmlTriviaElement, string)>();
-        _addedAttributes.Add((element, name));
-        _addedAttributeCounts ??= new Dictionary<XmlTriviaElement, int>();
-        _addedAttributeCounts[element] = added + 1;
+            _addedAttributes ??= [];
+            _addedAttributes.Add((elemIndex, name));
+            _addedAttributeCounts ??= [];
+            _addedAttributeCounts[elemIndex] = added + 1;
+        }
+        catch
+        {
+            _arena.Rollback(arenaStart);
+            throw;
+        }
+
         return this;
     }
 
@@ -112,12 +135,16 @@ public sealed class XmlSpanPatcher
         ArgumentNullException.ThrowIfNull(attribute);
         EnsureOwned(attribute);
 
-        AddReplacement(attribute.FullSpan, []);
-        if (attribute.Parent is XmlTriviaElement ownerElement)
+        XmlTriviaSpan span = attribute.FullSpan;
+        int insertAt = ValidateReplacementSpan(span);
+        CommitReplacement(span, insertAt, default);
+
+        int parentIndex = attribute.ParentElementIndex;
+        if (parentIndex >= 0)
         {
-            _removedAttributeCounts ??= new Dictionary<XmlTriviaElement, int>();
-            _removedAttributeCounts.TryGetValue(ownerElement, out int prev);
-            _removedAttributeCounts[ownerElement] = prev + 1;
+            _removedAttributeCounts ??= [];
+            ref int count = ref CollectionsMarshal.GetValueRefOrAddDefault(_removedAttributeCounts, parentIndex, out _);
+            count++;
         }
 
         return this;
@@ -133,28 +160,41 @@ public sealed class XmlSpanPatcher
         ArgumentNullException.ThrowIfNull(text);
         EnsureOwned(element);
 
-        byte[] escaped = XmlTriviaTextCodec.EscapeElementTextUtf8(text, Document.Options.XmlVersion);
-
         if (element.IsSelfClosing)
         {
-            ReadOnlySpan<byte> nameBytes = element.NameSpan.Slice(Document.SourceUtf8.Span);
-            byte[] replacement = new byte[1 + escaped.Length + 2 + nameBytes.Length + 1];
-            int offset = 0;
-            replacement[offset++] = (byte)'>';
-            escaped.CopyTo(replacement.AsSpan(offset));
-            offset += escaped.Length;
-            replacement[offset++] = (byte)'<';
-            replacement[offset++] = (byte)'/';
-            nameBytes.CopyTo(replacement.AsSpan(offset));
-            offset += nameBytes.Length;
-            replacement[offset] = (byte)'>';
-
             var slashCloseSpan = new XmlTriviaSpan(element.OpenTagSpan.End - 2, 2);
-            AddReplacement(slashCloseSpan, replacement);
+            int insertAt = ValidateReplacementSpan(slashCloseSpan);
+            int arenaStart = _arena.Length;
+            try
+            {
+                _arena.WriteByte((byte)'>');
+                XmlTriviaTextCodec.WriteEscapedElementTextUtf8(text, Document.Options.XmlVersion, ref _arena, out _);
+                _arena.WriteBytes("</"u8);
+                _arena.WriteBytes(element.NameSpan.Slice(Document.SourceUtf8.Span));
+                _arena.WriteByte((byte)'>');
+                CommitReplacement(slashCloseSpan, insertAt, new ArenaSlice(arenaStart, _arena.Length - arenaStart));
+            }
+            catch
+            {
+                _arena.Rollback(arenaStart);
+                throw;
+            }
         }
         else
         {
-            AddReplacement(element.ContentSpan, escaped);
+            XmlTriviaSpan contentSpan = element.ContentSpan;
+            int insertAt = ValidateReplacementSpan(contentSpan);
+            int arenaStart = _arena.Length;
+            try
+            {
+                XmlTriviaTextCodec.WriteEscapedElementTextUtf8(text, Document.Options.XmlVersion, ref _arena, out int written);
+                CommitReplacement(contentSpan, insertAt, new ArenaSlice(arenaStart, written));
+            }
+            catch
+            {
+                _arena.Rollback(arenaStart);
+                throw;
+            }
         }
 
         return this;
@@ -169,13 +209,15 @@ public sealed class XmlSpanPatcher
     {
         ArgumentNullException.ThrowIfNull(anchor);
         EnsureOwned(anchor);
-        if (anchor.Parent is null)
+        if (anchor.ParentElementIndex < 0)
         {
             throw new InvalidOperationException("Cannot insert a sibling element after the document root element.");
         }
 
-        byte[] fragmentBytes = ValidateAndEncodeFragment(rawXmlFragment, anchor.Parent);
-        AddInsertion(anchor.FullSpan.End, fragmentBytes);
+        int insertOffset = anchor.FullSpan.End;
+        EnsureNotStrictlyInsideRange(insertOffset, "insertion");
+        ArenaSlice slice = ValidateAndWriteFragment(rawXmlFragment, anchor.ParentElementIndex);
+        CommitInsertion(insertOffset, slice);
         return this;
     }
 
@@ -188,13 +230,15 @@ public sealed class XmlSpanPatcher
     {
         ArgumentNullException.ThrowIfNull(anchor);
         EnsureOwned(anchor);
-        if (anchor.Parent is null)
+        if (anchor.ParentElementIndex < 0)
         {
             throw new InvalidOperationException("Cannot insert a sibling element before the document root element.");
         }
 
-        byte[] fragmentBytes = ValidateAndEncodeFragment(rawXmlFragment, anchor.Parent);
-        AddInsertion(anchor.FullSpan.Start, fragmentBytes);
+        int insertOffset = anchor.FullSpan.Start;
+        EnsureNotStrictlyInsideRange(insertOffset, "insertion");
+        ArenaSlice slice = ValidateAndWriteFragment(rawXmlFragment, anchor.ParentElementIndex);
+        CommitInsertion(insertOffset, slice);
         return this;
     }
 
@@ -203,12 +247,14 @@ public sealed class XmlSpanPatcher
     {
         ArgumentNullException.ThrowIfNull(element);
         EnsureOwned(element);
-        if (element.Parent is null)
+        if (element.ParentElementIndex < 0)
         {
             throw new InvalidOperationException("Cannot remove the document root element.");
         }
 
-        AddReplacement(element.FullSpan, []);
+        XmlTriviaSpan span = element.FullSpan;
+        int insertAt = ValidateReplacementSpan(span);
+        CommitReplacement(span, insertAt, default);
         return this;
     }
 
@@ -261,10 +307,18 @@ public sealed class XmlSpanPatcher
             // Insertions at nextOffset always precede any replacement starting at nextOffset.
             if (hasIns && insEnum.Current == nextOffset)
             {
-                List<byte[]> payloads = _insertions[nextOffset];
-                for (int i = 0; i < payloads.Count; i++)
+                InsertionChain chain = _insertions[nextOffset];
+                List<InsertionNode> nodes = _insertionNodes!;
+                int idx = chain.HeadIndex;
+                while (idx >= 0)
                 {
-                    destination.Write(payloads[i]);
+                    InsertionNode node = nodes[idx];
+                    if (node.Slice.Length > 0)
+                    {
+                        destination.Write(_arena.Slice(node.Slice.Offset, node.Slice.Length));
+                    }
+
+                    idx = node.NextIndex;
                 }
 
                 hasIns = insEnum.MoveNext();
@@ -272,10 +326,10 @@ public sealed class XmlSpanPatcher
 
             if (hasEmpty && emptyEnum.Current == nextOffset)
             {
-                byte[] payload = _emptyReplacements[nextOffset];
+                ArenaSlice payload = _emptyReplacements[nextOffset];
                 if (payload.Length > 0)
                 {
-                    destination.Write(payload);
+                    destination.Write(_arena.Slice(payload.Offset, payload.Length));
                 }
 
                 hasEmpty = emptyEnum.MoveNext();
@@ -286,7 +340,7 @@ public sealed class XmlSpanPatcher
                 RangeEdit edit = _rangeEdits[rangeIdx++];
                 if (edit.Replacement.Length > 0)
                 {
-                    destination.Write(edit.Replacement);
+                    destination.Write(_arena.Slice(edit.Replacement.Offset, edit.Replacement.Length));
                 }
 
                 cursor = edit.Span.End;
@@ -302,15 +356,28 @@ public sealed class XmlSpanPatcher
     /// <summary>Returns the patched document as a UTF-8 byte array.</summary>
     public byte[] ToUtf8Bytes()
     {
-        var writer = new ArrayBufferWriter<byte>(EstimateOutputLength());
+        if (_editCount == 0)
+        {
+            return Document.RawBuffer.ToArray();
+        }
+
+        int exactLength = GetExactOutputLength();
+        var result = new byte[exactLength];
+        var writer = new FixedByteArrayWriter(result);
         SaveMinimalDiff(writer);
-        return writer.WrittenSpan.ToArray();
+        return result;
     }
 
     /// <summary>Returns the patched document decoded as a UTF-16 string (excluding any leading UTF-8 BOM).</summary>
     public string ToXmlString()
     {
-        var writer = new ArrayBufferWriter<byte>(EstimateOutputLength());
+        if (_editCount == 0)
+        {
+            return Document.ToXmlString();
+        }
+
+        int exactLength = GetExactOutputLength();
+        using var writer = new XmlPooledBufferWriter(exactLength);
         SaveMinimalDiff(writer);
         ReadOnlySpan<byte> written = writer.WrittenSpan;
         if (written.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
@@ -321,57 +388,34 @@ public sealed class XmlSpanPatcher
         return XmlTriviaTextCodec.DecodeStrictUtf8(written);
     }
 
-    private int EstimateOutputLength()
+    private int GetExactOutputLength()
     {
-        long delta = 0;
-        for (int i = 0; i < _rangeEdits.Count; i++)
-        {
-            delta += _rangeEdits[i].Replacement.Length - _rangeEdits[i].Span.Length;
-        }
-
-        foreach (byte[] payload in _emptyReplacements.Values)
-        {
-            delta += payload.Length;
-        }
-
-        foreach (List<byte[]> list in _insertions.Values)
-        {
-            for (int i = 0; i < list.Count; i++)
-            {
-                delta += list[i].Length;
-            }
-        }
-
-        long estimate = Document.RawBuffer.Length + delta;
-        return estimate <= 0 ? 0 : (int)Math.Min(estimate, int.MaxValue);
+        long total = Document.RawBuffer.Length + _totalDelta;
+        return total <= 0 ? 0 : checked((int)total);
     }
 
-    private byte[] ValidateAndEncodeFragment(string rawXmlFragment, XmlTriviaElement parent)
+    private ArenaSlice ValidateAndWriteFragment(string rawXmlFragment, int parentElementIndex)
     {
         if (string.IsNullOrWhiteSpace(rawXmlFragment))
         {
             throw new FormatException("Inserted XML fragment cannot be null, empty, or whitespace.");
         }
 
-        int parentDepth = GetElementDepth(parent);
+        int parentDepth = Document.GetElementDepth(parentElementIndex);
         int remainingDepth = Document.Options.MaxDepth - parentDepth;
 
-        byte[] fragmentBytes = XmlTriviaTextCodec.EncodeStrictUtf8(rawXmlFragment);
-        XmlTriviaScanner.ValidateFragment(fragmentBytes, Document.Options, requireElement: true, remainingDepth);
-        return fragmentBytes;
-    }
-
-    private static int GetElementDepth(XmlTriviaElement element)
-    {
-        int depth = 0;
-        XmlTriviaElement? current = element;
-        while (current is not null)
+        int arenaStart = _arena.Length;
+        try
         {
-            depth++;
-            current = current.Parent;
+            int written = _arena.WriteUtf8(rawXmlFragment.AsSpan());
+            XmlTriviaScanner.ValidateFragment(_arena.Slice(arenaStart, written), Document.Options, requireElement: true, remainingDepth);
+            return new ArenaSlice(arenaStart, written);
         }
-
-        return depth;
+        catch
+        {
+            _arena.Rollback(arenaStart);
+            throw;
+        }
     }
 
     private void EnsureOwned(XmlTriviaNode node)
@@ -382,34 +426,35 @@ public sealed class XmlSpanPatcher
         }
     }
 
-    private void AddInsertion(int offset, byte[] payload)
+    private void CommitInsertion(int offset, ArenaSlice slice)
     {
-        EnsureNotStrictlyInsideRange(offset, "insertion");
-        if (!_insertions.TryGetValue(offset, out List<byte[]>? list))
+        List<InsertionNode> nodes = _insertionNodes ??= [];
+        int nodeIndex = nodes.Count;
+        nodes.Add(new InsertionNode(slice, NextIndex: -1));
+
+        ref InsertionChain chain = ref CollectionsMarshal.GetValueRefOrAddDefault(_insertions, offset, out bool exists);
+        if (!exists)
         {
-            list = new List<byte[]>(1);
-            _insertions[offset] = list;
+            chain = new InsertionChain(nodeIndex, nodeIndex);
             _insertionOffsets.Add(offset);
         }
+        else
+        {
+            InsertionNode tail = nodes[chain.TailIndex];
+            nodes[chain.TailIndex] = tail with { NextIndex = nodeIndex };
+            chain = new InsertionChain(chain.HeadIndex, nodeIndex);
+        }
 
-        list.Add(payload);
+        _totalDelta += slice.Length;
         _editCount++;
     }
 
-    private void AddReplacement(XmlTriviaSpan span, byte[] replacement)
+    private int ValidateReplacementSpan(XmlTriviaSpan span)
     {
         if (span.IsEmpty)
         {
-            if (_emptyReplacements.ContainsKey(span.Start))
-            {
-                throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing replacement at byte offset {span.Start}."));
-            }
-
             EnsureNotStrictlyInsideRange(span.Start, "replacement");
-            _emptyReplacementOffsets.Add(span.Start);
-            _emptyReplacements[span.Start] = replacement;
-            _editCount++;
-            return;
+            return -1;
         }
 
         int index = BinarySearchRangeStart(span.Start);
@@ -439,7 +484,28 @@ public sealed class XmlSpanPatcher
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing insertion."));
         }
 
+        return insertAt;
+    }
+
+    private void CommitReplacement(XmlTriviaSpan span, int insertAt, ArenaSlice replacement)
+    {
+        if (span.IsEmpty)
+        {
+            ref ArenaSlice slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_emptyReplacements, span.Start, out bool exists);
+            if (exists)
+            {
+                throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing replacement at byte offset {span.Start}."));
+            }
+
+            slot = replacement;
+            _emptyReplacementOffsets.Add(span.Start);
+            _totalDelta += replacement.Length;
+            _editCount++;
+            return;
+        }
+
         _rangeEdits.Insert(insertAt, new RangeEdit(span, replacement));
+        _totalDelta += replacement.Length - span.Length;
         _editCount++;
     }
 
@@ -499,5 +565,12 @@ public sealed class XmlSpanPatcher
         return false;
     }
 
-    private readonly record struct RangeEdit(XmlTriviaSpan Span, byte[] Replacement);
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct ArenaSlice(int Offset, int Length);
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct RangeEdit(XmlTriviaSpan Span, ArenaSlice Replacement);
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct InsertionNode(ArenaSlice Slice, int NextIndex);
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct InsertionChain(int HeadIndex, int TailIndex);
 }

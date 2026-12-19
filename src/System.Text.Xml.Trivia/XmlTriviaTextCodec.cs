@@ -42,8 +42,7 @@ internal static class XmlTriviaTextCodec
             return s_strictUtf8.GetString(rawUtf8);
         }
 
-        string raw = s_strictUtf8.GetString(rawUtf8);
-        return DecodeWithEntities(raw.AsSpan(), isAttribute: true, xmlVersion);
+        return DecodeWithUnescape(rawUtf8, XmlTokenType.Attribute, xmlVersion);
     }
 
     internal static string DecodeText(ReadOnlySpan<byte> rawUtf8, XmlVersion xmlVersion)
@@ -62,135 +61,34 @@ internal static class XmlTriviaTextCodec
             return s_strictUtf8.GetString(rawUtf8);
         }
 
-        string raw = s_strictUtf8.GetString(rawUtf8);
-        return DecodeWithEntities(raw.AsSpan(), isAttribute: false, xmlVersion);
+        return DecodeWithUnescape(rawUtf8, XmlTokenType.Text, xmlVersion);
     }
 
-    private static string DecodeWithEntities(ReadOnlySpan<char> raw, bool isAttribute, XmlVersion xmlVersion)
+    private static string DecodeWithUnescape(ReadOnlySpan<byte> rawUtf8, XmlTokenType tokenType, XmlVersion xmlVersion)
     {
-        var sb = new StringBuilder(raw.Length);
-        int i = 0;
-        while (i < raw.Length)
+        byte[]? rented = null;
+        Span<byte> destination = rawUtf8.Length <= 512
+            ? stackalloc byte[512]
+            : (rented = ArrayPool<byte>.Shared.Rent(rawUtf8.Length));
+        try
         {
-            char c = raw[i];
-            if (c == '\r')
+            if (!Utf8XmlReader.TryUnescapeUtf8(rawUtf8, tokenType, xmlVersion, destination, out int bytesWritten))
             {
-                if (i + 1 < raw.Length && raw[i + 1] == '\n')
-                {
-                    i++;
-                }
-                else if (xmlVersion == XmlVersion.Xml11 && i + 1 < raw.Length && raw[i + 1] == '\u0085')
-                {
-                    i++;
-                }
-
-                sb.Append(isAttribute ? ' ' : '\n');
-                i++;
-                continue;
+                throw new InvalidOperationException("Unescaped UTF-8 output unexpectedly exceeded input length.");
             }
 
-            if (isAttribute && c is '\n' or '\t')
-            {
-                sb.Append(' ');
-                i++;
-                continue;
-            }
-
-            if (xmlVersion == XmlVersion.Xml11 && c is '\u0085' or '\u2028')
-            {
-                sb.Append(isAttribute ? ' ' : '\n');
-                i++;
-                continue;
-            }
-
-            if (c == '&')
-            {
-                int semi = raw[(i + 1)..].IndexOf(';');
-                if (semi < 0)
-                {
-                    throw new FormatException("Unterminated entity or character reference.");
-                }
-
-                ReadOnlySpan<char> entity = raw.Slice(i + 1, semi);
-                AppendDecodedEntity(sb, entity, xmlVersion);
-                i += semi + 2;
-                continue;
-            }
-
-            sb.Append(c);
-            i++;
+            return bytesWritten == 0 ? string.Empty : s_strictUtf8.GetString(destination[..bytesWritten]);
         }
-
-        return sb.ToString();
-    }
-
-    private static void AppendDecodedEntity(StringBuilder sb, ReadOnlySpan<char> entity, XmlVersion xmlVersion)
-    {
-        if (entity.Length > 0 && entity[0] == '#')
+        finally
         {
-            int codePoint;
-            if (entity.Length > 2 && (entity[1] is 'x' or 'X'))
+            if (rented is not null)
             {
-                if (!int.TryParse(entity[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out codePoint))
-                {
-                    throw new FormatException($"Invalid hexadecimal character reference '&#{entity};'.");
-                }
+                ArrayPool<byte>.Shared.Return(rented);
             }
-            else if (entity.Length > 1 && int.TryParse(entity[1..], NumberStyles.None, CultureInfo.InvariantCulture, out codePoint))
-            {
-                // Parsed decimal.
-            }
-            else
-            {
-                throw new FormatException($"Invalid character reference '&#{entity};'.");
-            }
-
-            if (!IsValidXmlCodePoint(codePoint, xmlVersion))
-            {
-                throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"Invalid XML character reference code point U+{codePoint:X}."));
-            }
-
-            if (codePoint <= 0xFFFF)
-            {
-                sb.Append((char)codePoint);
-            }
-            else
-            {
-                Span<char> pair = stackalloc char[2];
-                int written = new Rune(codePoint).EncodeToUtf16(pair);
-                sb.Append(pair[..written]);
-            }
-
-            return;
-        }
-
-        if (entity is "amp")
-        {
-            sb.Append('&');
-        }
-        else if (entity is "lt")
-        {
-            sb.Append('<');
-        }
-        else if (entity is "gt")
-        {
-            sb.Append('>');
-        }
-        else if (entity is "quot")
-        {
-            sb.Append('"');
-        }
-        else if (entity is "apos")
-        {
-            sb.Append('\'');
-        }
-        else
-        {
-            throw new FormatException($"Unknown XML entity reference '&{entity};'.");
         }
     }
 
-    internal static byte[] EscapeAttributeValueUtf8(string value, char quoteChar, XmlVersion xmlVersion)
+    internal static void WriteEscapedAttributeValueUtf8(string value, char quoteChar, XmlVersion xmlVersion, ref PatchArena arena, out int written)
     {
         ArgumentNullException.ThrowIfNull(value);
         ValidateXmlCharacters(value.AsSpan(), xmlVersion);
@@ -200,18 +98,15 @@ internal static class XmlTriviaTextCodec
         int first = span.IndexOfAny(s_attrEscapeChars);
         if (first < 0 && !needsXml11Check)
         {
-            return EncodeStrictUtf8(value);
+            written = arena.WriteUtf8(span);
+            return;
         }
 
-        var sb = new StringBuilder(value.Length + 16);
-        int start = first < 0 ? 0 : first;
-        if (needsXml11Check)
+        int start = needsXml11Check ? 0 : first;
+        written = 0;
+        if (start > 0)
         {
-            start = 0;
-        }
-        else if (start > 0)
-        {
-            sb.Append(span[..start]);
+            written += arena.WriteUtf8(span[..start]);
         }
 
         for (int i = start; i < span.Length; i++)
@@ -220,47 +115,50 @@ internal static class XmlTriviaTextCodec
             switch (c)
             {
                 case '&':
-                    sb.Append("&amp;");
+                    written += arena.WriteBytes("&amp;"u8);
                     break;
                 case '<':
-                    sb.Append("&lt;");
+                    written += arena.WriteBytes("&lt;"u8);
                     break;
                 case '>':
-                    sb.Append("&gt;");
+                    written += arena.WriteBytes("&gt;"u8);
                     break;
                 case '"' when quoteChar == '"':
-                    sb.Append("&quot;");
+                    written += arena.WriteBytes("&quot;"u8);
                     break;
                 case '\'' when quoteChar == '\'':
-                    sb.Append("&apos;");
+                    written += arena.WriteBytes("&apos;"u8);
                     break;
                 case '\r':
-                    sb.Append("&#xD;");
+                    written += arena.WriteBytes("&#xD;"u8);
                     break;
                 case '\n':
-                    sb.Append("&#xA;");
+                    written += arena.WriteBytes("&#xA;"u8);
                     break;
                 case '\t':
-                    sb.Append("&#x9;");
+                    written += arena.WriteBytes("&#x9;"u8);
                     break;
                 default:
                     if (xmlVersion == XmlVersion.Xml11 && MustEscapeXml11Char(c))
                     {
-                        AppendHexCharReference(sb, c);
+                        written += WriteHexCharReference(ref arena, c);
+                    }
+                    else if (char.IsHighSurrogate(c))
+                    {
+                        written += arena.WriteUtf8(span.Slice(i, 2));
+                        i++;
                     }
                     else
                     {
-                        sb.Append(c);
+                        written += arena.WriteUtf8(span.Slice(i, 1));
                     }
 
                     break;
             }
         }
-
-        return EncodeStrictUtf8(sb.ToString());
     }
 
-    internal static byte[] EscapeElementTextUtf8(string value, XmlVersion xmlVersion)
+    internal static void WriteEscapedElementTextUtf8(string value, XmlVersion xmlVersion, ref PatchArena arena, out int written)
     {
         ArgumentNullException.ThrowIfNull(value);
         ValidateXmlCharacters(value.AsSpan(), xmlVersion);
@@ -270,14 +168,15 @@ internal static class XmlTriviaTextCodec
         int first = span.IndexOfAny(s_textEscapeChars);
         if (first < 0 && !needsXml11Check)
         {
-            return EncodeStrictUtf8(value);
+            written = arena.WriteUtf8(span);
+            return;
         }
 
-        var sb = new StringBuilder(value.Length + 16);
         int start = needsXml11Check ? 0 : first;
+        written = 0;
         if (start > 0)
         {
-            sb.Append(span[..start]);
+            written += arena.WriteUtf8(span[..start]);
         }
 
         for (int i = start; i < span.Length; i++)
@@ -286,29 +185,83 @@ internal static class XmlTriviaTextCodec
             switch (c)
             {
                 case '&':
-                    sb.Append("&amp;");
+                    written += arena.WriteBytes("&amp;"u8);
                     break;
                 case '<':
-                    sb.Append("&lt;");
+                    written += arena.WriteBytes("&lt;"u8);
                     break;
                 case '>':
-                    sb.Append("&gt;");
+                    written += arena.WriteBytes("&gt;"u8);
                     break;
                 default:
                     if (xmlVersion == XmlVersion.Xml11 && MustEscapeXml11Char(c))
                     {
-                        AppendHexCharReference(sb, c);
+                        written += WriteHexCharReference(ref arena, c);
+                    }
+                    else if (char.IsHighSurrogate(c))
+                    {
+                        written += arena.WriteUtf8(span.Slice(i, 2));
+                        i++;
                     }
                     else
                     {
-                        sb.Append(c);
+                        written += arena.WriteUtf8(span.Slice(i, 1));
                     }
 
                     break;
             }
         }
+    }
 
-        return EncodeStrictUtf8(sb.ToString());
+    private static int WriteHexCharReference(ref PatchArena arena, char c)
+    {
+        Span<byte> buf = stackalloc byte[8]; // Max: "&#xFFFF;" = 8 bytes
+        buf[0] = (byte)'&';
+        buf[1] = (byte)'#';
+        buf[2] = (byte)'x';
+        int pos = 3;
+        int val = c;
+        Span<byte> digits = stackalloc byte[4];
+        int digitCount = 0;
+        do
+        {
+            int d = val & 0xF;
+            digits[digitCount++] = (byte)(d < 10 ? '0' + d : 'A' + (d - 10));
+            val >>= 4;
+        }
+        while (val != 0);
+
+        for (int i = digitCount - 1; i >= 0; i--)
+        {
+            buf[pos++] = digits[i];
+        }
+
+        buf[pos++] = (byte)';';
+        return arena.WriteBytes(buf[..pos]);
+    }
+
+    internal static int EncodeStrictUtf8Length(ReadOnlySpan<char> text)
+    {
+        try
+        {
+            return s_strictUtf8.GetByteCount(text);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FormatException("Input contains invalid UTF-16 surrogate sequences.", ex);
+        }
+    }
+
+    internal static int EncodeStrictUtf8Into(ReadOnlySpan<char> text, Span<byte> destination)
+    {
+        try
+        {
+            return s_strictUtf8.GetBytes(text, destination);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FormatException("Input contains invalid UTF-16 surrogate sequences.", ex);
+        }
     }
 
     private static bool NeedsXml11Escaping(ReadOnlySpan<char> text)
@@ -331,50 +284,14 @@ internal static class XmlTriviaTextCodec
             or (>= '\u007F' and <= '\u009F')
             or '\u2028';
 
-    private static void AppendHexCharReference(StringBuilder sb, char c) =>
-        sb.Append(CultureInfo.InvariantCulture, $"&#x{(int)c:X};");
-
     internal static void ValidateXmlCharacters(ReadOnlySpan<char> text, XmlVersion xmlVersion)
     {
-        for (int i = 0; i < text.Length; i++)
+        if (!XmlName.IsValidXmlChars(text, xmlVersion))
         {
-            char c = text[i];
-            if (char.IsHighSurrogate(c))
-            {
-                if (i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1]))
-                {
-                    throw new FormatException("Input contains an unpaired UTF-16 high surrogate.");
-                }
-
-                i++;
-                continue;
-            }
-
-            if (char.IsLowSurrogate(c))
-            {
-                throw new FormatException("Input contains an unpaired UTF-16 low surrogate.");
-            }
-
-            if (!IsValidXmlCodePoint(c, xmlVersion))
-            {
-                throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"Input contains invalid XML character U+{(int)c:X4}."));
-            }
+            throw new FormatException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Input contains an invalid {(xmlVersion == XmlVersion.Xml11 ? "XML 1.1" : "XML 1.0")} character or unpaired UTF-16 surrogate."));
         }
-    }
-
-    private static bool IsValidXmlCodePoint(int codePoint, XmlVersion xmlVersion)
-    {
-        if (codePoint is 0x9 or 0xA or 0xD)
-        {
-            return true;
-        }
-
-        if (xmlVersion == XmlVersion.Xml11)
-        {
-            return codePoint is (>= 0x1 and <= 0xD7FF) or (>= 0xE000 and <= 0xFFFD) or (>= 0x10000 and <= 0x10FFFF);
-        }
-
-        return codePoint is (>= 0x20 and <= 0xD7FF) or (>= 0xE000 and <= 0xFFFD) or (>= 0x10000 and <= 0x10FFFF);
     }
 
     internal static (string Prefix, string LocalName) SplitQName(string name)

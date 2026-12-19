@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace System.Text.Xml.Trivia;
 
 /// <summary>Identifies the concrete kind of an <see cref="XmlTriviaNode"/>.</summary>
@@ -34,10 +36,12 @@ public enum XmlTriviaNodeKind : byte
 /// </summary>
 public abstract class XmlTriviaNode
 {
-    private protected XmlTriviaNode(XmlTriviaDocument ownerDocument, XmlTriviaElement? parent, XmlTriviaSpan fullSpan)
+    private readonly int _parentElementIndex;
+
+    private protected XmlTriviaNode(XmlTriviaDocument ownerDocument, int parentElementIndex, XmlTriviaSpan fullSpan)
     {
         OwnerDocument = ownerDocument;
-        Parent = parent;
+        _parentElementIndex = parentElementIndex;
         FullSpan = fullSpan;
     }
 
@@ -47,8 +51,10 @@ public abstract class XmlTriviaNode
     /// <summary>Gets the owning <see cref="XmlTriviaDocument"/>.</summary>
     public XmlTriviaDocument OwnerDocument { get; }
 
+    internal int ParentElementIndex => _parentElementIndex;
+
     /// <summary>Gets the parent element, or <see langword="null"/> for document-level nodes and the root element.</summary>
-    public XmlTriviaElement? Parent { get; }
+    public XmlTriviaElement? Parent => OwnerDocument.GetElementOrNull(_parentElementIndex);
 
     /// <summary>Gets the exact UTF-8 byte span covering this node in <see cref="XmlTriviaDocument.SourceUtf8"/>.</summary>
     public XmlTriviaSpan FullSpan { get; internal set; }
@@ -76,7 +82,7 @@ public sealed class XmlTriviaDeclaration : XmlTriviaNode
         char? encodingQuoteChar,
         XmlTriviaSpan standaloneSpan,
         char? standaloneQuoteChar)
-        : base(ownerDocument, parent: null, fullSpan)
+        : base(ownerDocument, parentElementIndex: -1, fullSpan)
     {
         VersionSpan = versionSpan;
         VersionQuoteChar = versionQuoteChar;
@@ -128,50 +134,39 @@ public sealed class XmlTriviaDeclaration : XmlTriviaNode
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Represents an XML attribute trivia node rather than a CLR Attribute.")]
 public sealed class XmlTriviaAttribute : XmlTriviaNode
 {
+    private readonly int _attrIndex;
     private string? _name;
     private string? _prefix;
     private string? _localName;
     private string? _rawValue;
     private string? _decodedValue;
 
-    internal XmlTriviaAttribute(
-        XmlTriviaDocument ownerDocument,
-        XmlTriviaElement parent,
-        XmlTriviaSpan leadingTriviaSpan,
-        XmlTriviaSpan nameSpan,
-        XmlTriviaSpan equalsTriviaSpan,
-        char quoteChar,
-        XmlTriviaSpan rawValueSpan)
-        : base(ownerDocument, parent, new XmlTriviaSpan(leadingTriviaSpan.Start, rawValueSpan.End + 1 - leadingTriviaSpan.Start))
+    internal XmlTriviaAttribute(XmlTriviaDocument ownerDocument, int parentElementIndex, int attrIndex)
+        : base(ownerDocument, parentElementIndex, ownerDocument.Attributes[attrIndex].FullSpan)
     {
-        LeadingTriviaSpan = leadingTriviaSpan;
-        NameSpan = nameSpan;
-        EqualsTriviaSpan = equalsTriviaSpan;
-        QuoteChar = quoteChar;
-        RawValueSpan = rawValueSpan;
-        ValueWithQuotesSpan = new XmlTriviaSpan(rawValueSpan.Start - 1, rawValueSpan.Length + 2);
+        _attrIndex = attrIndex;
     }
 
     /// <inheritdoc />
     public override XmlTriviaNodeKind Kind => XmlTriviaNodeKind.Attribute;
 
     /// <summary>Gets the UTF-8 byte span of whitespace/indentation immediately preceding the attribute name.</summary>
-    public XmlTriviaSpan LeadingTriviaSpan { get; }
+    public XmlTriviaSpan LeadingTriviaSpan => OwnerDocument.Attributes[_attrIndex].LeadingTriviaSpan;
 
     /// <summary>Gets the UTF-8 byte span of the attribute's lexical QName.</summary>
-    public XmlTriviaSpan NameSpan { get; }
+    public XmlTriviaSpan NameSpan => OwnerDocument.Attributes[_attrIndex].NameSpan;
 
     /// <summary>Gets the UTF-8 byte span covering optional whitespace, <c>=</c>, and optional whitespace before the opening quote.</summary>
-    public XmlTriviaSpan EqualsTriviaSpan { get; }
+    public XmlTriviaSpan EqualsTriviaSpan => OwnerDocument.Attributes[_attrIndex].EqualsTriviaSpan;
 
     /// <summary>Gets the quote delimiter character (<c>'</c> or <c>"</c>).</summary>
-    public char QuoteChar { get; }
+    public char QuoteChar => OwnerDocument.Attributes[_attrIndex].QuoteChar;
 
     /// <summary>Gets the UTF-8 byte span strictly inside the quotes, preserving exact entity spellings and line endings.</summary>
-    public XmlTriviaSpan RawValueSpan { get; }
+    public XmlTriviaSpan RawValueSpan => OwnerDocument.Attributes[_attrIndex].RawValueSpan;
 
     /// <summary>Gets the UTF-8 byte span of the attribute value including both opening and closing quotes.</summary>
-    public XmlTriviaSpan ValueWithQuotesSpan { get; }
+    public XmlTriviaSpan ValueWithQuotesSpan => OwnerDocument.Attributes[_attrIndex].ValueWithQuotesSpan;
 
     /// <summary>Gets the attribute's lexical QName.</summary>
     public string Name => _name ??= NameSpan.DecodeUtf8(OwnerDocument.SourceUtf8.Span);
@@ -215,58 +210,125 @@ public sealed class XmlTriviaAttribute : XmlTriviaNode
 
 /// <summary>
 /// Represents an XML element with exact spans for its open tag, closing trivia, attributes, content, and close tag.
+/// Backed lazily by the owning document's compact struct tables.
 /// </summary>
 public sealed class XmlTriviaElement : XmlTriviaNode
 {
+    private readonly int _elementIndex;
     private string? _name;
     private string? _prefix;
     private string? _localName;
-    private readonly XmlTriviaAttribute[] _attributes;
-    private List<XmlTriviaNode>? _children;
+    private IReadOnlyList<XmlTriviaAttribute>? _attributesView;
+    private IReadOnlyList<XmlTriviaNode>? _childrenView;
 
-    internal XmlTriviaElement(
-        XmlTriviaDocument ownerDocument,
-        XmlTriviaElement? parent,
-        XmlTriviaSpan openTagSpan,
-        XmlTriviaSpan nameSpan,
-        XmlTriviaSpan openTagClosingTriviaSpan,
-        bool isSelfClosing,
-        XmlTriviaAttribute[] attributes)
-        : base(ownerDocument, parent, openTagSpan)
+    internal XmlTriviaElement(XmlTriviaDocument ownerDocument, int elementIndex)
+        : base(
+            ownerDocument,
+            ownerDocument.Elements[elementIndex].ParentElement,
+            ownerDocument.Nodes[ownerDocument.Elements[elementIndex].NodeIndex].FullSpan)
     {
-        OpenTagSpan = openTagSpan;
-        NameSpan = nameSpan;
-        OpenTagClosingTriviaSpan = openTagClosingTriviaSpan;
-        IsSelfClosing = isSelfClosing;
-        _attributes = attributes;
-        ContentSpan = new XmlTriviaSpan(openTagSpan.End, 0);
-        CloseTagSpan = XmlTriviaSpan.Empty;
-        CloseTagNameSpan = XmlTriviaSpan.Empty;
+        _elementIndex = elementIndex;
     }
+
+    internal int ElementIndex => _elementIndex;
 
     /// <inheritdoc />
     public override XmlTriviaNodeKind Kind => XmlTriviaNodeKind.Element;
 
     /// <summary>Gets the UTF-8 byte span of the element name in its opening tag.</summary>
-    public XmlTriviaSpan NameSpan { get; }
+    public XmlTriviaSpan NameSpan
+    {
+        get
+        {
+            ref readonly ElementRecord elem = ref OwnerDocument.Elements[_elementIndex];
+            return new XmlTriviaSpan(FullSpan.Start + 1, elem.NameLength);
+        }
+    }
 
     /// <summary>Gets the UTF-8 byte span covering the entire opening tag (<c>&lt;...&gt;</c> or <c>&lt;.../&gt;</c>).</summary>
-    public XmlTriviaSpan OpenTagSpan { get; }
+    public XmlTriviaSpan OpenTagSpan => new(FullSpan.Start, OwnerDocument.Elements[_elementIndex].OpenTagLength);
 
     /// <summary>Gets the UTF-8 byte span of trailing whitespace immediately before <c>&gt;</c> or <c>/&gt;</c>.</summary>
-    public XmlTriviaSpan OpenTagClosingTriviaSpan { get; }
+    public XmlTriviaSpan OpenTagClosingTriviaSpan
+    {
+        get
+        {
+            ref readonly ElementRecord elem = ref OwnerDocument.Elements[_elementIndex];
+            int closeMarkerLen = elem.IsSelfClosing ? 2 : 1;
+            int openTagEnd = FullSpan.Start + elem.OpenTagLength;
+            int triviaEnd = openTagEnd - closeMarkerLen;
+            if (elem.HasRareTrivia)
+            {
+                RareElementTrivia rare = OwnerDocument.GetRareTrivia(_elementIndex);
+                return new XmlTriviaSpan(rare.OpenTagClosingTriviaStart, triviaEnd - rare.OpenTagClosingTriviaStart);
+            }
+
+            int triviaLen = elem.HasSingleSpaceClose ? 1 : 0;
+            return new XmlTriviaSpan(triviaEnd - triviaLen, triviaLen);
+        }
+    }
 
     /// <summary>Gets the UTF-8 byte span between <see cref="OpenTagSpan"/>.End and <see cref="CloseTagSpan"/>.Start (empty if self-closing).</summary>
-    public XmlTriviaSpan ContentSpan { get; internal set; }
+    public XmlTriviaSpan ContentSpan
+    {
+        get
+        {
+            ref readonly ElementRecord elem = ref OwnerDocument.Elements[_elementIndex];
+            int openTagEnd = FullSpan.Start + elem.OpenTagLength;
+            if (elem.IsSelfClosing)
+            {
+                return new XmlTriviaSpan(openTagEnd, 0);
+            }
+
+            int closeTagStart = elem.HasRareTrivia
+                ? OwnerDocument.GetRareTrivia(_elementIndex).CloseTagStart
+                : FullSpan.End - (elem.NameLength + 3);
+            return new XmlTriviaSpan(openTagEnd, closeTagStart - openTagEnd);
+        }
+    }
 
     /// <summary>Gets the UTF-8 byte span of the closing tag (<c>&lt;/...&gt;</c>), or empty if self-closing.</summary>
-    public XmlTriviaSpan CloseTagSpan { get; internal set; }
+    public XmlTriviaSpan CloseTagSpan
+    {
+        get
+        {
+            ref readonly ElementRecord elem = ref OwnerDocument.Elements[_elementIndex];
+            if (elem.IsSelfClosing)
+            {
+                return XmlTriviaSpan.Empty;
+            }
+
+            int closeTagStart = elem.HasRareTrivia
+                ? OwnerDocument.GetRareTrivia(_elementIndex).CloseTagStart
+                : FullSpan.End - (elem.NameLength + 3);
+            return new XmlTriviaSpan(closeTagStart, FullSpan.End - closeTagStart);
+        }
+    }
 
     /// <summary>Gets the UTF-8 byte span of the element name in the closing tag, or empty if self-closing.</summary>
-    public XmlTriviaSpan CloseTagNameSpan { get; internal set; }
+    public XmlTriviaSpan CloseTagNameSpan
+    {
+        get
+        {
+            ref readonly ElementRecord elem = ref OwnerDocument.Elements[_elementIndex];
+            if (elem.IsSelfClosing)
+            {
+                return XmlTriviaSpan.Empty;
+            }
+
+            if (elem.HasRareTrivia)
+            {
+                RareElementTrivia rare = OwnerDocument.GetRareTrivia(_elementIndex);
+                return new XmlTriviaSpan(rare.CloseTagStart + 2, rare.CloseTagNameLength);
+            }
+
+            int closeTagStart = FullSpan.End - (elem.NameLength + 3);
+            return new XmlTriviaSpan(closeTagStart + 2, elem.NameLength);
+        }
+    }
 
     /// <summary>Gets a value indicating whether this element uses self-closing syntax (<c>/&gt;</c>).</summary>
-    public bool IsSelfClosing { get; }
+    public bool IsSelfClosing => OwnerDocument.Elements[_elementIndex].IsSelfClosing;
 
     /// <summary>Gets the element's lexical QName.</summary>
     public string Name => _name ??= NameSpan.DecodeUtf8(OwnerDocument.SourceUtf8.Span);
@@ -292,37 +354,93 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     }
 
     /// <summary>Gets the attributes in exact source order.</summary>
-    public IReadOnlyList<XmlTriviaAttribute> Attributes => _attributes;
+    public IReadOnlyList<XmlTriviaAttribute> Attributes
+    {
+        get
+        {
+            if (_attributesView is not null)
+            {
+                return _attributesView;
+            }
+
+            int count = OwnerDocument.GetElementAttrCount(_elementIndex);
+            return _attributesView = count == 0
+                ? []
+                : new AttributeListView(OwnerDocument, _elementIndex, OwnerDocument.Elements[_elementIndex].AttrStart, count);
+        }
+    }
 
     /// <summary>Gets the child nodes in exact source order (elements, text, CDATA, comments, PIs, and whitespace).</summary>
-    public IReadOnlyList<XmlTriviaNode> Children => _children ?? (IReadOnlyList<XmlTriviaNode>)[];
+    public IReadOnlyList<XmlTriviaNode> Children
+    {
+        get
+        {
+            if (_childrenView is not null)
+            {
+                return _childrenView;
+            }
 
-    internal void AddChild(XmlTriviaNode child) => (_children ??= new List<XmlTriviaNode>(1)).Add(child);
+            int count = OwnerDocument.GetElementChildCount(_elementIndex);
+            return _childrenView = count == 0
+                ? []
+                : new NodeListView(
+                    OwnerDocument,
+                    OwnerDocument.ChildIndices,
+                    OwnerDocument.Elements[_elementIndex].ChildStart,
+                    count,
+                    _elementIndex);
+        }
+    }
 
     /// <summary>Finds an attribute by exact lexical QName, or returns <see langword="null"/>.</summary>
     public XmlTriviaAttribute? GetAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        for (int i = 0; i < _attributes.Length; i++)
+        int count = OwnerDocument.GetElementAttrCount(_elementIndex);
+        if (count == 0)
         {
-            if (string.Equals(_attributes[i].Name, name, StringComparison.Ordinal))
-            {
-                return _attributes[i];
-            }
+            return null;
         }
 
-        return null;
+        byte[]? rented = null;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
+        Span<byte> utf8Name = maxBytes <= 192
+            ? stackalloc byte[192]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
+        {
+            int len = Encoding.UTF8.GetBytes(name, utf8Name);
+            return GetAttribute(utf8Name[..len]);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 
     /// <summary>Finds an attribute by exact UTF-8 lexical QName without allocating strings, or returns <see langword="null"/>.</summary>
     public XmlTriviaAttribute? GetAttribute(ReadOnlySpan<byte> utf8Name)
     {
-        ReadOnlySpan<byte> source = OwnerDocument.SourceUtf8.Span;
-        for (int i = 0; i < _attributes.Length; i++)
+        int count = OwnerDocument.GetElementAttrCount(_elementIndex);
+        if (count == 0)
         {
-            if (_attributes[i].NameSpan.Slice(source).SequenceEqual(utf8Name))
+            return null;
+        }
+
+        int start = OwnerDocument.Elements[_elementIndex].AttrStart;
+        AttributeRecord[] attrs = OwnerDocument.Attributes;
+        byte[] source = OwnerDocument.RawBuffer;
+        for (int i = 0; i < count; i++)
+        {
+            int idx = start + i;
+            ref readonly AttributeRecord attr = ref attrs[idx];
+            if (attr.NameLength == utf8Name.Length
+                && source.AsSpan(attr.NameStart, attr.NameLength).SequenceEqual(utf8Name))
             {
-                return _attributes[i];
+                return OwnerDocument.MaterializeAttribute(idx, _elementIndex);
             }
         }
 
@@ -339,16 +457,22 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     /// <summary>Enumerates direct child elements in document order.</summary>
     public IEnumerable<XmlTriviaElement> Elements()
     {
-        if (_children is null)
+        XmlTriviaDocument doc = OwnerDocument;
+        int count = doc.GetElementChildCount(_elementIndex);
+        if (count == 0)
         {
             yield break;
         }
 
-        for (int i = 0; i < _children.Count; i++)
+        int start = doc.Elements[_elementIndex].ChildStart;
+        int[] childIndices = doc.ChildIndices;
+        NodeRecord[] nodes = doc.Nodes;
+        for (int i = 0; i < count; i++)
         {
-            if (_children[i] is XmlTriviaElement el)
+            ref readonly NodeRecord node = ref nodes[childIndices[start + i]];
+            if (node.Kind == XmlTriviaNodeKind.Element)
             {
-                yield return el;
+                yield return doc.GetElement(node.DataIndex);
             }
         }
     }
@@ -357,16 +481,24 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     public IEnumerable<XmlTriviaElement> Elements(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (_children is null)
+        XmlTriviaDocument doc = OwnerDocument;
+        int count = doc.GetElementChildCount(_elementIndex);
+        if (count == 0)
         {
             yield break;
         }
 
-        for (int i = 0; i < _children.Count; i++)
+        byte[] utf8Name = Encoding.UTF8.GetBytes(name);
+        int start = doc.Elements[_elementIndex].ChildStart;
+        int[] childIndices = doc.ChildIndices;
+        NodeRecord[] nodes = doc.Nodes;
+        for (int i = 0; i < count; i++)
         {
-            if (_children[i] is XmlTriviaElement el && string.Equals(el.Name, name, StringComparison.Ordinal))
+            ref readonly NodeRecord node = ref nodes[childIndices[start + i]];
+            if (node.Kind == XmlTriviaNodeKind.Element
+                && doc.GetElementNameUtf8Span(node.DataIndex).SequenceEqual(utf8Name))
             {
-                yield return el;
+                yield return doc.GetElement(node.DataIndex);
             }
         }
     }
@@ -375,32 +507,56 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     public XmlTriviaElement? Element(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (_children is null)
+        XmlTriviaDocument doc = OwnerDocument;
+        int count = doc.GetElementChildCount(_elementIndex);
+        if (count == 0)
         {
             return null;
         }
 
-        for (int i = 0; i < _children.Count; i++)
+        byte[]? rented = null;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
+        Span<byte> buf = maxBytes <= 192
+            ? stackalloc byte[192]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
         {
-            if (_children[i] is XmlTriviaElement el && string.Equals(el.Name, name, StringComparison.Ordinal))
+            ReadOnlySpan<byte> utf8Name = buf[..Encoding.UTF8.GetBytes(name, buf)];
+            int start = doc.Elements[_elementIndex].ChildStart;
+            int[] childIndices = doc.ChildIndices;
+            NodeRecord[] nodes = doc.Nodes;
+            for (int i = 0; i < count; i++)
             {
-                return el;
+                ref readonly NodeRecord node = ref nodes[childIndices[start + i]];
+                if (node.Kind == XmlTriviaNodeKind.Element
+                    && doc.GetElementNameUtf8Span(node.DataIndex).SequenceEqual(utf8Name))
+                {
+                    return doc.GetElement(node.DataIndex);
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
             }
         }
-
-        return null;
     }
 
     /// <summary>Enumerates all descendant elements in document order (iteratively without recursion).</summary>
     public IEnumerable<XmlTriviaElement> Descendants()
     {
-        var stack = new Stack<XmlTriviaElement>();
-        PushChildrenReversed(stack, this);
+        XmlTriviaDocument doc = OwnerDocument;
+        var stack = new Stack<int>();
+        PushChildElementsReversed(stack, doc, _elementIndex);
         while (stack.Count > 0)
         {
-            XmlTriviaElement current = stack.Pop();
-            yield return current;
-            PushChildrenReversed(stack, current);
+            int elemIdx = stack.Pop();
+            yield return doc.GetElement(elemIdx);
+            PushChildElementsReversed(stack, doc, elemIdx);
         }
     }
 
@@ -408,12 +564,19 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     public IEnumerable<XmlTriviaElement> Descendants(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        foreach (XmlTriviaElement el in Descendants())
+        XmlTriviaDocument doc = OwnerDocument;
+        byte[] utf8Name = Encoding.UTF8.GetBytes(name);
+        var stack = new Stack<int>();
+        PushChildElementsReversed(stack, doc, _elementIndex);
+        while (stack.Count > 0)
         {
-            if (string.Equals(el.Name, name, StringComparison.Ordinal))
+            int elemIdx = stack.Pop();
+            if (doc.GetElementNameUtf8Span(elemIdx).SequenceEqual(utf8Name))
             {
-                yield return el;
+                yield return doc.GetElement(elemIdx);
             }
+
+            PushChildElementsReversed(stack, doc, elemIdx);
         }
     }
 
@@ -422,68 +585,86 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     /// </summary>
     public string GetInnerText()
     {
-        if (_children is null || _children.Count == 0)
+        XmlTriviaDocument doc = OwnerDocument;
+        int count = doc.GetElementChildCount(_elementIndex);
+        if (count == 0)
         {
             return string.Empty;
         }
 
-        if (_children.Count == 1)
+        int[] childIndices = doc.ChildIndices;
+        NodeRecord[] nodes = doc.Nodes;
+        byte[] source = doc.RawBuffer;
+        XmlVersion xmlVersion = doc.Options.XmlVersion;
+
+        if (count == 1)
         {
-            return _children[0] switch
+            ref readonly NodeRecord single = ref nodes[childIndices[doc.Elements[_elementIndex].ChildStart]];
+            return single.Kind switch
             {
-                XmlTriviaText t => t.DecodedValue,
-                XmlTriviaCData cd => cd.Value,
-                XmlTriviaWhitespace ws => ws.Value,
+                XmlTriviaNodeKind.Text => XmlTriviaTextCodec.DecodeText(source.AsSpan(single.Start, single.Length), xmlVersion),
+                XmlTriviaNodeKind.CData => XmlTriviaTextCodec.DecodeStrictUtf8(source.AsSpan(single.Start + 9, single.Length - 12)),
+                XmlTriviaNodeKind.Whitespace => XmlTriviaTextCodec.DecodeStrictUtf8(source.AsSpan(single.Start, single.Length)),
                 _ => string.Empty,
             };
         }
 
         var sb = new StringBuilder();
-        var stack = new Stack<XmlTriviaNode>();
-        for (int i = _children.Count - 1; i >= 0; i--)
+        var stack = new Stack<int>();
+        int start = doc.Elements[_elementIndex].ChildStart;
+        for (int i = count - 1; i >= 0; i--)
         {
-            stack.Push(_children[i]);
+            stack.Push(childIndices[start + i]);
         }
 
         while (stack.Count > 0)
         {
-            XmlTriviaNode node = stack.Pop();
-            switch (node)
+            ref readonly NodeRecord node = ref nodes[stack.Pop()];
+            switch (node.Kind)
             {
-                case XmlTriviaText t:
-                    sb.Append(t.DecodedValue);
+                case XmlTriviaNodeKind.Text:
+                    sb.Append(XmlTriviaTextCodec.DecodeText(source.AsSpan(node.Start, node.Length), xmlVersion));
                     break;
-                case XmlTriviaCData cd:
-                    sb.Append(cd.Value);
+                case XmlTriviaNodeKind.CData:
+                    sb.Append(XmlTriviaTextCodec.DecodeStrictUtf8(source.AsSpan(node.Start + 9, node.Length - 12)));
                     break;
-                case XmlTriviaWhitespace ws:
-                    sb.Append(ws.Value);
+                case XmlTriviaNodeKind.Whitespace:
+                    sb.Append(XmlTriviaTextCodec.DecodeStrictUtf8(source.AsSpan(node.Start, node.Length)));
                     break;
-                case XmlTriviaElement el when el._children is not null:
-                    for (int i = el._children.Count - 1; i >= 0; i--)
+                case XmlTriviaNodeKind.Element:
+                {
+                    int childCount = doc.GetElementChildCount(node.DataIndex);
+                    int childStart = doc.Elements[node.DataIndex].ChildStart;
+                    for (int i = childCount - 1; i >= 0; i--)
                     {
-                        stack.Push(el._children[i]);
+                        stack.Push(childIndices[childStart + i]);
                     }
 
                     break;
+                }
             }
         }
 
         return sb.ToString();
     }
 
-    private static void PushChildrenReversed(Stack<XmlTriviaElement> stack, XmlTriviaElement element)
+    private static void PushChildElementsReversed(Stack<int> stack, XmlTriviaDocument doc, int elementIndex)
     {
-        if (element._children is null)
+        int count = doc.GetElementChildCount(elementIndex);
+        if (count == 0)
         {
             return;
         }
 
-        for (int i = element._children.Count - 1; i >= 0; i--)
+        int start = doc.Elements[elementIndex].ChildStart;
+        int[] childIndices = doc.ChildIndices;
+        NodeRecord[] nodes = doc.Nodes;
+        for (int i = count - 1; i >= 0; i--)
         {
-            if (element._children[i] is XmlTriviaElement child)
+            ref readonly NodeRecord node = ref nodes[childIndices[start + i]];
+            if (node.Kind == XmlTriviaNodeKind.Element)
             {
-                stack.Push(child);
+                stack.Push(node.DataIndex);
             }
         }
     }
@@ -503,8 +684,8 @@ public sealed class XmlTriviaText : XmlTriviaNode
     private string? _rawValue;
     private string? _decodedValue;
 
-    internal XmlTriviaText(XmlTriviaDocument ownerDocument, XmlTriviaElement parent, XmlTriviaSpan fullSpan)
-        : base(ownerDocument, parent, fullSpan)
+    internal XmlTriviaText(XmlTriviaDocument ownerDocument, int parentElementIndex, XmlTriviaSpan fullSpan)
+        : base(ownerDocument, parentElementIndex, fullSpan)
     {
     }
 
@@ -525,8 +706,8 @@ public sealed class XmlTriviaCData : XmlTriviaNode
 {
     private string? _value;
 
-    internal XmlTriviaCData(XmlTriviaDocument ownerDocument, XmlTriviaElement parent, XmlTriviaSpan fullSpan, XmlTriviaSpan contentSpan)
-        : base(ownerDocument, parent, fullSpan)
+    internal XmlTriviaCData(XmlTriviaDocument ownerDocument, int parentElementIndex, XmlTriviaSpan fullSpan, XmlTriviaSpan contentSpan)
+        : base(ownerDocument, parentElementIndex, fullSpan)
     {
         ContentSpan = contentSpan;
     }
@@ -546,8 +727,8 @@ public sealed class XmlTriviaComment : XmlTriviaNode
 {
     private string? _value;
 
-    internal XmlTriviaComment(XmlTriviaDocument ownerDocument, XmlTriviaElement? parent, XmlTriviaSpan fullSpan, XmlTriviaSpan contentSpan)
-        : base(ownerDocument, parent, fullSpan)
+    internal XmlTriviaComment(XmlTriviaDocument ownerDocument, int parentElementIndex, XmlTriviaSpan fullSpan, XmlTriviaSpan contentSpan)
+        : base(ownerDocument, parentElementIndex, fullSpan)
     {
         ContentSpan = contentSpan;
     }
@@ -570,11 +751,11 @@ public sealed class XmlTriviaProcessingInstruction : XmlTriviaNode
 
     internal XmlTriviaProcessingInstruction(
         XmlTriviaDocument ownerDocument,
-        XmlTriviaElement? parent,
+        int parentElementIndex,
         XmlTriviaSpan fullSpan,
         XmlTriviaSpan targetSpan,
         XmlTriviaSpan dataSpan)
-        : base(ownerDocument, parent, fullSpan)
+        : base(ownerDocument, parentElementIndex, fullSpan)
     {
         TargetSpan = targetSpan;
         DataSpan = dataSpan;
@@ -601,8 +782,8 @@ public sealed class XmlTriviaWhitespace : XmlTriviaNode
 {
     private string? _value;
 
-    internal XmlTriviaWhitespace(XmlTriviaDocument ownerDocument, XmlTriviaElement? parent, XmlTriviaSpan fullSpan)
-        : base(ownerDocument, parent, fullSpan)
+    internal XmlTriviaWhitespace(XmlTriviaDocument ownerDocument, int parentElementIndex, XmlTriviaSpan fullSpan)
+        : base(ownerDocument, parentElementIndex, fullSpan)
     {
     }
 

@@ -518,4 +518,165 @@ public sealed class XmlTriviaTests
         Assert.Equal("1", patched.Root.Elements("i").First().GetAttribute("v")!.DecodedValue);
         Assert.Equal(count.ToString(System.Globalization.CultureInfo.InvariantCulture), patched.Root.Elements("i").Last().GetAttribute("v")!.DecodedValue);
     }
+
+    [Fact]
+    public void StructStorage_LazyWrappersAndRareTrivia_PreserveExactSpansAndIdentity()
+    {
+        const string input =
+            "\uFEFF" +
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n" +
+            "<!-- pre -->\n" +
+            "<?pi-pre data  ?>\n" +
+            "<root\t a='1'   >\n" +
+            "  <empty0/>\n" +
+            "  <empty1 />\n" +
+            "  <empty2   />\n" +
+            "  <attr0 x=\"1\"/>\n" +
+            "  <attr1 x=\"1\" />\n" +
+            "  <attr2 x=\"1\"   />\n" +
+            "  <attrEmpty x=\"1\"></attrEmpty   >\n" +
+            "  <cd><![CDATA[a & b]]></cd>\n" +
+            "  <pi-empty?>\n" +
+            "</root   >\n" +
+            "<!-- post -->\n";
+
+        // Fix PI syntax (<?pi-empty?>)
+        string validInput = input.Replace("<pi-empty?>", "<?pi-empty?>", StringComparison.Ordinal);
+        byte[] utf8 = Encoding.UTF8.GetBytes(validInput);
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
+
+        Assert.True(doc.HasUtf8Bom);
+        Assert.Equal(utf8, doc.ToUtf8Bytes());
+        Assert.Same(doc.Root, doc.Root);
+        Assert.Same(doc.Declaration, doc.PrologNodes[0]);
+        Assert.Same(doc.Root, doc.Root.Element("empty0")!.Parent);
+        Assert.Same(doc.Root, doc.Root.Children[0].Parent);
+        Assert.Null(doc.Declaration!.Parent);
+        Assert.Null(doc.Root.Parent);
+
+        int cursor = doc.BomSpan.End;
+        foreach (XmlTriviaNode node in doc.PrologNodes)
+        {
+            Assert.Equal(cursor, node.FullSpan.Start);
+            cursor = node.FullSpan.End;
+        }
+
+        Assert.Equal(cursor, doc.Root.FullSpan.Start);
+        VerifyElementPartition(doc.Root);
+        cursor = doc.Root.FullSpan.End;
+
+        foreach (XmlTriviaNode node in doc.EpilogNodes)
+        {
+            Assert.Equal(cursor, node.FullSpan.Start);
+            cursor = node.FullSpan.End;
+        }
+
+        Assert.Equal(utf8.Length, cursor);
+
+        Assert.Equal("   ", doc.Root.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("</root   >", doc.Root.CloseTagSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("root", doc.Root.CloseTagNameSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("", doc.Root.Element("empty0")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal(" ", doc.Root.Element("empty1")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("   ", doc.Root.Element("empty2")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("", doc.Root.Element("attr0")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal(" ", doc.Root.Element("attr1")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("   ", doc.Root.Element("attr2")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("</attrEmpty   >", doc.Root.Element("attrEmpty")!.CloseTagSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        Assert.Equal("attrEmpty", doc.Root.Element("attrEmpty")!.CloseTagNameSpan.DecodeUtf8(doc.SourceUtf8.Span));
+
+        XmlTriviaProcessingInstruction piEmpty = doc.Root.Children.OfType<XmlTriviaProcessingInstruction>().Single();
+        Assert.Equal("pi-empty", piEmpty.Target);
+        Assert.Equal(string.Empty, piEmpty.Data);
+    }
+
+    [Fact]
+    public void StructStorage_ChildCountOverflowSentinel_PreservesAllChildren()
+    {
+        const int childCount = 65_540; // Exceeds ushort.MaxValue (65,535)
+        var sb = new StringBuilder(childCount * 4 + 16);
+        sb.Append("<r>");
+        for (int i = 0; i < childCount; i++)
+        {
+            sb.Append("<a/>");
+        }
+
+        sb.Append("</r>");
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(sb.ToString());
+        Assert.Equal(childCount, doc.Root.Children.Count);
+        Assert.Equal("a", ((XmlTriviaElement)doc.Root.Children[0]).Name);
+        Assert.Equal("a", ((XmlTriviaElement)doc.Root.Children[childCount - 1]).Name);
+    }
+
+    [Fact]
+    public void S1b1Adoptions_Xml10EditionsAndLargeUnescapeFallback_WorkAccurately()
+    {
+        // XML 1.0 Fifth Edition permits U+0132 in names; Fourth Edition rejects it.
+        var fifth = new XmlTriviaOptions { XmlEdition = Xml10Edition.Fifth, XmlVersion = XmlVersion.Xml10 };
+        var fourth = new XmlTriviaOptions { XmlEdition = Xml10Edition.Fourth, XmlVersion = XmlVersion.Xml10 };
+
+        XmlTriviaDocument doc5 = XmlTriviaDocument.Parse("<root/>", fifth);
+        string patched5 = new XmlSpanPatcher(doc5).SetAttribute(doc5.Root, "\u0132", "ok").ToXmlString();
+        Assert.Contains("\u0132=\"ok\"", patched5, StringComparison.Ordinal);
+
+        XmlTriviaDocument doc4 = XmlTriviaDocument.Parse("<root/>", fourth);
+        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc4).SetAttribute(doc4.Root, "\u0132", "no"));
+
+        // Over-512-byte attribute and text values with entities exercise the ArrayPool fallback in TryUnescapeUtf8.
+        string prefix = new('x', 600);
+        string xml = $"<root a=\"{prefix} &amp; &#x2028; &#x26;\">{prefix}\r\n&lt;end&gt;</root>";
+        XmlTriviaDocument largeDoc = XmlTriviaDocument.Parse(xml, fifth);
+        Assert.Equal($"{prefix} & \u2028 &", largeDoc.Root.GetAttribute("a")!.DecodedValue);
+        Assert.Equal($"{prefix}\n<end>", largeDoc.Root.GetInnerText());
+
+        // ValidateXmlChars rejects unpaired surrogates and U+0000 in both XML 1.0 and XML 1.1.
+        var patcher = new XmlSpanPatcher(largeDoc);
+        Assert.Throws<FormatException>(() => patcher.ReplaceElementText(largeDoc.Root, "bad\uD800pair"));
+        Assert.Throws<FormatException>(() => patcher.ReplaceAttributeValue(largeDoc.Root.GetAttribute("a")!, "bad\0nul"));
+        Assert.Throws<FormatException>(() => patcher.ReplaceElementText(largeDoc.Root, "bad\uFFFE"));
+
+        // XML 1.1 permits RestrictedChar references (&#x1;..&#x1F;) while rejecting &#x0;.
+        var xml11Opts = new XmlTriviaOptions { XmlVersion = XmlVersion.Xml11 };
+        string xml11 = $"<?xml version=\"1.1\"?><r a=\"{prefix}&#x1;\">{prefix}\r\u0085&#x1F;</r>";
+        XmlTriviaDocument doc11 = XmlTriviaDocument.Parse(xml11, xml11Opts);
+        Assert.Equal($"{prefix}\u0001", doc11.Root.GetAttribute("a")!.DecodedValue);
+        Assert.Equal($"{prefix}\n\u001F", doc11.Root.GetInnerText());
+        Assert.Throws<FormatException>(() => XmlTriviaDocument.Parse("<?xml version=\"1.1\"?><r>&#x0;</r>", xml11Opts));
+    }
+
+    [Fact]
+    public void PatcherArena_MultipleInsertionsEmptySpanConflictsAndRepeatedOutputs_WorkAccurately()
+    {
+        const string input = "<root><e a=\"\"></e><m/></root>";
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
+        XmlTriviaElement empty = doc.Root.Element("e")!;
+        XmlTriviaElement marker = doc.Root.Element("m")!;
+
+        // Separate lazy wrappers for the same element must still detect duplicate SetAttribute.
+        var dupPatcher = new XmlSpanPatcher(doc);
+        dupPatcher.SetAttribute(doc.Root.Element("m")!, "k", "1");
+        Assert.Throws<InvalidOperationException>(() => dupPatcher.SetAttribute(doc.Root.Element("m")!, "k", "2"));
+
+        // Empty-span replacement conflict (both empty attribute value and empty element content).
+        var emptyPatcher = new XmlSpanPatcher(doc);
+        emptyPatcher.ReplaceAttributeValue(empty.GetAttribute("a")!, "filled");
+        Assert.Throws<InvalidOperationException>(() => emptyPatcher.ReplaceAttributeValue(empty.GetAttribute("a")!, "again"));
+        emptyPatcher.ReplaceElementText(empty, "body");
+        Assert.Throws<InvalidOperationException>(() => emptyPatcher.ReplaceElementText(empty, "again"));
+
+        // Multiple insertions at the exact same offset preserve FIFO order via InsertionChain.
+        emptyPatcher
+            .InsertElementBefore(marker, "<b1/>")
+            .InsertElementBefore(marker, "<b2/>")
+            .InsertElementAfter(marker, "<a1/>")
+            .InsertElementAfter(marker, "<a2/>");
+
+        const string expected = "<root><e a=\"filled\">body</e><b1/><b2/><m/><a1/><a2/></root>";
+        Assert.Equal(expected, emptyPatcher.ToXmlString());
+        Assert.Equal(Encoding.UTF8.GetBytes(expected), emptyPatcher.ToUtf8Bytes());
+
+        var buffer = new ArrayBufferWriter<byte>();
+        emptyPatcher.SaveMinimalDiff(buffer);
+        Assert.Equal(expected, Encoding.UTF8.GetString(buffer.WrittenSpan));
+    }
 }

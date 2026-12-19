@@ -1,36 +1,16 @@
+using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml.Trivia;
 
 /// <summary>
-/// Single-pass lossless UTF-8 lexical span scanner run after <see cref="Utf8XmlReader"/> has proven
-/// well-formedness, UTF-8 validity, DTD absence, and security quotas.
+/// Single-pass lossless UTF-8 validator and lexical span scanner backed directly by <see cref="Utf8XmlReader"/>.
+/// Proves well-formedness, UTF-8 validity, DTD absence, and security quotas while populating compact struct arrays.
 /// </summary>
 internal static class XmlTriviaScanner
 {
     private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
-    private static ReadOnlySpan<byte> XmlDeclPrefix => "<?xml"u8;
-    private static ReadOnlySpan<byte> CommentStart => "<!--"u8;
-    private static ReadOnlySpan<byte> CommentEnd => "-->"u8;
-    private static ReadOnlySpan<byte> CDataStart => "<![CDATA["u8;
-    private static ReadOnlySpan<byte> CDataEnd => "]]>"u8;
-    private static ReadOnlySpan<byte> PiEnd => "?>"u8;
-
-    internal static void ValidateDocument(ReadOnlySpan<byte> utf8, XmlTriviaOptions options)
-    {
-        if (utf8.Length > options.MaxInputBytes)
-        {
-            throw new XmlProcessingException(
-                string.Create(CultureInfo.InvariantCulture, $"Input length {utf8.Length} exceeds MaxInputBytes limit of {options.MaxInputBytes}."),
-                XmlProcessingFailureKind.MaxSizeExceeded);
-        }
-
-        var state = new Utf8XmlReaderState(options.ToReaderOptions(fragmentMode: false));
-        var reader = new Utf8XmlReader(utf8, isFinalBlock: true, state);
-        while (reader.Read())
-        {
-        }
-    }
 
     internal static void ValidateFragment(ReadOnlySpan<byte> utf8, XmlTriviaOptions options, bool requireElement, int remainingDepth)
     {
@@ -80,202 +60,389 @@ internal static class XmlTriviaScanner
                 XmlProcessingFailureKind.MaxNameLengthExceeded);
         }
 
-        // Synthesize `<e {name}=""/>` and validate with Utf8XmlReader so name rules match the document edition/version.
-        int totalLen = 3 + utf8Name.Length + 5;
-        Span<byte> buf = totalLen <= 128 ? stackalloc byte[totalLen] : new byte[totalLen];
-        "<e "u8.CopyTo(buf);
-        utf8Name.CopyTo(buf[3..]);
-        "=\"\"/>"u8.CopyTo(buf[(3 + utf8Name.Length)..]);
-
-        var state = new Utf8XmlReaderState(options.ToReaderOptions(fragmentMode: true));
-        var reader = new Utf8XmlReader(buf, isFinalBlock: true, state);
-        while (reader.Read())
+        if (!XmlName.IsValidName(utf8Name, options.XmlEdition, options.XmlVersion))
         {
+            throw new FormatException("Invalid XML attribute name.");
         }
     }
 
-    internal static ScanResult Scan(XmlTriviaDocument owner, ReadOnlySpan<byte> bytes, bool xml11)
+    internal static ScanResult ValidateAndScan(ReadOnlySpan<byte> utf8, XmlTriviaOptions options)
     {
-        int pos = 0;
-        bool hasBom = false;
-        XmlTriviaSpan bomSpan = XmlTriviaSpan.Empty;
-
-        if (bytes.StartsWith(Utf8Bom))
+        if (utf8.Length > options.MaxInputBytes)
         {
-            hasBom = true;
-            bomSpan = new XmlTriviaSpan(0, 3);
-            pos = 3;
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"Input length {utf8.Length} exceeds MaxInputBytes limit of {options.MaxInputBytes}."),
+                XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
-        XmlTriviaDeclaration? declaration = null;
-        var prolog = new List<XmlTriviaNode>();
-        var epilog = new List<XmlTriviaNode>();
-        XmlTriviaElement? root = null;
-        var stack = new Stack<XmlTriviaElement>();
-        var rawAttributesScratch = new List<RawAttributeInfo>(8);
+        bool hasBom = utf8.StartsWith(Utf8Bom);
+        XmlTriviaSpan bomSpan = hasBom ? new XmlTriviaSpan(0, 3) : XmlTriviaSpan.Empty;
+        bool xml11 = options.XmlVersion == XmlVersion.Xml11;
 
-        // Optional XML declaration strictly immediately after optional BOM.
-        // Per XML 1.1 §2.11 (matching Utf8XmlReader), XML declarations only allow ASCII XML whitespace.
-        if (IsXmlDeclarationStart(bytes, pos))
+        int nodeCap;
+        int elemCap;
+        int attrCap;
+        int childCap;
+        int stackInitCap;
+        if (utf8.Length <= 4096)
         {
-            declaration = ScanDeclaration(owner, bytes, ref pos);
-            prolog.Add(declaration);
-        }
-
-        while (pos < bytes.Length)
-        {
-            if (bytes[pos] != (byte)'<')
-            {
-                int relNext = bytes[pos..].IndexOf((byte)'<');
-                int end = relNext < 0 ? bytes.Length : pos + relNext;
-                var span = new XmlTriviaSpan(pos, end - pos);
-                pos = end;
-
-                if (stack.Count == 0)
-                {
-                    var ws = new XmlTriviaWhitespace(owner, parent: null, span);
-                    if (root is null)
-                    {
-                        prolog.Add(ws);
-                    }
-                    else
-                    {
-                        epilog.Add(ws);
-                    }
-                }
-                else
-                {
-                    XmlTriviaElement current = stack.Peek();
-                    if (IsAllWhitespace(span.Slice(bytes), xml11))
-                    {
-                        current.AddChild(new XmlTriviaWhitespace(owner, current, span));
-                    }
-                    else
-                    {
-                        current.AddChild(new XmlTriviaText(owner, current, span));
-                    }
-                }
-
-                continue;
-            }
-
-            // Starts with '<'
-            if (pos + 1 >= bytes.Length)
-            {
-                throw new FormatException("Unexpected end of input after '<'.");
-            }
-
-            byte next = bytes[pos + 1];
-            if (next == (byte)'/')
-            {
-                XmlTriviaElement closed = stack.Pop();
-                int closeStart = pos;
-                pos += 2;
-                int closeNameStart = pos;
-                pos = SkipName(bytes, pos, xml11);
-                var closeNameSpan = new XmlTriviaSpan(closeNameStart, pos - closeNameStart);
-                pos = SkipWhitespace(bytes, pos, xml11);
-                if (pos >= bytes.Length || bytes[pos] != (byte)'>')
-                {
-                    throw new FormatException("Expected '>' at end of closing tag.");
-                }
-
-                pos++;
-                closed.ContentSpan = new XmlTriviaSpan(closed.OpenTagSpan.End, closeStart - closed.OpenTagSpan.End);
-                closed.CloseTagSpan = new XmlTriviaSpan(closeStart, pos - closeStart);
-                closed.CloseTagNameSpan = closeNameSpan;
-                closed.FullSpan = new XmlTriviaSpan(closed.OpenTagSpan.Start, pos - closed.OpenTagSpan.Start);
-            }
-            else if (next == (byte)'!')
-            {
-                if (bytes[pos..].StartsWith(CommentStart))
-                {
-                    XmlTriviaComment comment = ScanComment(owner, stack.Count > 0 ? stack.Peek() : null, bytes, ref pos);
-                    AddNode(comment, stack, root, prolog, epilog);
-                }
-                else if (bytes[pos..].StartsWith(CDataStart))
-                {
-                    XmlTriviaElement parent = stack.Peek();
-                    XmlTriviaCData cdata = ScanCData(owner, parent, bytes, ref pos);
-                    parent.AddChild(cdata);
-                }
-                else
-                {
-                    throw new FormatException("Unexpected '<!' markup construct.");
-                }
-            }
-            else if (next == (byte)'?')
-            {
-                XmlTriviaProcessingInstruction pi = ScanProcessingInstruction(owner, stack.Count > 0 ? stack.Peek() : null, bytes, ref pos, xml11);
-                AddNode(pi, stack, root, prolog, epilog);
-            }
-            else
-            {
-                XmlTriviaElement? parent = stack.Count > 0 ? stack.Peek() : null;
-                XmlTriviaElement element = ScanStartElement(owner, parent, bytes, ref pos, rawAttributesScratch, xml11);
-                if (parent is null)
-                {
-                    root = element;
-                }
-                else
-                {
-                    parent.AddChild(element);
-                }
-
-                if (!element.IsSelfClosing)
-                {
-                    stack.Push(element);
-                }
-            }
-        }
-
-        if (root is null || stack.Count != 0)
-        {
-            throw new FormatException("Document is missing a root element or has unclosed elements.");
-        }
-
-        return new ScanResult(hasBom, bomSpan, declaration, prolog, root, epilog);
-    }
-
-    private static void AddNode(
-        XmlTriviaNode node,
-        Stack<XmlTriviaElement> stack,
-        XmlTriviaElement? root,
-        List<XmlTriviaNode> prolog,
-        List<XmlTriviaNode> epilog)
-    {
-        if (stack.Count > 0)
-        {
-            stack.Peek().AddChild(node);
-        }
-        else if (root is null)
-        {
-            prolog.Add(node);
+            nodeCap = 32;
+            elemCap = 16;
+            attrCap = 16;
+            childCap = 32;
+            stackInitCap = 16;
         }
         else
         {
-            epilog.Add(node);
+            nodeCap = Math.Min(Math.Max(utf8.Length / 16, 64), 1_048_576);
+            elemCap = Math.Min(Math.Max(utf8.Length / 32, 32), 524_288);
+            attrCap = Math.Min(Math.Max(utf8.Length / 24, 32), 524_288);
+            childCap = nodeCap;
+            stackInitCap = Math.Min(Math.Max(utf8.Length / 32, 64), 65_536);
+        }
+
+        var nodes = new PooledList<NodeRecord>(nodeCap);
+        var elements = new PooledList<ElementRecord>(elemCap);
+        var attrs = new PooledList<AttributeRecord>(attrCap);
+        var childIndices = new PooledList<int>(childCap);
+        var childStack = new PooledList<int>(stackInitCap);
+        var prolog = new PooledList<int>(4);
+        var epilog = new PooledList<int>(4);
+        var pis = new PooledList<PiRecord>(0);
+
+        DeclarationRecord? declaration = null;
+        Dictionary<int, RareElementTrivia>? rareElements = null;
+        Dictionary<int, (int AttrCount, int ChildCount)>? overflowCounts = null;
+
+        bool seenRoot = false;
+        int rootElementIndex = -1;
+        int stackDepth = 0;
+
+        int maxDepth = options.MaxDepth;
+        ElementFrame[]? rentedStack = null;
+        Span<ElementFrame> stack = maxDepth <= 64
+            ? stackalloc ElementFrame[64]
+            : (rentedStack = ArrayPool<ElementFrame>.Shared.Rent(maxDepth));
+
+        try
+        {
+            var state = new Utf8XmlReaderState(options.ToReaderOptions(fragmentMode: false));
+            var reader = new Utf8XmlReader(utf8, isFinalBlock: true, state);
+
+            while (reader.Read())
+            {
+                XmlTokenType token = reader.TokenType;
+                if (token != XmlTokenType.Attribute
+                    && stackDepth > 0
+                    && stack[stackDepth - 1].OpenTagPending
+                    && !(token == XmlTokenType.EndElement && reader.IsEmptyElement))
+                {
+                    FinalizePendingOpenTag(ref stack[stackDepth - 1], (int)reader.TokenStartIndex);
+                }
+
+                switch (token)
+                {
+                    case XmlTokenType.StartElement:
+                    {
+                        int openStart = (int)reader.TokenStartIndex;
+                        int consumedEnd = (int)reader.BytesConsumed;
+                        int nameLen = reader.NameSpan.Length;
+                        int elemIdx = elements.Count;
+                        int nodeIdx = nodes.Count;
+
+                        nodes.Add(new NodeRecord(openStart, 0, XmlTriviaNodeKind.Element, elemIdx));
+                        elements.Add(default);
+
+                        if (stackDepth > 0)
+                        {
+                            childStack.Add(nodeIdx);
+                        }
+                        else
+                        {
+                            seenRoot = true;
+                            rootElementIndex = elemIdx;
+                        }
+
+                        bool openTagPending = (consumedEnd - openStart) == 1 + nameLen;
+                        stack[stackDepth++] = new ElementFrame
+                        {
+                            ElementIndex = elemIdx,
+                            NodeIndex = nodeIdx,
+                            OpenStart = openStart,
+                            OpenTagLength = openTagPending ? 0 : consumedEnd - openStart,
+                            NameLength = nameLen,
+                            AttrStart = attrs.Count,
+                            AttrCount = 0,
+                            ChildStackStart = childStack.Count,
+                            PrevCursor = openStart + 1 + nameLen,
+                            ClosingTriviaStart = 0,
+                            ClosingTriviaLen = 0,
+                            OpenTagPending = openTagPending,
+                        };
+                        break;
+                    }
+
+                    case XmlTokenType.Attribute:
+                    {
+                        ref ElementFrame top = ref stack[stackDepth - 1];
+                        int attrNameStart = (int)reader.TokenStartIndex;
+                        int attrEnd = (int)reader.BytesConsumed;
+                        int attrNameLen = reader.NameSpan.Length;
+                        int rawValLen = reader.ValueSpan.Length;
+                        int rawValStart = attrEnd - 1 - rawValLen;
+                        byte quoteByte = utf8[attrEnd - 1];
+
+                        attrs.Add(new AttributeRecord(top.PrevCursor, attrNameStart, attrNameLen, quoteByte, rawValStart, rawValLen));
+                        top.AttrCount++;
+                        top.PrevCursor = attrEnd;
+                        break;
+                    }
+
+                    case XmlTokenType.EndElement:
+                    {
+                        ref ElementFrame top = ref stack[stackDepth - 1];
+                        bool isSelfClosing = reader.IsEmptyElement;
+                        int fullEnd;
+                        int flags = top.NameLength;
+                        bool hasRare = false;
+                        int rareCloseTagStart = 0;
+                        int rareCloseNameLen = 0;
+
+                        if (isSelfClosing)
+                        {
+                            flags |= ElementRecord.FlagSelfClosing;
+                            if (top.OpenTagPending)
+                            {
+                                int openTagEnd = (int)reader.BytesConsumed;
+                                top.OpenTagLength = openTagEnd - top.OpenStart;
+                                top.ClosingTriviaStart = top.PrevCursor;
+                                top.ClosingTriviaLen = (openTagEnd - 2) - top.PrevCursor;
+                                top.OpenTagPending = false;
+                            }
+
+                            fullEnd = top.OpenStart + top.OpenTagLength;
+                        }
+                        else
+                        {
+                            int closeStart = (int)reader.TokenStartIndex;
+                            int closeEnd = (int)reader.BytesConsumed;
+                            int closeNameLen = reader.NameSpan.Length;
+                            fullEnd = closeEnd;
+
+                            if (closeEnd - closeStart != top.NameLength + 3 || closeNameLen != top.NameLength)
+                            {
+                                hasRare = true;
+                                rareCloseTagStart = closeStart;
+                                rareCloseNameLen = closeNameLen;
+                            }
+                        }
+
+                        if (top.ClosingTriviaLen == 1)
+                        {
+                            flags |= ElementRecord.FlagSingleSpaceClose;
+                        }
+                        else if (top.ClosingTriviaLen > 1)
+                        {
+                            hasRare = true;
+                            if (!isSelfClosing && rareCloseTagStart == 0)
+                            {
+                                rareCloseTagStart = (int)reader.TokenStartIndex;
+                                rareCloseNameLen = reader.NameSpan.Length;
+                            }
+                        }
+
+                        if (hasRare)
+                        {
+                            flags |= ElementRecord.FlagHasRareTrivia;
+                            (rareElements ??= [])[top.ElementIndex] = new RareElementTrivia(
+                                top.ClosingTriviaStart,
+                                rareCloseTagStart,
+                                rareCloseNameLen);
+                        }
+
+                        int childCount = childStack.Count - top.ChildStackStart;
+                        int childStart = 0;
+                        if (childCount > 0)
+                        {
+                            childStart = childIndices.Count;
+                            childIndices.AddRange(childStack.AsSpan(top.ChildStackStart, childCount));
+                            childStack.Count = top.ChildStackStart;
+                        }
+
+                        if (top.AttrCount >= ElementRecord.CountOverflowSentinel || childCount >= ElementRecord.CountOverflowSentinel)
+                        {
+                            (overflowCounts ??= [])[top.ElementIndex] = (top.AttrCount, childCount);
+                        }
+
+                        nodes[top.NodeIndex].Length = fullEnd - top.OpenStart;
+                        elements[top.ElementIndex] = new ElementRecord
+                        {
+                            NodeIndex = top.NodeIndex,
+                            ParentElement = stackDepth > 1 ? stack[stackDepth - 2].ElementIndex : -1,
+                            NameLengthAndFlags = flags,
+                            OpenTagLength = top.OpenTagLength,
+                            AttrStart = top.AttrStart,
+                            ChildStart = childStart,
+                            PackedCounts = ElementRecord.PackCounts(top.AttrCount, childCount),
+                        };
+                        stackDepth--;
+                        break;
+                    }
+
+                    case XmlTokenType.Text:
+                    {
+                        int start = (int)reader.TokenStartIndex;
+                        int len = (int)reader.BytesConsumed - start;
+                        XmlTriviaNodeKind kind = IsAllWhitespace(utf8.Slice(start, len), xml11)
+                            ? XmlTriviaNodeKind.Whitespace
+                            : XmlTriviaNodeKind.Text;
+                        int nodeIdx = nodes.Count;
+                        nodes.Add(new NodeRecord(start, len, kind, 0));
+                        childStack.Add(nodeIdx);
+                        break;
+                    }
+
+                    case XmlTokenType.Whitespace:
+                    {
+                        int start = (int)reader.TokenStartIndex;
+                        int len = (int)reader.BytesConsumed - start;
+                        int nodeIdx = nodes.Count;
+                        nodes.Add(new NodeRecord(start, len, XmlTriviaNodeKind.Whitespace, 0));
+                        if (!seenRoot)
+                        {
+                            prolog.Add(nodeIdx);
+                        }
+                        else
+                        {
+                            epilog.Add(nodeIdx);
+                        }
+
+                        break;
+                    }
+
+                    case XmlTokenType.Comment:
+                    {
+                        int start = (int)reader.TokenStartIndex;
+                        int len = (int)reader.BytesConsumed - start;
+                        int nodeIdx = nodes.Count;
+                        nodes.Add(new NodeRecord(start, len, XmlTriviaNodeKind.Comment, 0));
+                        AddNode(nodeIdx, stackDepth, seenRoot, ref childStack, ref prolog, ref epilog);
+                        break;
+                    }
+
+                    case XmlTokenType.CData:
+                    {
+                        int start = (int)reader.TokenStartIndex;
+                        int len = (int)reader.BytesConsumed - start;
+                        int nodeIdx = nodes.Count;
+                        nodes.Add(new NodeRecord(start, len, XmlTriviaNodeKind.CData, 0));
+                        childStack.Add(nodeIdx);
+                        break;
+                    }
+
+                    case XmlTokenType.ProcessingInstruction:
+                    {
+                        int start = (int)reader.TokenStartIndex;
+                        int end = (int)reader.BytesConsumed;
+                        int targetLen = reader.NameSpan.Length;
+                        int dataLen = reader.ValueSpan.Length;
+                        int dataStart = dataLen == 0 ? end - 2 : end - 2 - dataLen;
+                        int piIdx = pis.Count;
+                        pis.Add(new PiRecord(targetLen, dataStart, dataLen));
+                        int nodeIdx = nodes.Count;
+                        nodes.Add(new NodeRecord(start, end - start, XmlTriviaNodeKind.ProcessingInstruction, piIdx));
+                        AddNode(nodeIdx, stackDepth, seenRoot, ref childStack, ref prolog, ref epilog);
+                        break;
+                    }
+
+                    case XmlTokenType.XmlDeclaration:
+                    {
+                        int start = (int)reader.TokenStartIndex;
+                        int end = (int)reader.BytesConsumed;
+                        DeclarationRecord decl = ScanDeclaration(utf8, start, end);
+                        declaration = decl;
+                        int nodeIdx = nodes.Count;
+                        nodes.Add(new NodeRecord(start, end - start, XmlTriviaNodeKind.Declaration, 0));
+                        prolog.Add(nodeIdx);
+                        break;
+                    }
+                }
+            }
+
+            if (rootElementIndex < 0 || stackDepth != 0)
+            {
+                throw new FormatException("Document is missing a root element or has unclosed elements.");
+            }
+
+            return new ScanResult(
+                hasBom,
+                bomSpan,
+                declaration,
+                nodes.ToArray(),
+                elements.ToArray(),
+                attrs.ToArray(),
+                childIndices.ToArray(),
+                prolog.ToArray(),
+                epilog.ToArray(),
+                pis.ToArray(),
+                rareElements,
+                overflowCounts,
+                rootElementIndex);
+        }
+        finally
+        {
+            if (rentedStack is not null)
+            {
+                ArrayPool<ElementFrame>.Shared.Return(rentedStack);
+            }
+
+            nodes.Dispose();
+            elements.Dispose();
+            attrs.Dispose();
+            childIndices.Dispose();
+            childStack.Dispose();
+            prolog.Dispose();
+            epilog.Dispose();
+            pis.Dispose();
         }
     }
 
-    private static bool IsXmlDeclarationStart(ReadOnlySpan<byte> bytes, int pos) =>
-        bytes.Length - pos >= 6
-        && bytes[pos..].StartsWith(XmlDeclPrefix)
-        && XmlWhitespace.IsXmlWhitespace(bytes[pos + 5]);
-
-    private static XmlTriviaDeclaration ScanDeclaration(XmlTriviaDocument owner, ReadOnlySpan<byte> bytes, ref int pos)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void FinalizePendingOpenTag(ref ElementFrame frame, int openTagEnd)
     {
-        int start = pos;
-        pos += 5; // <?xml
+        frame.OpenTagLength = openTagEnd - frame.OpenStart;
+        frame.ClosingTriviaStart = frame.PrevCursor;
+        frame.ClosingTriviaLen = (openTagEnd - 1) - frame.PrevCursor;
+        frame.OpenTagPending = false;
+    }
 
-        int relEnd = bytes[pos..].IndexOf(PiEnd);
-        if (relEnd < 0)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddNode(
+        int nodeIdx,
+        int stackDepth,
+        bool seenRoot,
+        ref PooledList<int> childStack,
+        ref PooledList<int> prolog,
+        ref PooledList<int> epilog)
+    {
+        if (stackDepth > 0)
         {
-            throw new FormatException("Unterminated XML declaration.");
+            childStack.Add(nodeIdx);
         }
+        else if (!seenRoot)
+        {
+            prolog.Add(nodeIdx);
+        }
+        else
+        {
+            epilog.Add(nodeIdx);
+        }
+    }
 
-        int end = pos + relEnd + 2;
-        int cursor = SkipWhitespace(bytes, pos, xml11: false);
+    private static DeclarationRecord ScanDeclaration(ReadOnlySpan<byte> bytes, int start, int end)
+    {
+        int contentEnd = end - 2; // before '?>'
+        int cursor = SkipWhitespace(bytes, start + 5, xml11: false);
         ReadDeclPseudoAttribute(bytes, ref cursor, "version"u8, out XmlTriviaSpan versionSpan, out char versionQuote);
 
         XmlTriviaSpan encodingSpan = XmlTriviaSpan.Empty;
@@ -284,22 +451,20 @@ internal static class XmlTriviaScanner
         char? standaloneQuote = null;
 
         cursor = SkipWhitespace(bytes, cursor, xml11: false);
-        if (cursor < pos + relEnd && bytes[cursor] == (byte)'e')
+        if (cursor < contentEnd && bytes[cursor] == (byte)'e')
         {
             ReadDeclPseudoAttribute(bytes, ref cursor, "encoding"u8, out encodingSpan, out char eq);
             encodingQuote = eq;
             cursor = SkipWhitespace(bytes, cursor, xml11: false);
         }
 
-        if (cursor < pos + relEnd && bytes[cursor] == (byte)'s')
+        if (cursor < contentEnd && bytes[cursor] == (byte)'s')
         {
             ReadDeclPseudoAttribute(bytes, ref cursor, "standalone"u8, out standaloneSpan, out char sq);
             standaloneQuote = sq;
         }
 
-        pos = end;
-        return new XmlTriviaDeclaration(
-            owner,
+        return new DeclarationRecord(
             new XmlTriviaSpan(start, end - start),
             versionSpan,
             versionQuote,
@@ -348,192 +513,7 @@ internal static class XmlTriviaScanner
         pos = valStart + relClose + 1;
     }
 
-    private static XmlTriviaComment ScanComment(XmlTriviaDocument owner, XmlTriviaElement? parent, ReadOnlySpan<byte> bytes, ref int pos)
-    {
-        int start = pos;
-        int contentStart = start + 4;
-        int relEnd = bytes[contentStart..].IndexOf(CommentEnd);
-        if (relEnd < 0)
-        {
-            throw new FormatException("Unterminated XML comment.");
-        }
-
-        int end = contentStart + relEnd + 3;
-        pos = end;
-        return new XmlTriviaComment(owner, parent, new XmlTriviaSpan(start, end - start), new XmlTriviaSpan(contentStart, relEnd));
-    }
-
-    private static XmlTriviaCData ScanCData(XmlTriviaDocument owner, XmlTriviaElement parent, ReadOnlySpan<byte> bytes, ref int pos)
-    {
-        int start = pos;
-        int contentStart = start + 9;
-        int relEnd = bytes[contentStart..].IndexOf(CDataEnd);
-        if (relEnd < 0)
-        {
-            throw new FormatException("Unterminated CDATA section.");
-        }
-
-        int end = contentStart + relEnd + 3;
-        pos = end;
-        return new XmlTriviaCData(owner, parent, new XmlTriviaSpan(start, end - start), new XmlTriviaSpan(contentStart, relEnd));
-    }
-
-    private static XmlTriviaProcessingInstruction ScanProcessingInstruction(
-        XmlTriviaDocument owner,
-        XmlTriviaElement? parent,
-        ReadOnlySpan<byte> bytes,
-        ref int pos,
-        bool xml11)
-    {
-        int start = pos;
-        int targetStart = start + 2;
-        int cursor = targetStart;
-        while (cursor < bytes.Length)
-        {
-            byte b = bytes[cursor];
-            if (IsXmlWhitespaceAt(bytes, cursor, xml11, out _) || (b == (byte)'?' && cursor + 1 < bytes.Length && bytes[cursor + 1] == (byte)'>'))
-            {
-                break;
-            }
-
-            cursor++;
-        }
-
-        var targetSpan = new XmlTriviaSpan(targetStart, cursor - targetStart);
-        int dataStart = SkipWhitespace(bytes, cursor, xml11);
-        int relEnd = bytes[dataStart..].IndexOf(PiEnd);
-        if (relEnd < 0)
-        {
-            throw new FormatException("Unterminated processing instruction.");
-        }
-
-        var dataSpan = new XmlTriviaSpan(dataStart, relEnd);
-        int end = dataStart + relEnd + 2;
-        pos = end;
-        return new XmlTriviaProcessingInstruction(owner, parent, new XmlTriviaSpan(start, end - start), targetSpan, dataSpan);
-    }
-
-    private static XmlTriviaElement ScanStartElement(
-        XmlTriviaDocument owner,
-        XmlTriviaElement? parent,
-        ReadOnlySpan<byte> bytes,
-        ref int pos,
-        List<RawAttributeInfo> rawAttributes,
-        bool xml11)
-    {
-        int openStart = pos;
-        pos++; // '<'
-        int nameStart = pos;
-        pos = SkipName(bytes, pos, xml11);
-        var nameSpan = new XmlTriviaSpan(nameStart, pos - nameStart);
-
-        rawAttributes.Clear();
-        XmlTriviaSpan closingTriviaSpan;
-        bool isSelfClosing;
-
-        while (true)
-        {
-            int triviaStart = pos;
-            pos = SkipWhitespace(bytes, pos, xml11);
-            var leadingTrivia = new XmlTriviaSpan(triviaStart, pos - triviaStart);
-
-            if (pos >= bytes.Length)
-            {
-                throw new FormatException("Unterminated start tag.");
-            }
-
-            byte b = bytes[pos];
-            if (b == (byte)'>')
-            {
-                closingTriviaSpan = leadingTrivia;
-                isSelfClosing = false;
-                pos++;
-                break;
-            }
-
-            if (b == (byte)'/')
-            {
-                closingTriviaSpan = leadingTrivia;
-                isSelfClosing = true;
-                pos += 2; // '/>'
-                break;
-            }
-
-            int attrNameStart = pos;
-            pos = SkipName(bytes, pos, xml11);
-            var attrNameSpan = new XmlTriviaSpan(attrNameStart, pos - attrNameStart);
-
-            int eqStart = pos;
-            pos = SkipWhitespace(bytes, pos, xml11);
-            if (pos >= bytes.Length || bytes[pos] != (byte)'=')
-            {
-                throw new FormatException("Expected '=' after attribute name.");
-            }
-
-            pos++;
-            pos = SkipWhitespace(bytes, pos, xml11);
-            var equalsTrivia = new XmlTriviaSpan(eqStart, pos - eqStart);
-
-            byte quoteByte = bytes[pos];
-            if (quoteByte is not ((byte)'"' or (byte)'\''))
-            {
-                throw new FormatException("Expected quote starting attribute value.");
-            }
-
-            int valStart = pos + 1;
-            int relClose = bytes[valStart..].IndexOf(quoteByte);
-            if (relClose < 0)
-            {
-                throw new FormatException("Unterminated attribute value.");
-            }
-
-            var rawValueSpan = new XmlTriviaSpan(valStart, relClose);
-            pos = valStart + relClose + 1;
-            rawAttributes.Add(new RawAttributeInfo(leadingTrivia, attrNameSpan, equalsTrivia, (char)quoteByte, rawValueSpan));
-        }
-
-        var openTagSpan = new XmlTriviaSpan(openStart, pos - openStart);
-        XmlTriviaAttribute[] attributes = rawAttributes.Count == 0
-            ? []
-            : new XmlTriviaAttribute[rawAttributes.Count];
-        var element = new XmlTriviaElement(owner, parent, openTagSpan, nameSpan, closingTriviaSpan, isSelfClosing, attributes);
-        for (int i = 0; i < rawAttributes.Count; i++)
-        {
-            RawAttributeInfo info = rawAttributes[i];
-            attributes[i] = new XmlTriviaAttribute(
-                owner,
-                element,
-                info.LeadingTrivia,
-                info.Name,
-                info.EqualsTrivia,
-                info.QuoteChar,
-                info.RawValue);
-        }
-
-        return element;
-    }
-
-    private static int SkipName(ReadOnlySpan<byte> bytes, int pos, bool xml11)
-    {
-        while (pos < bytes.Length)
-        {
-            byte b = bytes[pos];
-            if (b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'=' or (byte)'/' or (byte)'>')
-            {
-                break;
-            }
-
-            if (xml11 && IsXml11LineEndAt(bytes, pos, out _))
-            {
-                break;
-            }
-
-            pos++;
-        }
-
-        return pos;
-    }
-
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int SkipWhitespace(ReadOnlySpan<byte> bytes, int pos, bool xml11)
     {
         while (pos < bytes.Length)
@@ -557,25 +537,11 @@ internal static class XmlTriviaScanner
         return pos;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsAllWhitespace(ReadOnlySpan<byte> span, bool xml11) =>
-        SkipWhitespace(span, 0, xml11) == span.Length;
-
-    private static bool IsXmlWhitespaceAt(ReadOnlySpan<byte> bytes, int pos, bool xml11, out int byteLen)
-    {
-        if (pos < bytes.Length && XmlWhitespace.IsXmlWhitespace(bytes[pos]))
-        {
-            byteLen = 1;
-            return true;
-        }
-
-        if (xml11 && IsXml11LineEndAt(bytes, pos, out byteLen))
-        {
-            return true;
-        }
-
-        byteLen = 0;
-        return false;
-    }
+        !xml11
+            ? span.IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues) < 0
+            : SkipWhitespace(span, 0, xml11: true) == span.Length;
 
     private static bool IsXml11LineEndAt(ReadOnlySpan<byte> bytes, int pos, out int byteLen)
     {
@@ -596,18 +562,34 @@ internal static class XmlTriviaScanner
         return false;
     }
 
-    private readonly record struct RawAttributeInfo(
-        XmlTriviaSpan LeadingTrivia,
-        XmlTriviaSpan Name,
-        XmlTriviaSpan EqualsTrivia,
-        char QuoteChar,
-        XmlTriviaSpan RawValue);
+    private struct ElementFrame
+    {
+        public int ElementIndex;
+        public int NodeIndex;
+        public int OpenStart;
+        public int OpenTagLength;
+        public int NameLength;
+        public int AttrStart;
+        public int AttrCount;
+        public int ChildStackStart;
+        public int PrevCursor;
+        public int ClosingTriviaStart;
+        public int ClosingTriviaLen;
+        public bool OpenTagPending;
+    }
 
     internal readonly record struct ScanResult(
         bool HasUtf8Bom,
         XmlTriviaSpan BomSpan,
-        XmlTriviaDeclaration? Declaration,
-        List<XmlTriviaNode> PrologNodes,
-        XmlTriviaElement Root,
-        List<XmlTriviaNode> EpilogNodes);
+        DeclarationRecord? Declaration,
+        NodeRecord[] Nodes,
+        ElementRecord[] Elements,
+        AttributeRecord[] Attributes,
+        int[] ChildIndices,
+        int[] PrologIndices,
+        int[] EpilogIndices,
+        PiRecord[] Pis,
+        Dictionary<int, RareElementTrivia>? RareElements,
+        Dictionary<int, (int AttrCount, int ChildCount)>? OverflowCounts,
+        int RootElementIndex);
 }
