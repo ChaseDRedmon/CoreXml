@@ -164,7 +164,7 @@ public static class Saml2ProtocolSerializer
     {
         Saml2Limits effective = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
-        XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
         XmlElementView root = doc.RootElement;
         ExpectElement(root, Saml2Constants.ProtocolNamespace, "AuthnRequest");
         return ParseAuthnRequest(root);
@@ -175,7 +175,7 @@ public static class Saml2ProtocolSerializer
     {
         Saml2Limits effective = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
-        XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
         XmlElementView root = doc.RootElement;
         ExpectElement(root, Saml2Constants.ProtocolNamespace, "Response");
         return ParseResponse(root, effective);
@@ -186,7 +186,7 @@ public static class Saml2ProtocolSerializer
     {
         Saml2Limits effective = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
-        XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
         XmlElementView root = doc.RootElement;
         ExpectElement(root, Saml2Constants.ProtocolNamespace, "LogoutRequest");
         return ParseLogoutRequest(root);
@@ -197,7 +197,7 @@ public static class Saml2ProtocolSerializer
     {
         Saml2Limits effective = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
-        XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
         XmlElementView root = doc.RootElement;
         ExpectElement(root, Saml2Constants.ProtocolNamespace, "LogoutResponse");
         return ParseLogoutResponse(root);
@@ -208,7 +208,7 @@ public static class Saml2ProtocolSerializer
     {
         Saml2Limits effective = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
-        XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
         XmlElementView root = doc.RootElement;
         ExpectElement(root, Saml2Constants.AssertionNamespace, "Assertion");
         return ParseAssertion(root, effective);
@@ -240,15 +240,21 @@ public static class Saml2ProtocolSerializer
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_UNSUPPORTED_VERSION");
         DateTimeOffset issueInstant = ParseInstant(RequireAttr(root, "IssueInstant"));
         Saml2Issuer? issuer = null;
+        bool seenNameIdPolicy = false;
         string? nameIdPolicyFormat = null;
         bool? nameIdPolicyAllowCreate = null;
 
         foreach (XmlElementView child in root.Elements())
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
                 issuer = ParseIssuer(child);
+            }
             else if (IsElement(child, Saml2Constants.ProtocolNamespace, "NameIDPolicy"))
             {
+                EnsureUnique(seenNameIdPolicy);
+                seenNameIdPolicy = true;
                 nameIdPolicyFormat = GetAttr(child, "Format");
                 nameIdPolicyAllowCreate = ParseOptionalBool(GetAttr(child, "AllowCreate"));
             }
@@ -285,9 +291,15 @@ public static class Saml2ProtocolSerializer
         foreach (XmlElementView child in root.Elements())
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
                 issuer = ParseIssuer(child);
+            }
             else if (IsElement(child, Saml2Constants.ProtocolNamespace, "Status"))
+            {
+                EnsureUnique(status is not null);
                 status = ParseStatus(child);
+            }
             else if (IsElement(child, Saml2Constants.AssertionNamespace, "Assertion"))
             {
                 assertions ??= [];
@@ -323,11 +335,20 @@ public static class Saml2ProtocolSerializer
         foreach (XmlElementView child in root.Elements())
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
                 issuer = ParseIssuer(child);
+            }
             else if (IsElement(child, Saml2Constants.AssertionNamespace, "NameID"))
+            {
+                EnsureUnique(nameId is not null);
                 nameId = ParseNameId(child);
+            }
             else if (IsElement(child, Saml2Constants.ProtocolNamespace, "SessionIndex"))
+            {
+                EnsureUnique(sessionIndex is not null);
                 sessionIndex = child.GetInnerText();
+            }
         }
 
         if (issuer is null)
@@ -360,9 +381,15 @@ public static class Saml2ProtocolSerializer
         foreach (XmlElementView child in root.Elements())
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
                 issuer = ParseIssuer(child);
+            }
             else if (IsElement(child, Saml2Constants.ProtocolNamespace, "Status"))
+            {
+                EnsureUnique(status is not null);
                 status = ParseStatus(child);
+            }
         }
 
         if (status is null)
@@ -394,11 +421,20 @@ public static class Saml2ProtocolSerializer
         foreach (XmlElementView child in elem.Elements())
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
                 issuer = ParseIssuer(child);
+            }
             else if (IsElement(child, Saml2Constants.AssertionNamespace, "Subject"))
+            {
+                EnsureUnique(subject is not null);
                 subject = ParseSubject(child);
+            }
             else if (IsElement(child, Saml2Constants.AssertionNamespace, "Conditions"))
+            {
+                EnsureUnique(conditions is not null);
                 conditions = ParseConditions(child);
+            }
             else if (IsElement(child, Saml2Constants.AssertionNamespace, "AuthnStatement"))
             {
                 authnStatements ??= [];
@@ -598,7 +634,10 @@ public static class Saml2ProtocolSerializer
         foreach (XmlElementView child in elem.Elements())
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "NameID"))
+            {
+                EnsureUnique(nameId is not null);
                 nameId = ParseNameId(child);
+            }
             else if (IsElement(child, Saml2Constants.AssertionNamespace, "SubjectConfirmation"))
             {
                 string method = RequireAttr(child, "Method");
@@ -607,6 +646,7 @@ public static class Saml2ProtocolSerializer
                 {
                     if (IsElement(scChild, Saml2Constants.AssertionNamespace, "SubjectConfirmationData"))
                     {
+                        EnsureUnique(data is not null);
                         data = new Saml2SubjectConfirmationData(
                             NotBefore: ParseOptionalInstant(GetAttr(scChild, "NotBefore")),
                             NotOnOrAfter: ParseOptionalInstant(GetAttr(scChild, "NotOnOrAfter")),
@@ -653,14 +693,21 @@ public static class Saml2ProtocolSerializer
         {
             if (IsElement(child, Saml2Constants.AssertionNamespace, "AuthnContext"))
             {
+                EnsureUnique(context is not null);
                 string? classRef = null;
                 string? declRef = null;
                 foreach (XmlElementView ctxChild in child.Elements())
                 {
                     if (IsElement(ctxChild, Saml2Constants.AssertionNamespace, "AuthnContextClassRef"))
+                    {
+                        EnsureUnique(classRef is not null);
                         classRef = ctxChild.GetInnerText();
+                    }
                     else if (IsElement(ctxChild, Saml2Constants.AssertionNamespace, "AuthnContextDeclRef"))
+                    {
+                        EnsureUnique(declRef is not null);
                         declRef = ctxChild.GetInnerText();
+                    }
                 }
                 context = new Saml2AuthnContext(classRef, declRef);
             }
@@ -706,9 +753,15 @@ public static class Saml2ProtocolSerializer
         foreach (XmlElementView child in elem.Elements())
         {
             if (IsElement(child, Saml2Constants.ProtocolNamespace, "StatusCode"))
+            {
+                EnsureUnique(code is not null);
                 code = ParseStatusCode(child);
+            }
             else if (IsElement(child, Saml2Constants.ProtocolNamespace, "StatusMessage"))
+            {
+                EnsureUnique(message is not null);
                 message = child.GetInnerText();
+            }
         }
         if (code is null)
             throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "STX_SAML2_MISSING_STATUS_CODE");
@@ -723,11 +776,17 @@ public static class Saml2ProtocolSerializer
         {
             if (IsElement(child, Saml2Constants.ProtocolNamespace, "StatusCode"))
             {
+                EnsureUnique(sub is not null);
                 sub = ParseStatusCode(child);
-                break;
             }
         }
         return new Saml2StatusCode(value, sub);
+    }
+
+    private static void EnsureUnique(bool alreadySeen)
+    {
+        if (alreadySeen)
+            throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "STX_SAML2_AMBIGUOUS_ELEMENT");
     }
 
     internal static string FormatInstant(DateTimeOffset instant) =>
@@ -859,7 +918,7 @@ public static class Saml2ProtocolVerifier
 
         var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.AssertionElement, XmlIdAttributeRule.SamlId);
         using VerifiedXmlSelection verified = VerifyXml(assertionXml, selector, trustPolicy, effective);
-        XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+        using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
         Saml2Assertion assertion = Saml2ProtocolSerializer.ParseAssertion(verifiedDoc.RootElement, effective.Limits);
         ValidateAssertionConditions(assertion, effective, inResponseToOverride: null);
         return new Saml2VerifiedAssertion(assertion, verified.Signer, verified.ProfileName);
@@ -893,7 +952,7 @@ public static class Saml2ProtocolVerifier
         {
             var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.ResponseElement, XmlIdAttributeRule.SamlId);
             using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective);
-            XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+            using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
             Saml2Response response = Saml2ProtocolSerializer.ParseResponse(verifiedDoc.RootElement, effective.Limits);
             if (response.Assertions is not { Count: 1 })
                 throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_XSW_DETECTED");
@@ -909,7 +968,7 @@ public static class Saml2ProtocolVerifier
                 XmlIdAttributeRule.SamlId,
                 [Saml2Constants.ResponseElement]);
             using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective);
-            XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+            using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
             Saml2Assertion assertion = Saml2ProtocolSerializer.ParseAssertion(verifiedDoc.RootElement, effective.Limits);
             ValidateAssertionConditions(assertion, effective, inResponseToOverride: null);
             // Outer Response envelope is unauthenticated when only Assertion is signed; expose a minimal envelope carrying the verified assertion only.
@@ -933,8 +992,8 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        XmlDocument verifiedDoc = VerifyRootProtocolMessage(authnRequestXml, Saml2Constants.AuthnRequestElement, trustPolicy, effective, out XmlVerifiedSigner signer);
-        return (Saml2ProtocolSerializer.ParseAuthnRequest(verifiedDoc.RootElement), signer);
+        Saml2AuthnRequest req = VerifyRootProtocolMessage(authnRequestXml, Saml2Constants.AuthnRequestElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseAuthnRequest, out XmlVerifiedSigner signer);
+        return (req, signer);
     }
 
     /// <summary>Verifies a signed <c>samlp:LogoutRequest</c>.</summary>
@@ -945,8 +1004,8 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        XmlDocument verifiedDoc = VerifyRootProtocolMessage(logoutRequestXml, Saml2Constants.LogoutRequestElement, trustPolicy, effective, out XmlVerifiedSigner signer);
-        return (Saml2ProtocolSerializer.ParseLogoutRequest(verifiedDoc.RootElement), signer);
+        Saml2LogoutRequest req = VerifyRootProtocolMessage(logoutRequestXml, Saml2Constants.LogoutRequestElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutRequest, out XmlVerifiedSigner signer);
+        return (req, signer);
     }
 
     /// <summary>Verifies a signed <c>samlp:LogoutResponse</c>.</summary>
@@ -957,8 +1016,8 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        XmlDocument verifiedDoc = VerifyRootProtocolMessage(logoutResponseXml, Saml2Constants.LogoutResponseElement, trustPolicy, effective, out XmlVerifiedSigner signer);
-        return (Saml2ProtocolSerializer.ParseLogoutResponse(verifiedDoc.RootElement), signer);
+        Saml2LogoutResponse resp = VerifyRootProtocolMessage(logoutResponseXml, Saml2Constants.LogoutResponseElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutResponse, out XmlVerifiedSigner signer);
+        return (resp, signer);
     }
 
     internal static void ValidateAssertionConditions(
@@ -969,12 +1028,29 @@ public static class Saml2ProtocolVerifier
         DateTimeOffset now = options.TimeProvider.GetUtcNow();
         TimeSpan skew = options.ClockSkew;
 
-        if (options.ValidateLifetime && assertion.Conditions is { } cond)
+        if (options.ValidateLifetime)
         {
-            if (cond.NotBefore.HasValue && now + skew < cond.NotBefore.Value)
-                throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "STX_SAML2_ASSERTION_NOT_YET_VALID");
-            if (cond.NotOnOrAfter.HasValue && now - skew >= cond.NotOnOrAfter.Value)
-                throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "STX_SAML2_ASSERTION_EXPIRED");
+            if (assertion.Conditions is { } cond)
+            {
+                if (cond.NotBefore.HasValue && now + skew < cond.NotBefore.Value)
+                    throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "STX_SAML2_ASSERTION_NOT_YET_VALID");
+                if (cond.NotOnOrAfter.HasValue && now - skew >= cond.NotOnOrAfter.Value)
+                    throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "STX_SAML2_ASSERTION_EXPIRED");
+            }
+
+            if (assertion.Subject is { } lifetimeSubject)
+            {
+                foreach (Saml2SubjectConfirmation sc in lifetimeSubject.Confirmations)
+                {
+                    if (sc.ConfirmationData is { } scd)
+                    {
+                        if (scd.NotBefore.HasValue && now + skew < scd.NotBefore.Value)
+                            throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "STX_SAML2_CONFIRMATION_NOT_YET_VALID");
+                        if (scd.NotOnOrAfter.HasValue && now - skew >= scd.NotOnOrAfter.Value)
+                            throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "STX_SAML2_CONFIRMATION_EXPIRED");
+                    }
+                }
+            }
         }
 
         if (options.ExpectedAudience is not null)
@@ -1020,15 +1096,23 @@ public static class Saml2ProtocolVerifier
 
         if (options.ExpectedInResponseTo is not null)
         {
+            if (inResponseToOverride is not null &&
+                !string.Equals(inResponseToOverride, options.ExpectedInResponseTo, StringComparison.Ordinal))
+            {
+                throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "STX_SAML2_IN_RESPONSE_TO_MISMATCH");
+            }
+
             bool matched = string.Equals(inResponseToOverride, options.ExpectedInResponseTo, StringComparison.Ordinal);
-            if (!matched && assertion.Subject is { } subject)
+            if (assertion.Subject is { } subject)
             {
                 foreach (Saml2SubjectConfirmation sc in subject.Confirmations)
                 {
-                    if (string.Equals(sc.ConfirmationData?.InResponseTo, options.ExpectedInResponseTo, StringComparison.Ordinal))
+                    string? scInResponseTo = sc.ConfirmationData?.InResponseTo;
+                    if (scInResponseTo is not null)
                     {
+                        if (!string.Equals(scInResponseTo, options.ExpectedInResponseTo, StringComparison.Ordinal))
+                            throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "STX_SAML2_IN_RESPONSE_TO_MISMATCH");
                         matched = true;
-                        break;
                     }
                 }
             }
@@ -1037,11 +1121,12 @@ public static class Saml2ProtocolVerifier
         }
     }
 
-    private static XmlDocument VerifyRootProtocolMessage(
+    private static T VerifyRootProtocolMessage<T>(
         ReadOnlySpan<byte> xml,
         XmlExpandedName expectedRoot,
         IXmlSignerTrustPolicy trustPolicy,
         Saml2VerificationOptions options,
+        Func<XmlElementView, T> parser,
         out XmlVerifiedSigner signer)
     {
         Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(xml, options.Limits);
@@ -1057,7 +1142,8 @@ public static class Saml2ProtocolVerifier
         var selector = XmlTargetSelector.ForIdentifiedElement(expectedRoot, XmlIdAttributeRule.SamlId);
         using VerifiedXmlSelection verified = VerifyXml(xml, selector, trustPolicy, options);
         signer = verified.Signer;
-        return verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(options.Limits));
+        using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(options.Limits));
+        return parser(verifiedDoc.RootElement);
     }
 
     private static byte[] SignCore(

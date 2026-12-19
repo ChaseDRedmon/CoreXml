@@ -44,6 +44,9 @@ public sealed record Saml2HttpRedirectMessage(
 public static class Saml2HttpRedirectBinding
 {
     private const int InflateChunkBytes = 4096;
+    private const int MaxRelayStateEncodedLength = 8192;
+    private const int MaxSigAlgEncodedLength = 512;
+    private const int MaxSignatureEncodedLength = 2048;
 
     /// <summary>Compresses raw UTF-8 XML bytes using raw RFC 1951 DEFLATE (no zlib/gzip header).</summary>
     public static byte[] DeflateCompress(ReadOnlySpan<byte> utf8Xml, Saml2Limits? limits = null, CompressionLevel level = CompressionLevel.Optimal)
@@ -148,11 +151,25 @@ public static class Saml2HttpRedirectBinding
         ArgumentNullException.ThrowIfNull(queryString);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
 
+        int maxTotalQueryLength = checked((int)Math.Min(
+            int.MaxValue,
+            (long)effective.MaxPostBase64Bytes + MaxRelayStateEncodedLength + MaxSigAlgEncodedLength + MaxSignatureEncodedLength + 128));
+        if (queryString.Length > maxTotalQueryLength)
+            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_QUERY_LENGTH");
+
         ReadOnlySpan<char> query = queryString.AsSpan();
         if (query.StartsWith('?'))
             query = query[1..];
         if (query.IsEmpty)
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_EMPTY_QUERY");
+
+        // Reject non-ASCII and control/space characters upfront so Encoding.ASCII never folds bytes to '?'.
+        for (int i = 0; i < query.Length; i++)
+        {
+            char c = query[i];
+            if (c <= 0x20 || c >= 0x7F)
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_INVALID_QUERY_CHAR");
+        }
 
         // Strict OASIS SAML 2.0 Bindings §3.4.4.1 parameter ordering:
         // (SAMLRequest | SAMLResponse) [&RelayState=...] [&SigAlg=...&Signature=...]
@@ -185,6 +202,8 @@ public static class Saml2HttpRedirectBinding
             {
                 if (kind.HasValue || stage != 0)
                     throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_DUPLICATE_OR_INVALID_PARAM");
+                if (value.Length > effective.MaxPostBase64Bytes)
+                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_BASE64_BYTES");
                 kind = name is "SAMLRequest" ? Saml2RedirectMessageKind.Request : Saml2RedirectMessageKind.Response;
                 encodedPayload = value.ToString();
                 stage = 1;
@@ -193,6 +212,8 @@ public static class Saml2HttpRedirectBinding
             {
                 if (encodedRelayState is not null || stage != 1)
                     throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_DUPLICATE_OR_INVALID_PARAM");
+                if (value.Length > MaxRelayStateEncodedLength)
+                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_RELAY_STATE");
                 encodedRelayState = value.ToString();
                 stage = 2;
             }
@@ -200,6 +221,8 @@ public static class Saml2HttpRedirectBinding
             {
                 if (encodedSigAlg is not null || stage is not (1 or 2))
                     throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_DUPLICATE_OR_INVALID_PARAM");
+                if (value.Length > MaxSigAlgEncodedLength)
+                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_SIGALG");
                 encodedSigAlg = value.ToString();
                 signedPrefixEnd = segEnd;
                 stage = 3;
@@ -208,6 +231,8 @@ public static class Saml2HttpRedirectBinding
             {
                 if (encodedSignature is not null || stage != 3)
                     throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_DUPLICATE_OR_INVALID_PARAM");
+                if (value.Length > MaxSignatureEncodedLength)
+                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_SIGNATURE");
                 encodedSignature = value.ToString();
                 stage = 4;
             }

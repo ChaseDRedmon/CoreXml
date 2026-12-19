@@ -333,6 +333,11 @@ internal static class Saml2XmlScanner
                 "Company" or "GivenName" or "SurName" or "TelephoneNumber";
         }
 
+        if (string.Equals(namespaceUri, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal))
+        {
+            return localName is "KeyName" or "X509Certificate";
+        }
+
         return false;
     }
 

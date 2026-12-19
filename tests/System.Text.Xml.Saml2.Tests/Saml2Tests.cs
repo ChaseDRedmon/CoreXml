@@ -508,7 +508,162 @@ public sealed class Saml2Tests
 
     private static void AssertRejectedXsw(string xml, IXmlSignerTrustPolicy trust, Saml2VerificationOptions opts)
     {
-        Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyResponse(Encoding.UTF8.GetBytes(xml), trust, opts));
+        Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyResponse(Encoding.UTF8.GetBytes(xml), trust, opts));
+        Assert.True(
+            ex.FailureKind is Saml2FailureKind.SecurityViolation or Saml2FailureKind.AmbiguousTarget,
+            $"Expected SecurityViolation or AmbiguousTarget, got {ex.FailureKind} ({ex.FailureCode}).");
+    }
+
+    [Fact]
+    public void ReviewRegressions_EntitiesDescriptorCommentInjection_AndNestedEntities_Rejected()
+    {
+        using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
+        var trust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+        var opts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), Limits = Saml2Limits.FederationMetadata };
+
+        var entity = new Saml2EntityDescriptor(
+            "https://idp.example.invalid/m",
+            "_e1",
+            BaseTime.AddDays(1),
+            IdpSsoDescriptor: new Saml2IdpSsoDescriptor(
+                [Saml2Constants.ProtocolNamespace],
+                [new Saml2KeyDescriptor(Saml2KeyUse.Signing, [cert.RawDataMemory], "k1")],
+                [new Saml2Endpoint(Saml2Constants.HttpPostBinding, "https://idp.example.invalid/sso")],
+                NameIdFormats: [Saml2Constants.NameIdFormatEmailAddress]));
+        byte[] raw = Saml2MetadataWriter.WriteEntitiesDescriptor(new Saml2EntitiesDescriptor([entity], "_b1", "fed", BaseTime.AddDays(1)));
+
+        string injected = Encoding.UTF8.GetString(raw).Replace(
+            Saml2Constants.NameIdFormatEmailAddress,
+            "urn:oasis:names:tc:SAML:1.1:nameid-format:email<!--x-->Address",
+            StringComparison.Ordinal);
+        byte[] signedInjected = Saml2MetadataVerifier.SignEntitiesDescriptor(Encoding.UTF8.GetBytes(injected), XmlSigningCredentials.FromCertificate(cert));
+        Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2MetadataVerifier.VerifyEntitiesDescriptor(signedInjected, trust, opts));
+        Assert.Equal("STX_SAML2_COMMENT_INJECTION", ex.FailureCode);
+
+        // Nested md:EntitiesDescriptor rejected
+        string inner = Encoding.UTF8.GetString(raw);
+        string nested = $"<md:EntitiesDescriptor xmlns:md=\"{Saml2Constants.MetadataNamespace}\" ID=\"_outer\">{inner}</md:EntitiesDescriptor>";
+        Saml2Exception nestedEx = Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(nested)));
+        Assert.Equal("STX_SAML2_NESTED_ENTITIES_DESCRIPTOR", nestedEx.FailureCode);
+    }
+
+    [Fact]
+    public void ReviewRegressions_KeyInfoComments_AndCacheDurationValidation()
+    {
+        using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
+        var entity = new Saml2EntityDescriptor(
+            "https://idp.example.invalid/m",
+            "_e1",
+            BaseTime.AddDays(1),
+            IdpSsoDescriptor: new Saml2IdpSsoDescriptor(
+                [Saml2Constants.ProtocolNamespace],
+                [new Saml2KeyDescriptor(Saml2KeyUse.Signing, [cert.RawDataMemory], "keyname1")],
+                [new Saml2Endpoint(Saml2Constants.HttpPostBinding, "https://idp.example.invalid/sso")]));
+        string raw = Encoding.UTF8.GetString(Saml2MetadataWriter.WriteEntityDescriptor(entity));
+
+        string keyNameComment = raw.Replace(">keyname1<", ">key<!--x-->name1<", StringComparison.Ordinal);
+        Assert.Equal("STX_SAML2_COMMENT_INJECTION", Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(keyNameComment))).FailureCode);
+
+        string x509Comment = raw.Replace("<ds:X509Certificate>", "<ds:X509Certificate><!--x-->", StringComparison.Ordinal);
+        Assert.Equal("STX_SAML2_COMMENT_INJECTION", Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(x509Comment))).FailureCode);
+
+        foreach (string badDuration in new[] { "P99999999999999999Y", "-PT5M", "P1DT", "PT", "P1D1D" })
+        {
+            string withBad = raw.Replace("ID=\"_e1\"", $"ID=\"_e1\" cacheDuration=\"{badDuration}\"", StringComparison.Ordinal);
+            Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(withBad)));
+            Assert.Equal("STX_SAML2_INVALID_DURATION", ex.FailureCode);
+        }
+    }
+
+    [Fact]
+    public void ReviewRegressions_EncryptedAssertion_CommentInjection_CipherReference_AndSiblingAssertion()
+    {
+        using X509Certificate2 signCert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
+        using X509Certificate2 encCert = Saml2TestCerts.CreateRsaCert("CN=sp-enc.example.invalid", notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
+        var trust = new PinnedCertificateTrustPolicy([signCert], enforceValidityWindow: false);
+        var verifyOpts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime) };
+
+        // Comment injection inside encrypted signed assertion rejected after decryption
+        // (Bypass EncryptAssertion's own sender-side guard using XmlEncryption.Encrypt directly to simulate a malicious IdP.)
+        string rawAssertion = Encoding.UTF8.GetString(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()));
+        string injectedAssertion = rawAssertion.Replace(">alice@example.invalid<", ">alice<!--x-->@example.invalid<", StringComparison.Ordinal);
+        byte[] signedInjected = Saml2ProtocolVerifier.SignAssertion(Encoding.UTF8.GetBytes(injectedAssertion), XmlSigningCredentials.FromCertificate(signCert));
+        byte[] encDataInjected = XmlEncryption.Encrypt(signedInjected, XmlTargetSelector.ForElement(Saml2Constants.AssertionElement), XmlEncryptionMode.Element, XmlEncryptionRecipient.FromCertificate(encCert));
+        byte[] encInjected = Encoding.UTF8.GetBytes($"<saml:EncryptedAssertion xmlns:saml=\"{Saml2Constants.AssertionNamespace}\">{Encoding.UTF8.GetString(encDataInjected)}</saml:EncryptedAssertion>");
+        byte[] respInjected = Saml2EncryptedAssertionProcessor.WrapEncryptedAssertionInResponse(
+            "_er_inj", BaseTime, new Saml2Issuer("https://idp.example.invalid"),
+            new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)), encInjected);
+        Assert.Equal("STX_SAML2_COMMENT_INJECTION", Assert.Throws<Saml2Exception>(() =>
+            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(respInjected, StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureCode);
+
+        // CipherReference rejected
+        byte[] validSigned = Saml2ProtocolVerifier.SignAssertion(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()), XmlSigningCredentials.FromCertificate(signCert));
+        byte[] validEnc = Saml2EncryptedAssertionProcessor.EncryptAssertion(validSigned, XmlEncryptionRecipient.FromCertificate(encCert));
+        string validResp = Encoding.UTF8.GetString(Saml2EncryptedAssertionProcessor.WrapEncryptedAssertionInResponse(
+            "_er_ok", BaseTime, new Saml2Issuer("https://idp.example.invalid"),
+            new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)), validEnc));
+        string withCipherRef = validResp.Replace("<xenc:CipherValue>", "<xenc:CipherReference URI=\"https://evil.example.invalid/c\"/><xenc:CipherValue>", StringComparison.Ordinal);
+        Assert.Equal("STX_SAML2_CIPHER_REFERENCE_FORBIDDEN", Assert.Throws<Saml2Exception>(() =>
+            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(Encoding.UTF8.GetBytes(withCipherRef), StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureCode);
+
+        // Sibling plaintext Assertion alongside EncryptedAssertion rejected
+        string evilAssertion = Encoding.UTF8.GetString(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion(id: "_evil", subjectEmail: "mallory@example.invalid")))
+            .Replace(" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"", string.Empty, StringComparison.Ordinal);
+        string withSibling = validResp.Replace("</samlp:Response>", evilAssertion + "</samlp:Response>", StringComparison.Ordinal);
+        Assert.Equal(Saml2FailureKind.SecurityViolation, Assert.Throws<Saml2Exception>(() =>
+            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(Encoding.UTF8.GetBytes(withSibling), StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureKind);
+    }
+
+    [Fact]
+    public void ReviewRegressions_HttpRedirect_NonAsciiAndOversizedParams_Rejected()
+    {
+        using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
+        var trust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+        byte[] reqXml = Saml2ProtocolSerializer.WriteAuthnRequest(new Saml2AuthnRequest("_r1", BaseTime, new Saml2Issuer("https://sp.example.invalid")));
+        string validQuery = Saml2HttpRedirectBinding.EncodeRequest(reqXml, "ok", XmlSigningCredentials.FromCertificate(cert));
+
+        string nonAscii = validQuery.Replace("RelayState=ok", "RelayState=a\u00e9", StringComparison.Ordinal);
+        Assert.Equal("STX_SAML2_INVALID_QUERY_CHAR", Assert.Throws<Saml2Exception>(() =>
+            Saml2HttpRedirectBinding.DecodeAndVerify(nonAscii, trust)).FailureCode);
+
+        string bigRelay = Saml2HttpRedirectBinding.EncodeRequest(reqXml, new string('x', 9000));
+        Assert.Equal("STX_SAML2_LIMIT_RELAY_STATE", Assert.Throws<Saml2Exception>(() =>
+            Saml2HttpRedirectBinding.DecodeAndVerify(bigRelay, trust, requireSignature: false)).FailureCode);
+
+        string hugeQuery = "SAMLRequest=" + new string('A', Saml2Limits.Default.MaxPostBase64Bytes + 20_000);
+        Assert.Equal("STX_SAML2_LIMIT_QUERY_LENGTH", Assert.Throws<Saml2Exception>(() =>
+            Saml2HttpRedirectBinding.DecodeAndVerify(hugeQuery, trust, requireSignature: false)).FailureCode);
+    }
+
+    [Fact]
+    public void ReviewRegressions_SubjectConfirmationDataLifetime_InResponseTo_AndDuplicateElements()
+    {
+        using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
+        var trust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
+
+        // Expired SubjectConfirmationData/@NotOnOrAfter even when Conditions is still valid
+        var expiredScAssertion = new Saml2Assertion(
+            "_a_sc", BaseTime, new Saml2Issuer("https://idp.example.invalid"),
+            new Saml2Subject(new Saml2NameId("alice@example.invalid"),
+                [new Saml2SubjectConfirmation(Saml2Constants.SubjectConfirmationMethodBearer,
+                    new Saml2SubjectConfirmationData(NotOnOrAfter: BaseTime.AddMinutes(-10), InResponseTo: "_req_other"))]),
+            new Saml2Conditions(BaseTime.AddMinutes(-1), BaseTime.AddMinutes(30)));
+        byte[] signedSc = Saml2ProtocolVerifier.SignAssertion(Saml2ProtocolSerializer.WriteAssertion(expiredScAssertion), XmlSigningCredentials.FromCertificate(cert));
+        Saml2Exception scEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyAssertion(
+            signedSc, trust, new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ClockSkew = TimeSpan.FromMinutes(1), ValidateLifetime = true }));
+        Assert.Equal(Saml2FailureKind.ValidityWindowFailed, scEx.FailureKind);
+
+        // Conflicting SubjectConfirmationData/@InResponseTo rejected
+        Saml2Exception irtEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyAssertion(
+            signedSc, trust, new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ValidateLifetime = false, ExpectedInResponseTo = "_req_expected" }));
+        Assert.Equal(Saml2FailureKind.ConditionFailed, irtEx.FailureKind);
+
+        // Duplicate cardinality-1 Issuer rejected as AmbiguousTarget
+        string raw = Encoding.UTF8.GetString(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()));
+        string dupIssuer = raw.Replace("</saml:Issuer>", "</saml:Issuer><saml:Issuer>https://evil.example.invalid</saml:Issuer>", StringComparison.Ordinal);
+        Saml2Exception dupEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(Encoding.UTF8.GetBytes(dupIssuer)));
+        Assert.Equal(Saml2FailureKind.AmbiguousTarget, dupEx.FailureKind);
+        Assert.Equal("STX_SAML2_AMBIGUOUS_ELEMENT", dupEx.FailureCode);
     }
 
     private static Saml2Assertion CreateSampleAssertion(

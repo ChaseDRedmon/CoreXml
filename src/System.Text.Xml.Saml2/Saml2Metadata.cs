@@ -23,7 +23,7 @@ public static class Saml2MetadataReader
     {
         Saml2Limits effective = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
-        XmlDocument doc = Saml2ProtocolSerializer.ParseStrictDocument(utf8Xml, effective);
+        using XmlDocument doc = Saml2ProtocolSerializer.ParseStrictDocument(utf8Xml, effective);
         XmlElementView root = doc.RootElement;
         Saml2ProtocolSerializer.ExpectElement(root, Saml2Constants.MetadataNamespace, "EntityDescriptor");
         Saml2EntityDescriptor entity = ParseEntityDescriptor(root, effective);
@@ -325,7 +325,7 @@ public static class Saml2MetadataReader
         bool inKeyName = false;
         bool inX509Cert = false;
         bool inNameIdFormat = false;
-        bool forbidComments = false;
+        int forbidCommentDepth = 0;
         var textAcc = new StringBuilder();
         bool rootSeen = false;
 
@@ -369,12 +369,12 @@ public static class Saml2MetadataReader
                         break;
 
                     case XmlTokenType.Comment:
-                        if (forbidComments)
+                        if (forbidCommentDepth > 0)
                             throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_COMMENT_INJECTION");
                         break;
 
                     case XmlTokenType.ProcessingInstruction:
-                        if (forbidComments)
+                        if (forbidCommentDepth > 0)
                             throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_PI_INJECTION");
                         break;
 
@@ -439,6 +439,10 @@ public static class Saml2MetadataReader
             }
 
             string marker = string.Empty;
+            bool enteredNoComment = false;
+            if (inKeyName || inX509Cert || inNameIdFormat)
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_UNEXPECTED_NESTED_ELEMENT");
+
             if (!rootSeen)
             {
                 rootSeen = true;
@@ -455,8 +459,14 @@ public static class Saml2MetadataReader
             }
             else if (string.Equals(elemNs, Saml2Constants.MetadataNamespace, StringComparison.Ordinal))
             {
-                if (string.Equals(pLocal, "EntityDescriptor", StringComparison.Ordinal) && !inEntity)
+                if (string.Equals(pLocal, "EntitiesDescriptor", StringComparison.Ordinal))
                 {
+                    throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_NESTED_ENTITIES_DESCRIPTOR");
+                }
+                if (string.Equals(pLocal, "EntityDescriptor", StringComparison.Ordinal))
+                {
+                    if (inEntity)
+                        throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_NESTED_ENTITY_DESCRIPTOR");
                     if (entities.Count >= limits.MaxEntitiesInBundle)
                         throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_ENTITIES");
                     inEntity = true;
@@ -470,6 +480,8 @@ public static class Saml2MetadataReader
                 }
                 else if (string.Equals(pLocal, "IDPSSODescriptor", StringComparison.Ordinal) && inEntity)
                 {
+                    if (inIdp || inSp)
+                        throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_NESTED_ROLE_DESCRIPTOR");
                     inIdp = true;
                     curProtocols = SplitProtocols(FindAttr("protocolSupportEnumeration") ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "STX_SAML2_MISSING_ATTRIBUTE"));
                     curWantAuthnSigned = Saml2ProtocolSerializer.ParseOptionalBool(FindAttr("WantAuthnRequestsSigned"));
@@ -481,6 +493,8 @@ public static class Saml2MetadataReader
                 }
                 else if (string.Equals(pLocal, "SPSSODescriptor", StringComparison.Ordinal) && inEntity)
                 {
+                    if (inIdp || inSp)
+                        throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_NESTED_ROLE_DESCRIPTOR");
                     inSp = true;
                     curProtocols = SplitProtocols(FindAttr("protocolSupportEnumeration") ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "STX_SAML2_MISSING_ATTRIBUTE"));
                     curAuthnSigned = Saml2ProtocolSerializer.ParseOptionalBool(FindAttr("AuthnRequestsSigned"));
@@ -493,6 +507,8 @@ public static class Saml2MetadataReader
                 }
                 else if (string.Equals(pLocal, "KeyDescriptor", StringComparison.Ordinal) && (inIdp || inSp))
                 {
+                    if (inKeyDesc)
+                        throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_NESTED_KEY_DESCRIPTOR");
                     if (curKeys.Count >= limits.MaxKeyDescriptorsPerRole)
                         throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_KEY_DESCRIPTORS");
                     inKeyDesc = true;
@@ -537,13 +553,13 @@ public static class Saml2MetadataReader
                 else if (string.Equals(pLocal, "NameIDFormat", StringComparison.Ordinal) && (inIdp || inSp))
                 {
                     inNameIdFormat = true;
-                    forbidComments = true;
+                    enteredNoComment = true;
                     textAcc.Clear();
                     marker = "NameIDFormat";
                 }
                 else if (Saml2XmlScanner.IsCommentForbiddenElement(elemNs, pLocal))
                 {
-                    forbidComments = true;
+                    enteredNoComment = true;
                     marker = "NoComment";
                 }
             }
@@ -554,18 +570,26 @@ public static class Saml2MetadataReader
                 if (inKeyDesc && string.Equals(pLocal, "KeyName", StringComparison.Ordinal))
                 {
                     inKeyName = true;
-                    forbidComments = true;
+                    enteredNoComment = true;
                     textAcc.Clear();
                     marker = "KeyName";
                 }
                 else if (inKeyDesc && string.Equals(pLocal, "X509Certificate", StringComparison.Ordinal))
                 {
                     inX509Cert = true;
-                    forbidComments = true;
+                    enteredNoComment = true;
                     textAcc.Clear();
                     marker = "X509Certificate";
                 }
             }
+            else if (Saml2XmlScanner.IsCommentForbiddenElement(elemNs, pLocal))
+            {
+                enteredNoComment = true;
+                marker = "NoComment";
+            }
+
+            if (enteredNoComment)
+                forbidCommentDepth++;
 
             if (pEmpty)
             {
@@ -585,22 +609,22 @@ public static class Saml2MetadataReader
             {
                 case "KeyName":
                     inKeyName = false;
-                    forbidComments = false;
+                    forbidCommentDepth--;
                     curKeyName = textAcc.ToString();
                     break;
                 case "X509Certificate":
                     inX509Cert = false;
-                    forbidComments = false;
+                    forbidCommentDepth--;
                     curCerts.Add(DecodeCertificateBase64(textAcc.ToString()));
                     break;
                 case "NameIDFormat":
                     inNameIdFormat = false;
-                    forbidComments = false;
+                    forbidCommentDepth--;
                     curFormats ??= [];
                     curFormats.Add(textAcc.ToString());
                     break;
                 case "NoComment":
-                    forbidComments = false;
+                    forbidCommentDepth--;
                     break;
                 case "KeyDescriptor":
                     inKeyDesc = false;
@@ -693,12 +717,6 @@ public static class Saml2MetadataReader
     {
         result = default;
         ReadOnlySpan<char> span = value.AsSpan();
-        bool negative = false;
-        if (span.Length > 0 && span[0] == '-')
-        {
-            negative = true;
-            span = span[1..];
-        }
         if (span.Length < 2 || span[0] != 'P')
             return false;
         span = span[1..];
@@ -708,74 +726,90 @@ public static class Saml2MetadataReader
         long minutes = 0;
         double seconds = 0;
         bool inTime = false;
+        bool sawComponentAfterT = false;
+        int seenDateUnits = 0; // bit0=Y, bit1=M, bit2=D
+        int seenTimeUnits = 0; // bit0=H, bit1=M, bit2=S
+        int lastDateRank = -1;
+        int lastTimeRank = -1;
         int i = 0;
         bool anyComponent = false;
 
-        while (i < span.Length)
-        {
-            if (span[i] == 'T')
-            {
-                if (inTime)
-                    return false;
-                inTime = true;
-                i++;
-                continue;
-            }
-
-            int start = i;
-            while (i < span.Length && (char.IsAsciiDigit(span[i]) || span[i] == '.'))
-                i++;
-            if (i == start || i >= span.Length)
-                return false;
-
-            ReadOnlySpan<char> num = span[start..i];
-            char unit = span[i++];
-            anyComponent = true;
-
-            if (!inTime)
-            {
-                if (!long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long v))
-                    return false;
-                switch (unit)
-                {
-                    case 'D': days += v; break;
-                    case 'Y': days += checked(v * 365); break;
-                    case 'M': days += checked(v * 30); break;
-                    default: return false;
-                }
-            }
-            else
-            {
-                switch (unit)
-                {
-                    case 'H':
-                        if (!long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long h))
-                            return false;
-                        hours += h;
-                        break;
-                    case 'M':
-                        if (!long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long m))
-                            return false;
-                        minutes += m;
-                        break;
-                    case 'S':
-                        if (!double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double s))
-                            return false;
-                        seconds += s;
-                        break;
-                    default: return false;
-                }
-            }
-        }
-
-        if (!anyComponent)
-            return false;
-
         try
         {
-            TimeSpan ts = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours) + TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(seconds);
-            result = negative ? -ts : ts;
-            return true;
+            checked
+            {
+                while (i < span.Length)
+                {
+                    if (span[i] == 'T')
+                    {
+                        if (inTime)
+                            return false;
+                        inTime = true;
+                        i++;
+                        continue;
+                    }
+
+                    int start = i;
+                    while (i < span.Length && (char.IsAsciiDigit(span[i]) || span[i] == '.'))
+                        i++;
+                    if (i == start || i >= span.Length)
+                        return false;
+
+                    ReadOnlySpan<char> num = span[start..i];
+                    char unit = span[i++];
+                    anyComponent = true;
+
+                    if (!inTime)
+                    {
+                        if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long v))
+                            return false;
+                        int rank = unit switch { 'Y' => 0, 'M' => 1, 'D' => 2, _ => -1 };
+                        if (rank < 0 || rank <= lastDateRank || (seenDateUnits & (1 << rank)) != 0)
+                            return false;
+                        lastDateRank = rank;
+                        seenDateUnits |= 1 << rank;
+                        switch (unit)
+                        {
+                            case 'D': days += v; break;
+                            case 'Y': days += v * 365; break;
+                            case 'M': days += v * 30; break;
+                        }
+                    }
+                    else
+                    {
+                        sawComponentAfterT = true;
+                        int rank = unit switch { 'H' => 0, 'M' => 1, 'S' => 2, _ => -1 };
+                        if (rank < 0 || rank <= lastTimeRank || (seenTimeUnits & (1 << rank)) != 0)
+                            return false;
+                        lastTimeRank = rank;
+                        seenTimeUnits |= 1 << rank;
+                        switch (unit)
+                        {
+                            case 'H':
+                                if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long h))
+                                    return false;
+                                hours += h;
+                                break;
+                            case 'M':
+                                if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long m))
+                                    return false;
+                                minutes += m;
+                                break;
+                            case 'S':
+                                if (!double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double s))
+                                    return false;
+                                seconds += s;
+                                break;
+                        }
+                    }
+                }
+            }
+
+            if (!anyComponent || (inTime && !sawComponentAfterT))
+                return false;
+
+            result = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours) + TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(seconds);
+            return result >= TimeSpan.Zero;
         }
         catch (OverflowException)
         {
@@ -986,7 +1020,7 @@ public static class Saml2MetadataVerifier
 
         var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.EntityDescriptorElement, XmlIdAttributeRule.SamlId);
         using VerifiedXmlSelection verified = Saml2ProtocolVerifier.VerifyXml(metadataXml, selector, trustPolicy, effective);
-        XmlDocument doc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+        using XmlDocument doc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
         Saml2EntityDescriptor entity = Saml2MetadataReader.ParseEntityDescriptor(doc.RootElement, effective.Limits);
         if (effective.ValidateLifetime)
             Saml2MetadataReader.ValidateValidity(entity.ValidUntil, effective.TimeProvider, effective.ClockSkew);
@@ -1001,6 +1035,15 @@ public static class Saml2MetadataVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? new Saml2VerificationOptions { Limits = Saml2Limits.FederationMetadata };
+        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(metadataXml, effective.Limits);
+        if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.MetadataNamespace, StringComparison.Ordinal) ||
+            !string.Equals(wire.RootLocalName, "EntitiesDescriptor", StringComparison.Ordinal))
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_UNEXPECTED_ROOT");
+        }
+        if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_INVALID_SIGNATURE_SLOT");
+
         var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.EntitiesDescriptorElement, XmlIdAttributeRule.SamlId);
         using VerifiedXmlSelection verified = Saml2ProtocolVerifier.VerifyXml(metadataXml, selector, trustPolicy, effective);
         byte[] verifiedBytes = verified.ToUtf8Bytes();
