@@ -2587,3 +2587,16 @@ static System.Text.Xml.XmlWhitespace.IsAllXmlWhitespace(System.ReadOnlySpan<byte
 static System.Text.Xml.XmlWhitespace.IsAllXmlWhitespace(System.ReadOnlySpan<char> value) -> bool
 static System.Text.Xml.XmlWhitespace.Utf8SearchValues.get -> System.Buffers.SearchValues<byte>!
 static System.Text.Xml.XmlEncoding.CountUtf16Chars(System.ReadOnlySpan<byte> validUtf8) -> int
+static System.Text.Xml.Utf8XmlReader.TryUnescapeUtf8(System.ReadOnlySpan<byte> rawUtf8, System.Text.Xml.XmlTokenType tokenType, System.Text.Xml.XmlVersion xmlVersion, System.Span<byte> destination, out int bytesWritten) -> bool
+static System.Text.Xml.XmlName.IsValidName(System.ReadOnlySpan<byte> utf8Name, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth, System.Text.Xml.XmlVersion version = System.Text.Xml.XmlVersion.Xml10) -> bool
+System.Text.Xml.XmlStreamBufferWriter
+System.Text.Xml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = false) -> void
+System.Text.Xml.XmlStreamBufferWriter.Advance(int count) -> void
+System.Text.Xml.XmlStreamBufferWriter.BufferedBytes.get -> int
+System.Text.Xml.XmlStreamBufferWriter.BytesWritten.get -> long
+System.Text.Xml.XmlStreamBufferWriter.Dispose() -> void
+System.Text.Xml.XmlStreamBufferWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.XmlStreamBufferWriter.Flush() -> void
+System.Text.Xml.XmlStreamBufferWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.XmlStreamBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
+System.Text.Xml.XmlStreamBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
