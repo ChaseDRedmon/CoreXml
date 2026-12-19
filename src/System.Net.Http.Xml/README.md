@@ -77,7 +77,7 @@ For non-UTF-8 writes, reflection and generated models now stream UTF-8 through a
 
 A later model, encoding, cancellation or I/O failure can leave a prefix on the wire, including a generic UTF-16 BOM. Discard that message. Callers needing atomic delivery must stage and commit their own output. Handwritten contexts without directly declared generated registrations (including subclasses that inherit a string serializer or supply an override) that provide a complete document via `TrySerializeToString` retain the existing string preflight and chunked encoding behavior. This explicit custom hook can allocate a document-sized string.
 
-`XmlContent` preserves the caller's `SynchronizationContext` during asynchronous serialization and emits UTF-16 preambles without extra per-call allocations (`P29.1`).
+`XmlContent` preserves the caller's `SynchronizationContext` during asynchronous serialization and emits UTF-16 preambles without extra per-call allocations.
 
 ## Documentation
 

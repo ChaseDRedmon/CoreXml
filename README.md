@@ -85,7 +85,7 @@ public interface IOrderService
 
 ## Performance at a Glance
 
-Measured on `.NET 11.0.1` and `.NET 10.0.8` (Linux x64, AVX2, 3-trial medians) against in-box `System.Xml` / `SignedXml`. All figures below are relative speedups and allocation reductions; see [Performance](docs/PERFORMANCE.md) and the [post-P22 qualification report](docs/evidence/p22/p22-simd-qualification.md) for full raw measurements, hardware details, and reproduction steps.
+Measured on `.NET 11.0.1` and `.NET 10.0.8` (Linux x64, AVX2, 3-trial medians) against in-box `System.Xml` / `SignedXml`. All figures below are relative speedups and allocation reductions; see [Performance](docs/PERFORMANCE.md) for full raw measurements, hardware details, and reproduction steps.
 
 ### End-to-End HTTP, ASP.NET Core & CoreWCF Pipelines (38 Workloads)
 
@@ -111,9 +111,9 @@ Source generation outperformed native `System.Xml` on **38/38 workloads** in bot
 | Streaming Exc-C14N + SHA-256 (large clinical XML) | **5.5× faster** | **>99.9% fewer GC allocs** (~**51%** lower RSS) |
 | Enveloped XMLDSig verification (large clinical XML) | **3.8× faster** | **>99.9% fewer GC allocs** (~**57%** lower RSS) |
 
-### P29 Cryptography, CoreWCF.Security & SIMD Stage Improvements (`2020cc54` vs. `65414b54`)
+### Cryptography, CoreWCF.Security & SIMD Stage Improvements (`2020cc54` vs. `65414b54`)
 
-Following P27–P29 single-pass cryptography scans, zero-alloc preflight/C14N primitives, and SIMD vectorization (measured via `--stages-only` and `--simd-bdn` on Linux x64 Ryzen 9 5900X AVX2, `.NET SDK 11.0.101`; distinct from the P22 E2E 38-workload comparisons above):
+Following single-pass cryptography scans, zero-alloc preflight/C14N primitives, and SIMD vectorization (measured via `--stages-only` and `--simd-bdn` on Linux x64 Ryzen 9 5900X AVX2, `.NET SDK 11.0.101`; distinct from the E2E 38-workload comparisons above):
 
 | Benchmark / Stage | Speedup / Time Delta | Allocation / Control Comparison |
 | --- | ---: | ---: |
@@ -158,7 +158,7 @@ Browse the full [Documentation Hub (`docs/README.md`)](docs/README.md), or jump 
 
 ## Build & Test
 
-`global.json` pins SDK `11.0.101` (`latestPatch` roll-forward), building and testing both `net10.0` and `net11.0` across `System.Text.Xml.slnx` (33 evaluated MSBuild projects) and `System.Text.Xml.CoreWCF.slnx` (22 evaluated MSBuild projects). In the P29 verification pass (`2020cc54`), unfiltered `System.Text.Xml.Tests` passed **10,349/10,349** (`net10.0`) and **10,391/10,391** (`net11.0`), and all **16 companion test suites** passed **3,665/3,665** with zero warnings:
+`global.json` pins SDK `11.0.101` (`latestPatch` roll-forward), building and testing both `net10.0` and `net11.0` across `System.Text.Xml.slnx` (33 evaluated MSBuild projects) and `System.Text.Xml.CoreWCF.slnx` (22 evaluated MSBuild projects). In the verification pass (`2020cc54`), unfiltered `System.Text.Xml.Tests` passed **10,349/10,349** (`net10.0`) and **10,391/10,391** (`net11.0`), and all **16 companion test suites** passed **3,665/3,665** with zero warnings:
 
 ```sh
 # Core solutions

@@ -8,7 +8,7 @@ The single-page searchset follows [ITI Appendix Z.1](https://profiles.ihe.net/IT
 
 The [manifest](manifest.json) pins paths, identifiers, sizes and SHA-256 **before** either GET. These test hashes are independent of FHIR Attachment.hash. [fixtures.py](fixtures.py) generates a binary-comment PDF checked with pdfinfo (606 bytes) and a byte-preservation variant of the [synthetic CCD](../CcdaValidation/ccd.xml) with non-ASCII title and CRLF (6,477 bytes). The modified CCD is used as an opaque document. The separate profile evidence for the original CCD does not validate this alteration.
 
-Across Release/Debug and .NET 10.0.8/11.0.1, the [retained evidence](../../docs/evidence/p14/mhd/) covers **128** exchanges at `dabcd29`. Each NDJSON row records the search and retrieval addresses, Accept, status, representation and framing observations. The server withholds the body until the client sees headers. A 127-byte consumer block feeds an incremental SHA-256 hash. The 37-byte writes may coalesce.
+Across Release/Debug and .NET 10.0.8/11.0.1, the baseline verification covers **128** exchanges at `dabcd29`. Each NDJSON row records the search and retrieval addresses, Accept, status, representation and framing observations. The server withholds the body until the client sees headers. A 127-byte consumer block feeds an incremental SHA-256 hash. The 37-byte writes may coalesce.
 
 * 64 complete responses with exact length, type and digest, half with Content-Length and half chunked.
 * 32 interruptions after 41 bytes with an outstanding read, observed cancellation, disposal and peer disconnect.
@@ -16,7 +16,7 @@ Across Release/Debug and .NET 10.0.8/11.0.1, the [retained evidence](../../docs/
 
 ### Profile validation
 
-[Validator 7.0.10](https://github.com/hapifhir/org.hl7.fhir.core/releases/tag/7.0.10), Java 21, offline network namespace and local IHE package. The validator examined the original Bundle, both standalone resources and the exact 128 HTTP metadata documents. [131 outcomes](../../docs/evidence/p14/mhd/validation.json) had zero errors, 488 warnings, 488 informational findings and eight clean empty Bundles. Per DocumentReference the validator warns about the profile's `uniqueId` code against the base HL7 IdentifierType binding and the missing recommended narrative (dom-6). It reports the unavailable online MIME terminology lookup and draft status code system as information. [validate.py](validate.py) checks severity, code, message ID, location and multiplicity. Changes or errors fail the run. Offline package metadata lookups can log unreachable servers before using the pinned local versions. This is scoped evidence with unresolved warnings and no external terminology check.
+[Validator 7.0.10](https://github.com/hapifhir/org.hl7.fhir.core/releases/tag/7.0.10), Java 21, offline network namespace and local IHE package. The validator examined the original Bundle, both standalone resources and the exact 128 HTTP metadata documents. The 131 validation outcomes had zero errors, 488 warnings, 488 informational findings and eight clean empty Bundles. Per DocumentReference the validator warns about the profile's `uniqueId` code against the base HL7 IdentifierType binding and the missing recommended narrative (dom-6). It reports the unavailable online MIME terminology lookup and draft status code system as information. [validate.py](validate.py) checks severity, code, message ID, location and multiplicity. Changes or errors fail the run. Offline package metadata lookups can log unreachable servers before using the pinned local versions. This is scoped evidence with unresolved warnings and no external terminology check.
 
 ### Loopback cost
 
@@ -56,8 +56,6 @@ out=$(mktemp -d)
 python3 -I -B replay.py "$out/replay"
 unshare --user --map-current-user --net python3 -I -B validate.py "$jar" "$ig" "$home" \
     "$out/validation" "$out/replay"/{Release,Debug}-net{10,11}.0
-cmp "$out/validation/inputs.json" ../../docs/evidence/p14/mhd/inputs.json
-cmp "$out/validation/validation.json" ../../docs/evidence/p14/mhd/validation.json
 ```
 
 For fresh measurements run the following after the integration regressions. The optional `--timings` argument reads the two local CSVs independently of the recorded exchange checks. Each fresh listener chooses a new port, so its metadata digests will differ.

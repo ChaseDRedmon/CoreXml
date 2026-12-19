@@ -62,10 +62,10 @@ Do not add preservation roots to unpreserved controls or suppress warnings to ma
 
 There is no verified general XML/global reflection-disable profile here. Generated/manual
 metadata and a missing-contract check are not substitutes; neither are System.Text.Json
-feature switches or disabling the NativeAOT reflection scanner. Issue #14 AC4 and broader
-#3/#6 trim/AOT support remain open until the required independent actual evidence exists.
+feature switches or disabling the NativeAOT reflection scanner. Broader global reflection-disable and
+trim/AOT support remain open until the required independent actual evidence exists.
 
-## Isolated #14 fixtures
+## Isolated smoke fixtures
 
 `IsolatedSmoke.csproj` adds four separate consumer compilations selected by
 `StxSmokeCase=generated|manual|converter|reflection`, plus the separate
@@ -206,7 +206,7 @@ warning-as-error policy for other C# warnings is unchanged. Do not add suppressi
 reflection-disable claims, scanner switches or extra preservation roots to manufacture success.
 Any tool-only roll-forward requires separate approval and installed-runtime checks, without
 changing the consumer runtime pin or cached tool configuration. Publication and execution
-are separate evidence. Issue #14 AC4 and broader #3/#6 acceptance remain open.
+are separate evidence. Broader global reflection-disable and trim/AOT acceptance remain open.
 
 ## End-to-End Trim & NativeAOT Gate (`AotGate.csproj`)
 

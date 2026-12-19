@@ -1,4 +1,4 @@
-# Finite namespace copy (#148)
+# Finite namespace copy
 
 `XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]`
 
@@ -41,7 +41,7 @@ shape and byte/token mutations, private input drift, bounded reads and actual
 producer option refusals. Archived component hashes are metadata only. The
 former Python verifier and its selftest module have been retired; explicit
 fixture binding replaces the old offline verifier CLI input syntax. See
-[the complete routing field/role deltas and migration list](ENGINE-IDENTITY.md#current-historical-source-routing-contract-7-source-only).
+[the complete routing field/role deltas and migration list](ENGINE-IDENTITY.md#current-historical-source-routing-contract-source-only).
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
 `021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, `034.xml`,

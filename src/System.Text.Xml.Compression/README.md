@@ -4,7 +4,7 @@ An opt-in **`net11.0`-only** (`IsAotCompatible=true`) package for streaming [Zst
 
 ## Async configuration
 
-This package defaults to compiler-generated state machines. The reader and writer can then use pooled builders at the transport boundary. With SDK 11.0.101 and .NET 11.0.1 the runtime-async variant still allocated a continuation at each suspension. See [dotnet/runtime #129004](https://github.com/dotnet/runtime/issues/129004) and the [package comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/607). Pass `-p:UseRuntimeAsync=true` to compare. The core serializer keeps its own runtime-async default.
+This package defaults to compiler-generated state machines. The reader and writer can then use pooled builders at the transport boundary. With SDK 11.0.101 and .NET 11.0.1 the runtime-async variant still allocated a continuation at each suspension due to an upstream `dotnet/runtime` runtime-async continuation issue. Pass `-p:UseRuntimeAsync=true` to compare. The core serializer keeps its own runtime-async default.
 
 ## One document per response
 
@@ -89,7 +89,7 @@ For a filtered response, call `TrySelectHttpEncoding` first, apply the same head
 | `ZstdXmlDictionary.ForHttp` | Explicit dcz offer, authorized raw dictionary and matching Available-Dictionary SHA-256 | One [RFC 9842 section 5](https://www.rfc-editor.org/rfc/rfc9842.html#section-5) header followed by frames |
 | `ZstdXmlDictionary.Train` | Prearranged private service protocol, identifier and exported dictionary | Trained frames via direct calls. HTTP helper offers identity only |
 
-`ForHttp` accepts a raw body of 8 bytes through 4 MiB. Use the same bytes on the decoder. Trained Zstandard dictionaries use a different format. Dictionary publication, client cache selection and Dictionary-ID handling belong to the host. Keep `allowDictionary` false unless the client is entitled to the dictionary and response and the host enforces [RFC 9842 section 9](https://www.rfc-editor.org/rfc/rfc9842.html#section-9), including cross-origin restrictions. Prefer static public content. Keep sensitive or user-controlled data out of shared dictionaries. Use appropriate private or no-store caching for restricted responses and account for all policy-dependent request headers. (`P29.9` additionally cleaned up `ZstdXmlDirectoryBuilder` and `ZstdXmlDirectoryStore` lookups and allocations.)
+`ForHttp` accepts a raw body of 8 bytes through 4 MiB. Use the same bytes on the decoder. Trained Zstandard dictionaries use a different format. Dictionary publication, client cache selection and Dictionary-ID handling belong to the host. Keep `allowDictionary` false unless the client is entitled to the dictionary and response and the host enforces [RFC 9842 section 9](https://www.rfc-editor.org/rfc/rfc9842.html#section-9), including cross-origin restrictions. Prefer static public content. Keep sensitive or user-controlled data out of shared dictionaries. Use appropriate private or no-store caching for restricted responses and account for all policy-dependent request headers. (`ZstdXmlDirectoryBuilder` and `ZstdXmlDirectoryStore` also use allocation-reduced lookups.)
 
 ## Documentation
 

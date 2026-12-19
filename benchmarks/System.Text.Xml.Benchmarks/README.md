@@ -1,6 +1,6 @@
-# BenchmarkDotNet: comparable public serializer operations (P4)
+# BenchmarkDotNet: comparable public serializer operations
 
-> **Current SDK & Targets (`main`):** Built with repository SDK `11.0.101` (`global.json`). The default target is `net10.0` (BenchmarkDotNet `0.15.8`); set `EnableNet11Benchmarks=true` for `net11.0` (`BenchmarkDotNet` `0.16.0-preview.2`, `runtime-async=on` unless `UseRuntimeAsync=false`). See [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current `P22`/`P25`/`P29` measurements alongside the historical `P4` campaign.
+> **Current SDK & Targets (`main`):** Built with repository SDK `11.0.101` (`global.json`). The default target is `net10.0` (BenchmarkDotNet `0.15.8`); set `EnableNet11Benchmarks=true` for `net11.0` (`BenchmarkDotNet` `0.16.0-preview.2`, `runtime-async=on` unless `UseRuntimeAsync=false`). See [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current E2E, SIMD microbenchmark, and stage delta measurements alongside the historical campaign.
 
 The default `net10.0` target uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
 exports. It compares warm public reflection, generated Default and generated
@@ -92,7 +92,7 @@ includes synthetic gate and readiness coordination; it does not measure exact
 await-registration counts, physical I/O, real backpressure or cancellation. Scalar
 reads have no separate generated binder or native async peer.
 The separate namespace-aware token matrix includes 35 cases / five preflights
-([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
+([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix)).
 It measures complete token operations, not an object binder: owned UTF-8 writes,
 stream reads against genuine native `XmlReader`, and span/segmented sequence push
 reads (no native push equivalent), through 4,320,037- and 10,800,037-byte documents.
@@ -154,12 +154,12 @@ Setup also checks member aliases under the enabled option. Compare against the
 existing matching case-sensitive read rows; no native option-equivalence claim.
 The total is 361 cases / 57 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement. A separate incremental token read
-[peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory-157)
+[peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory)
 uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
 file-read children for actual Linux process-lifetime RSS high-water observations.
 It is not an additional BDN case or managed heap peak/retention measurement. The
-12 actual observations and the full361 warm campaign are summarized in the
-[performance documentation](../../docs/PERFORMANCE.md) and [P4 final 361-case warm CSV](../../docs/evidence/p4-final-warm-summary.csv).
+12 actual observations and the full 361-case warm campaign are summarized in the
+[performance documentation](../../docs/PERFORMANCE.md).
 Compare only like carriers.
 
 ```sh
@@ -170,7 +170,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter '*' --noOverwrite --keepFiles
 ```
 
-## SIMD kernel microbenchmarks (`--simd-verify` / `--simd-bdn`, P25.10 / P29.10)
+## SIMD kernel microbenchmarks (`--simd-verify` / `--simd-bdn`)
 
 `SimdKernelMicrobenchmarks` (`SimdKernelMicrobenchmarks.cs`, source-mode only — excluded when `STX_PACKAGE_BENCH` is defined) compares the library's SIMD kernels (`XmlBase64Whitespace`, `XmlCharacterScan`, `XmlByteScan`, `XmlAsciiWrite`, `XmlEscapeScan`, `XmlUtf8Transcoder`, `XmlBufferedScan`, `XmlSingleByteDecoder`, `XmlPreflightSimd`, `XmlEncoding.CountUtf16Chars`, `XmlName`, and `XmlWhitespace`) against scalar controls and `.NET` BCL equivalents (`SearchValues`, `MemoryExtensions.CountAny`, `Utf8.FromUtf16`, `Encoding.UTF8.GetCharCount`, `Encoding.GetChars`).
 
@@ -279,7 +279,7 @@ checks execution only. Report warmup, measured intervals, variation and allocati
 with the runtime patch version. Fixed warmup counts do not establish that tiered
 compilation has stabilized for every case.
 
-### Compiler and runtime capture (#156)
+### Compiler and runtime capture
 
 For a reproducible source-mode record, use a fresh isolated clean worktree at the
 chosen commit, fetch/reconcile the authoritative base, and keep a new private
@@ -344,13 +344,13 @@ method's Tier1 promotion or PGO use. Such a record is finite trusted-build
 provenance, not signed or race-proof source-to-binary attestation. Do not infer
 controlled-hardware acceptance from CPU affinity or comparing different jobs.
 
-This is a durable subset of #156/#157/#158/#160. Real and multiply suspended async transport, broader raw token profiles,
+This is a durable benchmark subset. Real and multiply suspended async transport, broader raw token profiles,
 option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
 unchanged and have different measurement boundaries.
 
-## Managed retention observations (#158)
+## Managed retention observations
 
 `--nested-retention-verify` checks all eight positive Nested32768 fixture routes
 (2,632,314 UTF-8 bytes), exact wire/full values and initial weak-reference identity
@@ -388,7 +388,7 @@ per-operation allocation, GC pause time, leak detection or elapsed timing. Post-
 zero or negative deltas are valid observations. CI checks fixture correctness only;
 no heap threshold or timing acceptance is implied.
 
-## Package-consumer benchmark mode (#158)
+## Package-consumer benchmark mode
 
 The default harness builds shipping Core and SourceGeneration from project references.
 To exercise actual packaged artifacts with the **same** fixtures and timed operations,
@@ -423,7 +423,7 @@ contexts, and loaded Core PE hash equal to the selected package payload. Retain 
 project/assets/generated sources and raw results. A package-mode preflight or result does
 not qualify arbitrary package versions, production deployment, or trimming/AOT.
 
-## Process-fresh flat first-operation probe (#158)
+## Process-fresh flat first-operation probe
 
 Do not use the warm BDN setup or a Dry job as first-call timing: setup calls all
 routes, and allocation diagnostics may invoke the workload again. The separate
@@ -456,7 +456,7 @@ allocation excludes JIT/native and other-thread memory). Do not mix with warm
 BDN results. Five launches are a bounded observation, not a release regression
 budget or general speedup guarantee.
 
-## Process-fresh nested first-operation probe (#158)
+## Process-fresh nested first-operation probe
 
 The separate `--cold-nested <route> <items>` lane extends first-operation coverage
 without changing the flat probe: Nested10 (908 bytes) and Nested256 (19,814 bytes),

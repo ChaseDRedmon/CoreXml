@@ -118,9 +118,7 @@ The adapter rejects repeated or catch-all headers, per-instance `MessageHeader<T
 
 For the tested HTTP bindings on CoreWCF 1.9.2, configure protocol faults at the service host. The [loopback example](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/tests/System.Text.Xml.CoreWCF.Tests/TargetedHeaderTests.cs) registers `services.AddSingleton<IServiceBehavior, ProtocolFaultBehavior>()`. This behavior adds an `IErrorHandler` to each dispatcher. If no fault has been supplied, it calls [the public, version-specific converter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Channels/FaultConverter.cs#L228-L234). This allows a mandatory unknown header to produce a SOAP `MustUnderstand` fault with a QName-bearing `NotUnderstood` header on SOAP 1.2. The unconfigured control checks that the operation is skipped even when CoreWCF emits a generic dispatcher fault. The adapter does not install any global handler.
 
-See the [binding comparison and synthetic captures](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p13/headers) for the tested request and reply headers.
-
-Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~TargetedHeaderTests --logger trx` for the raw-wire, stock, reflection, and generated comparisons. The test log contains synthetic request and response envelopes. Compare expanded fault codes and relationships instead of localized reason text. Three former startup checks have explicit replacements in #573. The MustUnderstand and Relay rejection tests now verify acceptance, while the live startup rejection uses a relative actor alongside MustUnderstand. The existing relative-actor and repeated-header rejection tests remain in place.
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~TargetedHeaderTests --logger trx` for the raw-wire, stock, reflection, and generated binding comparisons and synthetic request/reply header captures. The test log contains synthetic request and response envelopes. Compare expanded fault codes and relationships instead of localized reason text. Three former startup checks have explicit replacements in the test suite. The MustUnderstand and Relay rejection tests now verify acceptance, while the live startup rejection uses a relative actor alongside MustUnderstand. The existing relative-actor and repeated-header rejection tests remain in place.
 
 ## Known limitations
 
@@ -140,8 +138,7 @@ exercised with CoreWCF 1.9.2, a text encoder over HTTP, and a single bare docume
 | SOAP 1.2 | `Soap12` | `Soap12WSAddressing10` | `Soap12WSAddressingAugust2004` |
 
 Each cell includes UTF-8, UTF-16LE and UTF-16BE requests and replies using
-`TextMessageEncodingBindingElement`. See [the text encoding rule](https://docs.oasis-open.org/ws-brsp/BasicProfile/v2.0/cs01/BasicProfile-v2.0-cs01.html#R1012)
-and the [Kestrel results](https://github.com/ChaseDRedmon/System.Text.Xml/pull/639).
+`TextMessageEncodingBindingElement`. See [the text encoding rule](https://docs.oasis-open.org/ws-brsp/BasicProfile/v2.0/cs01/BasicProfile-v2.0-cs01.html#R1012).
 This demonstrates specific CoreWCF exchanges. It does not establish profile certification,
 support for arbitrary bindings or NativeAOT compatibility.
 
@@ -256,7 +253,7 @@ with your exported fault schema. A typed application fault is independent of a m
 `StxMtomMessageEncodingBindingElement` provides a streaming MTOM/XOP
 `MessageEncodingBindingElement` backed by `System.Text.Xml.Mtom` (`XmlMultipartReader` and
 `XmlPooledBufferWriter` upstream primitives in `System.Text.Xml`, with zero-copy pooled MTOM writes
-and zero residual `XmlConvert` calls in P27/P29). Binary and `Stream` payloads
+and zero residual `XmlConvert` calls). Binary and `Stream` payloads
 above `MtomThresholdBytes` (default: 768 bytes) are externalized into MIME `multipart/related`
 attachments with bounded spill/resource controls (`Limits` / `XmlXopLimits`) and `ReaderQuotas`:
 
@@ -307,4 +304,4 @@ body ordering, binary sessions and cache saturation.
 
 ## Measured performance
 
-Post-P22 CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and reproduction commands are recorded in [docs/evidence/p22/p22-simd-qualification.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/evidence/p22/p22-simd-qualification.md), with overall performance evidence summarized in [docs/PERFORMANCE.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md).
+CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and overall performance evidence are summarized in [docs/PERFORMANCE.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md).

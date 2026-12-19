@@ -1,6 +1,6 @@
 # Namespaces Third Edition remaining production dispositions
 
-Issue #4. This is a finite positive-grammar relevance ledger, not new execution,
+This is a finite positive-grammar relevance ledger, not new execution,
 validation or complete namespace conformance. Identity is `NS10-ed3` + kind + key
 from [registry.json](registry.json), with anchors in the dated
 [8 December 2009 Recommendation](https://www.w3.org/TR/2009/REC-xml-names-20091208/).

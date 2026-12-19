@@ -1,26 +1,26 @@
-# Bounded UTF-8 XML tokens (#155 / #491)
+# Bounded UTF-8 XML tokens
 
-> **Current shipping API (`#491` / `#137` / P27 / P29 / XML 1.1):** `System.Text.Xml` ships the following low-level UTF-8 token and buffer APIs in Core alongside the owned-engine `XmlSerializer`:
-> - **`public ref partial struct Utf8XmlReader`** — zero-allocation, resumable pull reader accepting `ReadOnlySpan<byte>` and `ReadOnlySequence<byte>`, configured with `Utf8XmlReaderOptions` (`Edition`, `Version`, `MaxDepth`, `MaxNameLength`, `MaxAttributes`, `MaxNamespaceDeclarations` [P27], `FragmentMode` [P29.2]) and resumable across chunks via `Utf8XmlReaderState` (`CurrentState`). P29.2 adds `LocalNameByteLength`, `NameByteLength`, `PrefixByteLength`, `TryCopyLocalNameTo`, `TryCopyNameTo`, and `TryCopyPrefixTo`.
-> - **`public sealed class Utf8XmlStartTag`** (`P29.2`) — reusable pooled start-tag buffer (`TryReadStartTag`, `ResolveNamespaces`, `TryGetAttributeValue`, `Element*Utf8`, `GetAttribute*Utf8`, `MaxBytes`, `ZeroBuffersOnDispose`) for streaming canonicalization, security preflight, and zero-copy start-tag inspection over `Utf8XmlReader`.
-> - **`public sealed class Utf8XmlWriter`** — synchronous UTF-8 writer over `IBufferWriter<byte>`, configured with `XmlWriterOptions` (`XmlEdition`, `XmlVersion`, quotas including `MaxNamespaceDeclarations` [P27], namespace/lexical modes, and `FragmentMode` [P29.2]), supporting instance reuse via `Reset(...)`, `AddInheritedNamespace` / `AddInheritedNamespaceUtf8` (`P29.2`), pre-encoded UTF-8 literals via `XmlEncodedText`, and grammar-validated element-content fragments via `WriteRawUtf8(ReadOnlySpan<byte>)`.
-> - **`public sealed class Utf8XmlStreamWriter`** — bounded async streaming writer over `Stream`, supporting `XmlWriterOptions`, `Reset(...)`, `AddInheritedNamespace` / `AddInheritedNamespaceUtf8` (`P29.2`), and `XmlEncodedText` overloads.
-> - **`XmlPooledBufferWriter` & `XmlPrefixedReadStream`** — upstream pooled buffer writer (`MaxBytes`, `TryReadFrom`, `TryReadFromAsync` over `Stream` and `PipeReader`) and replay stream (`P27`/`P29.2`).
+> **Current shipping API (XML 1.0 & XML 1.1):** `System.Text.Xml` ships the following low-level UTF-8 token and buffer APIs in Core alongside the owned-engine `XmlSerializer`:
+> - **`public ref partial struct Utf8XmlReader`** — zero-allocation, resumable pull reader accepting `ReadOnlySpan<byte>` and `ReadOnlySequence<byte>`, configured with `Utf8XmlReaderOptions` (`Edition`, `Version`, `MaxDepth`, `MaxNameLength`, `MaxAttributes`, `MaxNamespaceDeclarations`, `FragmentMode`) and resumable across chunks via `Utf8XmlReaderState` (`CurrentState`). It also exposes `LocalNameByteLength`, `NameByteLength`, `PrefixByteLength`, `TryCopyLocalNameTo`, `TryCopyNameTo`, and `TryCopyPrefixTo`.
+> - **`public sealed class Utf8XmlStartTag`** — reusable pooled start-tag buffer (`TryReadStartTag`, `ResolveNamespaces`, `TryGetAttributeValue`, `Element*Utf8`, `GetAttribute*Utf8`, `MaxBytes`, `ZeroBuffersOnDispose`) for streaming canonicalization, security preflight, and zero-copy start-tag inspection over `Utf8XmlReader`.
+> - **`public sealed class Utf8XmlWriter`** — synchronous UTF-8 writer over `IBufferWriter<byte>`, configured with `XmlWriterOptions` (`XmlEdition`, `XmlVersion`, quotas including `MaxNamespaceDeclarations`, namespace/lexical modes, and `FragmentMode`), supporting instance reuse via `Reset(...)`, `AddInheritedNamespace` / `AddInheritedNamespaceUtf8`, pre-encoded UTF-8 literals via `XmlEncodedText`, and grammar-validated element-content fragments via `WriteRawUtf8(ReadOnlySpan<byte>)`.
+> - **`public sealed class Utf8XmlStreamWriter`** — bounded async streaming writer over `Stream`, supporting `XmlWriterOptions`, `Reset(...)`, `AddInheritedNamespace` / `AddInheritedNamespaceUtf8`, and `XmlEncodedText` overloads.
+> - **`XmlPooledBufferWriter` & `XmlPrefixedReadStream`** — upstream pooled buffer writer (`MaxBytes`, `TryReadFrom`, `TryReadFromAsync` over `Stream` and `PipeReader`) and replay stream.
 >
-> The earlier push-based `Utf8XmlReader` (`Feed(...)` / `Token[]`) and `Utf8XmlStreamReader` wrapper from `#155` were retired in `#491`, and `XmlSerializer` now runs on owned XML engines rather than `System.Xml`. Historical `#155` design and migration notes below are retained for provenance.
+> The earlier push-based `Utf8XmlReader` (`Feed(...)` / `Token[]`) and `Utf8XmlStreamReader` wrapper from the initial Core import were retired in favor of the `ref struct` reader, and `XmlSerializer` now runs on owned XML engines rather than `System.Xml`. Historical design and migration notes below are retained for provenance.
 
 ## Compare before reusing
 
-> **Historical `#155` design context:** This comparison was originally authored during `#155` (before the `#491` `ref struct` reader redesign, the `#137` `Reset(...)` / `XmlWriterOptions` additions, validated `WriteRawUtf8`, and the serializer migration to owned XML engines).
+> **Historical design context:** This comparison was originally authored for the initial Core token import (before the `ref struct` reader redesign, the `Reset(...)` / `XmlWriterOptions` additions, validated `WriteRawUtf8`, and the serializer migration to owned XML engines).
 
 The native .NET comparison is **dotnet/runtime v10.0.8**, commit
 `b82454cad0aaaae3db2cf18fbf2cccc36e201ccc` (see git history for the pinned net10.0 API inventory and early design notes).
 
 | Implementation | Actual shape and useful pattern | Boundary for this decision |
 |---|---|---|
-| Native `System.Text.Json.Utf8JsonReader` | Mutable `ref struct`; span/sequence constructors, including `isFinalBlock` plus `JsonReaderState`; `Read()`, `CurrentState`, `BytesConsumed`, `Position`, `ValueSpan`/`ValueSequence`, `HasValueSequence`. Caller retains incomplete input when resuming with state. | `#155` initially used an owned batch model; `#491` subsequently adopted this resumable `ref struct` pull shape (`Utf8XmlReader` + `Utf8XmlReaderState`) for zero-allocation multi-segment UTF-8 XML tokenization. JSON has no XML namespace scopes, attributes, entity references or lexical nodes; this is an API architecture reference, never an equivalent-wire benchmark. |
-| Native `System.Text.Json.Utf8JsonWriter` | Sealed class accepting `IBufferWriter<byte>` or `Stream`; typed writes, `BytesCommitted`/`BytesPending`, `Flush`/`FlushAsync`, `Dispose`/`DisposeAsync`, `Reset` overloads. | Do not infer the XML writer's completion, cancellation, or sink ownership from JSON. `Utf8XmlWriter` enforces explicit completion and sticky terminal faults; `#137` added explicit `Reset(...)` overloads, and `WriteRawUtf8` performs full grammar/quota validation (there is still no *unchecked* raw-output API). |
-| Platform `System.Xml.XmlReader`/`XmlWriter` | Stateful pull reader and structured writer, character/string-facing node operations, namespace and lexical support; stream factories handle XML encodings. | *(Historical `#155` note: at that time the serializer still delegated to `System.Xml`; `XmlSerializer` has since moved to owned XML engines, with `System.Xml` kept only for opt-in interop.)* Native name/edition gaps remain documented in [conformance](CONFORMANCE.md). |
+| Native `System.Text.Json.Utf8JsonReader` | Mutable `ref struct`; span/sequence constructors, including `isFinalBlock` plus `JsonReaderState`; `Read()`, `CurrentState`, `BytesConsumed`, `Position`, `ValueSpan`/`ValueSequence`, `HasValueSequence`. Caller retains incomplete input when resuming with state. | The initial import used an owned batch model; Core subsequently adopted this resumable `ref struct` pull shape (`Utf8XmlReader` + `Utf8XmlReaderState`) for zero-allocation multi-segment UTF-8 XML tokenization. JSON has no XML namespace scopes, attributes, entity references or lexical nodes; this is an API architecture reference, never an equivalent-wire benchmark. |
+| Native `System.Text.Json.Utf8JsonWriter` | Sealed class accepting `IBufferWriter<byte>` or `Stream`; typed writes, `BytesCommitted`/`BytesPending`, `Flush`/`FlushAsync`, `Dispose`/`DisposeAsync`, `Reset` overloads. | Do not infer the XML writer's completion, cancellation, or sink ownership from JSON. `Utf8XmlWriter` enforces explicit completion and sticky terminal faults; `Utf8XmlWriter` and `Utf8XmlStreamWriter` expose explicit `Reset(...)` overloads, and `WriteRawUtf8` performs full grammar/quota validation (there is still no *unchecked* raw-output API). |
+| Platform `System.Xml.XmlReader`/`XmlWriter` | Stateful pull reader and structured writer, character/string-facing node operations, namespace and lexical support; stream factories handle XML encodings. | *(Historical note: at that time the serializer still delegated to `System.Xml`; `XmlSerializer` has since moved to owned XML engines, with `System.Xml` kept only for opt-in interop.)* Native name/edition gaps remain documented in [conformance](CONFORMANCE.md). |
 | Existing experimental decoded parser | `ParserInput`/`InternalSubsetReader`/`CandidateXmlReader` consume decoded characters; stream decoding is a separate layer. Includes bounded internal-DTD work and structured source locations. | Broader/different grammar and character-budget semantics, not a UTF-8 token fast path. |
 | Expat | Incremental C parser with callbacks and namespace support; permissive MIT-style license. | Reuse requires a managed binding, callback/error/lifetime mapping, native ABI/RID packaging, supported-version security updates and explicit entity/resource policy. Its feature list does not prove our quotas, wire behavior or conformance. |
 | libxml2 | Native C library with push/SAX, reader/writer and richer XML facilities; permissive MIT license (retain the selected release's copyright/license notices). | Larger native deployment/configuration surface; optional components and transitive licenses must be audited for the exact build. Resolver/network/entity settings, ownership, allocator crossings, ABI and RID delivery remain integration work. No blanket security or conformance assertion. |
@@ -42,7 +42,7 @@ The current Core source anchors are the
 [stream writer](../src/System.Text.Xml/Writers/Utf8XmlStreamWriter.cs), with shared
 [name validation](../src/System.Text.Xml/Text/XmlNameCharacters.cs) and
 [namespace scope](../src/System.Text.Xml/Readers/Utf8XmlNamespaceScope.cs) (the earlier push `Utf8XmlStreamReader` was retired during the two-tier `StreamingDeserializer` + `Utf8XmlReader` consolidation).
-Historical `#155` migration inputs are pinned to immutable commit
+Historical Core-token migration inputs are pinned to immutable commit
 [`9429a937b37d82389e94e58e0e46cb966dbdf46f`](https://github.com/ChaseDRedmon/System.Text.Xml/tree/9429a937b37d82389e94e58e0e46cb966dbdf46f/experiments/System.Text.Xml.Reader)
 (`9429a93`).
 
@@ -77,12 +77,12 @@ The current shipping UTF-8 token types in `System.Text.Xml` are:
   `Reset()` / `Reset(Stream)` / `Reset(Stream, XmlWriterOptions)`, `CompleteAsync`, explicit
   `FlushAsync`, and `BytesWritten`.
 
-> **Historical `#155` surface (retired in `#491`):** The initial `#155` Core import exposed four
+> **Historical surface (retired):** The initial Core token import exposed four
 > stateful classes — a push-based `Utf8XmlReader` (`Feed(...)` returning owned `Token[]` batches
 > with nested `TokenKind`, `Token`, `Limits`, `FailureKind`, and `PolicyException`) and a
 > `Utf8XmlStreamReader` wrapper alongside `Utf8XmlWriter` and `Utf8XmlStreamWriter`. Those push
-> reader APIs were retired in `#491` in favor of the `ref struct Utf8XmlReader` above. The detailed
-> writer contract sections below record the original `#155` specifications for writer operations
+> reader APIs were retired in favor of the `ref struct Utf8XmlReader` above. The detailed
+> writer contract sections below record the original specifications for writer operations
 > that continue to ship on `Utf8XmlWriter` and `Utf8XmlStreamWriter`.
 
 ## Selected text ranges
@@ -631,7 +631,7 @@ Reader malformed syntax uses `FormatException`; structured `PolicyException` der
 from it with `ResourceLimit` or `Unsupported`. Preserve the existing error categories,
 not invented conformance passes for policy exclusions.
 
-## Explicit full end tags (#9)
+## Explicit full end tags
 
 `Utf8XmlWriter.FullEndElement()` and
 `Utf8XmlStreamWriter.FullEndElementAsync(CancellationToken cancellationToken = default)`
@@ -805,7 +805,7 @@ stream is closed, completed or implicitly flushed; no cancellation-as-settlement
 ## Predeclared future performance protocol (no results)
 
 The following is a **proposed measurement protocol**, not observed measurements or
-accepted performance promises for #155. The **95%, 1.20× and 80% figures are proposed
+accepted performance promises. The **95%, 1.20× and 80% figures are proposed
 targets**, not acceptance criteria; they require separate approval before any future
 performance gate. They never authorize silently adopting this backend. The existing
 [string probe](PERFORMANCE.md) is not a UTF-8 baseline. The historical experimental
@@ -848,7 +848,7 @@ the same protocol:
    System.Xml on the medium/large base-profile span/buffer-writer cases is **at least 1.20×
    throughput and at most 80% allocated B/document**; the proposal also reports small and
    opt-in cases with no more than 5% throughput regression or the same allocation tolerance.
-   These are proposals for separate approval, not #155 acceptance promises or a
+   These are proposals for separate approval, not baseline acceptance promises or a
    generalized “20% faster XML” claim. Baseline zero allocation uses the absolute allowance;
    no ratio is reported for a zero denominator.
 7. If separately approved, a throughput threshold is met only when the process-level ratios' 95% confidence

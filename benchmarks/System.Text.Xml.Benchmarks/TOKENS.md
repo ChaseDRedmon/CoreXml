@@ -1,8 +1,8 @@
-# Equivalent UTF-8 token probe (#9 / #155)
+# Equivalent UTF-8 token probe
 
-> **Historical note:** Built today under repository SDK `11.0.101` (`global.json`, `net10.0` default or `net11.0` with `EnableNet11Benchmarks=true`). The P4 tables below (`SDK10.0.300` / `.NET10.0.8`) are retained point-in-time observations; see [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current `P22`/`P25`/`P29` measurements.
+> **Historical note:** Built today under repository SDK `11.0.101` (`global.json`, `net10.0` default or `net11.0` with `EnableNet11Benchmarks=true`). The historical tables below (`SDK10.0.300` / `.NET10.0.8`) are retained point-in-time observations; see [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current E2E, SIMD microbenchmark, and stage delta measurements.
 
-## BenchmarkDotNet namespace-aware token matrix (#157)
+## BenchmarkDotNet namespace-aware token matrix
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
 public `Utf8XmlReader`, `Utf8XmlWriter` and
@@ -39,11 +39,11 @@ limits; no increased quota or alternate scanning path.
   stream ownership, dispose their own stream and return a complete event array.
 - The historical `ReadPush` category now runs a pull reader over one span or a
   caller-owned sequence of stable 31-byte segments. Both consume all bytes and
-  capture a single list callback per document, including the final flush (#588).
+  capture a single list callback per document, including the final flush.
   Segment construction stays outside timing. The span is the comparator for
   the sequence. Native remains the comparator for stream reads and writes.
 
-The token projection changed in #498. Historical P4 rows include a different
+The token projection changed in a later revision. Historical baseline rows include a different
 event representation. Compare sequence allocations on the same projector and
 include the returned event array in the measurement.
 
@@ -87,8 +87,8 @@ elapsed ms ± BDN 99.9% CI half-width, actual document-byte MiB/s, managed B/op:
 
 Public/native matched elapsed ratios are 2.891/3.124 for owned writes and
 1.282/1.134 for complete stream reads. Sequence/span push ratios are 1.084/1.033,
-not comparisons to native stream. Raw private evidence
-`/var/tmp/stx-p4-token-large-ladder01-evidence/` retains actual child/compile pins,
+not comparisons to native stream. Retained private benchmark capture artifacts
+hold actual child/compile pins,
 full JSON/CSV/Markdown, all raw observations including BDN outlier removals,
 13–54 retained Result samples per case, GC counts, and independently checked
 throughput rows. CPU affinity and explicitly configured runtime settings do not
@@ -120,8 +120,8 @@ Mean elapsed µs ± BDN 99.9% CI half-width, actual-byte MiB/s and managed B/op:
 
 Fresh public/native elapsed ratios (quotient of retained means) are
 3.102/4.278/3.878/3.693/4.012; allocation ratios are
-0.758/1.299/1.249/1.248/1.233. Raw private evidence
-`/var/tmp/stx-p4-token-stream-write01-evidence/` retains full JSON/CSV/Markdown,
+0.758/1.299/1.249/1.248/1.233. Retained private benchmark capture artifacts
+hold full JSON/CSV/Markdown,
 12–16 retained Result samples per case, GC counts and outlier removals,
 actual byte/lifecycle preflights, compiler/PE/PDB/runtime pins and independently
 recomputed throughput. One launch per case, fixed benchmark order, configured
@@ -173,7 +173,7 @@ establishes the peer. Mean elapsed µs ± BDN 99.9% CI half-width:
 
 Public/native quotient of retained means is 2.417; allocation ratio 0.277.
 Native/public retained Result samples 32/13, with seven/two BDN outliers removed;
-raw private evidence `/var/tmp/stx-p4-token-suspended-write01-evidence/` retains
+retained private benchmark capture artifacts hold
 full raw measurements, actual fixture/child/compiler/runtime pins and
 independently recomputed throughput/GC. One launch per case, fixed order,
 configured (not proven per-method) tiering and CPU affinity do not establish
@@ -222,7 +222,7 @@ Mean elapsed µs ± BDN 99.9% CI half-width:
 
 Public/native quotient of retained means is 0.854; allocation ratio 0.354.
 Native/public retained Result samples 34/14, with seven/one BDN outliers removed.
-Raw private evidence `/var/tmp/stx-p4-token-suspended-read01-evidence/` retains
+Retained private benchmark capture artifacts hold
 all measurements, actual fixture/child/compiler/runtime pins and independently
 recomputed statistics/GC/throughput. One launch per case, fixed order, configured
 runtime settings (not proven per-method optimization) and CPU affinity do not
@@ -230,7 +230,7 @@ establish controlled hardware. These are descriptive scheduling-inclusive comple
 read results, not general native superiority, historical speedup, real backpressure,
 bounded heap or release-budget acceptance.
 
-### Incremental token read process peak memory (#157)
+### Incremental token read process peak memory
 
 The separate `--token-peak` probe validates every ordered event against the same
 independent literal iterator without accumulating the complete event array.
@@ -259,7 +259,7 @@ Report absolute whole-process resident high-water, including launch, runtime/JIT
 managed/native resident memory, stacks, mappings and receipt emission. No subtraction
 of baseline maxima, exact managed live-heap peak, physical disk throughput or
 controlled cache/transport claim. BDN B/op and post-GC retention are different metrics.
-The [performance documentation](../../docs/PERFORMANCE.md) (with the historical P4 warm summary in [p4-final-warm-summary.csv](../../docs/evidence/p4-final-warm-summary.csv))
+The [performance documentation](../../docs/PERFORMANCE.md)
 records the actual observations on the measured revision. This is
 finite descriptive process RSS evidence, not controlled release acceptance.
 

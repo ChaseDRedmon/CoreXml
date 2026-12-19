@@ -1,4 +1,4 @@
-# Actual consumer compiler diagnostics (#14)
+# Actual consumer compiler diagnostics
 
 > **Current live fixture contract (`main`):** `NegativeConsumer.cs` covers **126 serializer routes** (`Route00`–`Route125`) plus **6 reflection acquisitions** (`Reflection0`–`Reflection5`) = **132 sites**, matching `route-policy.json` (`126` `serializerRoutes` + `6` `reflectionAcquisitions`) and `expected.json` (`132` `IL2026` + `132` `IL3050` diagnostics in `current`, `0` in `positive` and `analysis-disabled`). This `README.md` is retained as a required fixture contract file for `tools/stx-workflow` (`warnings.rs`). The subsections below record the historical epoch migrations (`42 -> 46 -> 58 -> 126` routes) in reverse chronological order.
 
@@ -17,7 +17,7 @@ to 222 hops and from 440 to 444 anchors. The other 83 chains, all 85 serializer 
 six reflection acquisitions, warning expectations and historical pins stay unchanged.
 Two mutation checks reject a lost range offset and a skipped stage reset.
 
-## Task await policy (#659)
+## Task await policy
 
 Relative to `455eb8ba0467fb7cbd071b701c91100fd97f3f2e`, only four of 440 anchors change.
 Routes 42 and 43 pin `reader.GetValueAsync()` in `ReadAsyncScalar`. Routes 44 and 45 pin
@@ -29,11 +29,11 @@ consumer diagnostics, forwarding, historical pins and other anchors are unchange
 Two additional mutations in `WarningConsumerBindingTests` must fail the chain check. One
 recaptures the context on the read. The other suppresses faults and cancellation on the flush.
 
-## Additive CoreXmlWriter/CoreXmlReader overloads (#258)
+## Additive CoreXmlWriter/CoreXmlReader overloads
 
 `NegativeConsumer.cs` lines 63–74 append `Route46`–`Route57` covering the 12 new `CoreXmlWriter` / `CoreXmlReader` `Serialize` and `Deserialize` overloads (4 `XmlSerializerOptions?`, 4 `XmlSerializerContext`, 4 `XmlSerializerOptions` + `XmlTypeInfo`). The live contract is **58 serializer routes + 6 reflection acquisitions = 64 sites**, requiring **64 IL2026 + 64 IL3050 errors (128 total)**. Positive and analysis-disabled roles still require zero diagnostics. `WriteRoot` gains `bool disposeWriter = true` so caller-owned `CoreXmlWriter` overloads preserve writer ownership without disposal, and `route-policy.json` records `route-46`–`route-57` alongside the updated `WriteRoot` hop.
 
-## Additive async warning migration (#14 comment 7172807163)
+## Additive async warning migration
 
 At base `159286d1e69fe9d2344c5877024d1d21947118ed`, the live contract is **46 serializer routes + 6 reflection acquisitions = 52 sites**, requiring **52 IL2026 + 52 IL3050 errors (104 total)**. Positive and analysis-disabled roles still require zero diagnostics. The standalone recipe and shared CLI use the additively extended `expected.json` and unchanged exact jq checker; aggregate counts alone are not acceptance.
 
@@ -42,7 +42,7 @@ NegativeConsumer lines 1–58, all 48 old expected records, all 42 old route cha
 The migration is source-only pending fresh independent review and coordinator-authorized combined V1/W1 regression and separate build. No new compiler, trim or AOT execution result is claimed. Older phase notes below describe their original 42/48 inputs, not the current recipe.
 
 
-## Reader-retirement source migration (NR-W1-fixture-source, #7)
+## Reader-retirement source migration (NR-W1-fixture-source)
 
 Source HEAD: `2add10052469c623ea3d3bc71c602a89a39644d5`. Historical `sourcePins` and the earlier migration fields are unchanged; `migration.readerRetirement` appends this source-only contract. The retained historical `sourcePins.consumerExpected.jsonGitBlob` (`d32ef54980247e12b00aac28a0998cbb2be7f238`) matches `119bf64168a409151989886e769e4d7950763caf`, not the older `sourcePins.head` (`39dec44b...`); this is a mixed-epoch fixture pin, not a single-commit provenance assertion. Actual source Git blobs:
 
@@ -68,7 +68,7 @@ Mutation ledger: the nine partial-source controls remain nine. Replace the scala
 
 All **46 serializer + 6 reflection** identities, DocIDs, signatures, consumer bytes/line inventory, expected warning records and warning-free controls are unchanged. Diagnostic contract remains exactly **52 IL2026 + 52 IL3050 errors (104 total)**; positive and analysis-disabled controls require zero diagnostics. Static JSON/source comparisons are not Roslyn execution, compilation, runtime acceptance or readiness approval. No .NET/tests/build/runtime/network gate was run for this migration; fresh independent source review and coordinator-authorized verification remain required.
 
-## Synchronous owned-writer migration (NW-W1, #7)
+## Synchronous owned-writer migration (NW-W1)
 
 Source HEAD: `bde31100cb9f8c538dc24cede3ff9d808c68690c`. Historical pins and migration records remain unchanged; `migration.writerRetirement` appends the actual `XmlSerializer.cs` blob `b62bc66f89d6636b10441c57071cbd731e3cd5d5` and checked `XmlSerializerOptions.cs` blob `12552eac88bb21bd7212fc1acb3ab666171433ca`.
 
@@ -78,7 +78,7 @@ Before token equality, factory binding requires the actual options owner, intern
 
 No resource, consumer/expected-warning bytes, warning-free controls or historical oracle changes. The package fixture changes only the line-584 converter assertion label to owned wording, with exactly two existing SHA-256 pins updated; its 22 success markers, negative line counts and literal byte oracles remain intact. Diagnostic contract stays **52 IL2026 + 52 IL3050 errors (104 total)**, with zero for positive/disabled roles. Source checks are not Roslyn execution, runtime acceptance or readiness approval; fresh independent review and coordinator-authorized verification remain required.
 
-## Async owned-writer migration (AW-W1, #7)
+## Async owned-writer migration (AW-W1)
 
 Source HEAD: `2400a59d75781795b41b98353edef2bf9664a2ab`. Historical `sourcePins` and migration records stay intact; `migration.asyncWriterRetirement` appends the actual source pins:
 
@@ -102,7 +102,7 @@ Mutation-control ledger: **35 → 44 total** = 14 JSON controls + one consumer-o
 
 Static source/JSON/diff checks only. No tests, build, compiler, Roslyn execution, runtime, network, commit, push or cleanup was run. Fresh independent review and coordinator-authorized gates remain required; SOURCE authorship is not execution/readiness approval.
 
-## Route-policy inventory (issue #92)
+## Route-policy inventory
 
 [`route-policy.json`](route-policy.json) records the 42 existing annotated serializer signatures and six reflection-acquisition patterns separately. Each row names its consumer case, source entry, actual forwarding/preparation/engine chain, and existing RUC/RDC policy. Context, explicit metadata, stream, and span routes are not assumed to share one forwarding chain. The policy rationale is conservative: nested contracts and collection construction can reflect or require runtime code generation. This is an inventory of existing warnings, not 48 newly delivered behaviors.
 
@@ -114,11 +114,11 @@ The clean positive inventory check runs before focused mutation controls. Contro
 
 Warning-free metadata-only patterns and analyzer-disabled calibration are separate in the inventory and remain the existing controls. They do not invoke an annotated serializer and do not establish trim/AOT safety. The original 1,086-declaration-plus-forwarder inventory remains a metadata-only NotAssessed snapshot; this file does not revise its assessment.
 
-## Shared offline CLI (#94)
+## Shared offline CLI
 
 The maintained entry is `stx-workflow [--root REPO] verify-warning-consumers NEW_DIR
 --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH
-[--timeout-seconds 180]`. See the [complete invocation and provisioning rules](../../tools/stx-workflow/README.md#offline-warning-consumer-gate-94).
+[--timeout-seconds 180]`. See the [complete invocation and provisioning rules](../../tools/stx-workflow/README.md#offline-warning-consumer-gate).
 All five input paths are absolute, supplied local inputs; no install/restore/build/download or fallback.
 Use SDK10.0.300/runtime10.0.8/refpack10.0.8/ILLink10.0.8, matching current Core/generator DLLs and
 sibling PDBs, and an installed jq. The selected generator actually compiles this fixture's
@@ -197,8 +197,8 @@ shape and rejects malformed results, unexpected source URIs, locations, diagnost
 or missing/extra errors. Retain malformed and mismatched-location negative checks; do not infer
 acceptance from aggregate counts or compiler stdout alone. Source/PE/tool hashes and generated
 response files belong in the capture evidence. Local byte consistency is not authenticated build
-attestation. Broader #14 policy/ABI, global reflection-disable and runtime publish-and-run gates
-remain separate; no historical #16 comparison is involved.
+attestation. Broader warning policy/ABI, global reflection-disable and runtime publish-and-run gates
+remain separate; no historical restricted collection comparison is involved.
 
 ## Derived registration search in WriteRoot
 

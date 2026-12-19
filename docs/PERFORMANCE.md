@@ -14,14 +14,14 @@ span searches, text encoders and Base64 conversion.
 | Character validity and UTF-8 quotas | `XmlCharacterScan`, `XmlByteScan` | 512-, 256-, 128- and 64-bit blocks where enabled. Partial UTF-8 and surrogate pairs require boundary checks. |
 | XML markup, literals and line numbers | `XmlByteScan`, `XmlBufferedScan`, `XmlTokenScan` | XML edition, delimiter, remaining data and parser state. Physical CRLF counts once, including across buffers. Multi-segment `ReadOnlySequence<byte>` scans operate in bulk over `UnreadSpan`. |
 | Escapes, encoded lengths and transcoding | `XmlEscapeScan`, `XmlAsciiWrite`, `XmlUtf8Transcoder` | Fused `Vector512`/`Vector256`/`Vector128<ushort>` validate + escape-check + ASCII narrow (`XmlAsciiWrite`, gated at `>= 16` chars) reduces plain ASCII writes to one pass; 512-bit escape shuffles require AVX-512BW. |
-| Base64 with XML whitespace | `XmlBase64Whitespace`, `XmlEncoding.RemoveXmlWhitespace` | AVX-512VBMI2 permits byte compression (`Compress` / `VL.Compress`). AVX-512BW/AVX2/SSSE3/NEON use shuffle/LUT compaction across reader, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF.Security` (P29 improved `Vector128` `RemoveSpacing` by `-31.7%` to `-36.9%`). |
-| Security preflight & UTF-8 char counting | `XmlPreflightSimd`, `XmlEncoding.CountUtf16Chars` | Fused single-pass `Vector512`/`Vector256`/`Vector128<byte>` UTF-16 char-count (with ASCII MSB fast-skip) and canonical text/attribute byte estimation (`24.6×`–`25.9×` vs. BCL `Encoding.UTF8.GetCharCount` in P29). |
-| XML names & whitespace helpers | `XmlName`, `XmlWhitespace` | Self-contained per-width `Vector512`/`Vector256`/`Vector128`/`Vector64` name validation (`IsValidXmlChars`, `IsValidName`, `IsValidNmToken`), `SearchValues` (`CharSearchValues`, `Utf8SearchValues`), and `IsAllXmlWhitespace` (`22.4×`–`42.3×` vs. scalar in P29). |
+| Base64 with XML whitespace | `XmlBase64Whitespace`, `XmlEncoding.RemoveXmlWhitespace` | AVX-512VBMI2 permits byte compression (`Compress` / `VL.Compress`). AVX-512BW/AVX2/SSSE3/NEON use shuffle/LUT compaction across reader, `System.Text.Xml.Cryptography`, and `System.Text.Xml.CoreWCF.Security` (improving `Vector128` `RemoveSpacing` by `-31.7%` to `-36.9%` in `2020cc54`). |
+| Security preflight & UTF-8 char counting | `XmlPreflightSimd`, `XmlEncoding.CountUtf16Chars` | Fused single-pass `Vector512`/`Vector256`/`Vector128<byte>` UTF-16 char-count (with ASCII MSB fast-skip) and canonical text/attribute byte estimation (`24.6×`–`25.9×` vs. BCL `Encoding.UTF8.GetCharCount` in `2020cc54`). |
+| XML names & whitespace helpers | `XmlName`, `XmlWhitespace` | Self-contained per-width `Vector512`/`Vector256`/`Vector128`/`Vector64` name validation (`IsValidXmlChars`, `IsValidName`, `IsValidNmToken`), `SearchValues` (`CharSearchValues`, `Utf8SearchValues`), and `IsAllXmlWhitespace` (`22.4×`–`42.3×` vs. scalar). |
 | Single-byte decoding and byte order | `XmlStreamTextReader`, `XmlSingleByteDecoder` | The selected decoder determines whether widening, Windows-1252 table lookup or UTF-16 byte swaps apply. Encoding opt-ins remain unchanged. |
 
-## Post-P22 SIMD qualification & MVC buffer guidance
+## SIMD qualification & MVC buffer guidance
 
-Fresh post-P22 measurements (`2fd45ae0`, AVX2 Ryzen 9 5900X, `.NET 10.0.8` and `.NET 11.0.1`) across E2E pipelines (38 workloads), `System.Text.Xml.Cryptography`, `System.Text.Xml.Dom.XmlDocument` (`XmlDomBench`), `LongTextBench`, and core serializer/token probes — plus AVX-512 hardware verification commands — are recorded in [docs/evidence/p22/p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md).
+Measurements at `2fd45ae0` (AVX2 Ryzen 9 5900X, `.NET 10.0.8` and `.NET 11.0.1`) span E2E pipelines (38 workloads), `System.Text.Xml.Cryptography`, `System.Text.Xml.Dom.XmlDocument` (`XmlDomBench`), `LongTextBench`, and core serializer/token probes.
 
 - **MVC response buffer sizing:** Keep the **16 KiB** default for general ASP.NET Core MVC traffic. In the 216,000-request split-process sweep, **32 KiB** raised throughput on `10.86 MiB` (`11.4 MB` decimal, `order-10mb`) source-generated responses by `+4.2%`–`+5.0%` at modest extra server allocation (`+324`–`+1,136 B/req`), while **64 KiB** regressed both allocation and throughput in multiple trials.
 
@@ -74,23 +74,23 @@ we held the **original** 38 requests fixed. The FHIR search entries and some
 SOAP envelopes changed during integration. Comparing the two sets directly
 would mix the cost of a different message with the cost of the code.
 
-Each row compares the same generated serializer through [#664](https://github.com/ChaseDRedmon/System.Text.Xml/pull/664)
-with an earlier build. We took the median of three runs per workload, then
-the geometric mean of the 38 ratios. The previous README had one P9 run on
-.NET 10. We retained it as a historical reference. The native P9 control also
+Each row compares the same generated serializer against an earlier build.
+We took the median of three runs per workload, then
+the geometric mean of the 38 ratios. The previous README had one earlier run on
+.NET 10 (`3813ef9`). We retained it as a historical reference. That native control also
 moved by −0.20% in allocation and +3.41% in rate.
 
 | Runtime | Reference | Change in managed B/request | Change in requests/s | Fewer bytes | Faster |
 | --- | --- | ---: | ---: | ---: | ---: |
-| .NET 11.0.1 | Before #584 | −19.66% | +5.29% | 32/38 | 23/38 |
-| .NET 11.0.1 | Through #587 | −2.53% | +1.00% | 30/38 | 19/38 |
-| .NET 11.0.1 | After P7/P12 | −2.04% | −3.58% | 31/38 | 11/38 |
-| .NET 10.0.8 | Previous README (P9) | −23.81% | +18.01% | 31/38 | 27/38 |
-| .NET 10.0.8 | Before #584 | −18.29% | +7.07% | 30/38 | 28/38 |
-| .NET 10.0.8 | Through #587 | −0.84% | +2.40% | 26/38 | 22/38 |
-| .NET 10.0.8 | After P7/P12 | −0.88% | +0.35% | 30/38 | 19/38 |
+| .NET 11.0.1 | Initial baseline | −19.66% | +5.29% | 32/38 | 23/38 |
+| .NET 11.0.1 | Mid-series optimization | −2.53% | +1.00% | 30/38 | 19/38 |
+| .NET 11.0.1 | After `.NET 11` / compression updates | −2.04% | −3.58% | 31/38 | 11/38 |
+| .NET 10.0.8 | Previous README (`3813ef9`) | −23.81% | +18.01% | 31/38 | 27/38 |
+| .NET 10.0.8 | Initial baseline | −18.29% | +7.07% | 30/38 | 28/38 |
+| .NET 10.0.8 | Mid-series optimization | −0.84% | +2.40% | 26/38 | 22/38 |
+| .NET 10.0.8 | After `.NET 11` / compression updates | −0.88% | +0.35% | 30/38 | 19/38 |
 
-On .NET 11, allocation fell in 31 cases relative to P7/P12 while throughput
+On .NET 11, allocation fell in 31 cases relative to the `.NET 11` / compression baseline while throughput
 fell in 27. These sequential measurements include host variation. We also
 reversed the order across four rounds on each runtime as a separate check.
 
@@ -102,9 +102,9 @@ request rate to estimate allocation traffic. Check the live heap, process
 peak, GC counts and tail latency separately. A 5,000-entry FHIR POST still
 allocated 39,173,692 B/request, much of it for the returned object graph.
 
-## P7 and P12 on the original HTTP workloads
+## `.NET 11` and compression updates on the original HTTP workloads
 
-[The first nine changes](https://github.com/ChaseDRedmon/System.Text.Xml/pull/601) ended at tree `93d1f06bb862`.
+The first nine changes ended at tree `93d1f06bb862`.
 We ran 38 loopback workloads on Linux x64, including ASP.NET Core MVC, CoreWCF SOAP 1.1
 and 1.2, and an HTTP client. Each figure compares source generation with the same
 mode and requests at the earlier revision. We used three runs per workload and
@@ -113,16 +113,16 @@ connection. Small differences can reflect host variation.
 
 | Runtime | Comparison | Managed bytes/request | Requests/s |
 | --- | --- | ---: | ---: |
-| .NET 11.0.1 | Before #584 → through #587 | −17.58% | +4.24% |
-| .NET 11.0.1 | Through #587 → P7/P12 | −0.50% | +4.75% |
-| .NET 10.0.8 | Before #584 → through #587 | −17.60% | +4.56% |
-| .NET 10.0.8 | Through #587 → P7/P12 | +0.04% | +2.05% |
+| .NET 11.0.1 | Initial baseline → mid-series | −17.58% | +4.24% |
+| .NET 11.0.1 | Mid-series → `.NET 11` / compression | −0.50% | +4.75% |
+| .NET 10.0.8 | Initial baseline → mid-series | −17.60% | +4.56% |
+| .NET 10.0.8 | Mid-series → `.NET 11` / compression | +0.04% | +2.05% |
 
 The biggest savings appeared in a separate HTTP client test with one advertised CPU.
 On .NET 11, reading a 500-entry directory with a known content length went from
 9,254,512 to 2,287,448 B/op for UTF-8 and from 11,840,262 to 2,287,624 B/op for
 Windows-1252. Pool reuse varies with CPU count. With 24 advertised CPUs the
-isolated [collection buffer change](https://github.com/ChaseDRedmon/System.Text.Xml/pull/593)
+isolated collection buffer change
 added 5,128 B/op to the UTF-8 read.
 
 ## Reproducing the pipeline comparison
@@ -165,7 +165,7 @@ directory. Git ignores that directory and BenchmarkDotNet's output.
 For the serializer in isolation, use the [BenchmarkDotNet guide](../benchmarks/System.Text.Xml.Benchmarks/README.md#running-on-net-11).
 Ten full sweeps produced 3,690 observations, with a further 160 calibrated
 observations. The last sweep covered 372 cases per runtime. The
-[Task await comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/662)
+`Task` await comparison
 preserved .NET 11 runtime async lowering across all shipping libraries, matched all
 44 diffable non-tiered JIT listings across three serializer methods, and held
 identical median B/op in 27 of 28 comparisons (−0.5 B/op on the 28th) across the
@@ -173,7 +173,7 @@ seven benchmark cases that reached a changed `Task` call (every positive allocat
 delta occurred in unvisited cases, while host timing variation persisted across both
 visited and unvisited cases even after 96 warmups). Permanent PE-metadata regression
 tests enforce `ConfigureAwait(ConfigureAwaitOptions)` for all `Task`/`Task<T>`
-awaits across the five async shipping assemblies ([#659](https://github.com/ChaseDRedmon/System.Text.Xml/issues/659)).
+awaits across the five async shipping assemblies.
 
 ## Checking HTTP warmup sensitivity
 
@@ -226,8 +226,7 @@ concurrency one and four. Use `--framework net10.0` for the .NET 10 build.
 Longer warmup increased the generated 256-line SOAP order by 70,088 B/request
 on .NET 11. Native XML showed the same pattern. Across 24 tracing windows the
 large allocation samples were 65,560-byte arrays in the CoreWCF HTTP input
-and output paths. [The investigation](https://github.com/ChaseDRedmon/System.Text.Xml/issues/667)
-covers the sample stacks and comparison controls.
+and output paths.
 
 For a test server, make a copy of the existing `BasicHttpBinding` before
 adding the endpoint. First compare the copy with the original at 512 KiB.
@@ -251,8 +250,8 @@ Inspect retained memory, GC and p95/p99 latency before changing a service.
 
 ## HTTP encoding costs
 
-The in-memory [read](https://github.com/ChaseDRedmon/System.Text.Xml/pull/654)
-and [write](https://github.com/ChaseDRedmon/System.Text.Xml/pull/638) probes
+The in-memory read
+and write probes
 isolate separate operations. The .NET 11 read column measures the decoder
 alone on a 1 MiB chunked response. The write column measures a generated
 500-entry directory sent asynchronously. We compared `fc8ac49` with the reader
@@ -280,7 +279,7 @@ separate traffic data.
 
 The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.
 
-The retained P8 and P9 `sync-50` CSVs used a separately serialized fixture length and a zero placeholder for header time. Disregard those three fields in those historical rows. For example, P9's native GET measured 86,452 bytes, while its client row used the 86,353-byte STX fixture. Historical requests per second and latency percentiles are independent of that substitution.
+The retained `ebb8127` and `3813ef9` `sync-50` CSVs used a separately serialized fixture length and a zero placeholder for header time. Disregard those three fields in those historical rows. For example, at `3813ef9` native GET measured 86,452 bytes, while its client row used the 86,353-byte STX fixture. Historical requests per second and latency percentiles are independent of that substitution.
 
 Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.py` after a Release build of the integration benchmark project to check suite selection and invalid arguments. Add `--check-fhir-csv` to exercise the timed FHIR reporter locally. This check validates field availability and distinct response sizes without setting a latency threshold.
 
@@ -292,14 +291,14 @@ the entire document through Zstandard produced the smallest response (1,353,878 
 but took more CPU per request than live serialization. Reusing frames helps when
 entries change infrequently. Dictionary modes require compatible peers.
 
-[The P10 comparison](https://github.com/ChaseDRedmon/System.Text.Xml/pull/625) used
+The Zstandard comparison used
 the original directory fixture on .NET 11.0.1. Figures are medians of three Release
 processes with four logical CPUs and one concurrent GET. Allocation includes the
 loopback client and server. Snapshot construction and dictionary distribution were
 outside the timing window. Use `--e2e-verify --suite zstd` on the .NET 11 integration
 benchmark host to check exact decompressed bytes and negotiation before timing.
 
-## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
+## `.NET 11` Memory-Backed Streams & Sequence Inputs
 
 **Pinned upstream `.NET 11.0.0` GA types (SDK `11.0.100`, runtime `11.0.0`):**
 - `System.IO.ReadOnlyMemoryStream` (`System.Runtime.dll`, `CanRead`, `CanSeek`, `!CanWrite`, wraps borrowed `ReadOnlyMemory<byte>`).
@@ -336,17 +335,17 @@ fixture, direct XML → JSON reduced managed allocation from 2,651,906 to
 55,015 B/request. JSON → XML fell from 2,766,843 to 27,993 B/request,
 though p95 latency increased from 7.967 to 8.952 ms.
 
-[The P11 measurements](https://github.com/ChaseDRedmon/System.Text.Xml/pull/629)
+The FHIR R4 measurements
 used .NET 10.0.8 Release, one HTTP/2 request at a time and nine windows in
 three processes. Medians include the client. Run `--fhir-transcode --verify`
 on the integration benchmark host before measuring.
 
-After [the search results changed](https://github.com/ChaseDRedmon/System.Text.Xml/pull/647),
+After the search results changed,
 the same 500-entry comparison used 4,515,690 B/request for objects and 73,310
 for direct XML → JSON. JSON → XML used 4,779,670 and 53,039 B/request respectively.
 Compare within each fixture because the new messages contain more data.
 
-## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
+## `.NET 11` Runtime Async V2 vs. Conventional Lowering
 
 Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0`, enabling `<Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>` strictly on `net11.0` under pinned SDK `11.0.100` (Roslyn `5.12.0-1.26529.118`).
 
@@ -366,9 +365,7 @@ Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.X
 
 *Takeaway:* On `.NET 11.0.0`, Runtime Async V2 delivers substantial assembly size reduction (`-12.5%` to `-28.0%`), modest per-op allocation reductions (`-2` to `-80 B/op`) on short single-stream microbenchmarks, cleaner live stack traces, and zero-warning NativeAOT compatibility (`RUNTIME 11.0.0 aot` `PASS aot-gate`), while micro-latency varies by shape (`-5.9%` to `-10.9%` faster on `SerializeAsync` SG and `DeserializeAsync` Refl; `+9.8%` to `+12.8%` slower on tight yielding SG `DeserializeAsync`/`Pipe` loops compared to conventional lowering on `.NET 11.0.0`).
 
-### P7A Kestrel ASP.NET Core MVC E2E Comparison (`e113d94`, `.NET 10.0.8` vs. `.NET 11.0.0` Conventional vs. `.NET 11.0.0` Runtime Async V2)
-
-**Immutable evidence CSV (90 rows = 30 rows × 3 verified builds):** [p7a-runtime-async-aspnetcore-e2e-summary.csv](evidence/p7a-runtime-async-aspnetcore-e2e-summary.csv) (SHA-256 `c2d843498a1eec57d3c00be2b0f73cdcbb6dc993cc57fa023835d1729c6a7026`).
+### Kestrel ASP.NET Core MVC E2E Comparison (`e113d94`, `.NET 10.0.8` vs. `.NET 11.0.0` Conventional vs. `.NET 11.0.0` Runtime Async V2)
 
 **Verified runtime metadata per build (`Release`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1, `AllowSynchronousIO = false`):**
 - `net10` (`.NET 10.0.8`): `System.Text.Xml.dll = 968,192 B`, `MethodImplAttributes.Async` counts `STX=0, AspNetCore=0, App=0`.
@@ -404,15 +401,13 @@ Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.X
 
 *E2E Takeaway:* Across all **20/20** STX ASP.NET Core workloads, `.NET 11.0.0` Runtime Async V2 reduces managed heap allocations relative to both `.NET 11.0.0` conventional lowering and `.NET 10.0.8` — cutting multi-megabyte streaming GET allocations by **`-32.3%` to `-41.4%`** (`-8.7` to `-10.0 KB` on `1 MiB` GET; `-88.9` to `-89.8 KB` on `10 MiB` GET, with roughly half attributed to STX's server streaming path and half to the `net11` client drain loop based on the `native order-1mb GET` control of `-4.4 KB`) and cutting small RPC allocations by **`-151` to `-232 B/req`** (`-2.4%` to `-3.4%`). Isolated Peak RSS also drops `3–7 MiB` on `order-1mb` workloads under `.NET 11.0.0`. Throughput on `.NET 11.0.0` RA is within `0.89×–1.02×` of `.NET 11.0.0` conventional lowering (and `0.80×–1.05×` of `.NET 10.0.8`, where `.NET 11.0.0` conventional itself trails `.NET 10.0.8` by `~3%–18%` on several tight loopback Kestrel endpoints).
 
-## Milestone P6.2 E2E Benchmarks — Source-Generated Chunked `PipeWriter` Streaming (`#515`)
+## Source-Generated Chunked `PipeWriter` Streaming E2E Benchmarks
 
 Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, CancellationToken, out Task?)`, `PipeStreamingHelper`, and declarative `SourceWriter`-based chunked `PipeWriter` streaming code generation (`XmlSerializerGenerator.PipeStream.cs`). Large collection and `byte[]` Base64 responses now stream directly into `PipeWriter.GetSpan(DefaultBufferSize)` segments in synchronous zero-copy batches (`writer.Advance`) with threshold flushing and zero per-item heap allocation, while small payloads take a synchronous single-flush path without allocating an async state machine.
 
-**Immutable P6.2 evidence CSVs (Release `-c Release`, `.NET 10.0.8`, Linux CachyOS `x86_64`, loopback Kestrel HTTP/1.1):**
-- Core ASP.NET Core MVC (30 rows): [p6-2-aspnetcore-e2e-summary.csv](evidence/p6-2-aspnetcore-e2e-summary.csv) (SHA-256 `4a5816f53fd71905adbaa16cb8c8bfb8bd050deb6843140be52e00370c967188`)
-- Sequoia FHIR R4 Directory (21 rows): [p6-2-fhir-e2e-summary.csv](evidence/p6-2-fhir-e2e-summary.csv) (SHA-256 `60f837fa3bce8c16dbd2c9975f4b4c61986d72d943bf62c45d0713d6eb191f07`)
+**Measurement environment:** Release (`-c Release`), `.NET 10.0.8`, Linux CachyOS `x86_64`, loopback Kestrel HTTP/1.1 (Core ASP.NET Core MVC: 30 rows; Sequoia FHIR R4 Directory: 21 rows).
 
-### P6.2 Source-Gen Streaming GET Highlights (`#515`)
+### Source-Gen Streaming GET Highlights
 
 | Suite & Workload | Native (`req/s` / `MiB/s` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `B/req`) |
 | --- | ---: | ---: | ---: |
@@ -424,43 +419,43 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `fhir-aspnetcore` `bundle-500` GET | `47.0` / `38.7` / `50.8 KB` | `117.8` (`2.51×`) / `50.5 KB` (`1.00×`) | **`246.6` (`5.24×`)** / `202.7` / **`20.3 KB` (`0.40×`)** *(was `50.8 KB`, `0.99×`)* |
 | `fhir-aspnetcore` `bundle-5000` GET | `6.7` / `55.0` / `270.2 KB` | `27.0` (`4.04×`) / `440.7 KB` (`1.63×`) | **`63.3` (`9.48×`)** / **`521.0`** / **`134.7 KB` (`0.50×`)** *(was `440.3 KB`, `1.64×`)* |
 
-## Milestone P9 E2E Benchmarks — Streaming Deserialization & Direct CoreWCF Bridging (`3813ef9`, `#505`–`#508`)
+## Streaming Deserialization & Direct CoreWCF Bridging E2E Benchmarks (`3813ef9`)
 
-**Measured source:** `3813ef96074070f78af8543799220f7e2f120f15` (Release build `-c Release`, `0` compiler warnings / `0` errors), landing all four Milestone P9 optimizations:
-1. **Zero-overhead `StreamingDeserializer` + per-token multi-segment SIMD `Utf8XmlReader` (`#505`, PR `#509`, `949b66b`):** Incremental streaming `PipeReader` deserialization without full-body `ToArray()` materialization, plus multi-segment SIMD UTF-8 scanning.
-2. **Compiled unwrapped pull readers, `[XmlText] byte[]`, & bounded HTTP fast path (`#506`, PR `#510`, `aa6f0c5`):** Single-pass compiled UTF-8 pull deserializers for unwrapped repeated sibling collections and attribute-heavy graphs (`ReflectionFastRead.Compiled`), zero-copy `[XmlText] byte[]` Base64 fast path, and bounded `<= 128 KiB` known-`ContentLength` contiguous `ArrayPool<byte>` fast path in `System.Net.Http.Xml`.
-3. **CoreWCF `StxXmlSerializer` fast-mode namespace relaxation, `WriteBase64`/`ReadContentAsBase64`, & flat namespace stack (`#507`, PR `#511`, `c4d15c7`):** Enabled direct fast mode for multi-namespace TEFCA/Carequality contracts (`Iti38`, `Iti39`, `Iti80`, `WsseSecurity`), routed binary payloads through `CoreXmlWriter.WriteBase64`/`CoreXmlReader.ReadContentAsBase64`, and replaced dictionary-based namespace scoping with flat depth-indexed frames.
-4. **Direct `CoreXmlWriter`/`CoreXmlReader` CoreWCF bridge with `XmlDictionaryString` atom caching (`#508`, PR `#512`, `3813ef9`):** Added `XmlSerializerContext.TrySerialize(Type, object?, CoreXmlWriter)` and `TryDeserialize(Type, CoreXmlReader, out object?)` with JIT-compiled reflection (`ReflectionFastWrite.CoreWriter`, `ReflectionFastRead.CoreReader`) and compile-time source-generated (`XmlSerializerGenerator.CoreWriter`, `XmlSerializerGenerator.CoreReader`) adapters over pooled `XmlDictionaryCoreXmlWriter` / part-scoped `XmlDictionaryCoreXmlReader`, eliminating the intermediate UTF-8 buffer and `WriteRaw(char[])` chunk string allocations on CoreWCF SOAP 1.1/1.2 messages.
+**Measured source:** `3813ef96074070f78af8543799220f7e2f120f15` (Release build `-c Release`, `0` compiler warnings / `0` errors), landing four streaming and CoreWCF optimizations:
+1. **Zero-overhead `StreamingDeserializer` + per-token multi-segment SIMD `Utf8XmlReader` (`949b66b`):** Incremental streaming `PipeReader` deserialization without full-body `ToArray()` materialization, plus multi-segment SIMD UTF-8 scanning.
+2. **Compiled unwrapped pull readers, `[XmlText] byte[]`, & bounded HTTP fast path (`aa6f0c5`):** Single-pass compiled UTF-8 pull deserializers for unwrapped repeated sibling collections and attribute-heavy graphs (`ReflectionFastRead.Compiled`), zero-copy `[XmlText] byte[]` Base64 fast path, and bounded `<= 128 KiB` known-`ContentLength` contiguous `ArrayPool<byte>` fast path in `System.Net.Http.Xml`.
+3. **CoreWCF `StxXmlSerializer` fast-mode namespace relaxation, `WriteBase64`/`ReadContentAsBase64`, & flat namespace stack (`c4d15c7`):** Enabled direct fast mode for multi-namespace TEFCA/Carequality contracts (`Iti38`, `Iti39`, `Iti80`, `WsseSecurity`), routed binary payloads through `CoreXmlWriter.WriteBase64`/`CoreXmlReader.ReadContentAsBase64`, and replaced dictionary-based namespace scoping with flat depth-indexed frames.
+4. **Direct `CoreXmlWriter`/`CoreXmlReader` CoreWCF bridge with `XmlDictionaryString` atom caching (`3813ef9`):** Added `XmlSerializerContext.TrySerialize(Type, object?, CoreXmlWriter)` and `TryDeserialize(Type, CoreXmlReader, out object?)` with JIT-compiled reflection (`ReflectionFastWrite.CoreWriter`, `ReflectionFastRead.CoreReader`) and compile-time source-generated (`XmlSerializerGenerator.CoreWriter`, `XmlSerializerGenerator.CoreReader`) adapters over pooled `XmlDictionaryCoreXmlWriter` / part-scoped `XmlDictionaryCoreXmlReader`, eliminating the intermediate UTF-8 buffer and `WriteRaw(char[])` chunk string allocations on CoreWCF SOAP 1.1/1.2 messages.
 
 **Data hygiene:** 100% synthetic/bogus payloads (`urn:oid:2.16.840.1.113883.3.99997.*`, `2.16.840.1.113883.3.99998.*`, `2.16.840.1.113883.3.99999.*`, `https://example.invalid/...`, `555-01xx` phone numbers, zero real PHI/directory data, zero copyrighted XSD/WSDL redistribution).
 
 **Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, sequential isolated runs per suite, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`) and CoreWCF (`BasicHttpBinding` / `CustomBinding` `Soap12WSAddressing10`).
 
-**Reproducible harness & immutable P9 evidence CSVs (114 rows total across 3 suites; P8 and `261ff1f` baseline CSVs preserved untouched):**
-- Healthcare interoperability (69 rows): [p9-healthcare-e2e-summary.csv](evidence/p9-healthcare-e2e-summary.csv) (SHA-256 `455b507fb4d06d06f9dfe8eda0bda6197c092a70f94a3e534e7e1e7fb876c7a6`)
+**Reproducible harness commands (114 rows total across 3 suites; earlier `ebb8127` and `261ff1f` baselines preserved below):**
+- Healthcare interoperability (69 rows):
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p9-healthcare-e2e-summary.csv"
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/healthcare-e2e-summary.csv"
   ```
-- Core ASP.NET Core MVC (30 rows): [p9-aspnetcore-e2e-summary.csv](evidence/p9-aspnetcore-e2e-summary.csv) (SHA-256 `a4164ed15c813294d926fb3a5b75b736bb15ebf4baa23e4c324a8cb917c3e820`)
+- Core ASP.NET Core MVC (30 rows):
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite aspnetcore --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p9-aspnetcore-e2e-summary.csv"
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite aspnetcore --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/aspnetcore-e2e-summary.csv"
   ```
-- Core CoreWCF SOAP 1.1 (15 rows): [p9-corewcf-e2e-summary.csv](evidence/p9-corewcf-e2e-summary.csv) (SHA-256 `a7f8f276f82f59ba575cc40403798d847a89e0ed510ac977fc14011c1e72f0b3`)
+- Core CoreWCF SOAP 1.1 (15 rows):
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite corewcf --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p9-corewcf-e2e-summary.csv"
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 --no-build -- --run-all --suite corewcf --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/corewcf-e2e-summary.csv"
   ```
 
-### P9 Headline Summary (76 STX rows across 38 E2E workloads)
+### `3813ef9` Headline Summary (76 STX rows across 38 E2E workloads)
 - **Source-Gen (`stx-sourcegen`):** Beats Native `System.Xml` in throughput on **38/38 workloads (`100%`)** — **23/23 healthcare** (`1.26×`–`8.94×` Native), **10/10 core ASP.NET Core** (`2.20×`–`7.31×` Native), and **5/5 core CoreWCF** (`2.27×`–`2.69×` Native).
-- **Reflection (`stx-reflection`):** Beats Native `System.Xml` in throughput on **37/38 workloads (`97.4%`)** — **10/10 core ASP.NET Core** (`2.83×`–`5.12×`), **5/5 core CoreWCF** (`1.08×`–`2.28×`), and **22/23 healthcare** (`1.04×`–`8.33×`). On the sole `0.94×` reflection row (`cq-aspnetcore iti39-unwrap-ccda250k`), per-request allocations still dropped **`-75.5%`** vs P8 (`3.65 MB` -> `893.4 KB`, `0.72×` Native) and source-gen reached **`2.45×` Native**.
-- **Allocations:** **44/46 healthcare STX rows** now allocate **less** than Native (`0.09×`–`0.99×` Native; only `fhir-aspnetcore bundle-5000 GET` remains `1.64×` Native at `440.3–440.4 KB` for an `8.63 MB` streaming payload while running `2.43×`–`3.09×` faster with `~331×`–`395×` lower TTFB). Every previously flagged P8 allocation/CoreWCF hotspot (`iti38-50`, `xua-iti38-50`, `iti80-250k`, `xua-iti39-ccda250k`, `ccda-*`, `fhir-* POST`, `fhir-httpclient sync-50`, `corewcf order-256`/`order-1mb`) is now **both faster and lower-allocation** than Native, except `corewcf order-256` reflection at near-parity (`1.02×` alloc; source-gen `0.95×`) and `corewcf order-1mb` (`1.01×`–`1.04×` alloc with lower Peak RSS).
+- **Reflection (`stx-reflection`):** Beats Native `System.Xml` in throughput on **37/38 workloads (`97.4%`)** — **10/10 core ASP.NET Core** (`2.83×`–`5.12×`), **5/5 core CoreWCF** (`1.08×`–`2.28×`), and **22/23 healthcare** (`1.04×`–`8.33×`). On the sole `0.94×` reflection row (`cq-aspnetcore iti39-unwrap-ccda250k`), per-request allocations still dropped **`-75.5%`** vs `ebb8127` (`3.65 MB` -> `893.4 KB`, `0.72×` Native) and source-gen reached **`2.45×` Native**.
+- **Allocations:** **44/46 healthcare STX rows** now allocate **less** than Native (`0.09×`–`0.99×` Native; only `fhir-aspnetcore bundle-5000 GET` remains `1.64×` Native at `440.3–440.4 KB` for an `8.63 MB` streaming payload while running `2.43×`–`3.09×` faster with `~331×`–`395×` lower TTFB). Every previously flagged `ebb8127` allocation/CoreWCF hotspot (`iti38-50`, `xua-iti38-50`, `iti80-250k`, `xua-iti39-ccda250k`, `ccda-*`, `fhir-* POST`, `fhir-httpclient sync-50`, `corewcf order-256`/`order-1mb`) is now **both faster and lower-allocation** than Native, except `corewcf order-256` reflection at near-parity (`1.02×` alloc; source-gen `0.95×`) and `corewcf order-1mb` (`1.01×`–`1.04×` alloc with lower Peak RSS).
 
-### P8 (`ebb8127`) -> P9 (`3813ef9`) Before/After Delta on Targeted Hotspots
+### `ebb8127` -> `3813ef9` Before/After Delta on Targeted Hotspots
 
-| Workload | Reflection Throughput vs Native (`P8` -> `P9`) | Source-Gen Throughput vs Native (`P8` -> `P9`) | Source-Gen Managed Alloc (`P8` -> `P9`, Delta) |
+| Workload | Reflection Throughput vs Native (`ebb8127` -> `3813ef9`) | Source-Gen Throughput vs Native (`ebb8127` -> `3813ef9`) | Source-Gen Managed Alloc (`ebb8127` -> `3813ef9`, Delta) |
 | --- | ---: | ---: | ---: |
 | `tefca-aspnetcore` `iti80-250k` (POST) | `1.54×` -> **`5.13×`** | `1.82×` -> **`4.83×`** | `2.96 MB` (`0.98×`) -> **`271.3 KB` (`0.09×`)** (`-90.8%`) |
 | `tefca-corewcf` `iti38-50` (SOAP12) | `0.34×` -> **`1.04×`** | `0.98×` -> **`1.37×`** | `784.3 KB` (`22.87×`) -> **`20.9 KB` (`0.61×`)** (`-97.3%`) |
@@ -478,7 +473,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `fhir-aspnetcore` `bundle-5000` (POST) | `1.11×` -> **`2.62×`** | `1.16×` -> **`2.92×`** | `96.31 MB` (`3.93×`) -> **`24.26 MB` (`0.99×`)** (`-74.8%`) |
 | `fhir-httpclient` `sync-50` (GET+DESER) | `0.85×` -> **`1.45×`** | `0.96×` -> **`1.62×`** | `973.9 KB` (`1.99×`) -> **`254.1 KB` (`0.51×`)** (`-73.9%`) |
 
-### 1. P9 Healthcare Interoperability — TEFCA / QHIN (`ITI-55`, `ITI-38`, `ITI-39`, `ITI-80`)
+### 1. Healthcare Interoperability — TEFCA / QHIN (`ITI-55`, `ITI-38`, `ITI-39`, `ITI-80`, `3813ef9`)
 
 | Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) |
 | --- | --- | ---: | ---: | ---: |
@@ -492,7 +487,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `tefca-corewcf` `iti39-250k` (~680 B / 334 KB) | SOAP12 | `1,806.5` / `576.6` / `0.570 ms` / `561.5 KB` | **`2,167.2` (`1.20×`)** / `691.8` / `0.446 ms` / **`545.0 KB` (`0.97×`)** | **`2,283.6` (`1.26×`)** / **`728.7`** / `0.423 ms` / **`548.3 KB` (`0.98×`)** |
 | `tefca-corewcf` `iti80-250k` (~338 KB / 491 B) | SOAP12 | `355.3` / `114.6` / `2.759 ms` / `2.19 MB` | **`468.4` (`1.32×`)** / `151.1` / `2.003 ms` / **`822.2 KB` (`0.38×`)** | **`487.4` (`1.37×`)** / `157.2` / `1.969 ms` / **`832.8 KB` (`0.38×`)** |
 
-### 2. P9 Healthcare Interoperability — Carequality Network (C-CDA R2.1 & CoreWCF SOAP 1.2 + XUA/SAML 2.0)
+### 2. Healthcare Interoperability — Carequality Network (C-CDA R2.1 & CoreWCF SOAP 1.2 + XUA/SAML 2.0, `3813ef9`)
 
 | Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) |
 | --- | --- | ---: | ---: | ---: |
@@ -504,7 +499,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `cq-corewcf` `xua-iti38-50` (~5.2 KB / 128 KB) | SOAP12 | `615.7` / `78.0` / `1.291 ms` / `117.0 KB` | **`1,040.0` (`1.69×`)** / `131.8` / `0.924 ms` / **`39.5 KB` (`0.34×`)** | **`1,282.4` (`2.08×`)** / `162.3` / `0.753 ms` / **`37.2 KB` (`0.32×`)** |
 | `cq-corewcf` `xua-iti39-ccda250k` (~4.5 KB / 337 KB) | SOAP12 | `1,127.1` / `367.1` / `0.850 ms` / `645.8 KB` | **`1,377.6` (`1.22×`)** / `448.7` / `0.692 ms` / **`562.4 KB` (`0.87×`)** | **`1,441.0` (`1.28×`)** / **`469.2`** / `0.676 ms` / **`561.4 KB` (`0.87×`)** |
 
-### 3. P9 Healthcare Interoperability — Sequoia FHIR R4 Directory (`application/fhir+xml` & `HttpClient` Sync)
+### 3. Healthcare Interoperability — Sequoia FHIR R4 Directory (`application/fhir+xml` & `HttpClient` Sync, `3813ef9`)
 
 | Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `TTFB` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `TTFB` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `TTFB` / `B/req`) |
 | --- | --- | ---: | ---: | ---: |
@@ -516,7 +511,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `fhir-aspnetcore` `bundle-5000` (~8.63 MB) | POST | `3.3` / `53.7` / `305.451 ms` / `301.418 ms` / `24.48 MB` | **`8.5` (`2.62×`)** / `140.5` / `115.949 ms` / `85.677 ms` / **`24.26 MB` (`0.99×`)** | **`9.5` (`2.92×`)** / `156.7` / `103.644 ms` / `80.193 ms` / **`24.26 MB` (`0.99×`)** |
 | `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `637.9` / — / `1.533 ms` / — / `503.6 KB` | **`924.8` (`1.45×`)** / — / `1.020 ms` / — / **`254.7 KB` (`0.51×`)** | **`1,031.0` (`1.62×`)** / — / `0.922 ms` / — / **`254.1 KB` (`0.51×`)** |
 
-### 4. P9 Core ASP.NET Core MVC E2E (`Kestrel` loopback HTTP/1.1, `AllowSynchronousIO = false`)
+### 4. Core ASP.NET Core MVC E2E (`Kestrel` loopback HTTP/1.1, `AllowSynchronousIO = false`, `3813ef9`)
 
 | Workload | Op (`c`) | Native (`req/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `p50` / `B/req`) | Isolated Peak RSS (`Native` / `Refl` / `Gen` KiB) |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -531,7 +526,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `order-10mb` (~11 MiB) | GET (`c=1`) | `25.1` / `38.718 ms` / `2.47 MB` | **`70.9` (`2.83×`)** / `13.287 ms` / **`206.3 KB` (`0.08×`)** | **`55.2` (`2.20×`)** / `17.892 ms` / `4.41 MB` (`1.78×`) | `128,604` / **`111,596`** / **`127,232`** |
 | `order-10mb` (~11 MiB) | POST (`c=1`) | `2.3` / `431.141 ms` / `55.37 MB` | **`9.0` (`3.89×`)** / `107.052 ms` / **`25.72 MB` (`0.46×`)** | **`8.6` (`3.71×`)** / `116.712 ms` / **`29.92 MB` (`0.54×`)** | `214,952` / **`214,080`** / `221,580` |
 
-### 5. P9 Core CoreWCF SOAP E2E (`BasicHttpBinding` loopback HTTP/1.1, `AllowSynchronousIO = false`)
+### 5. Core CoreWCF SOAP E2E (`BasicHttpBinding` loopback HTTP/1.1, `AllowSynchronousIO = false`, `3813ef9`)
 
 | Workload | Op (`c`) | Native (`req/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `p50` / `B/req`) | Isolated Peak RSS (`Native` / `Refl` / `Gen` KiB) |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -541,7 +536,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `order-256` (~39 KB) | SOAP (`c=1`) | `607.2` / `1.599 ms` / `207.1 KB` | **`1,383.4` (`2.28×`)** / `0.692 ms` / `210.8 KB` (`1.02×`) | **`1,378.6` (`2.27×`)** / `0.628 ms` / **`197.1 KB` (`0.95×`)** | — |
 | `order-1mb` (~1.1 MiB) | SOAP (`c=1`) | `34.7` / `26.004 ms` / `9.87 MB` | **`37.6` (`1.08×`)** / `26.686 ms` / `10.24 MB` (`1.04×`) | **`84.7` (`2.44×`)** / `11.248 ms` / `9.94 MB` (`1.01×`) | `140,748` / **`137,748`** / **`135,132`** |
 
-## Healthcare Interoperability E2E Benchmarks (`ebb8127`, Milestone P8: `#485`, `#486`, `#487`)
+## Healthcare Interoperability E2E Benchmarks (`ebb8127`)
 
 **Measured source:** `ebb8127` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, including unwrapped repeated sibling collections `[XmlElement(..., IsUnwrapped = true)]`, zero-alloc UTF-8 SIMD `byte[]` Base64 fast path in `FastUtf8Buffer`/`FastXmlReader`/SourceGen, compiled JIT IL expansion in `ReflectionFastWrite.Compiled`, CoreWCF `StxXmlSerializer` unwrapped + `DefaultIgnoreCondition` fixes, and clean-room synthetic contracts in `benchmarks/System.Text.Xml.Healthcare.Contracts`).
 
@@ -552,8 +547,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 **Reproducible harness & preflight gate:**
 - The TEFCA, Carequality and FHIR Directory preflight checks serialization,
   transport and selected values on synthetic data. BCL parity alone establishes
-  no schema, clinical or network conformance. See the [separate Directory
-  validation](evidence/p15/directory/README.md) for the pinned external checks.
+  no schema, clinical or network conformance.
 
   ```bash
   dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --e2e-verify --suite healthcare
@@ -561,11 +555,10 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 - Controlled Release measurement run (69 rows):
   ```bash
   DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/p8-healthcare-e2e-summary.csv"
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv "$(mktemp -d)/healthcare-e2e-summary.csv"
   ```
-- **Baseline CSV (69 rows):** [p8-healthcare-e2e-summary.csv](evidence/p8-healthcare-e2e-summary.csv) (SHA-256 `b7f570990e36d6a20f464918ed6490ea6a961d1786337abd1dfc2b1af9ee7b70`).
 
-### 1. TEFCA / QHIN IHE Transactions (`#485` — `ITI-55`, `ITI-38`, `ITI-39`, `ITI-80`)
+### 1. TEFCA / QHIN IHE Transactions (`ITI-55`, `ITI-38`, `ITI-39`, `ITI-80`)
 
 | Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) |
 | --- | --- | ---: | ---: | ---: |
@@ -579,7 +572,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `tefca-corewcf` `iti39-250k` (~680 B / 334 KB) | SOAP12 | `1,300.0` / `414.9` / `0.759 ms` / `559.8 KB` | `1,270.6` (`0.98×`) / `405.6` / `0.739 ms` / `1.22 MB` (`2.18×`) | **`1,390.4` (`1.07×`)** / **`443.7`** / `0.728 ms` / `1.22 MB` (`2.18×`) |
 | `tefca-corewcf` `iti80-250k` (~338 KB / 491 B) | SOAP12 | `603.7` / `194.8` / `1.456 ms` / `2.20 MB` | `257.6` (`0.43×`) / `83.1` / `3.689 ms` / `4.22 MB` (`1.91×`) | `408.3` (`0.68×`) / `131.7` / `2.422 ms` / `4.20 MB` (`1.91×`) |
 
-### 2. Carequality Network (`#486` — C-CDA R2.1, `ITI-39 -> C-CDA` Unwrap, & CoreWCF SOAP 1.2 + XUA/SAML 2.0)
+### 2. Carequality Network (C-CDA R2.1, `ITI-39 -> C-CDA` Unwrap, & CoreWCF SOAP 1.2 + XUA/SAML 2.0)
 
 | Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) |
 | --- | --- | ---: | ---: | ---: |
@@ -591,7 +584,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `cq-corewcf` `xua-iti38-50` (~5.2 KB / 128 KB) | SOAP12 | `1,363.9` / `172.8` / `0.703 ms` / `116.0 KB` | `416.3` (`0.31×`) / `52.8` / `2.389 ms` / `828.6 KB` (`7.14×`) | `434.0` (`0.32×`) / `54.9` / `2.282 ms` / `828.3 KB` (`7.14×`) |
 | `cq-corewcf` `xua-iti39-ccda250k` (~4.5 KB / 337 KB) | SOAP12 | `2,270.5` / `739.5` / `0.421 ms` / `643.0 KB` | `1,376.5` (`0.61×`) / `448.3` / `0.670 ms` / `1.27 MB` (`1.97×`) | `1,379.3` (`0.61×`) / `449.1` / `0.663 ms` / `1.27 MB` (`1.97×`) |
 
-### 3. Sequoia Project Healthcare Directory FHIR R4 XML (`#487` — `application/fhir+xml` & `HttpClient` Sync)
+### 3. Sequoia Project Healthcare Directory FHIR R4 XML (`application/fhir+xml` & `HttpClient` Sync)
 
 | Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `TTFB` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `TTFB` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `TTFB` / `B/req`) |
 | --- | --- | ---: | ---: | ---: |
@@ -603,7 +596,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `fhir-aspnetcore` `bundle-5000` (~8.63 MB) | POST | `3.3` / `54.7` / `299.453 ms` / `295.753 ms` / `24.49 MB` | **`3.7` (`1.11×`)** / `60.7` / `269.278 ms` / `238.893 ms` / `96.30 MB` (`3.93×`) | **`3.9` (`1.16×`)** / `63.7` / `259.987 ms` / `237.976 ms` / `96.31 MB` (`3.93×`) |
 | `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `626.8` / — / `1.577 ms` / — / `489.4 KB` | `532.5` (`0.85×`) / — / `1.815 ms` / — / `974.5 KB` (`1.99×`) | `598.9` (`0.96×`) / — / `1.665 ms` / — / `973.9 KB` (`1.99×`) |
 
-### Key Healthcare Interoperability Takeaways (`#485`–`#487`)
+### Key Healthcare Interoperability Takeaways (`ebb8127`)
 1. **ASP.NET Core raw XML & `application/fhir+xml` — STX beats Native `System.Xml` on all 15/15 server workloads across both reflection and source-gen:**
    - **SIMD UTF-8 Base64 on `ITI-39` (`tefca-aspnetcore`):** Streaming `byte[]` Base64 directly into `PipeWriter` without intermediate UTF-16 `string` allocation delivers **`10.63×`–`11.41×` Native throughput** on `iti39-250k` (**`1,012`–`1,087 MiB/s`**, `0.29 ms` p50, **`0.32×` allocations**) and **`3.32×`–`3.90×`** on `iti39-30k` (**`0.20×` allocations**).
    - **Sequoia FHIR R4 Directory streaming GET (`fhir-aspnetcore`):** Chunked `PipeWriter` streaming with pre-encoded UTF-8 literals yields **`2.34×`–`3.52×` Native throughput** (`261–365 MiB/s` on source-gen) and **`~430×` faster TTFB** on the `8.63 MB` 5,000-entry directory snapshot (`0.166 ms` vs Native `71.256 ms`).
@@ -614,9 +607,9 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
      - **Deeply nested multi-namespace/attribute-heavy POST & `HttpClient` deserialization (`fhir-aspnetcore` POST, `fhir-httpclient` `sync-50`, `cq-aspnetcore` C-CDA):** Throughput beats Native on all of these ASP.NET Core POST endpoints (`1.11×`–`1.60×`), while managed allocations are `1.80×`–`3.93×` Native (`975 KB` vs `307 KB` on `bundle-50`, leaving `fhir-httpclient` `sync-50` at `0.96×` Native) because deeply nested `@value` wrapper and HL7 CDA graphs hit the general `PipeReader` metadata deserializer rather than a single-pass compiled/generated UTF-8 pull deserializer.
      - **CoreWCF SOAP 1.2 large multi-element requests/responses (`iti38-50`, `xua-iti38-50`, `iti80-250k`, `xua-iti39-ccda250k`):** The `XmlDictionaryReader`/`XmlDictionaryWriter` public-adapter hop currently copies large XML payloads through an intermediate UTF-8 buffer (`0.31×`–`0.68×` Native throughput across those large SOAP 1.2 paths, except `tefca-corewcf iti38-50` source-gen at `0.98×` with `22.87×` alloc), motivating direct streaming `XmlDictionaryWriter`/`XmlDictionaryReader` bridging in a future CoreWCF optimization pass.
 
-## End-to-End ASP.NET Core & CoreWCF Request Pipeline Baseline (`261ff1f`, `#456`–`#461`, `#475`–`#477`)
+## End-to-End ASP.NET Core & CoreWCF Request Pipeline Baseline (`261ff1f`)
 
-**Measured source:** `261ff1f` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, including the consolidated two-tier buffered + streaming architecture `#456`–`#461`, chunked UTF-8 streaming fast writer for `>16 KiB` `SerializeAsync(PipeWriter/Stream)` `#475`, `[XmlArrayItem]` source-generator fast-path emission `#476`, and optimized CoreWCF `XmlDictionaryReader`/`Writer` UTF-8 bridges + `>1 MiB` large-buffer pooling `#477`).
+**Measured source:** `261ff1f` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, including the consolidated two-tier buffered + streaming architecture, chunked UTF-8 streaming fast writer for `>16 KiB` `SerializeAsync(PipeWriter/Stream)`, `[XmlArrayItem]` source-generator fast-path emission, and optimized CoreWCF `XmlDictionaryReader`/`Writer` UTF-8 bridges + `>1 MiB` large-buffer pooling).
 
 **Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`) and CoreWCF `BasicHttpBinding` (`MaxReceivedMessageSize = 64 MiB`).
 
@@ -660,32 +653,30 @@ Compares stock CoreWCF `[XmlSerializerFormat]` (**native** `System.Xml`), `[UseS
 | `order-256` (~39 KB) | SOAP (`c=1`) | `1,547.1` / `0.550 ms` / `204,879 B` | `1,156.3` (`0.75×`) / `0.788 ms` / **`180,875 B` (`0.88×`)** | `1,221.8` (`0.79×`) / `0.763 ms` / **`166,265 B` (`0.81×`)** | — |
 | `order-1mb` (~1.1 MiB) | SOAP (`c=1`) | `88.9` / `11.017 ms` / `10.17 MB` | `48.8` (`0.55×`) / `20.231 ms` / **`9.84 MB` (`0.97×`)** | `48.6` (`0.55×`) / `20.391 ms` / **`9.44 MB` (`0.93×`)** | `136,952` / `142,424` / `147,672` |
 
-### Key E2E Takeaways & Resolved Hotspots (`#475`, `#476`, `#477`)
+### Key E2E Takeaways & Resolved Hotspots (`261ff1f`)
 1. **ASP.NET Core MVC — faster than Native `System.Xml` on all 10/10 workloads across both reflection and source-gen:**
-   - **Streaming GET (`#475`):** Chunked UTF-8 `ReflectionFastWrite.WriteStreamingRootAsync` flipped `order-1mb` GET from `0.46×–0.47×` Native to **`3.08×` Native (`622.9 MiB/s`, `0.10×` alloc, `94.7 MiB` RSS vs Native `102.7 MiB`)** on reflection and **`1.94×` Native (`391.7 MiB/s`)** on source-gen; `order-10mb` GET flipped from `0.44×–0.45×` Native to **`2.82×` Native (`634.3 MiB/s`, `0.08×` alloc, `13.6 MiB` lower RSS)** on reflection and **`2.08×` Native (`469.3 MiB/s`)** on source-gen.
-   - **Source-gen `[XmlArrayItem]` fast path (`#476`):** `order-10` POST jumped from `2.47×` to **`3.69×` Native** (`0.21×` alloc, surpassing reflection's `3.15×`), `order-256` POST reached **`3.58×` Native**, and `order-10mb` POST reached **`2.24×` Native** with **`~10.3 MiB` lower Peak RSS** than Native (`196.0 MiB` vs `206.3 MiB`).
+   - **Streaming GET:** Chunked UTF-8 `ReflectionFastWrite.WriteStreamingRootAsync` flipped `order-1mb` GET from `0.46×–0.47×` Native to **`3.08×` Native (`622.9 MiB/s`, `0.10×` alloc, `94.7 MiB` RSS vs Native `102.7 MiB`)** on reflection and **`1.94×` Native (`391.7 MiB/s`)** on source-gen; `order-10mb` GET flipped from `0.44×–0.45×` Native to **`2.82×` Native (`634.3 MiB/s`, `0.08×` alloc, `13.6 MiB` lower RSS)** on reflection and **`2.08×` Native (`469.3 MiB/s`)** on source-gen.
+   - **Source-gen `[XmlArrayItem]` fast path:** `order-10` POST jumped from `2.47×` to **`3.69×` Native** (`0.21×` alloc, surpassing reflection's `3.15×`), `order-256` POST reached **`3.58×` Native**, and `order-10mb` POST reached **`2.24×` Native** with **`~10.3 MiB` lower Peak RSS** than Native (`196.0 MiB` vs `206.3 MiB`).
    - **Small RPC (`flat` POST):** **`3.01×–3.75×` Native** (`52,283 req/s` at `c=4`) at **`5.5×` lower allocations (`0.18×`)** with `AllowSynchronousIO = false`.
-2. **CoreWCF SOAP (`#476` + `#477`):**
+2. **CoreWCF SOAP:**
    - **Lower allocations than Native across every SOAP workload (`0.81×–0.97×`)**, with `0.00` Gen2/1k collections even on `order-1mb`.
    - **Faster than Native on `flat` (`1.31×–1.66×`, `45,979 req/s` at `c=4`) and `order-10` (`1.09×–1.27×`, flipped from `0.90×–0.94×`)**.
    - On large multi-thousand-item SOAP collections (`order-256` / `order-1mb`), source-gen throughput improved by **`+65%` to `+77%`** (`739 -> 1,222 req/s` and `27.5 -> 48.6 req/s`) and allocations dropped by **`~50%`** (`18.67 -> 9.44 MB`). Remaining gap on `order-1mb` reflects the inherent two-pass `XmlDictionaryReader`/`XmlDictionaryWriter` public-adapter hop (CoreWCF's stock `XmlSerializer` binds directly to `XmlDictionaryReader` without an intermediate UTF-8 buffer).
 
-## Post-R3 `DefaultJob` (`N >= 12`) steady-state qualified baseline (`0fb3f61`, `#5` / `#285` / `#450`)
+## Post-R3 `DefaultJob` (`N >= 12`) steady-state qualified baseline (`0fb3f61`)
 
 **Measured source:** `0fb3f6108f3b8040d35b82b07d92d6527f32f4b3` (Release build `System.Text.Xml.slnx -c Release`, 0 warnings / 0 errors; all 7 benchmark verify switches pass).
 
 **Environment:** SDK `10.0.300`, runtime `.NET 10.0.8 (10.0.8, 10.0.826.23019)` `X64 RyuJIT x86-64-v3`, Concurrent Workstation GC, Linux CachyOS `7.3.6-3-cachyos x86_64`, AMD Ryzen 9 5900X (`12 cores / 24 logical`, CPU governor `performance`), sequential CPU 2 affinity (`taskset -c 2`), `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, BDN `DefaultJob`. Observed child Core SHA-256 across all 187 cases: `B6F9BE40997E85DD30B82A26F7BEB1E5F4559D2876F5CA8CE001C380F0EE9295`.
 
-**Derived 187-row CSV (14 families):** [p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv) (SHA-256 `60c9ab47821a5c331a5704e266397fbc0bc0fb5d9828d7aaf4d0cc74b5ba8cc1`).
-
 - **Sample & variance qualification:** All **187/187** unique cases retained `N >= 12` steady-state iterations (`N = 12–99`). **184/187** cases achieved `sample SD / mean <= 5%`. Three long-running/cache-sensitive rows exceeded `5%` slightly while retaining `N = 85–99` and tight 99.9% CI margins (`<= 2.13%`): `LongTextBench.NativeRead(Plain)` (`5.44%`, `N=86`, CI `±2.00%`), `LongTextBench.ReflectionWrite(Plain)` (`5.39%`, `N=85`, CI `±2.00%`), and `NamespaceTokenBench.PublicSequenceRead(10000)` (`6.25%`, `N=99`, CI `±2.13%`). Every comparable family uses its own same-batch `Native*` comparator (`mean_ratio = 1.0`, `alloc_ratio = 1.0`).
 
 **Optimizations landed between `507f78d` and `0fb3f61`:**
 
-1. **Fast-path write scalar expansion (`#450`, PR `#451`, `62d9976`):** Expanded `FastUtf8Buffer.WriteFormat` and `XmlSerializerGenerator.IsWriteSupportedScalar` to cover `long`, `float`, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan`, and `Guid`, moving `NestedBench.GeneratedDefaultWrite` (`Order`) onto the one-pass UTF-8 fast path.
-2. **`XmlByteReader` reflection-read allocation fix (`#5`, PR `#452`, `a402cb0`):** Converted `ElementFrame`/`AttributeInfo` to `readonly record struct`, eliminated per-element scratch collections, atomized element/attribute names directly from UTF-8 (`ReaderAtomTable.AddUtf8`), matched end tags without decoding, used pairwise duplicate checks for `<= 8` attributes, and replaced multi-pass unescaping with single-pass stack/pooled UTF-8 decoding (also fixing astral character-reference corruption).
-3. **Streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` & `XmlSerializerContext.Options` caching (`#5`, PR `#453`, `ef511b1`):** Added `TrySerialize(Type, object?, IBufferWriter<byte>)`, `TrySerialize(Type, object?, Stream)`, and `TrySerializeToString(Type, object?, out string?)` backed by chunk-safe `FastUtf8Buffer.CopyTo(IBufferWriter<byte>)` and `ToUtf16String()`, eliminating intermediate `byte[]` allocations on stream and string writes; cached `_resolvedOptions` via `Volatile.Read`/`Volatile.Write` on `XmlSerializerContext.Options`, removing a hidden `64 B` per-access closure allocation from `LazyInitializer.EnsureInitialized`.
-4. **Generalized reflection & metadata write optimization (`#5` / `#285`, PR `#454`, `0fb3f61`):** Lazy-allocated writer scratch/namespace/context collections and added zero-namespace/zero-context fast paths with exact O(1) work-budget accounting in `FifthEditionXmlWriter` and `Utf8XmlWriter`; pooled `BorrowedSink` buffers via `ArrayPool<byte>.Shared`; added SIMD `ValidateCharacters` (`ushort` cast, `0 B`), SIMD ASCII validation/encoding, and stack-first non-ASCII escaping; added shared ASCII UTF-8 scalar formatting (`Scalar.TryFormatAsciiUtf8`), precomputed `XmlTypeInfo`/`XmlPropertyInfo` metadata arrays and scalar flags, and fast paths for scalar elements, `object[]`, and exact `Dictionary<string, int>` / `Dictionary<string, string>` in `XmlSerializer.WriteElement`.
+1. **Fast-path write scalar expansion (`62d9976`):** Expanded `FastUtf8Buffer.WriteFormat` and `XmlSerializerGenerator.IsWriteSupportedScalar` to cover `long`, `float`, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan`, and `Guid`, moving `NestedBench.GeneratedDefaultWrite` (`Order`) onto the one-pass UTF-8 fast path.
+2. **`XmlByteReader` reflection-read allocation fix (`a402cb0`):** Converted `ElementFrame`/`AttributeInfo` to `readonly record struct`, eliminated per-element scratch collections, atomized element/attribute names directly from UTF-8 (`ReaderAtomTable.AddUtf8`), matched end tags without decoding, used pairwise duplicate checks for `<= 8` attributes, and replaced multi-pass unescaping with single-pass stack/pooled UTF-8 decoding (also fixing astral character-reference corruption).
+3. **Streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` & `XmlSerializerContext.Options` caching (`ef511b1`):** Added `TrySerialize(Type, object?, IBufferWriter<byte>)`, `TrySerialize(Type, object?, Stream)`, and `TrySerializeToString(Type, object?, out string?)` backed by chunk-safe `FastUtf8Buffer.CopyTo(IBufferWriter<byte>)` and `ToUtf16String()`, eliminating intermediate `byte[]` allocations on stream and string writes; cached `_resolvedOptions` via `Volatile.Read`/`Volatile.Write` on `XmlSerializerContext.Options`, removing a hidden `64 B` per-access closure allocation from `LazyInitializer.EnsureInitialized`.
+4. **Generalized reflection & metadata write optimization (`0fb3f61`):** Lazy-allocated writer scratch/namespace/context collections and added zero-namespace/zero-context fast paths with exact O(1) work-budget accounting in `FifthEditionXmlWriter` and `Utf8XmlWriter`; pooled `BorrowedSink` buffers via `ArrayPool<byte>.Shared`; added SIMD `ValidateCharacters` (`ushort` cast, `0 B`), SIMD ASCII validation/encoding, and stack-first non-ASCII escaping; added shared ASCII UTF-8 scalar formatting (`Scalar.TryFormatAsciiUtf8`), precomputed `XmlTypeInfo`/`XmlPropertyInfo` metadata arrays and scalar flags, and fast paths for scalar elements, `object[]`, and exact `Dictionary<string, int>` / `Dictionary<string, string>` in `XmlSerializer.WriteElement`.
 
 ### 1. Generated one-pass fast path (`DefaultJob`, `0fb3f61`)
 
@@ -712,7 +703,7 @@ Compares stock CoreWCF `[XmlSerializerFormat]` (**native** `System.Xml`), `[UseS
 | `LongTextBench.GeneratedDefaultWrite(Unicode)` | **`12.165 µs` / `17,568 B`** | `1,375.2 MiB/s` | `30.887 µs` / `68,584 B` | **`0.394×` time, `0.256×` alloc** |
 | `LongTextBench.GeneratedDefaultWrite(Escaped)` | `44.428 µs` / **`27,568 B`** | `591.2 MiB/s` | `24.272 µs` / `127,784 B` | `1.830×` time, **`0.216×` alloc** |
 
-### 2. Reflection & metadata write and read optimization (`#5` / `#285`, `DefaultJob`, `0fb3f61`)
+### 2. Reflection & metadata write and read optimization (`DefaultJob`, `0fb3f61`)
 
 | Benchmark (`Reflection*` / `GeneratedMetadata*`) | `507f78d` Alloc (`B/op`) | `0fb3f61` Mean (`Refl` / `Meta`) | `0fb3f61` Alloc (`B/op`) | Alloc Delta vs `507f78d` | Same-run Native Ratio (`Refl` / `Meta`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -752,7 +743,7 @@ Compares stock CoreWCF `[XmlSerializerFormat]` (**native** `System.Xml`), `[UseS
 | `SuspendedTokenReadBench.PublicRead` | **`158.621 µs` / `132,040 B`** | `104.1 MiB/s` | `NativeRead` (`217.565 µs` / `419,246 B`, synthetic async) | **`0.729×` time, `0.315×` alloc** |
 | `SuspendedTokenWriteBench.PublicWrite` | `136.498 µs` / **`19,912 B`** | `121.0 MiB/s` | `NativeWrite` (`55.880 µs` / `85,280 B`, synthetic async) | `2.443×` time, **`0.233×` alloc** |
 
-## Post-R1/R2 verified baseline (`507f78d`, #160 / #285)
+## Post-R1/R2 verified baseline (`507f78d`)
 
 **Measured source:** `507f78d05f56f65216fc80c99a05f388dfb4edad` (Release build `System.Text.Xml.slnx -c Release`, 0 warnings/0 errors).
 
@@ -772,37 +763,35 @@ All verification switches in `benchmarks/System.Text.Xml.Benchmarks` exited `0` 
 
 ### Representative BDN (`--job short`) and probe summary
 
-**Derived 117-row CSV:** [p4-r2-post-optimization-summary.csv](evidence/p4-r2-post-optimization-summary.csv) (SHA-256 `0759e3a9884ac824e1c70632c7ce147d8c7c585c0ecac2497cb9aeacdd36e28f`).
+A 117-row summary was captured across 9 representative families (`NamespaceTokenBench`, `SuspendedTokenWriteBench`, `SuspendedTokenReadBench`, `ScalarRootBench`, `FlatBench`, `NestedBench` `Items=10,256`, `LongTextBench`, `DictionaryBench`, `DefaultNamespaceBench`), recording exact commit, SDK/runtime/OS/CPU/affinity, `core_sha256`, `mean_ns`, `median_ns`, `error_ns`, `sample_sd_ns`, `retained_n`, 99.9% CI, `managed_B_per_op`, `Gen0/1/2` per 1,000 ops, `documents_per_second`, `MiB_per_second`, comparator identity (`comparison_kind`, `comparison_case`), and latency/allocation ratios.
 
-It records exact commit, SDK/runtime/OS/CPU/affinity, `core_sha256`, `mean_ns`, `median_ns`, `error_ns`, `sample_sd_ns`, `retained_n`, 99.9% CI, `managed_B_per_op`, `Gen0/1/2` per 1,000 ops, `documents_per_second`, `MiB_per_second`, comparator identity (`comparison_kind`, `comparison_case`), and latency/allocation ratios across 9 representative families (`NamespaceTokenBench`, `SuspendedTokenWriteBench`, `SuspendedTokenReadBench`, `ScalarRootBench`, `FlatBench`, `NestedBench` `Items=10,256`, `LongTextBench`, `DictionaryBench`, `DefaultNamespaceBench`).
-
-> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies in [p4-final-warm-summary.csv](evidence/p4-final-warm-summary.csv) as a cross-revision timing delta.
+> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies from the earlier `a6f8eca` warm run as a cross-revision timing delta.
 
 Key post-R1/R2 verified outcomes on `507f78d`:
 
-1. **Source generator & one-pass fast path (`#409–#416`, PR `#441`):** `GeneratedDefault` on eligible flat, scalar, plain/escaped/Unicode long-text, and nested read contracts now outperforms both native `XmlSerializer` and reflection/metadata routes by large margins:
+1. **Source generator & one-pass fast path:** `GeneratedDefault` on eligible flat, scalar, plain/escaped/Unicode long-text, and nested read contracts now outperforms both native `XmlSerializer` and reflection/metadata routes by large margins:
    - `FlatBench`: `GeneratedDefaultRead` `0.350 µs / 1,088 B` (`0.070×` Native time, `0.245×` Native alloc, `2,853,832 docs/s`, `187.79 MiB/s`; allocation `-12,736 B` vs `a6f8eca`). `GeneratedDefaultWrite` `0.137 µs / 928 B` (`0.102×` Native time, `0.112×` Native alloc, `7,295,865 docs/s`, `480.09 MiB/s`).
    - `NestedBench`: `GeneratedDefaultRead` runs `14.957 µs / 4,592 B` at `Items=10` (`0.459×` Native time, `0.431×` Native alloc) and `73.466 µs / 120,816 B` at `Items=256` (`0.149×` Native time, `257.21 MiB/s`; allocation `-230,968 B` vs `a6f8eca`).
    - `LongTextBench`: `GeneratedDefaultRead` Plain `1.659 µs / 20,824 B` (`0.027×` Native time, `0.224×` Native alloc, `5,774.30 MiB/s`), Escaped `175.901 µs / 155,912 B` (`0.828×` Native time), Unicode `92.929 µs / 20,824 B` (`0.219×` Native alloc). `GeneratedDefaultWrite` drops allocations `64–78%` vs `a6f8eca` (`10,776 / 28,272 / 18,272 B`).
-2. **XML 1.0 reader, DTD budgets, & stream bulk decoding (`#417–#423`, PR `#440`) and `XmlByteReader` span reflection path (PR `#288`/`#284`):**
+2. **XML 1.0 reader, DTD budgets, & stream bulk decoding and `XmlByteReader` span reflection path:**
    - Small/flat `ReflectionRead` allocations dropped significantly vs `a6f8eca`: `FlatBench.ReflectionRead` `13,760 → 8,272 B` (`-39.9%`), `DefaultNamespaceBench.ReflectionRead` `14,888 → 9,624 B` (`-35.4%`), `ScalarRootBench.PublicRead` `12,272 → 4,936 B` (`-59.8%`), `LongTextBench.ReflectionRead(Plain/Unicode)` `-23,864 / -24,696 B`.
    - Tradeoffs/residuals on larger reflection/metadata graphs: `NestedBench.ReflectionRead(256)` increased from `351,720 → 942,432 B` (`15.252×` Native alloc), `LongTextBench.ReflectionRead(Escaped)` `257,352 → 932,904 B`, and `DictionaryBench` reads (`256/4096` entries) increased from `465,752 / 7,292,020 B` to `778,528 / 12,458,556 B`.
-3. **UTF-8 token reader/writer conformance, quotas, & optimizations (`#424–#429`, PR `#442`; PR `#277` `#263–#272, #274`; `#430–#434`, PR `#443`):**
+3. **UTF-8 token reader/writer conformance, quotas, & optimizations:**
    - `NamespaceTokenBench` span/sequence/stream reads reduced allocations by `~15–17%` at `160–100,000` items (e.g., `PublicStreamRead(100,000)`: `86,188,792 → 74,990,432 B`, `1.041×` Native `72,009,509 B`; `PublicSpanRead(100,000)`: `71,979,496 → 60,781,635 B`). `PublicStreamWrite` saves `3,424 B` across all sizes.
    - `SuspendedTokenReadBench` (`160` items, `17,317 B`, `963` events, synthetic 1-suspension async): `PublicRead` achieves `1.001×` Native latency (`670.280 µs` vs `669.738 µs`) at `0.330×` Native allocations (`132,040 B` vs `400,530 B`). `SuspendedTokenWriteBench.PublicWrite`: `397.205 µs / 20,208 B` (`1.873×` time, `0.237×` alloc vs Native `212.040 µs / 85,280 B`).
    - Quick `--tokens` probe (`equivalent-utf8-token-probe-v1`): `tiny` (2 items, `209 B`) `public write` `650.73 ns / 1,600 B` vs `native write` `896.02 ns / 8,056 B`, `public read` `1,765.83 ns / 3,512 B` vs `native read` `1,804.94 ns / 4,671.2 B`; `medium` (160 items, `15,693 B`) write `35.47 µs / 49,480 B` vs native `28.43 µs / 66,336 B`, read `94.72 µs / 89,304 B` vs native `83.50 µs / 102,112 B`; `large` (10,000 items, `980,013 B`) write `2.686 ms / 3,078,328 B` vs native `2.931 ms / 4,127,128 B`, read `6.528 ms / 5,451,240 B` vs native `6.295 ms / 5,476,320 B`.
    - Incremental `--token-peak` (`wait4 ru_maxrss KiB`, 3 rotated children per size/route): `40,000` items (`4,320,037 B`) median `61,088 KiB` (`[61024, 61088, 61412]`) vs Native `61,004 KiB` (`[60964, 61004, 61024]`); `100,000` items (`10,800,037 B`) median `61,108 KiB` (`[60876, 61108, 61236]`) vs Native `61,056 KiB` (`[61028, 61056, 61140]`). Memory stays constant (~`61 MiB` total process RSS) across the 2.5× payload jump.
-   - Explicit noncomparables retained in CSV: `DictionaryBench` (`native-not-comparable`, no native `IDictionary` support; reflection/default/metadata write at 4,096 entries allocates `1,387,031–1,387,095 B`, `-360 KB` vs `a6f8eca`), `NamespaceTokenBench.PublicSpanRead`/`PublicSequenceRead` (`public-span (no native push peer)`), `NamespaceTokenBench.PublicStreamWrite` (`native-sync-owned-write (public stream async completed)`), and `SuspendedToken*Bench` (`native-synthetic-async`).
+   - Explicit noncomparables retained: `DictionaryBench` (`native-not-comparable`, no native `IDictionary` support; reflection/default/metadata write at 4,096 entries allocates `1,387,031–1,387,095 B`, `-360 KB` vs `a6f8eca`), `NamespaceTokenBench.PublicSpanRead`/`PublicSequenceRead` (`public-span (no native push peer)`), `NamespaceTokenBench.PublicStreamWrite` (`native-sync-owned-write (public stream async completed)`), and `SuspendedToken*Bench` (`native-synthetic-async`).
 4. **Process-fresh cold probes (`--cold-flat`, `--cold-nested`):**
    - `--cold-flat` (40 fresh processes, 5 launches/route, medians `[min–max]`): `default-read` **`9.857 ms / 3,760 B`** (`[9.795–10.042]`) and `default-write` **`9.109 ms / 2,840 B`** (`[9.063–9.243]`) — both ~`2.9–3.0×` faster and `81–111×` lower calling-thread allocations than Native (`28.366 ms / 307,168 B` read, `26.992 ms / 316,720 B` write), and sharply down from `a6f8eca` (`87.469 ms / 37,048 B` and `27.556 ms / 13,256 B`). `metadata-read` `28.361 ms / 24,440 B`, `metadata-write` `30.787 ms / 16,512 B`, `reflection-read` `36.876 ms / 62,856 B`, `reflection-write` `40.008 ms / 54,928 B`.
    - `--cold-nested` (48 fresh processes, 3 launches/size/route): at `Items=10`, `default-read` **`10.975 ms / 6,536 B`** vs Native `33.476 ms / 532,904 B` (`metadata-read` `30.441 ms / 79,552 B`, `reflection-read` `38.388 ms / 170,864 B`); writes remain metadata-driven (`default-write` `33.669 ms / 39,728 B`, `metadata-write` `33.060 ms / 39,152 B`, `reflection-write` `41.153 ms / 128,864 B` vs Native `27.669 ms / 538,368 B`). At `Items=256`, `default-read` **`11.636 ms / 122,664 B`** vs Native `33.263 ms / 581,464 B`; `default-write` `35.857 ms / 212,728 B` vs Native `27.495 ms / 612,560 B`.
-5. **Reflection & metadata write evaluation (`#285`):**
+5. **Reflection & metadata write evaluation:**
    - `--write-cost` (`524,288` iterations/batch, `111 B` wire): `generated metadata string API` **`1,864.22 ns / 4,152.0 B`** vs `hand-written fixed-model writer` (`BCL XmlWriter`) **`746.13 ns / 14,584.0 B`** (`2.50×` latency, `0.28×` alloc).
    - `--generated-write-cost`: `generated metadata string API` **`1,879.26 ns / 4,152.0 B`** vs `build-time generated direct writer` **`739.44 ns / 14,584.0 B`** (`2.54×` latency, `0.28×` alloc).
-   - `XmlSerializer` / `FifthEditionXmlWriter` (`CoreXmlWriterSettings`) carries no redundant BCL `XmlWriterSettings.Clone()` allocation on the current write path (matching `#285` findings on `.NET 10.0.8`), alongside the R1 `#429` (`Utf8XmlWriter`/`Utf8XmlNamespaceScope` allocations and quotas) and `#434` (serializer allocation bottleneck) improvements.
-   - In BDN, `FlatBench.GeneratedDefaultWrite` (`0.137 µs / 928 B`) proves direct generated UTF-8 writers eliminate metadata dispatch overhead on eligible flat models, and `DefaultNamespaceBench.GeneratedDefaultWrite` (`8.268 µs / 2,696 B`, generated `SerializeHandler` with `namespaceMode: true` scope overhead) outperforms `DefaultNamespaceBench.ReflectionWrite` / `GeneratedMetadataWrite` (`12.675–13.062 µs / 4,176–4,240 B`, metadata/object-writer bound). By contrast, `FlatBench.ReflectionWrite` (`13.810 µs / 3,144 B`), `FlatBench.GeneratedMetadataWrite` (`13.788 µs / 3,208 B`), and `NestedBench` writes (`92.7–133.9 µs` at `Items=10`, `3,275–3,356 µs` and `176 KB` at `Items=256`, `~16×` Native latency) remain metadata/object-writer bound. `#285` remains open for generalized reflection/metadata and nested write optimization, coordinated with the `#279` direct-handler handoff.
+   - `XmlSerializer` / `FifthEditionXmlWriter` (`CoreXmlWriterSettings`) carries no redundant BCL `XmlWriterSettings.Clone()` allocation on the current write path (on `.NET 10.0.8`), alongside `Utf8XmlWriter`/`Utf8XmlNamespaceScope` allocation/quota optimizations and serializer allocation reductions.
+   - In BDN, `FlatBench.GeneratedDefaultWrite` (`0.137 µs / 928 B`) proves direct generated UTF-8 writers eliminate metadata dispatch overhead on eligible flat models, and `DefaultNamespaceBench.GeneratedDefaultWrite` (`8.268 µs / 2,696 B`, generated `SerializeHandler` with `namespaceMode: true` scope overhead) outperforms `DefaultNamespaceBench.ReflectionWrite` / `GeneratedMetadataWrite` (`12.675–13.062 µs / 4,176–4,240 B`, metadata/object-writer bound). By contrast, `FlatBench.ReflectionWrite` (`13.810 µs / 3,144 B`), `FlatBench.GeneratedMetadataWrite` (`13.788 µs / 3,208 B`), and `NestedBench` writes (`92.7–133.9 µs` at `Items=10`, `3,275–3,356 µs` and `176 KB` at `Items=256`, `~16×` Native latency) remained metadata/object-writer bound prior to the `0fb3f61` reflection/metadata write optimization.
 
-## Regression acceptance budgets & variance/repeat policy (#160)
+## Regression acceptance budgets & variance/repeat policy
 
 ### Gate separation: CI preflight vs. controlled Release benchmarks
 
@@ -829,15 +818,15 @@ All throughput rates use `docs/s = 1e9 / mean_ns` and `MiB/s = docs/s * document
 
 1. **Variance gate:** On `DefaultJob` (`N >= 12`), require `sample SD / mean <= 5%`. Any candidate or control row with `SD / mean > 5%` triggers **at most one** predeclared diagnostic rerun of that affected family on a quiet host; never average across failed/noisy runs or cherry-pick the lowest sample (all raw BDN JSON/CSV/logs and `stx-throughput-*.json` artifacts remain preserved). Two consecutive noisy runs (`SD / mean > 10%`) or Native control drift outside `±5%` reject timing acceptance as unresolved host noise.
 2. **Zero tolerance on deterministic allocation regressions:** Managed `B/op` on synchronous paths is independent of CPU clock/JIT warmup; exceeding the allocation budget fails even if latency improves, unless covered by a predeclared exception.
-3. **Exception authority:** Intentional latency-for-allocation or conformance-for-speed tradeoffs (such as `#424–#434` compliance guards) require a predeclared written rationale, matched before/after receipt archive, owner approval, and explicit baseline re-pin—never silent threshold relaxation.
+3. **Exception authority:** Intentional latency-for-allocation or conformance-for-speed tradeoffs (such as compliance guards) require a predeclared written rationale, matched before/after receipt archive, owner approval, and explicit baseline re-pin—never silent threshold relaxation.
 4. Keep the original .NET 10.0.8 baseline on SDK 10.0.300 separate from
    [the .NET 11 measurements](#reproducing-the-pipeline-comparison). Compare
    runtime async settings on the same runtime and record whether the driver,
    the library or both used runtime async.
 
-## Durable BenchmarkDotNet harness (#156/#158/#160)
+## Durable BenchmarkDotNet harness
 
-See [the benchmark program documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#benchmarkdotnet-comparable-public-serializer-operations-p4)
+See [the benchmark program documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#benchmarkdotnet-comparable-public-serializer-operations)
 for `--bdn` and `--bdn-verify`. The warm owned byte-array/span and synchronous borrowed
 stream matrices use genuine native BCL reads and writes plus reflection, generated Default
 and generated Metadata. The separate eight async API cases use completed in-memory I/O
@@ -873,7 +862,7 @@ option's reflection/Default/Metadata routes with existing case-sensitive control
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. Warm jobs also export actual per-case
-[document/byte throughput and optional compiler/runtime capture](../benchmarks/System.Text.Xml.Benchmarks/README.md#compiler-and-runtime-capture-156).
+[document/byte throughput and optional compiler/runtime capture](../benchmarks/System.Text.Xml.Benchmarks/README.md#compiler-and-runtime-capture).
 On the exact throughput-reporting source `1e16d490eaa6208881ecc2387c6d408f8fd56591`
 (integrated as `da678c03d048e1ab32e43b844111ea8ffff9571a`, same tree), the capture
 recipe was independently checked over nine actual parent/child compilations,
@@ -889,30 +878,30 @@ settings, independently checked the same 69-byte literal, actual child identitie
 | Native | 626.253 ± 7.232 | 1,596,800 | 105.075 | 8,296 |
 | Generated Default | 804.620 ± 5.325 | 1,242,823 | 81.782 | 1,040 |
 
-Raw private evidence: `/var/tmp/stx-p4-bdn-provenance01-evidence/receipt.md`.
+Raw provenance receipt retained in local verification notes (`receipt.md`).
 This is a bounded configured-profile observation, not a historical speedup,
 cryptographic attestation, per-method JIT proof or controlled regression budget.
 The same harness can opt into exact-version
-local Core and SourceGeneration packages using the [package-consumer mode](../benchmarks/System.Text.Xml.Benchmarks/README.md#package-consumer-benchmark-mode-158);
+local Core and SourceGeneration packages using the [package-consumer mode](../benchmarks/System.Text.Xml.Benchmarks/README.md#package-consumer-benchmark-mode);
 actual child package/PE/analyzer provenance is required for package-consumer measurements.
 The separate process-fresh Flat and Nested10/256 probes cover selected initialization
 plus one first public operation per child, excluding runtime startup; see the
-[cold-flat](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158)
-and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-nested-first-operation-probe-158).
-The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory-157)
+[cold-flat](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe)
+and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-nested-first-operation-probe).
+The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory)
 uses full event validation without a materialized result array, and direct Linux
 child resident high-water observations for both multi-MiB sizes. The current
-12-child actual measurements are reported in [PERFORMANCE.md](PERFORMANCE.md#post-r1r2-verified-baseline-507f78d-160--285),
+12-child actual measurements are reported in [PERFORMANCE.md](PERFORMANCE.md#post-r1r2-verified-baseline-507f78d),
 not managed heap peaks or controlled release budgets.
-A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
+A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations)
 checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
-The retained [P4 final 361-case warm CSV](evidence/p4-final-warm-summary.csv) and [P4-R2 summary CSV](evidence/p4-r2-post-optimization-summary.csv), together with [PERFORMANCE.md](PERFORMANCE.md) and [p22-simd-qualification.md](evidence/p22/p22-simd-qualification.md), preserve the historical P4 numeric summary and subsequent verified baselines.
+The summaries recorded in [PERFORMANCE.md](PERFORMANCE.md) preserve the historical warm numeric baselines (`a6f8eca`, `507f78d`, `0fb3f61`) and subsequent verified measurements.
 They provide revision-qualified descriptive evidence, not controlled release acceptance.
 
-## Historical equivalent-XML string benchmark correctness foundation (#5)
+## Historical equivalent-XML string benchmark correctness foundation
 
 Historical tool profile: `equivalent-xml-string-api-v1`. Run from the repository root:
 
@@ -961,7 +950,7 @@ content. Verified .NET10 XContainer source explains that last distinction; expli
 normalization fixes it. Final self-check rejects changed Id/order/model fields, exact-wire tampering,
 measurement before all preflights, and incorrect median. Final verify and smoke run exit0; six
 intentional invalid-CLI probes exit134. All2016 unfiltered tests pass; separate Release build0/0.
-See verification checkpoint38. No core/project/dependency/test-source change or #5 completion claim.
+See verification checkpoint38. No core/project/dependency/test-source change or baseline completion claim.
 
 ## Historical initial baseline (provisional)
 
@@ -1010,24 +999,24 @@ These noisy samples do not establish a speedup or prove absence of a regression.
 
 ## Status & open performance tracks
 
-- Closed/delivered foundation & verified baselines: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` & `#450` (PR `#451`) generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, `#284` & PR `#452` (`XmlByteReader` span reflection reader), PR `#453` (streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` + `XmlSerializerContext.Options` caching), PR `#454` (`#285` generalized reflection/metadata write optimization), and the `0fb3f61` full `DefaultJob` (`N >= 12`) 187-case steady-state baseline ([p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv)).
-- Historical benchmark tracks (`#160` and `#5` are closed in GitHub): automated dedicated-hardware `DefaultJob` CI runner integration remains unprovisioned (see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md)).
-- The current [.NET 11 and C# 15 review](ENGINEERING.md#servicing-and-contract-review) covers P7. Deployment checks apply to the specific published test binaries.
+- Closed/delivered foundation & verified baselines: durable BenchmarkDotNet harness, finite token/object/profiling witnesses, generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), UTF-8 token optimizations, `XmlByteReader` span reflection reader, streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` + `XmlSerializerContext.Options` caching, generalized reflection/metadata write optimization, and the `0fb3f61` full `DefaultJob` (`N >= 12`) 187-case steady-state baseline.
+- Dedicated-hardware benchmark CI: automated dedicated-hardware `DefaultJob` CI runner integration remains unprovisioned (see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md)).
+- The current [.NET 11 and C# 15 review](ENGINEERING.md#servicing-and-contract-review) covers `.NET 11` / `C# 15` platform changes. Deployment checks apply to the specific published test binaries.
 
 ## Reflection writing of required attributes
 
-The [three-stage study](https://github.com/ChaseDRedmon/System.Text.Xml/pull/649) holds the
+The three-stage study holds the
 corrected 5,000-entry FHIR Directory fixture constant. On .NET 11.0.1 the median
-reflection GET used 11,240,373 B/request originally, 3,176,114 after #635 and
+reflection GET used 11,240,373 B/request originally, 3,176,114 after initial attribute-write updates and
 378,442 after adding required-attribute support to eligible write plans. Throughput
 was 4.5, 4.6 and 15.5 requests/s respectively. Source generation remained lower at
 138,346 B/request and higher at 43.5 requests/s. These are six trials at concurrency
 one with an in-process client. The same study includes .NET 10.0.8, POST,
 direct writer controls, per-process ranges and allocation traces.
 
-## Milestone P25 — Isolated per-width SIMD kernel qualification (`#802`–`#812`)
+## Isolated per-width SIMD kernel qualification
 
-After retiring unmeasured custom `Vector512` overrides over .NET 10+ `SearchValues<T>` (`#805`, `#806`) and converting all retained explicit SIMD kernels to self-contained per-width dispatch (`#807`, `#808`), isolated per-width microbenchmarks (`benchmarks/System.Text.Xml.Benchmarks/SimdKernelMicrobenchmarks.cs`, `#811`) were executed with BenchmarkDotNet `v0.15.8` on `.NET 10.0.8` (AMD Ryzen 9 5900X, Linux CachyOS, `x86-64-v3` AVX2, `IterationCount=6`, `WarmupCount=3`, `LaunchCount=1`).
+After retiring unmeasured custom `Vector512` overrides over .NET 10+ `SearchValues<T>` and converting all retained explicit SIMD kernels to self-contained per-width dispatch, isolated per-width microbenchmarks (`benchmarks/System.Text.Xml.Benchmarks/SimdKernelMicrobenchmarks.cs`) were executed with BenchmarkDotNet `v0.15.8` on `.NET 10.0.8` (AMD Ryzen 9 5900X, Linux CachyOS, `x86-64-v3` AVX2, `IterationCount=6`, `WarmupCount=3`, `LaunchCount=1`).
 
 Reproduce locally across `Scalar` (`DOTNET_EnableHWIntrinsic=0`), `Vector128` (`DOTNET_EnableAVX2=0`, `DOTNET_EnableAVX512F=0`), and `HostDefault` (AVX2 on x64 AVX2, AVX-512 on AVX-512 hosts, AdvSimd on ARM64):
 
@@ -1074,17 +1063,17 @@ bash tools/stx-workflow/run-simd-matrix.sh
 
 - **Physical AVX-512 (`Vector512` / `Avx512BW` / `Avx512Vbmi` / `Avx512Vbmi2`)** and **ARM64 (`AdvSimd.Arm64` / `Vector64`)** throughput measurements remain **unmeasured / pending physical hardware access** (the development host is x64 AVX2 without AVX-512). Retained `Vector512` and `Vector64` block logic is functionally covered by direct vector-width tests (`XmlCharacterScanTests`, `XmlByteScanTests`) and software fallback verification, and `SimdWidthConfig` automatically adds a `Vector256` (`DOTNET_EnableAVX512F=0`) vs `HostDefault` (AVX-512) comparison when run on an AVX-512 machine.
 
-## Milestone P29 Verified Measurements (`2020cc54` vs. `65414b54`)
+## Verified Stage & SIMD Measurements (`2020cc54` vs. `65414b54`)
 
-All Milestone P29 verification gates passed on integrated commit `2020cc54625a46be95ae91e00d2a26b76d72bcd8` (identical SIMD, security, and serialization code prior to the final `P29.10` `#901` harness/tools cleanup `088d9ea5`) on Linux CachyOS, AMD Ryzen 9 5900X (12C/24T, AVX2), `.NET SDK 11.0.101`, `.NET 10.0.8`:
+All verification gates passed on integrated commit `2020cc54625a46be95ae91e00d2a26b76d72bcd8` (identical SIMD, security, and serialization code prior to the final harness/tools cleanup `088d9ea5`) on Linux CachyOS, AMD Ryzen 9 5900X (12C/24T, AVX2), `.NET SDK 11.0.101`, `.NET 10.0.8`:
 - Preflight gates: `--verify-only` (`ByteEqualToCommonWire: true`), `--simd-verify`, `--bdn-verify` (`65/65`), and `--e2e-verify` (`13.54 s`) all passed.
 - 3-mode SIMD width matrix (`tools/stx-workflow/run-simd-matrix.sh -c Release`): passed across `HostDefault`, `DOTNET_EnableAVX2=0`, and `DOTNET_EnableHWIntrinsic=0` on both `net10.0` and `net11.0` (`609/609` core + `9/9` crypto per cell).
 
-> **Methodology separation:** Do not conflate `--stages-only` micro-stage medians, `--simd-bdn` microbenchmarks (`ShortRun` / 6-iteration BDN), `DefaultJob`, and P22 E2E 38-workload comparisons. Each table below is labeled with its exact harness mode and baseline commit.
+> **Methodology separation:** Do not conflate `--stages-only` micro-stage medians, `--simd-bdn` microbenchmarks (`ShortRun` / 6-iteration BDN), `DefaultJob`, and E2E 38-workload comparisons. Each table below is labeled with its exact harness mode and baseline commit.
 
 ### Cryptography & CoreWCF.Security Stage Deltas (`--stages-only`, `2020cc54` vs. `65414b54`)
 
-Measured with `System.Text.Xml.Cryptography.Benchmarks.dll --stages-only` against P28 baseline `65414b54`:
+Measured with `System.Text.Xml.Cryptography.Benchmarks.dll --stages-only` against baseline `65414b54`:
 
 | Suite / Workload / Stage | Baseline `mean_us` | Final `mean_us` | Delta | Baseline `alloc_B/op` | Final `alloc_B/op` | Alloc Delta |
 |---|---:|---:|---:|---:|---:|---:|

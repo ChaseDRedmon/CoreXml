@@ -32,7 +32,7 @@ string signerThumbprint = verified.Signer.ThumbprintSha256;
 - **Trusted:** `verified.Deserialize<T>(...)`, `verified.OpenVerifiedDocument()`, `verified.ToUtf8Bytes()`, `verified.TargetName`, `verified.TargetId`, `verified.Signer`.
 - **Untrusted / Excluded:** Everything outside the selected target element (`verified.UnsignedMetadataScope`), XML comments (stripped by Exclusive C14N without comments), and raw message `<ds:KeyInfo>` hints.
 
-## Streaming UTF-8 Canonicalization (`#684` / `#305`)
+## Streaming UTF-8 Canonicalization
 
 ```csharp
 // Stream canonical UTF-8 directly into IncrementalHash with O(depth + width) memory (zero complete canonical buffer):
@@ -63,14 +63,14 @@ byte[] digest = Utf8Canonicalizer.ComputeDigest(
     ];
     byte[] filteredDigest = XmlDsigXPathFilter2Transform.ComputeDigest(utf8Xml, XmlDigestAlgorithm.Sha256, filters);
     ```
-- **Supported XMLDSig Forms (`#683`, `#684`, `#685`):**
+- **Supported XMLDSig Forms:**
   - Enveloped XMLDSig 1.1 over whole documents (`URI=""`) and uniquely identified elements (`URI="#ID"`, profile-exact `Id` / `ID` / `wsu:Id` / `xml:id`), synchronous (`XmlEnvelopedSignature`) and bounded `Stream`/`PipeReader`/`PipeWriter` (`XmlStreamingSignature`).
   - Enveloping XMLDSig `<ds:Object Id="...">` for both Exclusive C14N XML payloads (`XmlEnvelopingObjectKind.CanonicalizedXml`, including reflection and NativeAOT source-generated `SerializeAndSignEnvelopingXml<T>`) and Base64 binary payloads (`XmlEnvelopingObjectKind.Base64Binary`, hashing decoded octets via `http://www.w3.org/2000/09/xmldsig#base64`).
   - Caller-bound detached XMLDSig (`XmlDetachedResource`: `FromBinary`, `FromBase64`, `FromXml`) over `ReadOnlyMemory<byte>`, segmented `ReadOnlySequence<byte>`, `Stream`, and `PipeReader` with **1-pass O(1)-memory streaming hashing** for binary/Base64/segmented XML and zero file/network/URI resolution.
   - Bounded multi-reference verification (`XmlStreamingSignature.SignMultiReferenceAsync` / `VerifyMultiReferenceAsync`) against an exact expected reference set (`XmlExpectedReference`), returning an owned `VerifiedXmlSignatureBundle` only after `ds:SignedInfo` and **every** reference digest pass (strict holdback; zero exposure on late failure; absent/repeated/substituted/extra targets rejected fail-closed).
   - `RSA-SHA256` (and `RSA-SHA384`/`RSA-SHA512` when explicitly allowed by profile), `SHA-256`/`384`/`512` reference digests, minimum 2048-bit RSA keys.
   - UTF-8 (with/without BOM) and UTF-16 (LE/BE, with/without BOM) wire inputs, reflection and NativeAOT source-generated `SerializeAndSign<T>` / `Deserialize<T>`, borrowed non-exporting RSA handles, and atomic stream/pipe output with backpressure.
-- **Supported XML Encryption 1.1 Forms (`#686`):**
+- **Supported XML Encryption 1.1 Forms:**
   - Authenticated content encryption (`AesGcm`, 96-bit IV + ciphertext + 128-bit tag in XML Encryption 1.1 §5.2.4 wire order) using `http://www.w3.org/2009/xmlenc11#aes256-gcm` (and profile-opted `aes128-gcm`) with fresh CEK & IV per operation.
   - Explicit RSA-OAEP 1.1 key transport (`http://www.w3.org/2009/xmlenc11#rsa-oaep` with required `http://www.w3.org/2001/04/xmlenc#sha256` and `http://www.w3.org/2009/xmlenc11#mgf1sha256`), borrowed recipient keys, and local-only key rotation (`StaticRsaDecryptionKeyResolver.FromKeyRing`).
   - Element replacement (`#Element`, including full root elements with inherited ancestor namespace capture), content replacement (`#Content`, including elements, text, mixed content, and self-closing elements), reflection & NativeAOT source-generated `SerializeAndEncrypt<T>`, UTF-8/UTF-16 inputs, and bounded atomic `Stream`/`PipeReader`/`PipeWriter` async overloads.
@@ -89,9 +89,9 @@ byte[] digest = Utf8Canonicalizer.ComputeDigest(
     ```
 - **Bounded `<ds:KeyInfo>` Matching (`XmlKeyInfoMatcher`):**
   - `XmlKeyInfoMatcher.ParseKeyInfo` parses `<ds:X509Certificate>`, `<ds:X509SKI>`, `<ds:RSAKeyValue>`, and `<dsig11:ECKeyValue>` into an immutable `XmlParsedKeyInfo` (rejecting `<ds:RetrievalMethod>` and conflicting key bindings fail-closed), and `MatchesCertificate` / `MatchesSigner` perform constant-time comparisons in `XmlKeyInfoMatchMode.PublicKey` (SPKI/SKI) or `XmlKeyInfoMatchMode.CertificateThumbprint` mode.
-- **Value Equality & Single-Pass Optimization (P28/P29):**
+- **Value Equality & Single-Pass Optimization:**
   - `XmlEncryptedKeyHint` and `XmlResolvedDecryptionKey` implement `IEquatable<T>` (`==` / `!=`).
-  - P29.6 collapsed multi-pass `XmlSecurityPreflight`, `Utf8Canonicalizer`, `XmlEnvelopedSignature`, `XmlStreamingSignature`, and `XmlEncryption` scans onto `Utf8XmlStartTag`, `XmlPrefixedReadStream`, `XmlPooledBufferWriter`, `FragmentMode`, and `AddInheritedNamespace` primitives. In verified `--stages-only` runs (`2020cc54` vs. P28 `65414b54`, Ryzen 9 5900X, SDK `11.0.101`): `xua-saml-envelope` `stx-enveloped-verify` dropped `-50.3%` time / `-72.4%` alloc, `clinical-4k` `stx-enveloped-verify` dropped `-54.0%` time / `-75.4%` alloc, `clinical-64k` `stx-utf8-preflight` dropped `-82.4%` time (`-51.4%` alloc) and `stx-exc-c14n-sha256` dropped `-66.3%` time (`-90.7%` alloc), and `xmlenc-element-1mb` `stx-xmlenc11-encrypt` dropped `-46.1%` time (`-69.5%` alloc).
+  - Multi-pass `XmlSecurityPreflight`, `Utf8Canonicalizer`, `XmlEnvelopedSignature`, `XmlStreamingSignature`, and `XmlEncryption` scans are collapsed onto `Utf8XmlStartTag`, `XmlPrefixedReadStream`, `XmlPooledBufferWriter`, `FragmentMode`, and `AddInheritedNamespace` primitives. In verified `--stages-only` runs (`2020cc54` vs. baseline `65414b54`, Ryzen 9 5900X, SDK `11.0.101`): `xua-saml-envelope` `stx-enveloped-verify` dropped `-50.3%` time / `-72.4%` alloc, `clinical-4k` `stx-enveloped-verify` dropped `-54.0%` time / `-75.4%` alloc, `clinical-64k` `stx-utf8-preflight` dropped `-82.4%` time (`-51.4%` alloc) and `stx-exc-c14n-sha256` dropped `-66.3%` time (`-90.7%` alloc), and `xmlenc-element-1mb` `stx-xmlenc11-encrypt` dropped `-46.1%` time (`-69.5%` alloc).
 - **Explicitly Excluded (Fail Closed):**
   - Historical Draft 1 canonical forms (kept distinct in `tools/XmlConformance/CANONICAL-CORPUS.md`), SHA-1, RSA < 2048 bits, unreviewed ECDSA suites, unauthenticated AES-CBC (`#aes256-cbc`), RSA v1.5 (`#rsa-1_5`), RSA-OAEP 1.0 SHA-1 (`#rsa-oaep-mgf1p`), explicit `<xenc:OAEPparams>`, automatic/external `<xenc:CipherReference>` dereferencing (detached `<xenc:CipherReference>` requires explicit caller-bound bytes via `DetachedAes256GcmRsaOaepSha256V1`, preventing CVE-2026-50527), `<ds:RetrievalMethod>`, recursive `<xenc:EncryptedKey>`, file/network/general URI resolution, DTDs/entities, legacy XMLDSig XPath 1.0 transform (`http://www.w3.org/TR/1999/REC-xpath-19991116`), XSLT, reordered transforms, duplicate IDs, and relocated/multiple signatures.
 

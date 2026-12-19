@@ -208,8 +208,8 @@ A bounded C0 family covers constructor-bound reads beyond the default public-par
 - Explicit argument-array factories (C0), post-creation assignment extension (C0-R), automatic
   discovery of lone by-value constructors (C0-A), optional defaults (C0-D), explicit
   `XmlConstructor` markers, inherited hierarchies (C0-H), init-only members appended to the creator
-  vector (C0-I), root-only unmarked public-zero INIT plans (#102), source-only NoSets required-INIT
-  (#106), required-hierarchy (C0-UH) and required-setter (C0-US) extensions, input-presence option
+  vector (C0-I), root-only unmarked public-zero INIT plans, source-only NoSets required-INIT,
+  required-hierarchy (C0-UH) and required-setter (C0-US) extensions, input-presence option
   `RespectRequiredConstructorParameters` (C0-RP), and nullable-annotation awareness
   `RespectNullableAnnotations` (C0-N).
 - C# `required` members are supported only within these profiles; keyword `required` alone is not
