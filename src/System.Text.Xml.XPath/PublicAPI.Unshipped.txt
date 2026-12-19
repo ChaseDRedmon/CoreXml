@@ -131,6 +131,10 @@ System.Text.Xml.XPath.XmlXPathOptions.MaxExpressionLength.get -> int
 System.Text.Xml.XPath.XmlXPathOptions.MaxExpressionLength.init -> void
 System.Text.Xml.XPath.XmlXPathOptions.MaxResultNodes.get -> int
 System.Text.Xml.XPath.XmlXPathOptions.MaxResultNodes.init -> void
+System.Text.Xml.XPath.XmlXPathOptions.MaxStringLength.get -> int
+System.Text.Xml.XPath.XmlXPathOptions.MaxStringLength.init -> void
+System.Text.Xml.XPath.XmlXPathOptions.MaxTotalStringChars.get -> long
+System.Text.Xml.XPath.XmlXPathOptions.MaxTotalStringChars.init -> void
 System.Text.Xml.XPath.XmlXPathOptions.XmlXPathOptions() -> void
 System.Text.Xml.XPath.XmlXPathValue
 System.Text.Xml.XPath.XmlXPathValue.AsBoolean() -> bool

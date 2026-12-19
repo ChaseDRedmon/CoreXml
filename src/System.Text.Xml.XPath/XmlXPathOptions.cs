@@ -13,6 +13,8 @@ public sealed record XmlXPathOptions
     private readonly int _maxEvaluationDepth = 64;
     private readonly int _maxEvaluationSteps = 100_000;
     private readonly int _maxResultNodes = 65_536;
+    private readonly int _maxStringLength = 1_048_576;
+    private readonly long _maxTotalStringChars = 16L * 1024 * 1024;
 
     /// <summary>Gets the default bounded XPath 1.0 options.</summary>
     public static XmlXPathOptions Default { get; } = new();
@@ -69,6 +71,28 @@ public sealed record XmlXPathOptions
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             _maxResultNodes = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the maximum permitted length of any single string materialized during XPath evaluation in UTF-16 characters (default 1,048,576).</summary>
+    public int MaxStringLength
+    {
+        get => _maxStringLength;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxStringLength = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the maximum permitted cumulative UTF-16 characters materialized across an evaluation or shared <see cref="XmlXPathExecutionBudget"/> (default 16,777,216).</summary>
+    public long MaxTotalStringChars
+    {
+        get => _maxTotalStringChars;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxTotalStringChars = value;
         }
     }
 }
@@ -178,6 +202,7 @@ public interface IXmlXPathFunctionResolver
 public sealed class XmlXPathExecutionBudget
 {
     private long _stepsEvaluated;
+    private long _stringCharsAllocated;
 
     /// <summary>Gets the maximum permitted aggregate steps.</summary>
     public long MaxSteps { get; }
@@ -209,6 +234,42 @@ public sealed class XmlXPathExecutionBudget
 
         if ((total & 0xFF) == 0)
             cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    internal void EnsureRemainingStringChars(long chars, long maxTotalStringChars)
+    {
+        if (chars <= 0)
+            return;
+
+        long current = Volatile.Read(ref _stringCharsAllocated);
+        if (chars > maxTotalStringChars - current)
+        {
+            throw XmlXPathException.Create(
+                XmlXPathFailureKind.LimitExceeded,
+                "STX_XPATH_LIMIT_STRING_LENGTH",
+                string.Create(CultureInfo.InvariantCulture, $"XPath evaluation exceeded the maximum cumulative string character limit of {maxTotalStringChars}."));
+        }
+    }
+
+    internal void ChargeStringChars(long chars, long maxTotalStringChars)
+    {
+        if (chars <= 0)
+            return;
+
+        while (true)
+        {
+            long current = Volatile.Read(ref _stringCharsAllocated);
+            if (chars > maxTotalStringChars - current)
+            {
+                throw XmlXPathException.Create(
+                    XmlXPathFailureKind.LimitExceeded,
+                    "STX_XPATH_LIMIT_STRING_LENGTH",
+                    string.Create(CultureInfo.InvariantCulture, $"XPath evaluation exceeded the maximum cumulative string character limit of {maxTotalStringChars}."));
+            }
+
+            if (Interlocked.CompareExchange(ref _stringCharsAllocated, current + chars, current) == current)
+                return;
+        }
     }
 }
 

@@ -13,6 +13,7 @@ internal struct XPathEvaluator
     private readonly XmlXPathNode _outerCurrentNode;
     private List<List<XmlXPathNode>>? _scratchLists;
     private long _localSteps;
+    private long _localStringChars;
     private int _depth;
 
     public XPathEvaluator(XmlXPathDocument document, XmlXPathContext context, XmlXPathNode outerCurrentNode)
@@ -23,6 +24,7 @@ internal struct XPathEvaluator
         _outerCurrentNode = context.CurrentNode ?? outerCurrentNode;
         _scratchLists = null;
         _localSteps = 0;
+        _localStringChars = 0;
         _depth = 0;
     }
 
@@ -80,7 +82,7 @@ internal struct XPathEvaluator
                         $"XPath variable '${varExpr.LocalName}' is not defined in the evaluation context.");
 
                 case XPathNegateExpr neg:
-                    return XmlXPathValue.FromNumber(-Evaluate(neg.Operand, contextNode, position, size).AsNumber());
+                    return XmlXPathValue.FromNumber(-ValueAsNumber(Evaluate(neg.Operand, contextNode, position, size)));
 
                 case XPathBinaryExpr bin:
                     return EvaluateBinary(bin, contextNode, position, size);
@@ -134,6 +136,81 @@ internal struct XPathEvaluator
         }
     }
 
+    private readonly void EnsureStringLengthLimit(long length)
+    {
+        if ((ulong)length > (ulong)_options.MaxStringLength)
+            ThrowStringLengthExceeded(_options.MaxStringLength);
+    }
+
+    private readonly void EnsureCanAllocateStringChars(long chars)
+    {
+        if (chars <= 0)
+            return;
+
+        EnsureStringLengthLimit(chars);
+
+        long maxTotal = _options.MaxTotalStringChars;
+        if (chars > maxTotal - _localStringChars)
+            ThrowTotalStringCharsExceeded(maxTotal);
+
+        _context.Budget?.EnsureRemainingStringChars(chars, maxTotal);
+    }
+
+    private void ChargeStringChars(long chars)
+    {
+        if (chars <= 0)
+            return;
+
+        EnsureStringLengthLimit(chars);
+
+        long maxTotal = _options.MaxTotalStringChars;
+        if (chars > maxTotal - _localStringChars)
+            ThrowTotalStringCharsExceeded(maxTotal);
+
+        _localStringChars += chars;
+        _context.Budget?.ChargeStringChars(chars, maxTotal);
+    }
+
+    private static void ThrowStringLengthExceeded(int maxLen)
+    {
+        throw XmlXPathException.Create(
+            XmlXPathFailureKind.LimitExceeded,
+            "STX_XPATH_LIMIT_STRING_LENGTH",
+            string.Create(CultureInfo.InvariantCulture, $"XPath string exceeded maximum length limit of {maxLen} characters."));
+    }
+
+    private static void ThrowTotalStringCharsExceeded(long maxTotal)
+    {
+        throw XmlXPathException.Create(
+            XmlXPathFailureKind.LimitExceeded,
+            "STX_XPATH_LIMIT_STRING_LENGTH",
+            string.Create(CultureInfo.InvariantCulture, $"XPath evaluation exceeded maximum cumulative string character limit of {maxTotal}."));
+    }
+
+    private string GetNodeStringValue(XmlXPathNode node)
+    {
+        string value = node.StringValue;
+        ChargeStringChars(value.Length);
+        return value;
+    }
+
+    private string ValueAsString(XmlXPathValue value)
+    {
+        if (value.Kind == XmlXPathValueKind.NodeSet)
+        {
+            IReadOnlyList<XmlXPathNode> nodes = value.AsNodeSet();
+            return nodes.Count > 0 ? GetNodeStringValue(nodes[0]) : string.Empty;
+        }
+        return value.AsString();
+    }
+
+    private double ValueAsNumber(XmlXPathValue value)
+    {
+        if (value.Kind == XmlXPathValueKind.NodeSet)
+            return XmlXPathValue.StringToNumber(ValueAsString(value));
+        return value.AsNumber();
+    }
+
     private XmlXPathValue EvaluateBinary(XPathBinaryExpr bin, XmlXPathNode contextNode, int position, int size)
     {
         // Short-circuit boolean operators per XPath 1.0 §3.4.
@@ -167,15 +244,15 @@ internal struct XPathEvaluator
                 return XmlXPathValue.FromNodeSet(MergeUnion(leftSet, rightSet));
             }
             case XPathBinaryOperator.Add:
-                return XmlXPathValue.FromNumber(left.AsNumber() + right.AsNumber());
+                return XmlXPathValue.FromNumber(ValueAsNumber(left) + ValueAsNumber(right));
             case XPathBinaryOperator.Subtract:
-                return XmlXPathValue.FromNumber(left.AsNumber() - right.AsNumber());
+                return XmlXPathValue.FromNumber(ValueAsNumber(left) - ValueAsNumber(right));
             case XPathBinaryOperator.Multiply:
-                return XmlXPathValue.FromNumber(left.AsNumber() * right.AsNumber());
+                return XmlXPathValue.FromNumber(ValueAsNumber(left) * ValueAsNumber(right));
             case XPathBinaryOperator.Divide:
-                return XmlXPathValue.FromNumber(left.AsNumber() / right.AsNumber());
+                return XmlXPathValue.FromNumber(ValueAsNumber(left) / ValueAsNumber(right));
             case XPathBinaryOperator.Modulo:
-                return XmlXPathValue.FromNumber(left.AsNumber() % right.AsNumber());
+                return XmlXPathValue.FromNumber(ValueAsNumber(left) % ValueAsNumber(right));
             case XPathBinaryOperator.Equal:
             case XPathBinaryOperator.NotEqual:
             case XPathBinaryOperator.LessThan:
@@ -202,35 +279,93 @@ internal struct XPathEvaluator
 
             if (op is XPathBinaryOperator.Equal or XPathBinaryOperator.NotEqual)
             {
+                string?[]? rCache = null;
+                try
+                {
+                    if (lNodes.Count > 1 && rNodes.Count > 1)
+                    {
+                        rCache = ArrayPool<string?>.Shared.Rent(rNodes.Count);
+                        Array.Clear(rCache, 0, rNodes.Count);
+                    }
+
+                    string? rSingle = null;
+                    for (int i = 0; i < lNodes.Count; i++)
+                    {
+                        string ls = GetNodeStringValue(lNodes[i]);
+                        for (int j = 0; j < rNodes.Count; j++)
+                        {
+                            ChargeSteps(1);
+                            string rs = rCache is not null
+                                ? (rCache[j] ??= GetNodeStringValue(rNodes[j]))
+                                : rNodes.Count == 1
+                                    ? (rSingle ??= GetNodeStringValue(rNodes[0]))
+                                    : GetNodeStringValue(rNodes[j]);
+                            bool eq = string.Equals(ls, rs, StringComparison.Ordinal);
+                            if (op == XPathBinaryOperator.Equal ? eq : !eq)
+                                return true;
+                        }
+                    }
+                    return false;
+                }
+                finally
+                {
+                    if (rCache is not null)
+                        ArrayPool<string?>.Shared.Return(rCache, clearArray: true);
+                }
+            }
+
+            // Relational node-set vs node-set: compare numeric values.
+            (bool HasValue, double Value)[]? rNumCache = null;
+            try
+            {
+                if (lNodes.Count > 1 && rNodes.Count > 1)
+                {
+                    rNumCache = ArrayPool<(bool HasValue, double Value)>.Shared.Rent(rNodes.Count);
+                    Array.Clear(rNumCache, 0, rNodes.Count);
+                }
+
+                (bool HasValue, double Value) rSingleNum = default;
                 for (int i = 0; i < lNodes.Count; i++)
                 {
-                    string ls = lNodes[i].StringValue;
+                    double ln = XmlXPathValue.StringToNumber(GetNodeStringValue(lNodes[i]));
+                    if (double.IsNaN(ln))
+                    {
+                        ChargeSteps(1);
+                        continue;
+                    }
                     for (int j = 0; j < rNodes.Count; j++)
                     {
                         ChargeSteps(1);
-                        bool eq = string.Equals(ls, rNodes[j].StringValue, StringComparison.Ordinal);
-                        if (op == XPathBinaryOperator.Equal ? eq : !eq)
+                        double rn;
+                        if (rNumCache is not null)
+                        {
+                            ref (bool HasValue, double Value) entry = ref rNumCache[j];
+                            if (!entry.HasValue)
+                                entry = (true, XmlXPathValue.StringToNumber(GetNodeStringValue(rNodes[j])));
+                            rn = entry.Value;
+                        }
+                        else if (rNodes.Count == 1)
+                        {
+                            if (!rSingleNum.HasValue)
+                                rSingleNum = (true, XmlXPathValue.StringToNumber(GetNodeStringValue(rNodes[0])));
+                            rn = rSingleNum.Value;
+                        }
+                        else
+                        {
+                            rn = XmlXPathValue.StringToNumber(GetNodeStringValue(rNodes[j]));
+                        }
+
+                        if (CompareNumbers(ln, rn, op))
                             return true;
                     }
                 }
                 return false;
             }
-
-            // Relational node-set vs node-set: compare numeric values.
-            for (int i = 0; i < lNodes.Count; i++)
+            finally
             {
-                double ln = XmlXPathValue.StringToNumber(lNodes[i].StringValue);
-                if (double.IsNaN(ln))
-                    continue;
-                for (int j = 0; j < rNodes.Count; j++)
-                {
-                    ChargeSteps(1);
-                    double rn = XmlXPathValue.StringToNumber(rNodes[j].StringValue);
-                    if (CompareNumbers(ln, rn, op))
-                        return true;
-                }
+                if (rNumCache is not null)
+                    ArrayPool<(bool HasValue, double Value)>.Shared.Return(rNumCache, clearArray: false);
             }
-            return false;
         }
 
         if (leftIsNs)
@@ -279,7 +414,7 @@ internal struct XPathEvaluator
             for (int i = 0; i < nodes.Count; i++)
             {
                 ChargeSteps(1);
-                double ln = XmlXPathValue.StringToNumber(nodes[i].StringValue);
+                double ln = XmlXPathValue.StringToNumber(GetNodeStringValue(nodes[i]));
                 if (CompareNumbers(ln, rn, op))
                     return true;
             }
@@ -287,13 +422,13 @@ internal struct XPathEvaluator
         }
 
         // Scalar is String
-        string rs = scalar.AsString();
+        string rs = ValueAsString(scalar);
         if (op is XPathBinaryOperator.Equal or XPathBinaryOperator.NotEqual)
         {
             for (int i = 0; i < nodes.Count; i++)
             {
                 ChargeSteps(1);
-                bool eq = string.Equals(nodes[i].StringValue, rs, StringComparison.Ordinal);
+                bool eq = string.Equals(GetNodeStringValue(nodes[i]), rs, StringComparison.Ordinal);
                 if (op == XPathBinaryOperator.Equal ? eq : !eq)
                     return true;
             }
@@ -304,7 +439,7 @@ internal struct XPathEvaluator
         for (int i = 0; i < nodes.Count; i++)
         {
             ChargeSteps(1);
-            double lnum = XmlXPathValue.StringToNumber(nodes[i].StringValue);
+            double lnum = XmlXPathValue.StringToNumber(GetNodeStringValue(nodes[i]));
             if (CompareNumbers(lnum, rnum, op))
                 return true;
         }
@@ -1173,8 +1308,8 @@ internal struct XPathEvaluator
             case "string":
                 RequireArgCount(fn.LocalName, argCount, 0, 1);
                 return XmlXPathValue.FromString(argCount == 0
-                    ? contextNode.StringValue
-                    : Evaluate(fn.Arguments[0], contextNode, position, size).AsString());
+                    ? GetNodeStringValue(contextNode)
+                    : ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size)));
 
             case "concat":
             {
@@ -1187,66 +1322,103 @@ internal struct XPathEvaluator
                 }
                 if (argCount == 2)
                 {
-                    string s0 = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                    string s1 = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
+                    string s0 = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                    string s1 = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
+                    long totalLen = (long)s0.Length + s1.Length;
+                    EnsureStringLengthLimit(totalLen);
+                    if (s0.Length == 0)
+                        return XmlXPathValue.FromString(s1);
+                    if (s1.Length == 0)
+                        return XmlXPathValue.FromString(s0);
+                    ChargeStringChars(totalLen);
                     return XmlXPathValue.FromString(string.Concat(s0, s1));
                 }
                 if (argCount == 3)
                 {
-                    string s0 = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                    string s1 = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
-                    string s2 = Evaluate(fn.Arguments[2], contextNode, position, size).AsString();
+                    string s0 = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                    string s1 = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
+                    string s2 = ValueAsString(Evaluate(fn.Arguments[2], contextNode, position, size));
+                    long totalLen = (long)s0.Length + s1.Length + s2.Length;
+                    EnsureStringLengthLimit(totalLen);
+                    int nonEmpty = (s0.Length > 0 ? 1 : 0) + (s1.Length > 0 ? 1 : 0) + (s2.Length > 0 ? 1 : 0);
+                    if (nonEmpty == 0)
+                        return XmlXPathValue.FromString(string.Empty);
+                    if (nonEmpty == 1)
+                        return XmlXPathValue.FromString(s0.Length > 0 ? s0 : s1.Length > 0 ? s1 : s2);
+                    ChargeStringChars(totalLen);
                     return XmlXPathValue.FromString(string.Concat(s0, s1, s2));
                 }
                 var sb = new StringBuilder();
+                long cumulativeLen = 0;
                 for (int i = 0; i < argCount; i++)
-                    sb.Append(Evaluate(fn.Arguments[i], contextNode, position, size).AsString());
+                {
+                    ChargeSteps(1);
+                    string part = ValueAsString(Evaluate(fn.Arguments[i], contextNode, position, size));
+                    cumulativeLen += part.Length;
+                    EnsureCanAllocateStringChars(cumulativeLen);
+                    sb.Append(part);
+                }
+                if (sb.Length == 0)
+                    return XmlXPathValue.FromString(string.Empty);
+                ChargeStringChars(sb.Length);
                 return XmlXPathValue.FromString(sb.ToString());
             }
 
             case "starts-with":
             {
                 RequireArgCount(fn.LocalName, argCount, 2, 2);
-                string s0 = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                string s1 = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
+                string s0 = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                string s1 = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
                 return XmlXPathValue.FromBoolean(s0.StartsWith(s1, StringComparison.Ordinal));
             }
 
             case "contains":
             {
                 RequireArgCount(fn.LocalName, argCount, 2, 2);
-                string s0 = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                string s1 = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
+                string s0 = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                string s1 = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
                 return XmlXPathValue.FromBoolean(s0.Contains(s1, StringComparison.Ordinal));
             }
 
             case "substring-before":
             {
                 RequireArgCount(fn.LocalName, argCount, 2, 2);
-                string s = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                string needle = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
+                string s = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                string needle = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
-                return XmlXPathValue.FromString(idx <= 0 ? string.Empty : s[..idx]);
+                if (idx <= 0)
+                    return XmlXPathValue.FromString(string.Empty);
+                ChargeStringChars(idx);
+                return XmlXPathValue.FromString(s[..idx]);
             }
 
             case "substring-after":
             {
                 RequireArgCount(fn.LocalName, argCount, 2, 2);
-                string s = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                string needle = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
+                string s = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                string needle = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
                 if (idx < 0)
                     return XmlXPathValue.FromString(string.Empty);
                 int after = idx + needle.Length;
-                return XmlXPathValue.FromString(after == 0 ? s : after >= s.Length ? string.Empty : s[after..]);
+                if (after == 0)
+                {
+                    EnsureStringLengthLimit(s.Length);
+                    return XmlXPathValue.FromString(s);
+                }
+                if (after >= s.Length)
+                    return XmlXPathValue.FromString(string.Empty);
+                int len = s.Length - after;
+                ChargeStringChars(len);
+                return XmlXPathValue.FromString(s[after..]);
             }
 
             case "substring":
             {
                 RequireArgCount(fn.LocalName, argCount, 2, 3);
-                string s = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                double start = Evaluate(fn.Arguments[1], contextNode, position, size).AsNumber();
-                double? len = argCount == 3 ? Evaluate(fn.Arguments[2], contextNode, position, size).AsNumber() : null;
+                string s = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                double start = ValueAsNumber(Evaluate(fn.Arguments[1], contextNode, position, size));
+                double? len = argCount == 3 ? ValueAsNumber(Evaluate(fn.Arguments[2], contextNode, position, size)) : null;
                 return XmlXPathValue.FromString(EvaluateSubstring(s, start, len));
             }
 
@@ -1254,8 +1426,8 @@ internal struct XPathEvaluator
             {
                 RequireArgCount(fn.LocalName, argCount, 0, 1);
                 string s = argCount == 0
-                    ? contextNode.StringValue
-                    : Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
+                    ? GetNodeStringValue(contextNode)
+                    : ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
                 return XmlXPathValue.FromNumber(CountUnicodeScalars(s));
             }
 
@@ -1263,17 +1435,17 @@ internal struct XPathEvaluator
             {
                 RequireArgCount(fn.LocalName, argCount, 0, 1);
                 string s = argCount == 0
-                    ? contextNode.StringValue
-                    : Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
+                    ? GetNodeStringValue(contextNode)
+                    : ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
                 return XmlXPathValue.FromString(NormalizeSpace(s));
             }
 
             case "translate":
             {
                 RequireArgCount(fn.LocalName, argCount, 3, 3);
-                string s = Evaluate(fn.Arguments[0], contextNode, position, size).AsString();
-                string from = Evaluate(fn.Arguments[1], contextNode, position, size).AsString();
-                string to = Evaluate(fn.Arguments[2], contextNode, position, size).AsString();
+                string s = ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size));
+                string from = ValueAsString(Evaluate(fn.Arguments[1], contextNode, position, size));
+                string to = ValueAsString(Evaluate(fn.Arguments[2], contextNode, position, size));
                 return XmlXPathValue.FromString(EvaluateTranslate(s, from, to));
             }
 
@@ -1296,14 +1468,14 @@ internal struct XPathEvaluator
 
             case "lang":
                 RequireArgCount(fn.LocalName, argCount, 1, 1);
-                return XmlXPathValue.FromBoolean(EvaluateLang(contextNode, Evaluate(fn.Arguments[0], contextNode, position, size).AsString()));
+                return XmlXPathValue.FromBoolean(EvaluateLang(contextNode, ValueAsString(Evaluate(fn.Arguments[0], contextNode, position, size))));
 
             // --- Number functions (5) ---
             case "number":
                 RequireArgCount(fn.LocalName, argCount, 0, 1);
                 return XmlXPathValue.FromNumber(argCount == 0
-                    ? XmlXPathValue.StringToNumber(contextNode.StringValue)
-                    : Evaluate(fn.Arguments[0], contextNode, position, size).AsNumber());
+                    ? XmlXPathValue.StringToNumber(GetNodeStringValue(contextNode))
+                    : ValueAsNumber(Evaluate(fn.Arguments[0], contextNode, position, size)));
 
             case "sum":
             {
@@ -1313,22 +1485,22 @@ internal struct XPathEvaluator
                 for (int i = 0; i < nodes.Count; i++)
                 {
                     ChargeSteps(1);
-                    total += XmlXPathValue.StringToNumber(nodes[i].StringValue);
+                    total += XmlXPathValue.StringToNumber(GetNodeStringValue(nodes[i]));
                 }
                 return XmlXPathValue.FromNumber(total);
             }
 
             case "floor":
                 RequireArgCount(fn.LocalName, argCount, 1, 1);
-                return XmlXPathValue.FromNumber(Math.Floor(Evaluate(fn.Arguments[0], contextNode, position, size).AsNumber()));
+                return XmlXPathValue.FromNumber(Math.Floor(ValueAsNumber(Evaluate(fn.Arguments[0], contextNode, position, size))));
 
             case "ceiling":
                 RequireArgCount(fn.LocalName, argCount, 1, 1);
-                return XmlXPathValue.FromNumber(Math.Ceiling(Evaluate(fn.Arguments[0], contextNode, position, size).AsNumber()));
+                return XmlXPathValue.FromNumber(Math.Ceiling(ValueAsNumber(Evaluate(fn.Arguments[0], contextNode, position, size))));
 
             case "round":
                 RequireArgCount(fn.LocalName, argCount, 1, 1);
-                return XmlXPathValue.FromNumber(XPathRound(Evaluate(fn.Arguments[0], contextNode, position, size).AsNumber()));
+                return XmlXPathValue.FromNumber(XPathRound(ValueAsNumber(Evaluate(fn.Arguments[0], contextNode, position, size))));
 
             default:
             {
@@ -1362,11 +1534,11 @@ internal struct XPathEvaluator
         {
             IReadOnlyList<XmlXPathNode> nodes = arg.AsNodeSet();
             for (int i = 0; i < nodes.Count; i++)
-                CollectIdsFromString(nodes[i].StringValue, matches);
+                CollectIdsFromString(GetNodeStringValue(nodes[i]), matches);
         }
         else
         {
-            CollectIdsFromString(arg.AsString(), matches);
+            CollectIdsFromString(ValueAsString(arg), matches);
         }
 
         if (matches.Count == 0)
@@ -1448,7 +1620,7 @@ internal struct XPathEvaluator
         return count;
     }
 
-    private static string EvaluateSubstring(string s, double rawStart, double? rawLen)
+    private string EvaluateSubstring(string s, double rawStart, double? rawLen)
     {
         if (s.Length == 0 || double.IsNaN(rawStart))
             return string.Empty;
@@ -1481,15 +1653,28 @@ internal struct XPathEvaluator
                 : (int)(endExclusive - 1.0);
             if (endIdx <= startIdx)
                 return string.Empty;
-            return startIdx == 0 && endIdx == s.Length ? s : s.Substring(startIdx, endIdx - startIdx);
+            int outLen = endIdx - startIdx;
+            EnsureStringLengthLimit(outLen);
+            if (startIdx == 0 && endIdx == s.Length)
+                return s;
+            ChargeStringChars(outLen);
+            return s.Substring(startIdx, outLen);
         }
 
         int pos = 1; // 1-based Unicode scalar index per XPath 1.0 §4.2
         int charStart = -1;
         int charEnd = s.Length;
         int offset = 0;
+        int stepCounter = 0;
         while (offset < span.Length)
         {
+            if ((stepCounter & 63) == 63)
+            {
+                _context.CancellationToken.ThrowIfCancellationRequested();
+                ChargeSteps(1);
+            }
+            stepCounter++;
+
             if (pos >= start && charStart < 0)
                 charStart = offset;
             if (pos >= endExclusive)
@@ -1506,15 +1691,32 @@ internal struct XPathEvaluator
 
         if (charStart < 0 || charEnd <= charStart)
             return string.Empty;
-        return charStart == 0 && charEnd == s.Length ? s : s.Substring(charStart, charEnd - charStart);
+        int subLen = charEnd - charStart;
+        EnsureStringLengthLimit(subLen);
+        if (charStart == 0 && charEnd == s.Length)
+            return s;
+        ChargeStringChars(subLen);
+        return s.Substring(charStart, subLen);
     }
 
-    private static string NormalizeSpace(string s) => XmlWhitespace.Collapse(s);
-
-    private static string EvaluateTranslate(string s, string from, string to)
+    private string NormalizeSpace(string s)
     {
+        string result = XmlWhitespace.Collapse(s);
+        EnsureStringLengthLimit(result.Length);
+        if (result.Length > 0 && !ReferenceEquals(result, s))
+            ChargeStringChars(result.Length);
+        return result;
+    }
+
+    private string EvaluateTranslate(string s, string from, string to)
+    {
+        _context.CancellationToken.ThrowIfCancellationRequested();
+
         if (s.Length == 0 || from.Length == 0)
+        {
+            EnsureStringLengthLimit(s.Length);
             return s;
+        }
 
         ReadOnlySpan<char> sSpan = s.AsSpan();
         ReadOnlySpan<char> fromSpan = from.AsSpan();
@@ -1524,73 +1726,179 @@ internal struct XPathEvaluator
             fromSpan.IndexOfAnyInRange('\uD800', '\uDFFF') < 0 &&
             toSpan.IndexOfAnyInRange('\uD800', '\uDFFF') < 0)
         {
-            if (sSpan.IndexOfAny(fromSpan) < 0)
-                return s;
+            return EvaluateTranslateBmp(s, sSpan, fromSpan, toSpan);
+        }
 
-            char[]? rented = sSpan.Length > 256 ? ArrayPool<char>.Shared.Rent(sSpan.Length) : null;
-            Span<char> dest = rented is not null ? rented.AsSpan(0, sSpan.Length) : stackalloc char[sSpan.Length];
-            try
+        return EvaluateTranslateRunes(sSpan, fromSpan, toSpan);
+    }
+
+    private string EvaluateTranslateBmp(string s, ReadOnlySpan<char> sSpan, ReadOnlySpan<char> fromSpan, ReadOnlySpan<char> toSpan)
+    {
+        Span<int> asciiMap = stackalloc int[128];
+        asciiMap.Fill(-1);
+        Dictionary<char, int>? nonAsciiMap = null;
+
+        for (int i = 0; i < fromSpan.Length; i++)
+        {
+            if ((i & 63) == 63)
             {
-                int written = 0;
-                for (int i = 0; i < sSpan.Length; i++)
-                {
-                    char c = sSpan[i];
-                    int idx = fromSpan.IndexOf(c);
-                    if (idx < 0)
-                        dest[written++] = c;
-                    else if (idx < toSpan.Length)
-                        dest[written++] = toSpan[idx];
-                }
-                return written == 0 ? string.Empty : new string(dest[..written]);
+                _context.CancellationToken.ThrowIfCancellationRequested();
+                ChargeSteps(1);
             }
-            finally
+
+            char fc = fromSpan[i];
+            int mapped = i < toSpan.Length ? toSpan[i] : -2;
+            if (fc < 128)
             {
-                if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented);
+                if (asciiMap[fc] == -1)
+                    asciiMap[fc] = mapped;
+            }
+            else
+            {
+                nonAsciiMap ??= new Dictionary<char, int>();
+                nonAsciiMap.TryAdd(fc, mapped);
             }
         }
 
-        Rune[]? rentedFrom = from.Length > 64 ? ArrayPool<Rune>.Shared.Rent(from.Length) : null;
-        Rune[]? rentedTo = to.Length > 64 ? ArrayPool<Rune>.Shared.Rent(to.Length) : null;
-        int maxOutChars = s.Length * 2;
-        char[]? rentedOut = maxOutChars > 256 ? ArrayPool<char>.Shared.Rent(maxOutChars) : null;
-        Span<Rune> fromBuf = rentedFrom is not null ? rentedFrom : stackalloc Rune[64];
-        Span<Rune> toBuf = rentedTo is not null ? rentedTo : stackalloc Rune[64];
-        Span<char> outBuf = rentedOut is not null ? rentedOut : stackalloc char[256];
-
+        int maxLen = _options.MaxStringLength;
+        int bufLen = Math.Min(sSpan.Length, maxLen);
+        char[]? rented = bufLen > 256 ? ArrayPool<char>.Shared.Rent(bufLen) : null;
+        Span<char> dest = rented is not null ? rented.AsSpan(0, bufLen) : stackalloc char[256];
         try
         {
-            int fromCount = 0;
-            foreach (Rune r in from.EnumerateRunes())
-                fromBuf[fromCount++] = r;
-            Span<Rune> fromRunes = fromBuf[..fromCount];
-
-            int toCount = 0;
-            foreach (Rune r in to.EnumerateRunes())
-                toBuf[toCount++] = r;
-            Span<Rune> toRunes = toBuf[..toCount];
-
             int written = 0;
-            foreach (Rune r in s.EnumerateRunes())
+            bool changed = false;
+            for (int i = 0; i < sSpan.Length; i++)
             {
-                int idx = fromRunes.IndexOf(r);
-                if (idx < 0)
+                if ((i & 63) == 63)
                 {
-                    written += r.EncodeToUtf16(outBuf[written..]);
+                    _context.CancellationToken.ThrowIfCancellationRequested();
+                    ChargeSteps(1);
                 }
-                else if (idx < toRunes.Length)
+
+                char c = sSpan[i];
+                int mapped;
+                if (c < 128)
+                    mapped = asciiMap[c];
+                else if (nonAsciiMap is not null && nonAsciiMap.TryGetValue(c, out int val))
+                    mapped = val;
+                else
+                    mapped = -1;
+
+                if (mapped == -1)
                 {
-                    written += toRunes[idx].EncodeToUtf16(outBuf[written..]);
+                    if (written >= maxLen)
+                        ThrowStringLengthExceeded(maxLen);
+                    dest[written++] = c;
+                }
+                else if (mapped >= 0)
+                {
+                    if (written >= maxLen)
+                        ThrowStringLengthExceeded(maxLen);
+                    char mc = (char)mapped;
+                    dest[written++] = mc;
+                    if (mc != c)
+                        changed = true;
+                }
+                else
+                {
+                    changed = true;
                 }
             }
-            return written == 0 ? string.Empty : new string(outBuf[..written]);
+
+            if (written == 0)
+                return string.Empty;
+
+            if (!changed && written == sSpan.Length)
+                return s;
+
+            ChargeStringChars(written);
+            return new string(dest[..written]);
         }
         finally
         {
-            if (rentedFrom is not null)
-                ArrayPool<Rune>.Shared.Return(rentedFrom);
-            if (rentedTo is not null)
-                ArrayPool<Rune>.Shared.Return(rentedTo);
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
+    private string EvaluateTranslateRunes(ReadOnlySpan<char> sSpan, ReadOnlySpan<char> fromSpan, ReadOnlySpan<char> toSpan)
+    {
+        var runeMap = new Dictionary<int, int>();
+        SpanRuneEnumerator fromEnum = fromSpan.EnumerateRunes();
+        SpanRuneEnumerator toEnum = toSpan.EnumerateRunes();
+        bool toHasMore = true;
+        int fromIdx = 0;
+
+        while (fromEnum.MoveNext())
+        {
+            if ((fromIdx & 63) == 63)
+            {
+                _context.CancellationToken.ThrowIfCancellationRequested();
+                ChargeSteps(1);
+            }
+            fromIdx++;
+
+            int mapped = -1;
+            if (toHasMore && toEnum.MoveNext())
+                mapped = toEnum.Current.Value;
+            else
+                toHasMore = false;
+
+            runeMap.TryAdd(fromEnum.Current.Value, mapped);
+        }
+
+        int maxLen = _options.MaxStringLength;
+        char[]? rentedOut = null;
+        Span<char> outBuf = stackalloc char[256];
+        int written = 0;
+        int sIdx = 0;
+
+        try
+        {
+            foreach (Rune r in sSpan.EnumerateRunes())
+            {
+                if ((sIdx & 63) == 63)
+                {
+                    _context.CancellationToken.ThrowIfCancellationRequested();
+                    ChargeSteps(1);
+                }
+                sIdx++;
+
+                Rune outRune;
+                if (!runeMap.TryGetValue(r.Value, out int mapped))
+                    outRune = r;
+                else if (mapped < 0)
+                    continue;
+                else
+                    outRune = new Rune(mapped);
+
+                int needed = outRune.Utf16SequenceLength;
+                if (written > maxLen - needed)
+                    ThrowStringLengthExceeded(maxLen);
+
+                if (written + needed > outBuf.Length)
+                {
+                    int newCap = (int)Math.Min(maxLen, Math.Max((long)outBuf.Length * 2, written + needed));
+                    char[] next = ArrayPool<char>.Shared.Rent(newCap);
+                    outBuf[..written].CopyTo(next);
+                    if (rentedOut is not null)
+                        ArrayPool<char>.Shared.Return(rentedOut);
+                    rentedOut = next;
+                    outBuf = next;
+                }
+
+                written += outRune.EncodeToUtf16(outBuf[written..]);
+            }
+
+            if (written == 0)
+                return string.Empty;
+
+            ChargeStringChars(written);
+            return new string(outBuf[..written]);
+        }
+        finally
+        {
             if (rentedOut is not null)
                 ArrayPool<char>.Shared.Return(rentedOut);
         }
