@@ -1,3 +1,4 @@
+using System.Text.Xml;
 using System.Text.Xml.Dom;
 using System.Text.Xml.DtdInfoset;
 
