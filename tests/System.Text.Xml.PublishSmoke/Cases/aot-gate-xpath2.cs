@@ -19,7 +19,7 @@ internal static partial class AotGateProgram
         </schema>
         """;
 
-    private static readonly XmlXPath2Expression s_xpath2SumExpr = XmlXPath2Expression.Compile("round-half-to-even(sum(//d:item/xs:decimal(@price)), 2)", s_catalogNs);
+    private static readonly XmlXPath2Expression s_xpath2SumExpr = XmlXPath2Expression.Compile("round-half-to-even(sum(//d:item/xs:decimal(@price)), 2)", new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat"));
     private static readonly SchematronSchema s_compiledSchematronXPath2 = SchematronSchema.Compile(CatalogSchematronXPath2, new SchematronCompilationOptions().UseXPath2());
 
     private static void VerifyXPath2AndSchematron()
