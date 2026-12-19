@@ -941,8 +941,8 @@ public static class Iso20022EnvelopeReader
         {
             string local = frame.LocalName;
             bool isAmountElement = frame.CurrencyAttribute is not null ||
-                                   local is "InstdAmt" or "IntrBkSttlmAmt" or "EqvtAmt" or "CtrlSum" ||
-                                   (string.Equals(local, "Amt", StringComparison.Ordinal) && !frame.HasChildElements);
+                                   local is "InstdAmt" or "IntrBkSttlmAmt" or "CtrlSum" ||
+                                   (local is "Amt" or "EqvtAmt" && !frame.HasChildElements);
             bool isDateElement = string.Equals(local, "CreDt", StringComparison.Ordinal) ||
                                  string.Equals(local, "CreDtTm", StringComparison.Ordinal);
             string? codeListName = _inDocument && string.Equals(local, "Cd", StringComparison.Ordinal)

@@ -521,6 +521,12 @@ public sealed class Iso20022SecurityAndEnvelopeTests
         // Container <Amt><InstdAmt Ccy="EUR">10.00</InstdAmt></Amt> remains valid
         string containerAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<Amt><InstdAmt Ccy=\"EUR\">10.00</InstdAmt></Amt>", StringComparison.Ordinal);
         Assert.True(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(containerAmt)).IsValid);
+
+        // Container <EqvtAmt><Amt Ccy="EUR">10.00</Amt><CcyOfTrf>USD</CcyOfTrf></EqvtAmt> remains valid while empty <EqvtAmt/> fails closed
+        string containerEqvtAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<EqvtAmt><Amt Ccy=\"EUR\">10.00</Amt><CcyOfTrf>USD</CcyOfTrf></EqvtAmt>", StringComparison.Ordinal);
+        Assert.True(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(containerEqvtAmt)).IsValid);
+        string emptyEqvtAmt = clean.Replace("<InstdAmt Ccy=\"EUR\">125.50</InstdAmt>", "<EqvtAmt/>", StringComparison.Ordinal);
+        Assert.Contains(Iso20022EnvelopeReader.ValidateEnvelope(Encoding.UTF8.GetBytes(emptyEqvtAmt)).Diagnostics, d => d.ErrorCode == Iso20022ErrorCode.DecimalFormatViolation);
     }
 
     [Fact]
