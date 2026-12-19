@@ -222,7 +222,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
             await EnsureAsyncWriter().CompleteAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+        await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
         _completed = true;
     }
 
@@ -310,7 +310,17 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
     private Utf8XmlWriter CreateSyncWriterCore()
     {
         var bufferWriter = new XmlStreamBufferWriter(_entryStream, _stagingBudget, leaveOpen: true);
-        var writer = new Utf8XmlWriter(bufferWriter, _options);
+        Utf8XmlWriter writer;
+        try
+        {
+            writer = new Utf8XmlWriter(bufferWriter, _options);
+        }
+        catch
+        {
+            bufferWriter.Dispose();
+            throw;
+        }
+
         _bufferWriter = bufferWriter;
         _syncWriter = writer;
         return writer;

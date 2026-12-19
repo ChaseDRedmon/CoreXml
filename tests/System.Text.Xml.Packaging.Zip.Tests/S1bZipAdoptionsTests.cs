@@ -74,6 +74,13 @@ public sealed class S1bZipAdoptionsTests
                 XmlZipPackageReader.Open(nonSeek, new XmlZipPackageLimits { MaxTotalBytes = zipBytes.Length - 1 }));
             Assert.Equal(XmlZipPackageFailureKind.MaxTotalBytesExceeded, ex.FailureKind);
         }
+
+        // Corrupt non-seekable archive fails closed and disposes its pooled buffer cleanly.
+        using (var corrupt = new NonSeekableReadStream(new MemoryStream("not-a-zip-archive-payload"u8.ToArray())))
+        {
+            var ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(corrupt));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
     }
 
     [Fact]

@@ -65,9 +65,10 @@ public sealed class XmlZipPackageReader : IDisposable
         {
             if (!pooled.TryReadFrom(stream))
             {
-                throw new XmlZipPackageException(
-                    XmlZipPackageFailureKind.MaxTotalBytesExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"Non-seekable archive exceeded MaxTotalBytes ({maxBufferBytes})."));
+                string message = validated.MaxTotalBytes > Array.MaxLength
+                    ? string.Create(CultureInfo.InvariantCulture, $"Non-seekable archive exceeded maximum contiguous buffer length ({maxBufferBytes}; configured MaxTotalBytes={validated.MaxTotalBytes}).")
+                    : string.Create(CultureInfo.InvariantCulture, $"Non-seekable archive exceeded MaxTotalBytes ({validated.MaxTotalBytes}).");
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxTotalBytesExceeded, message);
             }
         }
         catch
@@ -79,7 +80,16 @@ public sealed class XmlZipPackageReader : IDisposable
         if (!leaveOpen)
             stream.Dispose();
 
-        return new XmlZipPackageReader(new PooledReadOnlyMemoryStream(pooled), leaveOpen: false, validated, opcMode);
+        var pooledStream = new PooledReadOnlyMemoryStream(pooled);
+        try
+        {
+            return new XmlZipPackageReader(pooledStream, leaveOpen: false, validated, opcMode);
+        }
+        catch
+        {
+            pooledStream.Dispose();
+            throw;
+        }
     }
 
     private sealed class PooledReadOnlyMemoryStream(XmlPooledBufferWriter owner) : Stream
