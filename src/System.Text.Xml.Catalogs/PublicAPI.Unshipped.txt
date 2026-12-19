@@ -13,6 +13,10 @@ System.Text.Xml.Catalogs.CatalogIncludeResolver.CatalogIncludeResolver(System.Te
 System.Text.Xml.Catalogs.CatalogIncludeResolver.Resolve(System.Text.Xml.XInclude.XmlIncludeRequest! request) -> System.Text.Xml.XInclude.XmlIncludeResource?
 System.Text.Xml.Catalogs.CatalogIncludeResolver.ResolveAsync(System.Text.Xml.XInclude.XmlIncludeRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.XInclude.XmlIncludeResource?>
 System.Text.Xml.Catalogs.CatalogIncludeResolver.Resolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
+System.Text.Xml.Catalogs.CatalogResolutionStatus
+System.Text.Xml.Catalogs.CatalogResolutionStatus.MappedNotFound = 1 -> System.Text.Xml.Catalogs.CatalogResolutionStatus
+System.Text.Xml.Catalogs.CatalogResolutionStatus.NotMapped = 0 -> System.Text.Xml.Catalogs.CatalogResolutionStatus
+System.Text.Xml.Catalogs.CatalogResolutionStatus.Resolved = 2 -> System.Text.Xml.Catalogs.CatalogResolutionStatus
 System.Text.Xml.Catalogs.CatalogRestrictedResolver
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.Catalog.get -> System.Text.Xml.Catalogs.XmlCatalog!
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.CatalogRestrictedResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
@@ -20,6 +24,8 @@ System.Text.Xml.Catalogs.CatalogRestrictedResolver.CatalogRestrictedResolver(Sys
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.IsVirtual.get -> bool
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.Options.get -> System.Text.Xml.Catalogs.XmlCatalogOptions!
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveResource(string! targetUri) -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveSystemBytes(string! systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveUriBytes(string! uri, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveExternalBytes(string? publicId, string? systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolvePublicBytes(string! publicId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveSystemBytes(string! systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool

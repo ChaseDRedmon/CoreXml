@@ -602,4 +602,282 @@ public sealed class Iso20022CatalogSchemaCompilerTests
         Assert.Throws<ArgumentException>(() => Iso20022CatalogSchemaCompiler.CompileFromCatalog(XmlCatalog.Empty, "/tmp", "   "));
         Assert.Throws<ArgumentException>(() => Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(XmlCatalog.Empty, _ => null, "   "));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompileFromVirtualCatalog_unlinked_delegateURI_and_nextCatalog_classify_mapped_missing_vs_unmapped(bool privacySafe)
+    {
+        const string rootCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <delegateURI uriStartString="http://example.invalid/iso20022/" catalog="catalogs/delegate-uri.xml"/>
+              <delegateSystem systemIdStartString="http://sys.invalid/iso20022/" catalog="catalogs/delegate-sys.xml"/>
+              <nextCatalog catalog="catalogs/next.xml"/>
+            </catalog>
+            """;
+        const string delegateUriCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/iso20022/envelope.xsd" uri="../schemas/envelope.xsd"/>
+              <uri name="http://example.invalid/iso20022/head.001.001.03.xsd" uri="../schemas/head.001.001.03.xsd"/>
+              <uri name="http://example.invalid/iso20022/pain.001.001.11.xsd" uri="../schemas/pain.001.001.11.xsd"/>
+              <rewriteURI uriStartString="http://example.invalid/iso20022/rewrite/" rewritePrefix="../schemas/parts/"/>
+              <uri name="http://example.invalid/iso20022/types.xsd" uri="../schemas/types.xsd"/>
+              <uri name="http://example.invalid/iso20022/missing-http.xsd" uri="../schemas/does-not-exist-http.xsd"/>
+            </catalog>
+            """;
+        const string delegateSysCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="http://sys.invalid/iso20022/missing-sys.xsd" uri="../schemas/does-not-exist-sys.xsd"/>
+            </catalog>
+            """;
+        const string nextCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="urn:iso:std:iso:20022:tech:xsd:missing-urn.001.001.01" uri="../schemas/does-not-exist-urn.xsd"/>
+              <uri name="http://next.invalid/missing-next.xsd" uri="../schemas/does-not-exist-next.xsd"/>
+            </catalog>
+            """;
+
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["catalogs/delegate-uri.xml"] = Encoding.UTF8.GetBytes(delegateUriCatalogXml),
+            ["catalogs/delegate-sys.xml"] = Encoding.UTF8.GetBytes(delegateSysCatalogXml),
+            ["catalogs/next.xml"] = Encoding.UTF8.GetBytes(nextCatalogXml),
+            ["schemas/envelope.xsd"] = Encoding.UTF8.GetBytes(EnvelopeXsd),
+            ["schemas/head.001.001.03.xsd"] = Encoding.UTF8.GetBytes(Head001Xsd),
+            ["schemas/pain.001.001.11.xsd"] = Encoding.UTF8.GetBytes(Pain001Xsd),
+            ["schemas/parts/pain-tx.xsd"] = Encoding.UTF8.GetBytes(PainTxPartXsd),
+            ["schemas/types.xsd"] = Encoding.UTF8.GetBytes(TypesXsd),
+        };
+
+        int envelopeFetchCount = 0;
+        ReadOnlyMemory<byte>? Provider(string key)
+        {
+            if (string.Equals(key, "schemas/envelope.xsd", StringComparison.Ordinal))
+                envelopeFetchCount++;
+            return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
+        }
+
+        XmlCatalog catalog = XmlCatalog.Parse(rootCatalogXml);
+        var options = new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe };
+
+        // (a) Valid schema resolution through unlinked delegateURI (single fetch for root schema)
+        XmlCompiledSchema compiled = Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+            catalog,
+            key => Provider(key),
+            EnvelopeRootUri,
+            catalogOptions: options);
+        Assert.Equal(1, envelopeFetchCount);
+
+        Iso20022EnvelopeValidationResult ok = Iso20022EnvelopeReader.ValidateEnvelope(
+            BuildEnvelopeBytes(),
+            new Iso20022EnvelopeValidationOptions { CompiledSchema = compiled });
+        Assert.True(ok.IsValid);
+
+        // (b) Mapped-missing http:// & urn: URIs via unlinked delegateURI, delegateSystem, and nextCatalog
+        string[] mappedMissingUris =
+        [
+            "http://example.invalid/iso20022/missing-http.xsd",
+            "http://sys.invalid/iso20022/missing-sys.xsd",
+            "urn:iso:std:iso:20022:tech:xsd:missing-urn.001.001.01",
+            "http://next.invalid/missing-next.xsd",
+        ];
+        foreach (string missingUri in mappedMissingUris)
+        {
+            XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+                    catalog,
+                    key => Provider(key),
+                    missingUri,
+                    catalogOptions: options));
+            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, ex.FailureKind);
+            if (privacySafe)
+            {
+                Assert.Null(ex.CatalogUri);
+                Assert.DoesNotContain(missingUri, ex.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain("does-not-exist", ex.Message, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(missingUri, ex.CatalogUri);
+                Assert.Contains("Catalog-mapped resource", ex.Message, StringComparison.Ordinal);
+                Assert.Contains(missingUri, ex.Message, StringComparison.Ordinal);
+            }
+        }
+
+        // (c) Truly unmapped http:// URI (both matching delegateURI prefix with no child entry and completely unmatched)
+        string[] unmappedHttpUris =
+        [
+            "http://example.invalid/iso20022/truly-unmapped.xsd",
+            "https://unmapped.invalid/remote.xsd",
+        ];
+        foreach (string unmappedUri in unmappedHttpUris)
+        {
+            XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+                    catalog,
+                    key => Provider(key),
+                    unmappedUri,
+                    catalogOptions: options));
+            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex.FailureKind);
+            if (privacySafe)
+            {
+                Assert.Null(ex.CatalogUri);
+                Assert.DoesNotContain(unmappedUri, ex.Message, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(unmappedUri, ex.CatalogUri);
+                Assert.Contains(unmappedUri, ex.Message, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public void CompileFromVirtualCatalog_falls_back_to_system_entry_when_uri_entry_is_mapped_missing()
+    {
+        const string fallbackCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/iso20022/envelope.xsd" uri="schemas/missing-uri-target.xsd"/>
+              <system systemId="http://example.invalid/iso20022/envelope.xsd" uri="schemas/envelope.xsd"/>
+              <uri name="http://example.invalid/iso20022/head.001.001.03.xsd" uri="schemas/head.001.001.03.xsd"/>
+              <system systemId="http://example.invalid/iso20022/pain.001.001.11.xsd" uri="schemas/pain.001.001.11.xsd"/>
+              <rewriteURI uriStartString="http://example.invalid/iso20022/rewrite/" rewritePrefix="schemas/parts/"/>
+              <uri name="http://example.invalid/iso20022/types.xsd" uri="schemas/types.xsd"/>
+            </catalog>
+            """;
+
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["schemas/envelope.xsd"] = Encoding.UTF8.GetBytes(EnvelopeXsd),
+            ["schemas/head.001.001.03.xsd"] = Encoding.UTF8.GetBytes(Head001Xsd),
+            ["schemas/pain.001.001.11.xsd"] = Encoding.UTF8.GetBytes(Pain001Xsd),
+            ["schemas/parts/pain-tx.xsd"] = Encoding.UTF8.GetBytes(PainTxPartXsd),
+            ["schemas/types.xsd"] = Encoding.UTF8.GetBytes(TypesXsd),
+        };
+
+        XmlCatalog catalog = XmlCatalog.Parse(fallbackCatalogXml);
+        XmlCompiledSchema compiled = Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+            catalog,
+            key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> bytes) ? (ReadOnlyMemory<byte>?)bytes : null,
+            EnvelopeRootUri);
+
+        Iso20022EnvelopeValidationResult ok = Iso20022EnvelopeReader.ValidateEnvelope(
+            BuildEnvelopeBytes(),
+            new Iso20022EnvelopeValidationOptions { CompiledSchema = compiled });
+        Assert.True(ok.IsValid);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompileFromCatalog_unlinked_delegateURI_and_nextCatalog_filesystem_and_privacy_safe_diagnostics(bool privacySafe)
+    {
+        string tempRoot = CreateTempDirectory("unlinked-fs");
+        try
+        {
+            string catalogsDir = Path.Combine(tempRoot, "catalogs");
+            string schemasDir = Path.Combine(tempRoot, "schemas");
+            string partsDir = Path.Combine(schemasDir, "parts");
+            Directory.CreateDirectory(catalogsDir);
+            Directory.CreateDirectory(partsDir);
+
+            File.WriteAllText(Path.Combine(catalogsDir, "delegate-uri.xml"), """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="http://example.invalid/iso20022/envelope.xsd" uri="../schemas/envelope.xsd"/>
+                  <uri name="http://example.invalid/iso20022/head.001.001.03.xsd" uri="../schemas/head.001.001.03.xsd"/>
+                  <uri name="http://example.invalid/iso20022/pain.001.001.11.xsd" uri="../schemas/pain.001.001.11.xsd"/>
+                  <rewriteURI uriStartString="http://example.invalid/iso20022/rewrite/" rewritePrefix="../schemas/parts/"/>
+                  <uri name="http://example.invalid/iso20022/types.xsd" uri="../schemas/types.xsd"/>
+                  <uri name="http://example.invalid/iso20022/missing-fs.xsd" uri="../schemas/missing-fs.xsd"/>
+                </catalog>
+                """, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(catalogsDir, "next.xml"), """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:iso:std:iso:20022:tech:xsd:missing-fs.001.001.01" uri="../schemas/missing-urn-fs.xsd"/>
+                  <uri name="http://next.invalid/broken-fs.xsd" uri="../schemas/broken-fs.xsd"/>
+                </catalog>
+                """, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(schemasDir, "envelope.xsd"), EnvelopeXsd, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(schemasDir, "head.001.001.03.xsd"), Head001Xsd, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(schemasDir, "pain.001.001.11.xsd"), Pain001Xsd, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(partsDir, "pain-tx.xsd"), PainTxPartXsd, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(schemasDir, "types.xsd"), TypesXsd, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(schemasDir, "broken-fs.xsd"), "<notSchema/>", Encoding.UTF8);
+
+            XmlCatalog root = XmlCatalog.Parse("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <delegateURI uriStartString="http://example.invalid/iso20022/" catalog="catalogs/delegate-uri.xml"/>
+                  <nextCatalog catalog="catalogs/next.xml"/>
+                </catalog>
+                """);
+            var options = new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe };
+
+            XmlCompiledSchema compiled = Iso20022CatalogSchemaCompiler.CompileFromCatalog(
+                root,
+                tempRoot,
+                EnvelopeRootUri,
+                catalogOptions: options);
+            Assert.True(Iso20022EnvelopeReader.ValidateEnvelope(
+                BuildEnvelopeBytes(),
+                new Iso20022EnvelopeValidationOptions { CompiledSchema = compiled }).IsValid);
+
+            XmlCatalogException mappedHttpEx = Assert.Throws<XmlCatalogException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromCatalog(
+                    root,
+                    tempRoot,
+                    "http://example.invalid/iso20022/missing-fs.xsd",
+                    catalogOptions: options));
+            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, mappedHttpEx.FailureKind);
+            Assert.DoesNotContain(tempRoot, mappedHttpEx.Message, StringComparison.Ordinal);
+
+            XmlCatalogException mappedUrnEx = Assert.Throws<XmlCatalogException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromCatalog(
+                    root,
+                    tempRoot,
+                    "urn:iso:std:iso:20022:tech:xsd:missing-fs.001.001.01",
+                    catalogOptions: options));
+            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, mappedUrnEx.FailureKind);
+            Assert.DoesNotContain(tempRoot, mappedUrnEx.Message, StringComparison.Ordinal);
+
+            XmlCatalogException unmappedEx = Assert.Throws<XmlCatalogException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromCatalog(
+                    root,
+                    tempRoot,
+                    "http://unmapped.invalid/missing.xsd",
+                    catalogOptions: options));
+            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, unmappedEx.FailureKind);
+
+            XmlSchemaException brokenEx = Assert.Throws<XmlSchemaException>(() =>
+                Iso20022CatalogSchemaCompiler.CompileFromCatalog(
+                    root,
+                    tempRoot,
+                    "http://next.invalid/broken-fs.xsd",
+                    catalogOptions: options));
+            Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, brokenEx.ErrorCode);
+
+            if (privacySafe)
+            {
+                Assert.Null(mappedHttpEx.CatalogUri);
+                Assert.DoesNotContain("missing-fs.xsd", mappedHttpEx.Message, StringComparison.Ordinal);
+                Assert.Null(mappedUrnEx.CatalogUri);
+                Assert.DoesNotContain("missing-fs.001.001.01", mappedUrnEx.Message, StringComparison.Ordinal);
+                Assert.Null(unmappedEx.CatalogUri);
+                Assert.DoesNotContain("unmapped.invalid", unmappedEx.Message, StringComparison.Ordinal);
+                Assert.Null(brokenEx.SchemaUri);
+                Assert.DoesNotContain(tempRoot, brokenEx.Message, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal("http://example.invalid/iso20022/missing-fs.xsd", mappedHttpEx.CatalogUri);
+                Assert.Contains("Catalog-mapped resource", mappedHttpEx.Message, StringComparison.Ordinal);
+                Assert.Equal("urn:iso:std:iso:20022:tech:xsd:missing-fs.001.001.01", mappedUrnEx.CatalogUri);
+                Assert.Equal("http://unmapped.invalid/missing.xsd", unmappedEx.CatalogUri);
+                Assert.Equal("http://next.invalid/broken-fs.xsd", brokenEx.SchemaUri);
+            }
+        }
+        finally
+        {
+            DeleteTempDirectory(tempRoot);
+        }
+    }
 }

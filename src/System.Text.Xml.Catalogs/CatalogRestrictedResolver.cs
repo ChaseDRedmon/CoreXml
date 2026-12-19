@@ -126,6 +126,76 @@ public sealed class CatalogRestrictedResolver
     }
 
     /// <summary>
+    /// Resolves a URI reference via the catalog (including unlinked <c>delegate*</c> and <c>nextCatalog</c>
+    /// documents) and loads its bytes through the security containment boundary in a single pass.
+    /// Throws <see cref="XmlCatalogException"/> on security policy, cycle, depth, or quota violations.
+    /// </summary>
+    /// <param name="uri">The URI reference to resolve.</param>
+    /// <param name="bytes">The loaded resource bytes when <see cref="CatalogResolutionStatus.Resolved"/> is returned; otherwise <see langword="default"/>.</param>
+    /// <param name="resolvedUri">The resolved URI (or virtual key; local host paths are suppressed when <see cref="XmlCatalogOptions.PrivacySafeDiagnostics"/> is <see langword="true"/>) when resolved; otherwise <see langword="null"/>.</param>
+    /// <returns>
+    /// <see cref="CatalogResolutionStatus.NotMapped"/> if no catalog entry matched <paramref name="uri"/>,
+    /// <see cref="CatalogResolutionStatus.MappedNotFound"/> if a catalog entry matched but the target resource does not exist,
+    /// or <see cref="CatalogResolutionStatus.Resolved"/> if the resource bytes were loaded.
+    /// </returns>
+    public CatalogResolutionStatus ResolveUriBytes(
+        string uri,
+        out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri)
+    {
+        if (string.IsNullOrEmpty(uri))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        if (!Catalog.TryResolveUriWithLoader(uri, _lazyCatalogLoader, out string? mappedUri))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+    }
+
+    /// <summary>
+    /// Resolves a system identifier via the catalog (including unlinked <c>delegate*</c> and <c>nextCatalog</c>
+    /// documents) and loads its bytes through the security containment boundary in a single pass.
+    /// Throws <see cref="XmlCatalogException"/> on security policy, cycle, depth, or quota violations.
+    /// </summary>
+    /// <param name="systemId">The system identifier to resolve.</param>
+    /// <param name="bytes">The loaded resource bytes when <see cref="CatalogResolutionStatus.Resolved"/> is returned; otherwise <see langword="default"/>.</param>
+    /// <param name="resolvedUri">The resolved URI (or virtual key; local host paths are suppressed when <see cref="XmlCatalogOptions.PrivacySafeDiagnostics"/> is <see langword="true"/>) when resolved; otherwise <see langword="null"/>.</param>
+    /// <returns>
+    /// <see cref="CatalogResolutionStatus.NotMapped"/> if no catalog entry matched <paramref name="systemId"/>,
+    /// <see cref="CatalogResolutionStatus.MappedNotFound"/> if a catalog entry matched but the target resource does not exist,
+    /// or <see cref="CatalogResolutionStatus.Resolved"/> if the resource bytes were loaded.
+    /// </returns>
+    public CatalogResolutionStatus ResolveSystemBytes(
+        string systemId,
+        out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri)
+    {
+        if (string.IsNullOrEmpty(systemId))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        if (!Catalog.TryResolveSystemWithLoader(systemId, _lazyCatalogLoader, out string? mappedUri))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+    }
+
+    /// <summary>
     /// Attempts to resolve a URI reference via the catalog and load its bytes through the security containment boundary.
     /// Returns <see langword="false"/> if the catalog has no mapping for <paramref name="uri"/> or the mapped resource does not exist;
     /// throws <see cref="XmlCatalogException"/> on security policy, cycle, depth, or quota violations.
@@ -133,24 +203,8 @@ public sealed class CatalogRestrictedResolver
     public bool TryResolveUriBytes(
         string uri,
         out ReadOnlyMemory<byte> bytes,
-        [NotNullWhen(true)] out string? resolvedUri)
-    {
-        if (string.IsNullOrEmpty(uri))
-        {
-            bytes = default;
-            resolvedUri = null;
-            return false;
-        }
-
-        if (!Catalog.TryResolveUriWithLoader(uri, _lazyCatalogLoader, out string? mappedUri))
-        {
-            bytes = default;
-            resolvedUri = null;
-            return false;
-        }
-
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
-    }
+        [NotNullWhen(true)] out string? resolvedUri) =>
+        ResolveUriBytes(uri, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
 
     /// <summary>
     /// Attempts to resolve a system identifier via the catalog and load its bytes through the security containment boundary.
@@ -158,24 +212,8 @@ public sealed class CatalogRestrictedResolver
     public bool TryResolveSystemBytes(
         string systemId,
         out ReadOnlyMemory<byte> bytes,
-        [NotNullWhen(true)] out string? resolvedUri)
-    {
-        if (string.IsNullOrEmpty(systemId))
-        {
-            bytes = default;
-            resolvedUri = null;
-            return false;
-        }
-
-        if (!Catalog.TryResolveSystemWithLoader(systemId, _lazyCatalogLoader, out string? mappedUri))
-        {
-            bytes = default;
-            resolvedUri = null;
-            return false;
-        }
-
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
-    }
+        [NotNullWhen(true)] out string? resolvedUri) =>
+        ResolveSystemBytes(systemId, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
 
     /// <summary>
     /// Attempts to resolve a public identifier via the catalog and load its bytes through the security containment boundary.
@@ -199,7 +237,7 @@ public sealed class CatalogRestrictedResolver
             return false;
         }
 
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+        return TryLoadMapped(mappedUri, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
     }
 
     /// <summary>
@@ -226,13 +264,13 @@ public sealed class CatalogRestrictedResolver
             return false;
         }
 
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+        return TryLoadMapped(mappedUri, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
     }
 
-    private bool TryLoadMapped(
+    private CatalogResolutionStatus TryLoadMapped(
         string mappedUri,
         out ReadOnlyMemory<byte> bytes,
-        [NotNullWhen(true)] out string? resolvedUri)
+        out string? resolvedUri)
     {
         if (_virtualProvider is not null)
         {
@@ -242,7 +280,7 @@ public sealed class CatalogRestrictedResolver
             {
                 bytes = default;
                 resolvedUri = null;
-                return false;
+                return CatalogResolutionStatus.MappedNotFound;
             }
 
             if (virtualBytes.Value.Length > _options.MaxCatalogBytes)
@@ -256,7 +294,7 @@ public sealed class CatalogRestrictedResolver
 
             bytes = virtualBytes.Value;
             resolvedUri = virtualKey;
-            return true;
+            return CatalogResolutionStatus.Resolved;
         }
 
         string verifiedPath = XmlCatalogPathGuard.ResolveAndVerifyFilePath(_canonicalRootWithSep!, mappedUri, _options);
@@ -264,12 +302,34 @@ public sealed class CatalogRestrictedResolver
         {
             bytes = default;
             resolvedUri = null;
-            return false;
+            return CatalogResolutionStatus.MappedNotFound;
         }
 
         bytes = XmlCatalogPathGuard.ReadBoundedFile(verifiedPath, _options.MaxCatalogBytes, _options);
-        resolvedUri = _options.PrivacySafeDiagnostics ? mappedUri : verifiedPath;
-        return true;
+        if (_options.PrivacySafeDiagnostics)
+        {
+            StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (mappedUri.StartsWith(_canonicalRootWithSep!, cmp))
+            {
+                string relative = mappedUri[_canonicalRootWithSep!.Length..];
+                resolvedUri = Path.DirectorySeparatorChar == '/' ? relative : relative.Replace('\\', '/');
+            }
+            else if (Path.IsPathRooted(mappedUri) || mappedUri.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                string relative = verifiedPath[_canonicalRootWithSep!.Length..];
+                resolvedUri = Path.DirectorySeparatorChar == '/' ? relative : relative.Replace('\\', '/');
+            }
+            else
+            {
+                resolvedUri = mappedUri;
+            }
+        }
+        else
+        {
+            resolvedUri = verifiedPath;
+        }
+
+        return CatalogResolutionStatus.Resolved;
     }
 
     private XmlCatalog? LoadUnlinkedCatalog(
