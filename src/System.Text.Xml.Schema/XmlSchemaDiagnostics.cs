@@ -281,6 +281,9 @@ public sealed class XmlSchemaCompilationOptions
     /// <summary>Gets or sets the maximum number of compiled types/elements/groups. Default: <c>16,384</c>.</summary>
     public int MaxComponents { get; set; } = 16_384;
 
+    /// <summary>Gets or sets the maximum logical recursion depth permitted during schema type, group, and particle compilation. Default: <c>128</c>.</summary>
+    public int MaxCompilationDepth { get; set; } = 128;
+
     /// <summary>Gets or sets the maximum number of compiled content-model particles. Default: <c>65,536</c>.</summary>
     public int MaxParticles { get; set; } = 65_536;
 
@@ -299,6 +302,7 @@ public sealed class XmlSchemaCompilationOptions
         if (MaxSchemaBytes < 1) throw new InvalidOperationException("MaxSchemaBytes must be at least 1.");
         if (MaxIncludeDepth < 0) throw new InvalidOperationException("MaxIncludeDepth cannot be negative.");
         if (MaxComponents < 1) throw new InvalidOperationException("MaxComponents must be at least 1.");
+        if (MaxCompilationDepth < 1) throw new InvalidOperationException("MaxCompilationDepth must be at least 1.");
         if (MaxParticles < 1) throw new InvalidOperationException("MaxParticles must be at least 1.");
         if (MaxPatternLength < 1) throw new InvalidOperationException("MaxPatternLength must be at least 1.");
         if (RegexMatchTimeout <= TimeSpan.Zero) throw new InvalidOperationException("RegexMatchTimeout must be positive.");
@@ -310,6 +314,7 @@ public sealed class XmlSchemaCompilationOptions
             MaxSchemaBytes = MaxSchemaBytes,
             MaxIncludeDepth = MaxIncludeDepth,
             MaxComponents = MaxComponents,
+            MaxCompilationDepth = MaxCompilationDepth,
             MaxParticles = MaxParticles,
             MaxPatternLength = MaxPatternLength,
             RegexMatchTimeout = RegexMatchTimeout,
