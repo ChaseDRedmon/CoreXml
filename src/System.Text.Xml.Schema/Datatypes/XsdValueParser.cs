@@ -205,23 +205,64 @@ internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct XsdDecimalValue : IEquatable<XsdDecimalValue>
 {
-    internal BigInteger Unscaled { get; }
-    internal int Scale { get; }
+    internal const int MaxLexicalLength = 65_536;
+    internal const int MaxDecimalDigits = 1024;
+
+    internal bool IsNegative { get; }
+    internal string IntDigits { get; }
+    internal string FracDigits { get; }
     internal int TotalDigits { get; }
     internal int FractionDigits { get; }
 
-    internal XsdDecimalValue(BigInteger unscaled, int scale, int totalDigits, int fractionDigits)
+    private XsdDecimalValue(bool isNegative, string intDigits, string fracDigits, int totalDigits, int fractionDigits)
     {
-        Unscaled = unscaled;
-        Scale = scale;
+        IsNegative = isNegative;
+        IntDigits = intDigits;
+        FracDigits = fracDigits;
         TotalDigits = totalDigits;
         FractionDigits = fractionDigits;
+    }
+
+    internal BigInteger Unscaled
+    {
+        get
+        {
+            string intD = IntDigits ?? string.Empty;
+            string fracD = FracDigits ?? string.Empty;
+            if (intD.Length == 0 && fracD.Length == 0)
+                return BigInteger.Zero;
+
+            BigInteger mag;
+            if (fracD.Length == 0 && intD.Length <= 19 && XmlScalar.TryParseUInt64(intD, out ulong fastMag))
+            {
+                mag = new BigInteger(fastMag);
+            }
+            else
+            {
+                int len = intD.Length + fracD.Length;
+                char[]? rented = len > 256 ? ArrayPool<char>.Shared.Rent(len) : null;
+                Span<char> digits = rented is not null ? rented.AsSpan(0, len) : stackalloc char[len];
+                try
+                {
+                    intD.AsSpan().CopyTo(digits);
+                    fracD.AsSpan().CopyTo(digits[intD.Length..]);
+                    mag = BigInteger.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture);
+                }
+                finally
+                {
+                    if (rented is not null)
+                        ArrayPool<char>.Shared.Return(rented);
+                }
+            }
+
+            return IsNegative && !mag.IsZero ? -mag : mag;
+        }
     }
 
     internal static bool TryParse(ReadOnlySpan<char> text, bool requireInteger, out XsdDecimalValue result)
     {
         result = default;
-        if (text.IsEmpty)
+        if (text.IsEmpty || text.Length > MaxLexicalLength)
             return false;
 
         int i = 0;
@@ -264,61 +305,65 @@ internal readonly struct XsdDecimalValue : IEquatable<XsdDecimalValue>
         ReadOnlySpan<char> intPart = text.Slice(intStart, intLen).TrimStart('0');
         ReadOnlySpan<char> fracPart = fracStart >= 0 ? text.Slice(fracStart, fracLen).TrimEnd('0') : default;
 
-        int totalDigits = intPart.Length + fracPart.Length;
-        if (totalDigits == 0)
-            totalDigits = 1; // "0" has 1 totalDigit per XSD 1.0 §4.3.11
+        int significantDigits = intPart.Length + fracPart.Length;
+        if (significantDigits > MaxDecimalDigits)
+            return false;
+
+        int totalDigits = significantDigits == 0 ? 1 : significantDigits; // "0" has 1 totalDigit per XSD 1.0 §4.3.11
         int fractionDigits = fracPart.Length;
 
-        BigInteger unscaled;
-        if (intPart.IsEmpty && fracPart.IsEmpty)
+        if (significantDigits == 0)
         {
-            unscaled = BigInteger.Zero;
-        }
-        else if (fracPart.IsEmpty && intPart.Length <= 19 && XmlScalar.TryParseUInt64(intPart, out ulong fastMag))
-        {
-            unscaled = new BigInteger(fastMag);
-            if (negative && !unscaled.IsZero)
-                unscaled = -unscaled;
-        }
-        else
-        {
-            int len = intPart.Length + fracPart.Length;
-            char[]? rented = len > 256 ? ArrayPool<char>.Shared.Rent(len) : null;
-            Span<char> digits = rented is not null ? rented.AsSpan(0, len) : stackalloc char[len];
-            try
-            {
-                intPart.CopyTo(digits);
-                fracPart.CopyTo(digits[intPart.Length..]);
-                if (!BigInteger.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out unscaled))
-                    return false;
-                if (negative && !unscaled.IsZero)
-                    unscaled = -unscaled;
-            }
-            finally
-            {
-                if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented);
-            }
+            result = new XsdDecimalValue(isNegative: false, string.Empty, string.Empty, totalDigits, fractionDigits: 0);
+            return true;
         }
 
-        result = new XsdDecimalValue(unscaled, fractionDigits, totalDigits, fractionDigits);
+        string intStr = intPart.IsEmpty ? string.Empty : intPart.ToString();
+        string fracStr = fracPart.IsEmpty ? string.Empty : fracPart.ToString();
+        result = new XsdDecimalValue(negative, intStr, fracStr, totalDigits, fractionDigits);
         return true;
     }
 
     public int CompareDecimalTo(XsdDecimalValue other)
     {
-        if (Scale == other.Scale)
-            return Unscaled.CompareTo(other.Unscaled);
-        if (Scale < other.Scale)
-            return (Unscaled * BigInteger.Pow(10, other.Scale - Scale)).CompareTo(other.Unscaled);
-        return Unscaled.CompareTo(other.Unscaled * BigInteger.Pow(10, Scale - other.Scale));
+        string lInt = IntDigits ?? string.Empty;
+        string lFrac = FracDigits ?? string.Empty;
+        string rInt = other.IntDigits ?? string.Empty;
+        string rFrac = other.FracDigits ?? string.Empty;
+
+        bool lZero = lInt.Length == 0 && lFrac.Length == 0;
+        bool rZero = rInt.Length == 0 && rFrac.Length == 0;
+        if (lZero && rZero)
+            return 0;
+        if (lZero)
+            return other.IsNegative ? 1 : -1;
+        if (rZero)
+            return IsNegative ? -1 : 1;
+
+        if (IsNegative != other.IsNegative)
+            return IsNegative ? -1 : 1;
+
+        int cmp = lInt.Length.CompareTo(rInt.Length);
+        if (cmp == 0)
+            cmp = lInt.AsSpan().SequenceCompareTo(rInt.AsSpan());
+        if (cmp == 0)
+            cmp = lFrac.AsSpan().SequenceCompareTo(rFrac.AsSpan());
+        if (cmp == 0)
+            return 0;
+
+        int magSign = cmp < 0 ? -1 : 1;
+        return IsNegative ? -magSign : magSign;
     }
 
-    public bool Equals(XsdDecimalValue other) => Scale == other.Scale && Unscaled == other.Unscaled;
+    public bool Equals(XsdDecimalValue other) =>
+        IsNegative == other.IsNegative &&
+        string.Equals(IntDigits ?? string.Empty, other.IntDigits ?? string.Empty, StringComparison.Ordinal) &&
+        string.Equals(FracDigits ?? string.Empty, other.FracDigits ?? string.Empty, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is XsdDecimalValue other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(Unscaled, Scale);
+    public override int GetHashCode() =>
+        HashCode.Combine(IsNegative, IntDigits ?? string.Empty, FracDigits ?? string.Empty);
 
     public static bool operator ==(XsdDecimalValue left, XsdDecimalValue right) => left.Equals(right);
 
@@ -952,7 +997,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.UnsignedByte:
             case XsdBuiltInType.PositiveInteger:
                 if (!XsdDecimalValue.TryParse(normalizedLexical, requireInteger: true, out XsdDecimalValue intVal) ||
-                    !IsInIntegerRange(type, intVal.Unscaled))
+                    (type != XsdBuiltInType.Integer && !IsInIntegerRange(type, intVal.Unscaled)))
                 {
                     error = string.Create(CultureInfo.InvariantCulture, $"'{normalizedLexical}' is not a valid xs:{type}.");
                     return false;

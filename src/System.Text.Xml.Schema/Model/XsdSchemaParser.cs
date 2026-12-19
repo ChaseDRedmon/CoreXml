@@ -356,6 +356,18 @@ internal static class XsdSchemaParser
         if (GetAttr(attrs, "form") is { } formStr)
             attr.FormQualified = string.Equals(formStr, "qualified", StringComparison.Ordinal);
 
+        if (isGlobal)
+        {
+            if (attr.Ref is not null || attrs.ContainsKey("ref"))
+                throw new XmlSchemaException("Global xs:attribute cannot specify 'ref'.", XmlSchemaErrorCode.SchemaCompileError, stream.Location);
+            if (string.IsNullOrEmpty(attr.Name))
+                throw new XmlSchemaException("Global xs:attribute missing required 'name' attribute.", XmlSchemaErrorCode.SchemaCompileError, stream.Location);
+        }
+        else if (attrs.ContainsKey("name") && attrs.ContainsKey("ref"))
+        {
+            throw new XmlSchemaException("Local xs:attribute cannot specify both 'name' and 'ref'.", XmlSchemaErrorCode.SchemaCompileError, stream.Location);
+        }
+
         while (stream.HasCurrent)
         {
             if (stream.Reader.TokenType == XmlTokenType.EndElement)
