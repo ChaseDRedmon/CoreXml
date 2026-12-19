@@ -187,17 +187,52 @@ internal sealed class RelaxNgDerivativeContext
             return CompiledRelaxNgGrammar.NotAllowedId;
 
         PatternNode node = GetNode(p);
-        int result = node.Kind switch
+        int result;
+        switch (node.Kind)
         {
-            PatternNodeKind.After => MakeAfter(StartTagClose(node.Child1), node.Child2),
-            PatternNodeKind.Choice => MakeChoice(StartTagClose(node.Child1), StartTagClose(node.Child2)),
-            PatternNodeKind.Group => MakeGroup(StartTagClose(node.Child1), StartTagClose(node.Child2)),
-            PatternNodeKind.Interleave => MakeInterleave(StartTagClose(node.Child1), StartTagClose(node.Child2)),
-            PatternNodeKind.OneOrMore => MakeOneOrMore(StartTagClose(node.Child1)),
-            PatternNodeKind.Attribute => CompiledRelaxNgGrammar.NotAllowedId,
-            PatternNodeKind.Ref => StartTagClose(_grammar.DefPatternIds[node.AuxIndex]),
-            _ => p,
-        };
+            case PatternNodeKind.After:
+            {
+                int c1 = StartTagClose(node.Child1);
+                result = c1 == node.Child1 ? p : MakeAfter(c1, node.Child2);
+                break;
+            }
+            case PatternNodeKind.Choice:
+            {
+                int c1 = StartTagClose(node.Child1);
+                int c2 = StartTagClose(node.Child2);
+                result = c1 == node.Child1 && c2 == node.Child2 ? p : MakeChoice(c1, c2);
+                break;
+            }
+            case PatternNodeKind.Group:
+            {
+                int c1 = StartTagClose(node.Child1);
+                int c2 = StartTagClose(node.Child2);
+                result = c1 == node.Child1 && c2 == node.Child2 ? p : MakeGroup(c1, c2);
+                break;
+            }
+            case PatternNodeKind.Interleave:
+            {
+                int c1 = StartTagClose(node.Child1);
+                int c2 = StartTagClose(node.Child2);
+                result = c1 == node.Child1 && c2 == node.Child2 ? p : MakeInterleave(c1, c2);
+                break;
+            }
+            case PatternNodeKind.OneOrMore:
+            {
+                int c1 = StartTagClose(node.Child1);
+                result = c1 == node.Child1 ? p : MakeOneOrMore(c1);
+                break;
+            }
+            case PatternNodeKind.Attribute:
+                result = CompiledRelaxNgGrammar.NotAllowedId;
+                break;
+            case PatternNodeKind.Ref:
+                result = StartTagClose(_grammar.DefPatternIds[node.AuxIndex]);
+                break;
+            default:
+                result = p;
+                break;
+        }
 
         StoreMemo(key, result);
         return result;

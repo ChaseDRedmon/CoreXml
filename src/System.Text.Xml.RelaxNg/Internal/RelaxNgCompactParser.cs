@@ -938,13 +938,27 @@ internal static class RelaxNgCompactParser
                     return new NsNameClassAst { NamespaceUri = ns.NamespaceUri, Except = except, Line = ns.Line, Column = ns.Column };
                 throw Error("The '-' operator in name classes may only follow '*' or 'prefix:*'.", _current.Line, _current.Column);
             }
+            if (_current.Kind != TokenKind.Pipe)
+                return nc;
+            var items = new List<NameClassAst> { nc };
             while (_current.Kind == TokenKind.Pipe)
             {
                 Consume();
-                NameClassAst right = ParseNameClass(isAttribute, depth + 1);
-                nc = new ChoiceNameClassAst { Left = nc, Right = right, Line = nc.Line, Column = nc.Column };
+                NameClassAst next = ParsePrimaryNameClass(isAttribute, depth + 1);
+                if (_current.Kind == TokenKind.Minus)
+                {
+                    Consume();
+                    NameClassAst except = ParsePrimaryNameClass(isAttribute, depth + 1);
+                    if (next is AnyNameClassAst any2)
+                        next = new AnyNameClassAst { Except = except, Line = any2.Line, Column = any2.Column };
+                    else if (next is NsNameClassAst ns2)
+                        next = new NsNameClassAst { NamespaceUri = ns2.NamespaceUri, Except = except, Line = ns2.Line, Column = ns2.Column };
+                    else
+                        throw Error("The '-' operator in name classes may only follow '*' or 'prefix:*'.", _current.Line, _current.Column);
+                }
+                items.Add(next);
             }
-            return nc;
+            return RelaxNgXmlTextHelpers.FoldBalancedNameClass(items);
         }
 
         private NameClassAst ParsePrimaryNameClass(bool isAttribute, int depth)

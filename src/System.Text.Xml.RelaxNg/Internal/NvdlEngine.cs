@@ -30,14 +30,24 @@ internal static class NvdlEngine
 
         public Memory<byte> GetMemory(int sizeHint = 0)
         {
-            EnsureCapacity(sizeHint <= 0 ? 256 : sizeHint);
+            EnsureCapacity(ComputeHint(sizeHint));
             return _buffer.AsMemory(_written);
         }
 
         public Span<byte> GetSpan(int sizeHint = 0)
         {
-            EnsureCapacity(sizeHint <= 0 ? 256 : sizeHint);
+            EnsureCapacity(ComputeHint(sizeHint));
             return _buffer.AsSpan(_written);
+        }
+
+        private int ComputeHint(int sizeHint)
+        {
+            if (sizeHint > 0)
+                return sizeHint;
+            long remaining = _limit - _written;
+            if (remaining <= 0)
+                throw new ProjectedLimitException();
+            return (int)Math.Min(256L, remaining);
         }
 
         private void EnsureCapacity(int needed)
@@ -582,8 +592,9 @@ internal static class NvdlEngine
                         }
                         else if (parentSuppressedNs is not null && string.Equals(child.NamespaceUri, parentSuppressedNs, StringComparison.Ordinal))
                         {
-                            // Already unwrapped into enclosing parent section; omit from this wrapper's validation projection and do not re-trigger.
-                            break;
+                            // Already unwrapped into enclosing parent section; omit from this wrapper's projection, but still dispatch foreign descendants/attributes.
+                            if (dispatchChildren)
+                                ProcessChildrenOfSection(child, parentSuppressedNs, effectiveMode, childPath, depth + 1, suppressedNs: null);
                         }
                         else
                         {

@@ -373,13 +373,13 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
         {
             int diff = Scale - other.Scale;
             if (diff > MaxDigits)
-                return other.Unscaled.Sign < 0 ? 1 : -1;
+                return other.Unscaled.IsZero ? Unscaled.Sign : (other.Unscaled.Sign < 0 ? 1 : -1);
             BigInteger scaledOther = other.Unscaled * BigInteger.Pow(10, diff);
             return Unscaled.CompareTo(scaledOther);
         }
         int diff2 = other.Scale - Scale;
         if (diff2 > MaxDigits)
-            return Unscaled.Sign < 0 ? -1 : 1;
+            return Unscaled.IsZero ? -other.Unscaled.Sign : (Unscaled.Sign < 0 ? -1 : 1);
         BigInteger scaledThis = Unscaled * BigInteger.Pow(10, diff2);
         return scaledThis.CompareTo(other.Unscaled);
     }

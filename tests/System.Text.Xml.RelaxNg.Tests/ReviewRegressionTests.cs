@@ -294,6 +294,71 @@ public sealed class ReviewRegressionTests
         Assert.True(pipeRes.Diagnostics[0].Line >= 3, $"Expected line >= 3, got {pipeRes.Diagnostics[0].Line}");
     }
 
+    [Fact]
+    public void Review2_ManyCombineOverrides_AndManyExceptNames_DoNotOverflowStack()
+    {
+        var rnc = new StringBuilder("start = element r { item }\n");
+        for (int i = 0; i < 5_005; i++)
+            rnc.Append(CultureInfo.InvariantCulture, $"item |= element e{i} {{ empty }}\n");
+
+        RelaxNgSchema manyOverrides = RelaxNgSchema.CompileCompact(
+            rnc.ToString(),
+            new RelaxNgCompilationOptions { MaxPatterns = 65_536, DetectAmbiguity = false });
+        RelaxNgValidationResult manyRes = manyOverrides.Validate("<r><e5004/></r>");
+        Assert.True(manyRes.IsValid, string.Join(" | ", manyRes.Diagnostics));
+        Assert.False(manyOverrides.Validate("<r><missing/></r>").IsValid);
+
+        var rng = new StringBuilder("<element xmlns=\"http://relaxng.org/ns/structure/1.0\" name=\"r\"><zeroOrMore><attribute><anyName><except>");
+        for (int i = 0; i < 5_005; i++)
+            rng.Append(CultureInfo.InvariantCulture, $"<name>x{i}</name>");
+        rng.Append("</except></anyName><text/></attribute></zeroOrMore></element>");
+
+        RelaxNgSchema manyExcepts = RelaxNgSchema.CompileXml(rng.ToString());
+        Assert.True(manyExcepts.Validate("<r ok=\"1\"/>").IsValid);
+        Assert.False(manyExcepts.Validate("<r x5004=\"1\"/>").IsValid);
+    }
+
+    [Fact]
+    public void Review2_UnwrapPlusValidateDispatchesForeignDescendants_AndSmallMaxDocumentBytesWorks()
+    {
+        const string nvdlXml = """
+            <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
+              <namespace ns="urn:h">
+                <validate schema="host.rng"/>
+              </namespace>
+              <namespace ns="urn:wrap">
+                <unwrap/>
+                <validate schema="wrap.rng"/>
+              </namespace>
+              <namespace ns="urn:rejected">
+                <reject/>
+              </namespace>
+            </rules>
+            """;
+
+        var resolver = new DictionaryRelaxNgResourceResolver()
+            .Add("host.rng", "<element xmlns=\"http://relaxng.org/ns/structure/1.0\" ns=\"urn:h\" name=\"div\"><element name=\"p\"><empty/></element></element>")
+            .Add("wrap.rng", "<element xmlns=\"http://relaxng.org/ns/structure/1.0\" ns=\"urn:wrap\" name=\"w\"><empty/></element>");
+
+        NvdlSchema nvdl = NvdlSchema.Compile(nvdlXml, new NvdlCompilationOptions { ResourceResolver = resolver });
+        NvdlValidationResult res = nvdl.Validate("<div xmlns=\"urn:h\"><w xmlns=\"urn:wrap\"><p xmlns=\"urn:h\"><bad xmlns=\"urn:rejected\"/></p></w></div>");
+        Assert.False(res.IsValid);
+        Assert.Contains(res.Diagnostics, d => string.Equals(d.NamespaceUri, "urn:rejected", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject", StringComparison.Ordinal));
+
+        // MaxDocumentBytes < 256 must not fail spuriously on ProjectedBufferWriter's default sizeHint.
+        NvdlSchema tiny = NvdlSchema.Compile("""
+            <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
+              <namespace ns="urn:a">
+                <validate schemaType="http://relaxng.org/ns/structure/1.0">
+                  <schema><element xmlns="http://relaxng.org/ns/structure/1.0" ns="urn:a" name="a"><empty/></element></schema>
+                </validate>
+              </namespace>
+            </rules>
+            """);
+        NvdlValidationResult tinyRes = tiny.Validate("<a xmlns=\"urn:a\"/>", new NvdlValidationOptions { MaxDocumentBytes = 64 });
+        Assert.True(tinyRes.IsValid, string.Join(" | ", tinyRes.Diagnostics));
+    }
+
     private sealed class BufferSeg : ReadOnlySequenceSegment<byte>
     {
         public BufferSeg(ReadOnlyMemory<byte> memory) => Memory = memory;

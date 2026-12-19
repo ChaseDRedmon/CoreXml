@@ -31,14 +31,24 @@ internal abstract class CompiledNameClass
     internal abstract bool CoversNamespace(string namespaceUri);
     internal abstract void CollectExactNames(List<(string Ns, string Local)> names);
 
-    internal static CompiledNameClass FromAst(NameClassAst ast) => ast switch
+    internal static CompiledNameClass FromAst(NameClassAst ast, int maxDepth = 128, int depth = 0)
     {
-        AnyNameClassAst any => new AnyNameClass(any.Except is null ? null : FromAst(any.Except)),
-        NsNameClassAst ns => new NsNameClass(ns.NamespaceUri, ns.Except is null ? null : FromAst(ns.Except)),
-        ExactNameClassAst ex => new ExactNameClass(ex.NamespaceUri, ex.LocalName),
-        ChoiceNameClassAst ch => new ChoiceNameClass(FromAst(ch.Left), FromAst(ch.Right)),
-        _ => throw new RelaxNgException($"Unsupported name class node {ast.GetType().Name}."),
-    };
+        if (depth > maxDepth)
+        {
+            throw new RelaxNgException(
+                string.Create(CultureInfo.InvariantCulture, $"Name class nesting depth exceeded limit ({maxDepth})."),
+                RelaxNgErrorCode.LimitExceeded);
+        }
+
+        return ast switch
+        {
+            AnyNameClassAst any => new AnyNameClass(any.Except is null ? null : FromAst(any.Except, maxDepth, depth + 1)),
+            NsNameClassAst ns => new NsNameClass(ns.NamespaceUri, ns.Except is null ? null : FromAst(ns.Except, maxDepth, depth + 1)),
+            ExactNameClassAst ex => new ExactNameClass(ex.NamespaceUri, ex.LocalName),
+            ChoiceNameClassAst ch => new ChoiceNameClass(FromAst(ch.Left, maxDepth, depth + 1), FromAst(ch.Right, maxDepth, depth + 1)),
+            _ => throw new RelaxNgException($"Unsupported name class node {ast.GetType().Name}."),
+        };
+    }
 }
 
 internal sealed class AnyNameClass(CompiledNameClass? except) : CompiledNameClass
@@ -351,14 +361,15 @@ internal static class RelaxNgCompiler
             if (noneCount > 1 || (noneCount == 1 && kind == CombineKind.None))
                 throw new RelaxNgException($"Multiple definitions for {label} require a consistent combine='choice' or combine='interleave'.", RelaxNgErrorCode.SchemaCompileError, _options.BaseUri);
 
-            PatternAst acc = defs[0].Body;
-            for (int i = 1; i < defs.Count; i++)
-            {
-                acc = kind == CombineKind.Choice
-                    ? new ChoicePatternAst { Left = acc, Right = defs[i].Body }
-                    : new InterleavePatternAst { Left = acc, Right = defs[i].Body };
-            }
-            return acc;
+            var bodies = new List<PatternAst>(defs.Count);
+            for (int i = 0; i < defs.Count; i++)
+                bodies.Add(defs[i].Body);
+
+            return RelaxNgXmlTextHelpers.FoldBalanced(
+                bodies,
+                kind == CombineKind.Choice
+                    ? static (l, r) => new ChoicePatternAst { Left = l, Right = r }
+                    : static (l, r) => new InterleavePatternAst { Left = l, Right = r });
         }
 
         private PatternAst RewriteSubtree(PatternAst p, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
@@ -383,30 +394,30 @@ internal static class RelaxNgCompiler
                     return new RefPatternAst { Name = flatName, Line = r.Line, Column = r.Column };
                 }
                 case GrammarPatternAst g:
-                    return ExpandGrammar(g, ref loadedDocuments, ref totalBytes, ref patternCount, depth);
+                    return ExpandGrammar(g, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1);
                 case ElementPatternAst e:
-                    return new ElementPatternAst { NameClass = e.NameClass, Content = RewriteSubtree(e.Content, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new ElementPatternAst { NameClass = e.NameClass, Content = RewriteSubtree(e.Content, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case AttributePatternAst a:
-                    return new AttributePatternAst { NameClass = a.NameClass, Content = RewriteSubtree(a.Content, ref loadedDocuments, ref totalBytes, ref patternCount, depth), DefaultValue = a.DefaultValue };
+                    return new AttributePatternAst { NameClass = a.NameClass, Content = RewriteSubtree(a.Content, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1), DefaultValue = a.DefaultValue };
                 case GroupPatternAst grp:
-                    return new GroupPatternAst { Left = RewriteSubtree(grp.Left, ref loadedDocuments, ref totalBytes, ref patternCount, depth), Right = RewriteSubtree(grp.Right, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new GroupPatternAst { Left = RewriteSubtree(grp.Left, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1), Right = RewriteSubtree(grp.Right, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case InterleavePatternAst il:
-                    return new InterleavePatternAst { Left = RewriteSubtree(il.Left, ref loadedDocuments, ref totalBytes, ref patternCount, depth), Right = RewriteSubtree(il.Right, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new InterleavePatternAst { Left = RewriteSubtree(il.Left, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1), Right = RewriteSubtree(il.Right, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case ChoicePatternAst ch:
-                    return new ChoicePatternAst { Left = RewriteSubtree(ch.Left, ref loadedDocuments, ref totalBytes, ref patternCount, depth), Right = RewriteSubtree(ch.Right, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new ChoicePatternAst { Left = RewriteSubtree(ch.Left, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1), Right = RewriteSubtree(ch.Right, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case OneOrMorePatternAst o:
-                    return new OneOrMorePatternAst { Child = RewriteSubtree(o.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new OneOrMorePatternAst { Child = RewriteSubtree(o.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case ZeroOrMorePatternAst z:
-                    return new ZeroOrMorePatternAst { Child = RewriteSubtree(z.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new ZeroOrMorePatternAst { Child = RewriteSubtree(z.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case OptionalPatternAst opt:
-                    return new OptionalPatternAst { Child = RewriteSubtree(opt.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new OptionalPatternAst { Child = RewriteSubtree(opt.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case ListPatternAst l:
-                    return new ListPatternAst { Child = RewriteSubtree(l.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new ListPatternAst { Child = RewriteSubtree(l.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case MixedPatternAst m:
-                    return new MixedPatternAst { Child = RewriteSubtree(m.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    return new MixedPatternAst { Child = RewriteSubtree(m.Child, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                 case DataPatternAst d when d.Except is not null:
                 {
-                    var clone = new DataPatternAst { DatatypeLibrary = d.DatatypeLibrary, Type = d.Type, Except = RewriteSubtree(d.Except, ref loadedDocuments, ref totalBytes, ref patternCount, depth) };
+                    var clone = new DataPatternAst { DatatypeLibrary = d.DatatypeLibrary, Type = d.Type, Except = RewriteSubtree(d.Except, ref loadedDocuments, ref totalBytes, ref patternCount, depth + 1) };
                     clone.Params.AddRange(d.Params);
                     return clone;
                 }

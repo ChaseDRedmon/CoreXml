@@ -234,10 +234,7 @@ internal static class RelaxNgXmlParser
                     }
                     if (items.Count == 0)
                         throw new RelaxNgException("RELAX NG name class <choice> requires at least one child.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
-                    NameClassAst acc = items[0];
-                    for (int i = 1; i < items.Count; i++)
-                        acc = new ChoiceNameClassAst { Left = acc, Right = items[i] };
-                    return acc;
+                    return RelaxNgXmlTextHelpers.FoldBalancedNameClass(items);
                 }
                 default:
                     throw new RelaxNgException($"Unknown RELAX NG name class element '{el.LocalName}'.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
@@ -247,7 +244,7 @@ internal static class RelaxNgXmlParser
         private NameClassAst? ParseOptionalNameClassExcept(XmlElementView el, string ns, int depth)
         {
             CheckDepth(depth);
-            NameClassAst? except = null;
+            List<NameClassAst>? items = null;
             foreach (XmlElementView child in el.EnumerateElements())
             {
                 if (!IsRng(child))
@@ -258,11 +255,11 @@ internal static class RelaxNgXmlParser
                 {
                     if (!IsRng(ec))
                         continue;
-                    NameClassAst nc = ParseNameClass(ec, ns, depth + 1);
-                    except = except is null ? nc : new ChoiceNameClassAst { Left = except, Right = nc };
+                    items ??= [];
+                    items.Add(ParseNameClass(ec, ns, depth + 1));
                 }
             }
-            return except;
+            return items is null ? null : RelaxNgXmlTextHelpers.FoldBalancedNameClass(items);
         }
 
         private ExactNameClassAst CreateQNameClass(string rawName, XmlElementView el, string defaultNs)

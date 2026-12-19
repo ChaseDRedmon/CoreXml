@@ -181,6 +181,29 @@ internal sealed class GrammarPatternAst : PatternAst
 
 internal static class RelaxNgXmlTextHelpers
 {
+    internal static NameClassAst FoldBalancedNameClass(List<NameClassAst> items)
+    {
+        if (items.Count == 1)
+            return items[0];
+        return FoldBalancedNameClassRange(items, 0, items.Count);
+    }
+
+    private static NameClassAst FoldBalancedNameClassRange(List<NameClassAst> items, int start, int count)
+    {
+        if (count == 1)
+            return items[start];
+        if (count == 2)
+            return new ChoiceNameClassAst { Left = items[start], Right = items[start + 1], Line = items[start].Line, Column = items[start].Column };
+        int mid = count / 2;
+        return new ChoiceNameClassAst
+        {
+            Left = FoldBalancedNameClassRange(items, start, mid),
+            Right = FoldBalancedNameClassRange(items, start + mid, count - mid),
+            Line = items[start].Line,
+            Column = items[start].Column,
+        };
+    }
+
     internal static PatternAst FoldBalanced(List<PatternAst> items, Func<PatternAst, PatternAst, PatternAst> factory)
     {
         if (items.Count == 1)
