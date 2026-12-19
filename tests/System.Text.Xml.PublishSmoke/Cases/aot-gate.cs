@@ -42,7 +42,7 @@ using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.PublishSmoke;
 
-internal static class AotGateProgram
+internal static partial class AotGateProgram
 {
     private const string CatalogXsd = """
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:cat" xmlns:d="urn:stx:cat" elementFormDefault="qualified">
@@ -114,6 +114,7 @@ internal static class AotGateProgram
             Saml2AotGate.Run();
             await AotGateAs4.VerifyAs4Async();
             await VerifyJsonAndAspNetCoreBridgeAsync();
+            await VerifyIso20022Async();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
 #endif
