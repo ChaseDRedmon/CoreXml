@@ -2,7 +2,7 @@
 
 This is a finite **current-analyzer** acceptance fixture, not a historical generator replay.
 (Note: while the repository `global.json` pins SDK `11.0.101`, this standalone fixture explicitly
-targets the pinned `.NET 10.0.8` / SDK `10.0.300` compiler lane below.)
+targets the pinned `.NET 10.0.16` / SDK `10.0.405` compiler lane below.)
 `Consumer.cs` selects cases through preprocessing; `Lookalikes.cs` defines only the requested
 source controls or compiler-input DLLs; `RuntimeWitness.cs` is included only in positive execution
 profiles. None is a production dependency or added to the solution as an ordinary consumer project.
@@ -18,13 +18,13 @@ Build matching Release runtime/analyzer packages first, then extract exactly:
 - `System.Text.Xml`: `lib/net10.0/System.Text.Xml.dll`
 - `System.Text.Xml.SourceGeneration`: `analyzers/dotnet/cs/System.Text.Xml.SourceGeneration.dll`
 
-Use the installed 167-DLL .NET 10.0.8 reference directory and SDK10.0.300 csc. Every invocation is a
+Use the installed 167-DLL .NET 10.0.16 reference directory and SDK10.0.405 csc. Every invocation is a
 real compiler process, not `GeneratorDriver.RunGeneratorsAndUpdateCompilation`. Execute through
 the repository capture tool, with a fresh label/output/generated/SARIF directory per case:
 
 ```text
-dotnet exec --fx-version 10.0.8 --roll-forward Disable \
-  /home/chase/.dotnet/sdk/10.0.300/Roslyn/bincore/csc.dll -noconfig @case.rsp
+dotnet exec --fx-version 10.0.16 --roll-forward Disable \
+  /home/chase/.dotnet/sdk/10.0.405/Roslyn/bincore/csc.dll -noconfig @case.rsp
 ```
 
 Response-file entries (quote absolute paths; add one `-r:` for each reference DLL):
@@ -80,7 +80,7 @@ supported package. Keep its output isolated from the ordinary build/package.
 
 For rows with `run`, compile as an executable and also include `RuntimeWitness.cs`. Copy only the
 selected Core and any needed metadata/control DLLs next to the consumer. Use a net10.0 runtimeconfig
-with Microsoft.NETCore.App10.0.8 and `rollForward=Disable`. Execute the actual DLL under the same exact
+with Microsoft.NETCore.App10.0.16 and `rollForward=Disable`. Execute the actual DLL under the same exact
 runtime host with three arguments: selected-Core SHA256, `true` for `configured`/`false` for `general`,
 and selected Core assembly name. The driver must also check the reported loaded absolute path.
 

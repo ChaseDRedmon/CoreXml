@@ -112,19 +112,19 @@ fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
 
 #[test]
 fn runtime_policy_rejects_all_original_mismatch_shapes() {
-    let canonical = json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable"}});
+    let canonical = json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Disable"}});
     assert!(runtime_policy(&canonical).is_ok());
     let mut cases = vec![
-        json!({"runtimeOptions":{"framework":{"name":"Other.Framework","version":"10.0.8"},"rollForward":"Disable"}}),
+        json!({"runtimeOptions":{"framework":{"name":"Other.Framework","version":"10.0.16"},"rollForward":"Disable"}}),
         json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"},"rollForward":"Disable"}}),
-        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"}}}),
-        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Minor"}}),
-        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable","frameworks":[]}}),
+        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"}}}),
+        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Minor"}}),
+        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Disable","frameworks":[]}}),
         json!({"runtimeOptions":null}),
         json!(null),
         json!([]),
-        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable","frameworks":null}}),
-        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.8"},"rollForward":"Disable","frameworks":false}}),
+        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Disable","frameworks":null}}),
+        json!({"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"},"rollForward":"Disable","frameworks":false}}),
         json!({"runtimeOptions":false}),
         json!({"runtimeOptions":[]}),
         json!({"runtimeOptions":"invalid"}),
@@ -147,7 +147,7 @@ fn runtime_policy_rejects_all_original_mismatch_shapes() {
 fn fixture_bytes_are_pinned() {
     assert_eq!(
         sha(CONSUMER.as_bytes()),
-        "25e14b7c28200ff92b168b820019aa092b0c55d1699317cca3632590cbaf4d75"
+        "908abe296d1bc00d0e26f3142d011d65567e0bfbe3dac914c338bd22133d0f40"
     );
     assert_eq!(
         sha(INVALID.as_bytes()),

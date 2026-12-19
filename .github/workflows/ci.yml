@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            10.0.300
+            10.0.405
             11.0.101
       - name: Test the adapter on net10.0
         run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net10.0
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            10.0.300
+            10.0.405
             11.0.101
       - name: Test the ASP.NET Core formatters
         run: dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c ${{ matrix.configuration }}
@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      STX_XML_AUDIT_REFERENCE_PROFILE: official-sdk-10.0.300-linux-x64
+      STX_XML_AUDIT_REFERENCE_PROFILE: official-sdk-10.0.405-linux-x64
     strategy:
       fail-fast: false
       matrix:
@@ -68,10 +68,10 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stx-dotnet
         with:
-          # Install exact 10.0.300 (so Microsoft.NETCore.App.Ref 10.0.8 matches STX_XML_AUDIT_REFERENCE_PROFILE
+          # Install exact 10.0.405 (so Microsoft.NETCore.App.Ref 10.0.16 matches STX_XML_AUDIT_REFERENCE_PROFILE
           # and net10.0 tests execute) alongside 11.0.101 (pinned by global.json for net11.0 multi-targeting).
           dotnet-version: |
-            10.0.300
+            10.0.405
             11.0.101
       - name: Record runner, selected SDK and bundled Roslyn identity
         shell: bash

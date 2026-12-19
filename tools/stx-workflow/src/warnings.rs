@@ -12,7 +12,7 @@ use std::{
 };
 
 const USAGE: &str = "verify-warning-consumers NEW_DIR --dotnet-root PATH --illink-analyzer PATH --core PATH --generator PATH --jq PATH [--timeout-seconds 180]";
-const COMPILER_VERSION: &str = "5.6.0-2.26230.102 (caa81fa4971f74880cdab61990cb1b11420939ec)";
+const COMPILER_VERSION: &str = "5.9.0-1.26570.119 (13555f31c663b9fca05fc48a172e8be68c334d5c)";
 const ROLES: [&str; 3] = ["current", "positive", "analysis-disabled"];
 const CONTROLS: [&str; 5] = ["malformed", "wrong-line", "wrong-id", "missing", "duplicate"];
 type Pins = BTreeMap<String, Value>;
@@ -199,8 +199,8 @@ impl Gate<'_> {
 
     fn compiler(&self) -> Vec<String> {
         vec![self.options.dotnet.join("dotnet").display().to_string(), "exec".into(),
-            "--fx-version".into(), "10.0.8".into(), "--roll-forward".into(), "Disable".into(),
-            self.options.dotnet.join("sdk/10.0.300/Roslyn/bincore/csc.dll").display().to_string(), "-noconfig".into()]
+            "--fx-version".into(), "10.0.16".into(), "--roll-forward".into(), "Disable".into(),
+            self.options.dotnet.join("sdk/10.0.405/Roslyn/bincore/csc.dll").display().to_string(), "-noconfig".into()]
     }
 
     fn checker(&mut self, label: &str, role: &str, source: &Path, sarif: &Path, reject: bool) -> Result<()> {
@@ -224,25 +224,25 @@ fn profile(o: &Options, root: &Path) -> Result<Vec<PathBuf>> {
         file(path)?;
         require(path.file_name().is_some_and(|n| n == name), format!("Expected selected {name}"))?;
     }
-    require(o.linker.ends_with("10.0.8/analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll"), "ILLink 10.0.8 analyzer path required")?;
+    require(o.linker.ends_with("10.0.16/analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll"), "ILLink 10.0.16 analyzer path required")?;
     for path in [&o.core, &o.generator] { file(&path.with_extension("pdb"))?; }
-    let sdk = o.dotnet.join("sdk/10.0.300");
-    require(fs::read_to_string(sdk.join(".version"))?.lines().nth(1) == Some("10.0.300"), "Wrong SDK profile")?;
-    let runtime = o.dotnet.join("shared/Microsoft.NETCore.App/10.0.8");
-    require(fs::read_to_string(runtime.join(".version"))?.lines().any(|s| s == "10.0.8"), "Wrong runtime profile")?;
+    let sdk = o.dotnet.join("sdk/10.0.405");
+    require(fs::read_to_string(sdk.join(".version"))?.lines().nth(1) == Some("10.0.405"), "Wrong SDK profile")?;
+    let runtime = o.dotnet.join("shared/Microsoft.NETCore.App/10.0.16");
+    require(fs::read_to_string(runtime.join(".version"))?.lines().any(|s| s == "10.0.16"), "Wrong runtime profile")?;
     let config: Value = serde_json::from_slice(&fs::read(sdk.join("Roslyn/bincore/csc.runtimeconfig.json"))?)?;
     require(config["runtimeOptions"]["tfm"] == "net10.0"
         && config["runtimeOptions"]["framework"]["name"] == "Microsoft.NETCore.App"
-        && config["runtimeOptions"]["framework"]["version"] == "10.0.8", "Wrong compiler runtime profile")?;
+        && config["runtimeOptions"]["framework"]["version"] == "10.0.16", "Wrong compiler runtime profile")?;
     for path in [sdk.join("Roslyn/bincore/csc.dll"), sdk.join("Roslyn/bincore/Microsoft.CodeAnalysis.dll"),
         sdk.join("Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll"), runtime.join("libcoreclr.so"),
-        runtime.join("libhostpolicy.so"), o.dotnet.join("host/fxr/10.0.8/libhostfxr.so"),
-        o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.8/data/FrameworkList.xml")] { file(&path)?; }
-    let refs = o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.8/ref/net10.0");
+        runtime.join("libhostpolicy.so"), o.dotnet.join("host/fxr/10.0.16/libhostfxr.so"),
+        o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.16/data/FrameworkList.xml")] { file(&path)?; }
+    let refs = o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.16/ref/net10.0");
     let mut refs = fs::read_dir(refs)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()?
         .into_iter().filter(|p| p.extension().is_some_and(|e| e == "dll")).collect::<Vec<_>>();
     refs.sort();
-    require(refs.len() == 167, "Expected exactly 167 reference DLLs in 10.0.8/net10.0")?;
+    require(refs.len() == 167, "Expected exactly 167 reference DLLs in 10.0.16/net10.0")?;
     for path in &refs { file(path)?; path_text(path)?; }
     for name in ["NegativeConsumer.cs", "PositiveConsumer.cs", "consumer.globalconfig", "expected.json", "check-consumer.jq", "route-policy.json", "README.md"] {
         file(&root.join("tests/System.Text.Xml.WarningConsumers").join(name))?;
@@ -379,9 +379,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let o = Options::parse(args)?;
     path_text(root)?;
     let fixture = root.join("tests/System.Text.Xml.WarningConsumers");
-    let mut roots = vec![fixture.clone(), o.dotnet.join("dotnet"), o.dotnet.join("sdk/10.0.300/.version"),
-        o.dotnet.join("sdk/10.0.300/Roslyn/bincore"), o.dotnet.join("shared/Microsoft.NETCore.App/10.0.8"),
-        o.dotnet.join("host/fxr"), o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.8"),
+    let mut roots = vec![fixture.clone(), o.dotnet.join("dotnet"), o.dotnet.join("sdk/10.0.405/.version"),
+        o.dotnet.join("sdk/10.0.405/Roslyn/bincore"), o.dotnet.join("shared/Microsoft.NETCore.App/10.0.16"),
+        o.dotnet.join("host/fxr"), o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.16"),
         o.core.parent().ok_or("Core has no parent")?.to_owned(), o.generator.parent().ok_or("Generator has no parent")?.to_owned(),
         o.linker.parent().ok_or("Analyzer has no parent")?.to_owned(), o.jq.clone(), PathBuf::from("/usr/bin/env"),
         std::env::current_exe()?.canonicalize()?];
@@ -462,7 +462,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         "input_postcheck":if postcheck.is_ok() {"UNCHANGED"} else {"FAILED"},"input_postcheck_error":postcheck.err().map(|e|e.to_string()),
         "stages":gate.stages,"process_attempts":process_attempts,"completed_native_processes":completed_processes,
         "actual_compile_attempts":compiler_attempts,"retained_artifact_files_before_terminal_reports":artifact_files,
-        "compiler_profile":"SDK10.0.300 / csc5.6.0-2.26230.102 / C#14 / runtime10.0.8 Disable / refs10.0.8",
+        "compiler_profile":"SDK10.0.405 / csc5.9.0-1.26570.119 / C#14 / runtime10.0.16 Disable / refs10.0.16",
         "target_assembly_execution_processes":0,"serialization_execution_processes":0,"AOT_acceptance":false,
         "sandbox_claim":false,"authenticated_build_provenance":false,"automatic_retry":false,
         "assertion_counts":"not process/artifact counts; exact unchanged jq oracle decides diagnostics",

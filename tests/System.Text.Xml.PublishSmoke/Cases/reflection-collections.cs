@@ -17,7 +17,7 @@ internal static class Program
                 "reflection-new" or "reflection-instance" or "reflection-interface-new" or
                 "reflection-interface-instance" or "reflection-composed-new" or "reflection-composed-instance",
                 "Expected: jit|aot reflection-new|reflection-instance|reflection-interface-new|reflection-interface-instance|reflection-composed-new|reflection-composed-instance");
-            Require(string.Equals(Environment.Version.ToString(), "10.0.8", StringComparison.Ordinal), "Expected runtime 10.0.8");
+            Require(string.Equals(Environment.Version.ToString(), "10.0.16", StringComparison.Ordinal), "Expected runtime 10.0.16");
             Require(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
             PreserveDeclaredGraph();
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");

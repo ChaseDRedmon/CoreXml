@@ -9,7 +9,7 @@
     client. The standard client -> adapter (STX) server direction is the primary
     result; the reverse (adapter client -> stock server) is not exercised here.
 
-    Intentionally outside the main System.Text.Xml.slnx so the repository's 10.0.300
+    Intentionally outside the main System.Text.Xml.slnx so the repository's 10.0.405
     CI pin stays green (net11.0 requires the .NET 11 SDK). Built and run with the
     .NET 11 SDK via System.Text.Xml.CoreWCF.slnx.
 

@@ -22,7 +22,7 @@ internal static class Program
         try
         {
             Require(args.Length == 2 && args[0] is "jit" or "aot", "Expected: jit|aot CASE");
-            Require(string.Equals(Environment.Version.ToString(), "10.0.8", StringComparison.Ordinal), "Expected runtime 10.0.8");
+            Require(string.Equals(Environment.Version.ToString(), "10.0.16", StringComparison.Ordinal), "Expected runtime 10.0.16");
             Require(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
             switch (args[1])

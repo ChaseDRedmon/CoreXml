@@ -14,7 +14,7 @@ internal static class GetterOnly
         {
             if (args.Length != 2 || args[0] is not ("jit" or "aot") || !string.Equals(args[1], "typed-getter", StringComparison.Ordinal))
                 throw new ArgumentException("Expected: jit|aot typed-getter", nameof(args));
-            if (!string.Equals(Environment.Version.ToString(), "10.0.8", StringComparison.Ordinal) ||
+            if (!string.Equals(Environment.Version.ToString(), "10.0.16", StringComparison.Ordinal) ||
                 RuntimeFeature.IsDynamicCodeSupported != string.Equals(args[0], "jit", StringComparison.Ordinal))
                 throw new InvalidOperationException("Unexpected runtime/version mode");
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
