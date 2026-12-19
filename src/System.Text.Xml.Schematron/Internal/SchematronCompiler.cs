@@ -86,7 +86,7 @@ internal static class SchematronCompiler
         }
 
         string? queryBinding = root.GetAttribute("queryBinding");
-        ValidateQueryBinding(queryBinding);
+        ISchematronQueryBinding? activeBinding = ResolveQueryBinding(queryBinding, options.QueryBinding);
 
         var raw = new RawSchema
         {
@@ -95,7 +95,7 @@ internal static class SchematronCompiler
 
         var activeIncludes = new HashSet<string>(StringComparer.Ordinal);
         int totalIncludes = 0;
-        ParseSchemaChildren(root, raw, options, includeDepth: 0, activeIncludes, ref totalIncludes);
+        ParseSchemaChildren(root, raw, options, includeDepth: 0, activeIncludes, ref totalIncludes, activeBinding);
 
         // Build namespace context
         XmlNamespaceContext nsContext;
@@ -109,7 +109,7 @@ internal static class SchematronCompiler
         }
 
         // Compile schema-level <let>
-        CompiledLet[] schemaLets = CompileLets(raw.SchemaLets, nsContext, options.XPathOptions);
+        CompiledLet[] schemaLets = CompileLets(raw.SchemaLets, nsContext, options.XPathOptions, activeBinding);
 
         // Compile diagnostics
         var compiledDiagnostics = new Dictionary<string, CompiledDiagnostic>(StringComparer.Ordinal);
@@ -118,7 +118,7 @@ internal static class SchematronCompiler
             compiledDiagnostics[kv.Key] = new CompiledDiagnostic
             {
                 Id = kv.Key,
-                Parts = CompileMessageParts(kv.Value.Parts, nsContext, options.XPathOptions, paramMap: null),
+                Parts = CompileMessageParts(kv.Value.Parts, nsContext, options.XPathOptions, paramMap: null, activeBinding),
             };
         }
 
@@ -136,7 +136,7 @@ internal static class SchematronCompiler
             {
                 Id = rp.Id,
                 ActivePatternIds = rp.ActivePatterns,
-                Lets = CompileLets(rp.Lets, nsContext, options.XPathOptions),
+                Lets = CompileLets(rp.Lets, nsContext, options.XPathOptions, activeBinding),
             };
         }
 
@@ -177,7 +177,7 @@ internal static class SchematronCompiler
                 for (int l = 0; l < rp.Lets.Count; l++)
                     patternLetsRaw.Add((rp.Lets[l].Name, rp.Lets[l].Value));
             }
-            CompiledLet[] compiledPatternLets = CompileLets(patternLetsRaw, nsContext, options.XPathOptions);
+            CompiledLet[] compiledPatternLets = CompileLets(patternLetsRaw, nsContext, options.XPathOptions, activeBinding);
 
             // Compile concrete rules in this pattern (flattening <extends rule="..."/>)
             var compiledRules = new List<CompiledRule>(effective.Rules.Count);
@@ -217,10 +217,19 @@ internal static class SchematronCompiler
                     ref expansionSteps,
                     maxExpansionSteps);
 
-                string rewrittenContext = RewriteMatchPatternToXPath(rawContext);
-                XmlXPathExpression contextExpr = CompileXPath(rewrittenContext, nsContext, options.XPathOptions, "rule/@context");
+                XmlXPathExpression contextExpr = null!;
+                ISchematronCompiledExpression? boundContextExpr = null;
+                if (activeBinding is null)
+                {
+                    string rewrittenContext = RewriteMatchPatternToXPath(rawContext);
+                    contextExpr = CompileXPath(rewrittenContext, nsContext, options.XPathOptions, "rule/@context");
+                }
+                else
+                {
+                    boundContextExpr = CompileBoundContextPattern(activeBinding, rawContext, nsContext, options.XPathOptions);
+                }
 
-                CompiledLet[] compiledRuleLets = CompileLets(flatLets, nsContext, options.XPathOptions);
+                CompiledLet[] compiledRuleLets = CompileLets(flatLets, nsContext, options.XPathOptions, activeBinding);
                 var compiledAssertions = new CompiledAssertion[flatAssertions.Count];
                 for (int a = 0; a < flatAssertions.Count; a++)
                 {
@@ -241,7 +250,14 @@ internal static class SchematronCompiler
                         assertDiagIds = subDiags;
                     }
 
-                    XmlXPathExpression testExpr = CompileXPath(testExprText, nsContext, options.XPathOptions, ra.IsReport ? "report/@test" : "assert/@test");
+                    string site = ra.IsReport ? "report/@test" : "assert/@test";
+                    XmlXPathExpression testExpr = null!;
+                    ISchematronCompiledExpression? boundTestExpr = null;
+                    if (activeBinding is null)
+                        testExpr = CompileXPath(testExprText, nsContext, options.XPathOptions, site);
+                    else
+                        boundTestExpr = CompileBoundExpression(activeBinding, testExprText, nsContext, options.XPathOptions, site);
+
                     compiledAssertions[a] = new CompiledAssertion
                     {
                         IsReport = ra.IsReport,
@@ -251,7 +267,8 @@ internal static class SchematronCompiler
                         Severity = ResolveSeverity(ra.IsReport, assertRole, assertFlag),
                         TestText = testExprText,
                         TestExpression = testExpr,
-                        MessageParts = CompileMessageParts(ra.MessageParts, nsContext, options.XPathOptions, paramMap),
+                        BoundTestExpression = boundTestExpr,
+                        MessageParts = CompileMessageParts(ra.MessageParts, nsContext, options.XPathOptions, paramMap, activeBinding),
                         DiagnosticIds = assertDiagIds,
                     };
                 }
@@ -261,6 +278,7 @@ internal static class SchematronCompiler
                     Id = rawRule.Id is null ? null : SubstituteParams(rawRule.Id, paramMap),
                     ContextText = rawContext,
                     ContextExpression = contextExpr,
+                    BoundContextExpression = boundContextExpr,
                     Lets = compiledRuleLets,
                     Assertions = compiledAssertions,
                 });
@@ -284,24 +302,75 @@ internal static class SchematronCompiler
             PhaseNames = phaseNames,
             Patterns = [.. compiledPatterns],
             Diagnostics = compiledDiagnostics,
+            QueryBinding = activeBinding,
         };
     }
 
-    private static void ValidateQueryBinding(string? queryBinding)
+    private static ISchematronQueryBinding? ResolveQueryBinding(string? queryBinding, ISchematronQueryBinding? suppliedBinding)
     {
         if (string.IsNullOrWhiteSpace(queryBinding))
-            return;
+            return null;
         string trimmed = queryBinding.Trim();
-        if (string.Equals(trimmed, "xslt", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, "xslt1", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, "xpath", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, "xpath1", StringComparison.OrdinalIgnoreCase))
+        if (IsXPath1Binding(trimmed))
+            return null;
+
+        // XSLT 2.0 / 3.0 query bindings unconditionally fail closed even if a custom provider is supplied.
+        if (IsForbiddenXsltBinding(trimmed))
         {
-            return;
+            throw new SchematronException(
+                "STX_SCH_UNSUPPORTED_QUERY_BINDING",
+                $"Unsupported Schematron queryBinding '{trimmed}'. XSLT 2.0/3.0 query bindings are rejected.");
         }
+
+        if (suppliedBinding is not null && suppliedBinding.SupportsQueryBinding(trimmed))
+            return suppliedBinding;
+
         throw new SchematronException(
             "STX_SCH_UNSUPPORTED_QUERY_BINDING",
-            $"Unsupported Schematron queryBinding '{trimmed}'. Only XPath 1.0 / XSLT 1.0 bindings are supported.");
+            $"Unsupported Schematron queryBinding '{trimmed}'. Supply a matching ISchematronQueryBinding in SchematronCompilationOptions.QueryBinding (for example via UseXPath2()).");
+    }
+
+    private static bool IsXPath1Binding(string trimmed) =>
+        string.Equals(trimmed, "xslt", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "xslt1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "xpath", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "xpath1", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsForbiddenXsltBinding(string trimmed) =>
+        string.Equals(trimmed, "xslt2", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "xslt2.0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "xslt3", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "xslt3.0", StringComparison.OrdinalIgnoreCase);
+
+    private static void ValidateIncludedQueryBinding(string? includedQueryBinding, ISchematronQueryBinding? activeBinding)
+    {
+        if (string.IsNullOrWhiteSpace(includedQueryBinding))
+            return;
+        string trimmed = includedQueryBinding.Trim();
+        if (IsForbiddenXsltBinding(trimmed))
+        {
+            throw new SchematronException(
+                "STX_SCH_UNSUPPORTED_QUERY_BINDING",
+                $"Unsupported included Schematron queryBinding '{trimmed}'. XSLT 2.0/3.0 query bindings are rejected.");
+        }
+
+        if (activeBinding is null)
+        {
+            if (!IsXPath1Binding(trimmed))
+            {
+                throw new SchematronException(
+                    "STX_SCH_UNSUPPORTED_QUERY_BINDING",
+                    $"Included Schematron queryBinding '{trimmed}' is incompatible with the root XPath 1.0 schema.");
+            }
+            return;
+        }
+
+        if (!IsXPath1Binding(trimmed) && !activeBinding.SupportsQueryBinding(trimmed))
+        {
+            throw new SchematronException(
+                "STX_SCH_UNSUPPORTED_QUERY_BINDING",
+                $"Included Schematron queryBinding '{trimmed}' is not supported by the active query binding.");
+        }
     }
 
     private static void ParseSchemaChildren(
@@ -310,7 +379,8 @@ internal static class SchematronCompiler
         SchematronCompilationOptions options,
         int includeDepth,
         HashSet<string> activeIncludes,
-        ref int totalIncludes)
+        ref int totalIncludes,
+        ISchematronQueryBinding? activeBinding)
     {
         foreach (XmlElementView child in container.EnumerateElements())
         {
@@ -335,11 +405,11 @@ internal static class SchematronCompiler
                     raw.SchemaLets.Add(ParseLet(child));
                     break;
                 case "phase":
-                    raw.Phases.Add(ParsePhase(child, raw, options, includeDepth, activeIncludes, ref totalIncludes));
+                    raw.Phases.Add(ParsePhase(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding));
                     break;
                 case "pattern":
                 {
-                    RawPattern pat = ParsePattern(child, raw, options, includeDepth, activeIncludes, ref totalIncludes);
+                    RawPattern pat = ParsePattern(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding);
                     raw.Patterns.Add(pat);
                     if (pat.IsAbstract)
                     {
@@ -350,10 +420,10 @@ internal static class SchematronCompiler
                     break;
                 }
                 case "diagnostics":
-                    ParseDiagnostics(child, raw, options, includeDepth, activeIncludes, ref totalIncludes);
+                    ParseDiagnostics(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding);
                     break;
                 case "include":
-                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: false);
+                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: false);
                     break;
             }
         }
@@ -365,7 +435,8 @@ internal static class SchematronCompiler
         SchematronCompilationOptions options,
         int includeDepth,
         HashSet<string> activeIncludes,
-        ref int totalIncludes)
+        ref int totalIncludes,
+        ISchematronQueryBinding? activeBinding)
     {
         string? id = el.GetAttribute("id");
         if (string.IsNullOrWhiteSpace(id))
@@ -387,7 +458,7 @@ internal static class SchematronCompiler
             }
             else if (string.Equals(child.LocalName, "include", StringComparison.Ordinal))
             {
-                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, targetPattern: null, targetRule: null, targetPhase: phase, inDiagnostics: false);
+                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: null, targetPhase: phase, inDiagnostics: false);
             }
         }
         return phase;
@@ -399,7 +470,8 @@ internal static class SchematronCompiler
         SchematronCompilationOptions options,
         int includeDepth,
         HashSet<string> activeIncludes,
-        ref int totalIncludes)
+        ref int totalIncludes,
+        ISchematronQueryBinding? activeBinding)
     {
         var pat = new RawPattern
         {
@@ -429,7 +501,7 @@ internal static class SchematronCompiler
                     break;
                 case "rule":
                 {
-                    RawRule rule = ParseRule(child, raw, options, includeDepth, activeIncludes, ref totalIncludes);
+                    RawRule rule = ParseRule(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding);
                     pat.Rules.Add(rule);
                     if (rule.IsAbstract)
                     {
@@ -440,7 +512,7 @@ internal static class SchematronCompiler
                     break;
                 }
                 case "include":
-                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, targetPattern: pat, targetRule: null, targetPhase: null, inDiagnostics: false);
+                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: pat, targetRule: null, targetPhase: null, inDiagnostics: false);
                     break;
             }
         }
@@ -454,7 +526,8 @@ internal static class SchematronCompiler
         SchematronCompilationOptions options,
         int includeDepth,
         HashSet<string> activeIncludes,
-        ref int totalIncludes)
+        ref int totalIncludes,
+        ISchematronQueryBinding? activeBinding)
     {
         var rule = new RawRule
         {
@@ -488,7 +561,7 @@ internal static class SchematronCompiler
                     rule.Assertions.Add(ParseAssertion(child, isReport: true));
                     break;
                 case "include":
-                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, targetPattern: null, targetRule: rule, targetPhase: null, inDiagnostics: false);
+                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: rule, targetPhase: null, inDiagnostics: false);
                     break;
             }
         }
@@ -521,7 +594,8 @@ internal static class SchematronCompiler
         SchematronCompilationOptions options,
         int includeDepth,
         HashSet<string> activeIncludes,
-        ref int totalIncludes)
+        ref int totalIncludes,
+        ISchematronQueryBinding? activeBinding)
     {
         foreach (XmlElementView child in diagnosticsEl.EnumerateElements())
         {
@@ -530,7 +604,7 @@ internal static class SchematronCompiler
 
             if (string.Equals(child.LocalName, "include", StringComparison.Ordinal))
             {
-                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: true);
+                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: true);
                 continue;
             }
 
@@ -586,6 +660,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ISchematronQueryBinding? activeBinding,
         RawPattern? targetPattern,
         RawRule? targetRule,
         RawPhase? targetPhase,
@@ -674,7 +749,7 @@ internal static class SchematronCompiler
             {
                 if (string.Equals(incRoot.LocalName, "rule", StringComparison.Ordinal))
                 {
-                    RawRule rule = ParseRule(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes);
+                    RawRule rule = ParseRule(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
                     targetPattern.Rules.Add(rule);
                     if (rule.IsAbstract)
                     {
@@ -689,12 +764,12 @@ internal static class SchematronCompiler
             switch (incRoot.LocalName)
             {
                 case "schema":
-                    ValidateQueryBinding(incRoot.GetAttribute("queryBinding"));
-                    ParseSchemaChildren(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes);
+                    ValidateIncludedQueryBinding(incRoot.GetAttribute("queryBinding"), activeBinding);
+                    ParseSchemaChildren(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
                     break;
                 case "pattern":
                 {
-                    RawPattern pat = ParsePattern(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes);
+                    RawPattern pat = ParsePattern(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
                     raw.Patterns.Add(pat);
                     if (pat.IsAbstract)
                     {
@@ -705,10 +780,10 @@ internal static class SchematronCompiler
                     break;
                 }
                 case "phase":
-                    raw.Phases.Add(ParsePhase(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes));
+                    raw.Phases.Add(ParsePhase(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding));
                     break;
                 case "diagnostics":
-                    ParseDiagnostics(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes);
+                    ParseDiagnostics(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
                     break;
             }
         }
@@ -991,18 +1066,33 @@ internal static class SchematronCompiler
         return result;
     }
 
-    private static CompiledLet[] CompileLets(List<(string Name, string Value)> rawLets, XmlNamespaceContext ns, XmlXPathOptions xpathOpts)
+    private static CompiledLet[] CompileLets(
+        List<(string Name, string Value)> rawLets,
+        XmlNamespaceContext ns,
+        XmlXPathOptions xpathOpts,
+        ISchematronQueryBinding? activeBinding)
     {
         if (rawLets.Count == 0)
             return [];
         var result = new CompiledLet[rawLets.Count];
         for (int i = 0; i < rawLets.Count; i++)
         {
-            result[i] = new CompiledLet
+            if (activeBinding is null)
             {
-                Name = rawLets[i].Name,
-                Expression = CompileXPath(rawLets[i].Value, ns, xpathOpts, "let/@value"),
-            };
+                result[i] = new CompiledLet
+                {
+                    Name = rawLets[i].Name,
+                    Expression = CompileXPath(rawLets[i].Value, ns, xpathOpts, "let/@value"),
+                };
+            }
+            else
+            {
+                result[i] = new CompiledLet
+                {
+                    Name = rawLets[i].Name,
+                    BoundExpression = CompileBoundExpression(activeBinding, rawLets[i].Value, ns, xpathOpts, "let/@value"),
+                };
+            }
         }
         return result;
     }
@@ -1011,7 +1101,8 @@ internal static class SchematronCompiler
         List<RawMessagePart> rawParts,
         XmlNamespaceContext ns,
         XmlXPathOptions xpathOpts,
-        Dictionary<string, string>? paramMap)
+        Dictionary<string, string>? paramMap,
+        ISchematronQueryBinding? activeBinding)
     {
         if (rawParts.Count == 0)
             return [];
@@ -1031,28 +1122,103 @@ internal static class SchematronCompiler
                 case MessagePartKind.Name:
                 {
                     string path = SubstituteParams(rp.Text, paramMap);
-                    compiled[i] = new CompiledMessagePart
+                    if (string.IsNullOrWhiteSpace(path))
                     {
-                        Kind = MessagePartKind.Name,
-                        Expression = string.IsNullOrWhiteSpace(path)
-                            ? null
-                            : CompileXPath($"name({path})", ns, xpathOpts, "name/@path"),
-                    };
+                        compiled[i] = new CompiledMessagePart { Kind = MessagePartKind.Name };
+                    }
+                    else if (activeBinding is null)
+                    {
+                        compiled[i] = new CompiledMessagePart
+                        {
+                            Kind = MessagePartKind.Name,
+                            Expression = CompileXPath($"name({path})", ns, xpathOpts, "name/@path"),
+                        };
+                    }
+                    else
+                    {
+                        compiled[i] = new CompiledMessagePart
+                        {
+                            Kind = MessagePartKind.Name,
+                            BoundExpression = CompileBoundExpression(activeBinding, $"name({path})", ns, xpathOpts, "name/@path"),
+                        };
+                    }
                     break;
                 }
                 case MessagePartKind.ValueOf:
                 {
                     string select = SubstituteParams(rp.Text, paramMap);
-                    compiled[i] = new CompiledMessagePart
+                    if (activeBinding is null)
                     {
-                        Kind = MessagePartKind.ValueOf,
-                        Expression = CompileXPath(select, ns, xpathOpts, "value-of/@select"),
-                    };
+                        compiled[i] = new CompiledMessagePart
+                        {
+                            Kind = MessagePartKind.ValueOf,
+                            Expression = CompileXPath(select, ns, xpathOpts, "value-of/@select"),
+                        };
+                    }
+                    else
+                    {
+                        compiled[i] = new CompiledMessagePart
+                        {
+                            Kind = MessagePartKind.ValueOf,
+                            BoundExpression = CompileBoundExpression(activeBinding, select, ns, xpathOpts, "value-of/@select"),
+                        };
+                    }
                     break;
                 }
             }
         }
         return compiled;
+    }
+
+    private static ISchematronCompiledExpression CompileBoundContextPattern(
+        ISchematronQueryBinding binding,
+        string rawContext,
+        XmlNamespaceContext ns,
+        XmlXPathOptions xpathOpts)
+    {
+        if (string.IsNullOrWhiteSpace(rawContext))
+            throw new SchematronException("STX_SCH_INVALID_CONTEXT", "Empty context pattern in rule/@context.");
+        try
+        {
+            return binding.CompileContextPattern(rawContext, ns, xpathOpts);
+        }
+        catch (SchematronException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlXPathException or ArgumentException)
+        {
+            throw new SchematronException(
+                "STX_SCH_INVALID_XPATH",
+                $"Invalid expression in rule/@context ('{rawContext}'): {ex.Message}",
+                ex);
+        }
+    }
+
+    private static ISchematronCompiledExpression CompileBoundExpression(
+        ISchematronQueryBinding binding,
+        string expr,
+        XmlNamespaceContext ns,
+        XmlXPathOptions xpathOpts,
+        string site)
+    {
+        if (string.IsNullOrWhiteSpace(expr))
+            throw new SchematronException("STX_SCH_INVALID_XPATH", $"Empty expression in {site}.");
+        try
+        {
+            return binding.Compile(expr, ns, xpathOpts, site);
+        }
+        catch (SchematronException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlXPathException or ArgumentException)
+        {
+            throw new SchematronException(
+                "STX_SCH_INVALID_XPATH",
+                $"Invalid expression in {site} ('{expr}'): {ex.Message}",
+                ex);
+        }
     }
 
     private static XmlXPathExpression CompileXPath(string expr, XmlNamespaceContext ns, XmlXPathOptions xpathOpts, string site)
