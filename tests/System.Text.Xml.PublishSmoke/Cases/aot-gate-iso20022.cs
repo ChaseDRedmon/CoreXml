@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Xml.Catalogs;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Iso20022;
 using System.Text.Xml.Schema;
@@ -17,12 +19,150 @@ internal static partial class AotGateProgram
         </xs:schema>
         """;
 
+    private const string IsoCatalogXml = """
+        <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+          <uri name="http://example.invalid/iso20022/envelope.xsd" uri="schemas/envelope.xsd"/>
+          <uri name="http://example.invalid/iso20022/head.001.001.03.xsd" uri="schemas/head.001.001.03.xsd"/>
+          <uri name="http://example.invalid/iso20022/pain.001.001.11.xsd" uri="schemas/pain.001.001.11.xsd"/>
+          <uri name="http://example.invalid/iso20022/types.xsd" uri="schemas/types.xsd"/>
+        </catalog>
+        """;
+
+    private const string IsoTypesXsd = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                   targetNamespace="urn:iso:std:iso:20022:tech:xsd:types.common"
+                   elementFormDefault="qualified">
+          <xs:simpleType name="BicCodeType">
+            <xs:restriction base="xs:string">
+              <xs:pattern value="[A-Z0-9]{8,11}"/>
+            </xs:restriction>
+          </xs:simpleType>
+          <xs:complexType name="AmountType">
+            <xs:simpleContent>
+              <xs:extension base="xs:decimal">
+                <xs:attribute name="Ccy" type="xs:string" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:schema>
+        """;
+
+    private const string IsoHeadXsd = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                   xmlns:h="urn:iso:std:iso:20022:tech:xsd:head.001.001.03"
+                   xmlns:t="urn:iso:std:iso:20022:tech:xsd:types.common"
+                   targetNamespace="urn:iso:std:iso:20022:tech:xsd:head.001.001.03"
+                   elementFormDefault="qualified">
+          <xs:import namespace="urn:iso:std:iso:20022:tech:xsd:types.common"
+                     schemaLocation="http://example.invalid/iso20022/types.xsd"/>
+          <xs:complexType name="PartyId">
+            <xs:sequence>
+              <xs:element name="FIId">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="FinInstnId">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="BICFI" type="t:BicCodeType"/>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+          <xs:element name="AppHdr">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="Fr" type="h:PartyId"/>
+                <xs:element name="To" type="h:PartyId"/>
+                <xs:element name="BizMsgIdr" type="xs:string"/>
+                <xs:element name="MsgDefIdr" type="xs:string"/>
+                <xs:element name="BizSvc" type="xs:string" minOccurs="0"/>
+                <xs:element name="CreDt" type="xs:dateTime"/>
+              </xs:sequence>
+              <xs:attribute name="Id" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:schema>
+        """;
+
+    private const string IsoPainXsd = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                   xmlns:t="urn:iso:std:iso:20022:tech:xsd:types.common"
+                   targetNamespace="urn:iso:std:iso:20022:tech:xsd:pain.001.001.11"
+                   elementFormDefault="qualified">
+          <xs:import namespace="urn:iso:std:iso:20022:tech:xsd:types.common"
+                     schemaLocation="http://example.invalid/iso20022/types.xsd"/>
+          <xs:element name="Document">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="CstmrCdtTrfInitn">
+                  <xs:complexType>
+                    <xs:sequence>
+                      <xs:element name="PmtInf">
+                        <xs:complexType>
+                          <xs:sequence>
+                            <xs:element name="CdtTrfTxInf">
+                              <xs:complexType>
+                                <xs:sequence>
+                                  <xs:element name="EndToEndId" type="xs:string"/>
+                                  <xs:element name="InstdAmt" type="t:AmountType"/>
+                                </xs:sequence>
+                              </xs:complexType>
+                            </xs:element>
+                          </xs:sequence>
+                        </xs:complexType>
+                      </xs:element>
+                    </xs:sequence>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+              <xs:attribute name="Id" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:schema>
+        """;
+
+    private const string IsoEnvelopeXsd = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                   xmlns:h="urn:iso:std:iso:20022:tech:xsd:head.001.001.03"
+                   xmlns:p="urn:iso:std:iso:20022:tech:xsd:pain.001.001.11"
+                   elementFormDefault="qualified">
+          <xs:import namespace="urn:iso:std:iso:20022:tech:xsd:head.001.001.03"
+                     schemaLocation="http://example.invalid/iso20022/head.001.001.03.xsd"/>
+          <xs:import namespace="urn:iso:std:iso:20022:tech:xsd:pain.001.001.11"
+                     schemaLocation="http://example.invalid/iso20022/pain.001.001.11.xsd"/>
+          <xs:element name="BusinessMessage">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element ref="h:AppHdr"/>
+                <xs:element ref="p:Document"/>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+        </xs:schema>
+        """;
+
     private static readonly XmlCompiledSchema s_isoSmokeSchema = XmlCompiledSchema.Compile(
         IsoSmokeXsd,
         new XmlSchemaCompilationOptions
         {
             Resolver = new DictionaryXmlSchemaResolver().Add("ping.xsd", IsoSmokeXsd, "urn:stx:iso:smoke"),
         });
+
+    private static readonly XmlCompiledSchema s_isoCatalogSchema = Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+        XmlCatalog.Parse(IsoCatalogXml),
+        static key => key switch
+        {
+            "schemas/envelope.xsd" => Encoding.UTF8.GetBytes(IsoEnvelopeXsd),
+            "schemas/head.001.001.03.xsd" => Encoding.UTF8.GetBytes(IsoHeadXsd),
+            "schemas/pain.001.001.11.xsd" => Encoding.UTF8.GetBytes(IsoPainXsd),
+            "schemas/types.xsd" => Encoding.UTF8.GetBytes(IsoTypesXsd),
+            _ => null,
+        },
+        "http://example.invalid/iso20022/envelope.xsd");
 
     private static async Task VerifyIso20022Async()
     {
@@ -74,8 +214,12 @@ internal static partial class AotGateProgram
         Iso20022EnvelopeValidationResult val = Iso20022EnvelopeReader.ValidateEnvelope(envelope);
         Require(val.IsValid && val.TransactionCount == 1, "ISO 20022 envelope validation failed under AOT");
 
-        // 3. Offline XSD compilation via IXmlSchemaResolver
+        // 3. Offline XSD compilation via IXmlSchemaResolver and Iso20022CatalogSchemaCompiler
         Require(s_isoSmokeSchema.Validate("<Ping xmlns=\"urn:stx:iso:smoke\">ok</Ping>").IsValid, "ISO 20022 offline XSD smoke failed");
+        Iso20022EnvelopeValidationResult catVal = Iso20022EnvelopeReader.ValidateEnvelope(
+            envelope,
+            new Iso20022EnvelopeValidationOptions { CompiledSchema = s_isoCatalogSchema });
+        Require(catVal.IsValid && catVal.TransactionCount == 1, "ISO 20022 Catalogs-compiled XSD validation failed under AOT");
 
         // 4. HMAC LAU round-trip
         byte[] key = RandomNumberGenerator.GetBytes(32);

@@ -1,4 +1,5 @@
 #nullable enable
+System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler
 System.Text.Xml.Iso20022.Iso20022CharacterSet
 System.Text.Xml.Iso20022.Iso20022CharacterSet.ExtendedUtf8 = 2 -> System.Text.Xml.Iso20022.Iso20022CharacterSet
 System.Text.Xml.Iso20022.Iso20022CharacterSet.FinX = 1 -> System.Text.Xml.Iso20022.Iso20022CharacterSet
@@ -277,6 +278,9 @@ override System.Text.Xml.Iso20022.Iso20022ValidationDiagnostic.ToString() -> str
 static System.Text.Xml.Iso20022.Iso20022CharsetValidationResult.Valid.get -> System.Text.Xml.Iso20022.Iso20022CharsetValidationResult
 static System.Text.Xml.Iso20022.Iso20022CharsetValidationResult.operator !=(System.Text.Xml.Iso20022.Iso20022CharsetValidationResult left, System.Text.Xml.Iso20022.Iso20022CharsetValidationResult right) -> bool
 static System.Text.Xml.Iso20022.Iso20022CharsetValidationResult.operator ==(System.Text.Xml.Iso20022.Iso20022CharsetValidationResult left, System.Text.Xml.Iso20022.Iso20022CharsetValidationResult right) -> bool
+static System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler.CompileFromCatalog(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, string! rootSchemaUri, System.Text.Xml.Catalogs.XmlCatalogOptions? catalogOptions = null, System.Text.Xml.Schema.XmlSchemaCompilationOptions? schemaOptions = null) -> System.Text.Xml.Schema.XmlCompiledSchema!
+static System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler.CompileFromCatalogDirectory(string! rootDirectory, string! rootSchemaUri, string! catalogRelativePath = "catalog.xml", System.Text.Xml.Catalogs.XmlCatalogOptions? catalogOptions = null, System.Text.Xml.Schema.XmlSchemaCompilationOptions? schemaOptions = null) -> System.Text.Xml.Schema.XmlCompiledSchema!
+static System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, string! rootSchemaUri, System.Text.Xml.Catalogs.XmlCatalogOptions? catalogOptions = null, System.Text.Xml.Schema.XmlSchemaCompilationOptions? schemaOptions = null) -> System.Text.Xml.Schema.XmlCompiledSchema!
 static System.Text.Xml.Iso20022.Iso20022CharsetValidator.EnsureValid(System.ReadOnlySpan<byte> utf8Value, System.Text.Xml.Iso20022.Iso20022CharacterSet characterSet, bool allowMultiline = false, string! elementPath = "") -> void
 static System.Text.Xml.Iso20022.Iso20022CharsetValidator.EnsureValid(System.ReadOnlySpan<char> value, System.Text.Xml.Iso20022.Iso20022CharacterSet characterSet, bool allowMultiline = false, string! elementPath = "") -> void
 static System.Text.Xml.Iso20022.Iso20022CharsetValidator.Validate(System.ReadOnlySpan<byte> utf8Value, System.Text.Xml.Iso20022.Iso20022CharacterSet characterSet, bool allowMultiline = false) -> System.Text.Xml.Iso20022.Iso20022CharsetValidationResult
