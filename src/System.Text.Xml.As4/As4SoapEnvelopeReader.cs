@@ -85,7 +85,8 @@ internal static class As4SoapEnvelopeReader
         private bool _hasToken;
         private readonly Utf8XmlNamespaceResolver _nsResolver;
         private readonly ArrayBufferWriter<byte> _prefixScratch;
-        private readonly List<(int Offset, int Length, string? IdValue)> _prefixedAttrs;
+        private readonly ArrayBufferWriter<byte> _valueScratch;
+        private readonly List<(int PrefixOffset, int PrefixLength, bool IsId, int ValueOffset, int ValueLength)> _prefixedAttrs;
         private readonly List<(string Ns, string Local)> _elemStack;
         private readonly Dictionary<string, bool> _seenWsuIds;
 
@@ -136,6 +137,7 @@ internal static class As4SoapEnvelopeReader
             _hasToken = false;
             _nsResolver = nsResolver;
             _prefixScratch = new ArrayBufferWriter<byte>(64);
+            _valueScratch = new ArrayBufferWriter<byte>(64);
             _prefixedAttrs = [];
             _elemStack = [];
             _seenWsuIds = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -227,6 +229,7 @@ internal static class As4SoapEnvelopeReader
             int depth = _elemStack.Count + 1;
             _nsResolver.PushScope();
             _prefixScratch.ResetWrittenCount();
+            _valueScratch.ResetWrittenCount();
             int pfxLen = _reader.PrefixSpan.Length;
             if (pfxLen > 0)
             {
@@ -254,8 +257,15 @@ internal static class As4SoapEnvelopeReader
                     int apLen = _reader.PrefixSpan.Length;
                     _reader.PrefixSpan.CopyTo(_prefixScratch.GetSpan(apLen));
                     _prefixScratch.Advance(apLen);
-                    string? idVal = _reader.LocalNameSpan.SequenceEqual("Id"u8) ? ReadValueString() : null;
-                    _prefixedAttrs.Add((apOff, apLen, idVal));
+                    if (_reader.LocalNameSpan.SequenceEqual("Id"u8))
+                    {
+                        (int valOff, int valLen) = CopyValueBytes();
+                        _prefixedAttrs.Add((apOff, apLen, true, valOff, valLen));
+                    }
+                    else
+                    {
+                        _prefixedAttrs.Add((apOff, apLen, false, 0, 0));
+                    }
                 }
                 else if (_reader.LocalNameSpan.SequenceEqual("Algorithm"u8))
                 {
@@ -273,18 +283,19 @@ internal static class As4SoapEnvelopeReader
             }
 
             ReadOnlySpan<byte> scratch = _prefixScratch.WrittenSpan;
+            ReadOnlySpan<byte> valScratch = _valueScratch.WrittenSpan;
             ReadOnlySpan<byte> nsUtf8 = ResolveNamespace(scratch.Slice(0, pfxLen), isAttribute: false);
             string ns = DecodeKnownNamespace(nsUtf8);
             _elemStack.Add((ns, local));
 
             for (int i = 0; i < _prefixedAttrs.Count; i++)
             {
-                (int apOff, int apLen, string? idVal) = _prefixedAttrs[i];
+                (int apOff, int apLen, bool isId, int valOff, int valLen) = _prefixedAttrs[i];
                 ReadOnlySpan<byte> ansUtf8 = ResolveNamespace(scratch.Slice(apOff, apLen), isAttribute: true);
-                if (idVal is not null &&
+                if (isId &&
                     ansUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8))
                 {
-                    wsuId = idVal;
+                    wsuId = valLen == 0 ? string.Empty : Encoding.UTF8.GetString(valScratch.Slice(valOff, valLen));
                     if (string.IsNullOrWhiteSpace(wsuId))
                         throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_EMPTY_WSU_ID");
                     if (!_seenWsuIds.TryAdd(wsuId, true))
@@ -489,6 +500,30 @@ internal static class As4SoapEnvelopeReader
             if (nsUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#"u8)) return As4Namespaces.XmlEnc;
             if (nsUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8)) return ExcC14nNs;
             return Encoding.UTF8.GetString(nsUtf8);
+        }
+
+        private readonly (int Offset, int Length) CopyValueBytes()
+        {
+            int offset = _valueScratch.WrittenCount;
+            if (!_reader.ValueIsEscaped && !_reader.HasValueSequence)
+            {
+                ReadOnlySpan<byte> span = _reader.ValueSpan;
+                if (!span.IsEmpty)
+                {
+                    span.CopyTo(_valueScratch.GetSpan(span.Length));
+                    _valueScratch.Advance(span.Length);
+                }
+                return (offset, span.Length);
+            }
+
+            int len = checked((int)(_reader.HasValueSequence ? _reader.ValueSequence.Length : _reader.ValueSpan.Length));
+            if (len == 0)
+                return (offset, 0);
+            Span<byte> dest = _valueScratch.GetSpan(len);
+            if (!_reader.TryCopyValueTo(dest, out int written))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_VALUE_COPY_FAILED");
+            _valueScratch.Advance(written);
+            return (offset, written);
         }
 
         private readonly string ReadLocalNameString()

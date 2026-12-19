@@ -528,6 +528,7 @@ public sealed class As4SecurityNegativeTests
     [InlineData("undeclared-attr", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" x:bad="1"/>""", "AS4_UNDECLARED_NAMESPACE")]
     [InlineData("prefix-undeclare-xml10", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:p="urn:p"><s:Header xmlns:p=""/></s:Envelope>""", "AS4_MALFORMED_SOAP")]
     [InlineData("bad-xml-prefix", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xml="http://wrong.invalid"/>""", "AS4_MALFORMED_SOAP")]
+    [InlineData("reserved-xmlns", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""", "AS4_MALFORMED_SOAP")]
     public void SoapEnvelopeReader_Enforces_Namespaces10_Rules(string _, string xml, string expectedCode)
     {
         As4Exception ex = Assert.Throws<As4Exception>(() =>
@@ -564,5 +565,12 @@ public sealed class As4SecurityNegativeTests
             As4ReceiptSignatureHelper.VerifyReceiptEnvelope(badXmlNs, envInfo, pMode, trust, customProvider: null));
         Assert.Equal(As4FailureKind.SignatureFailed, ex2.FailureKind);
         Assert.Equal("AS4_MALFORMED_RECEIPT_SIGNATURE", ex2.FailureCode);
+
+        byte[] reservedXmlns = Encoding.UTF8.GetBytes(
+            """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""");
+        As4Exception ex3 = Assert.Throws<As4Exception>(() =>
+            As4ReceiptSignatureHelper.VerifyReceiptEnvelope(reservedXmlns, envInfo, pMode, trust, customProvider: null));
+        Assert.Equal(As4FailureKind.SignatureFailed, ex3.FailureKind);
+        Assert.Equal("AS4_MALFORMED_RECEIPT_SIGNATURE", ex3.FailureCode);
     }
 }

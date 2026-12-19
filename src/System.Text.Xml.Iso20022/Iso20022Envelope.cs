@@ -773,8 +773,10 @@ public static class Iso20022EnvelopeReader
             _pendingIdValue = null;
             _pendingCcyValue = null;
 
-            string nsUri = DecodeUtf8(_nsResolver.LookupNamespaceOrEmpty(_pendingPrefixBytes.WrittenSpan, isAttribute: false));
             int depth = _stack.Count;
+            string nsUri = depth <= 1
+                ? DecodeUtf8(_nsResolver.LookupNamespaceOrEmpty(_pendingPrefixBytes.WrittenSpan, isAttribute: false))
+                : string.Empty;
             if (depth > 0)
             {
                 ElementFrame parent = _stack[depth - 1];
@@ -783,7 +785,7 @@ public static class Iso20022EnvelopeReader
             }
 
             bool isCritical = _options.IsCriticalElement(_pendingLocalName);
-            var frame = new ElementFrame(_pendingLocalName, nsUri, ccyValue, isCritical, HasChildElements: false);
+            var frame = new ElementFrame(_pendingLocalName, ccyValue, isCritical, HasChildElements: false);
             _stack.Add(frame);
             _textBuffer.Clear();
 
@@ -1225,7 +1227,7 @@ public static class Iso20022EnvelopeReader
         private static string DecodeUtf8(ReadOnlySpan<byte> utf8) =>
             utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
 
-        private readonly record struct ElementFrame(string LocalName, string NamespaceUri, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
+        private readonly record struct ElementFrame(string LocalName, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
     }
 }
 
