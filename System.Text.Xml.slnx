@@ -137,6 +137,7 @@
     <Project Path="benchmarks/System.Text.Xml.Publishing.Benchmarks/System.Text.Xml.Publishing.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.RelaxNg.Benchmarks/System.Text.Xml.RelaxNg.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.TechEmpowerBenchmarks/System.Text.Xml.TechEmpowerBenchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Trivia.Benchmarks/System.Text.Xml.Trivia.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.XPath2.Benchmarks/System.Text.Xml.XPath2.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Xbrl.Benchmarks/System.Text.Xml.Xbrl.Benchmarks.csproj" />
