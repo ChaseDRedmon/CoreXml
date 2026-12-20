@@ -1135,3 +1135,143 @@ Unchanged `XmlName_*` & `XmlWhitespace_*` measurements (captured on `6d44e55b`, 
 | `XmlWhitespace_RemoveChars_Simd` | 4096 | 882.552 ns | 690.548 ns | 2,769.346 ns | 3.1x (`Vector128`: 4.2x) |
 | `XmlWhitespace_Replace_Simd` | 64 | 16.099 ns | 16.512 ns | 32.097 ns | 2.0x |
 | `XmlWhitespace_Replace_Simd` | 4096 | 375.958 ns | 493.407 ns | 1,725.885 ns | 4.6x |
+
+## S3 Companion Benchmark Baselines (`2da116e3`)
+
+Standalone Release `--run` baselines measured at base commit `2da116e32bff463bbe371f2832695c0dadb1779d` (not BenchmarkDotNet `DefaultJob` or controlled release regression gates; `peak_rss_mb` reports cumulative process-wide peak working set / `VmHWM` within each run). All three harnesses passed `--verify` on both runtimes with 0 build warnings.
+
+- **Hardware / OS:** AMD Ryzen 9 5900X 12-Core Processor (24 logical cores, X64 AVX2), CachyOS (Linux `7.3.9.1`).
+- **Runtimes:** `.NET 10.0.16` (`net10.0`, `--fx-version 10.0.16 --roll-forward Disable`) and `.NET 11.0.1` (`net11.0`, `-p:EnableNet11Benchmarks=true`, `runtime-async=on`, `--fx-version 11.0.1 --roll-forward Disable`), built via pinned SDK `11.0.101` (`-c Release`).
+- **Environment flags:** `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`.
+
+### `System.Text.Xml.XPath2.Benchmarks` (`--run`)
+
+Fixture sizes: `4KiB` (`4,088 B`, 35 lines), `256KiB` (`262,099 B`, 2,237 lines), `5MiB` (`5,242,867 B`, 44,002 lines). Each row reports the median of 3 trials.
+
+#### `.NET 10.0.16`
+
+| Doc | Case | `ops/s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `4KiB` | `xpath1_sum` | 80,920.55 | 0.0122 | 0.0126 | 3,876 | 0 | 0 | 0 | 219.2 |
+| `4KiB` | `xpath2_decimal_sum` | 59,957.79 | 0.0165 | 0.0170 | 5,197 | 0 | 0 | 0 | 221.7 |
+| `4KiB` | `xpath2_regex_filter` | 18,983.69 | 0.0526 | 0.0549 | 5,733 | 0 | 0 | 0 | 219.7 |
+| `4KiB` | `schematron_xpath1` | 33,036.45 | 0.0300 | 0.0316 | 43,585 | 0 | 0 | 0 | 219.7 |
+| `4KiB` | `schematron_xpath2_per_line` | 34,367.10 | 0.0288 | 0.0297 | 38,297 | 0 | 0 | 0 | 219.7 |
+| `4KiB` | `schematron_xpath2` | 16,590.46 | 0.0599 | 0.0633 | 41,409 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `xpath1_sum` | 1,260.72 | 0.7927 | 0.8002 | 238,795 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `xpath2_decimal_sum` | 1,000.55 | 0.9903 | 1.0508 | 453,555 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `xpath2_regex_filter` | 351.31 | 2.8217 | 2.9771 | 541,907 | 1 | 0 | 0 | 219.7 |
+| `256KiB` | `schematron_xpath1` | 619.97 | 1.4445 | 1.8686 | 2,586,254 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `schematron_xpath2_per_line` | 508.13 | 1.7990 | 2.2035 | 2,371,622 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `schematron_xpath2` | 306.90 | 3.0602 | 3.5389 | 2,515,662 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `xpath1_sum` | 74.10 | 13.4921 | 13.5600 | 4,210,102 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `xpath2_decimal_sum` | 49.86 | 19.8539 | 20.9078 | 8,434,302 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `xpath2_regex_filter` | 25.44 | 39.0765 | 40.1945 | 5,262,918 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `schematron_xpath1` | 31.44 | 31.4024 | 33.5438 | 50,599,560 | 2 | 0 | 0 | 263.1 |
+| `5MiB` | `schematron_xpath2_per_line` | 25.65 | 36.1964 | 43.9955 | 46,375,488 | 1 | 0 | 0 | 334.9 |
+| `5MiB` | `schematron_xpath2` | 15.26 | 61.9919 | 72.5788 | 49,192,488 | 1 | 0 | 0 | 336.6 |
+
+#### `.NET 11.0.1`
+
+| Doc | Case | `ops/s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `4KiB` | `xpath1_sum` | 80,714.16 | 0.0122 | 0.0126 | 3,876 | 0 | 0 | 0 | 219.0 |
+| `4KiB` | `xpath2_decimal_sum` | 52,990.80 | 0.0187 | 0.0191 | 5,197 | 0 | 0 | 0 | 221.4 |
+| `4KiB` | `xpath2_regex_filter` | 16,674.73 | 0.0601 | 0.0628 | 5,733 | 0 | 0 | 0 | 219.7 |
+| `4KiB` | `schematron_xpath1` | 31,054.36 | 0.0319 | 0.0334 | 43,585 | 0 | 0 | 0 | 219.7 |
+| `4KiB` | `schematron_xpath2_per_line` | 21,607.79 | 0.0459 | 0.0496 | 38,297 | 0 | 0 | 0 | 219.7 |
+| `4KiB` | `schematron_xpath2` | 13,013.78 | 0.0763 | 0.0807 | 41,409 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `xpath1_sum` | 1,269.74 | 0.7848 | 0.7983 | 238,795 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `xpath2_decimal_sum` | 1,079.74 | 0.9171 | 1.0016 | 453,555 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `xpath2_regex_filter` | 365.21 | 2.6928 | 2.9083 | 541,907 | 1 | 0 | 0 | 219.7 |
+| `256KiB` | `schematron_xpath1` | 612.93 | 1.4400 | 1.8846 | 2,586,254 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `schematron_xpath2_per_line` | 513.31 | 1.7522 | 2.1759 | 2,371,622 | 0 | 0 | 0 | 219.7 |
+| `256KiB` | `schematron_xpath2` | 310.68 | 3.0314 | 3.4966 | 2,515,662 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `xpath1_sum` | 75.52 | 13.2277 | 13.4149 | 4,210,102 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `xpath2_decimal_sum` | 46.40 | 21.1262 | 22.3344 | 8,434,302 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `xpath2_regex_filter` | 27.22 | 36.7126 | 37.3071 | 5,262,918 | 0 | 0 | 0 | 219.7 |
+| `5MiB` | `schematron_xpath1` | 32.14 | 31.8259 | 32.5749 | 50,599,560 | 2 | 0 | 0 | 263.1 |
+| `5MiB` | `schematron_xpath2_per_line` | 26.28 | 35.1972 | 43.7104 | 46,375,488 | 1 | 0 | 0 | 336.3 |
+| `5MiB` | `schematron_xpath2` | 15.46 | 61.2596 | 72.8015 | 49,192,488 | 1 | 0 | 0 | 336.9 |
+
+### `System.Text.Xml.RelaxNg.Benchmarks` (`--run`, post-prime-pass, `precise: true`)
+
+Measured with the added ~500 ms global prime pass across all 5 cases on the `4KiB` payload before `RNG_4KiB`, plus `GC.GetTotalAllocatedBytes(precise: true)`. After the prime pass, `RNG_4KiB` and `RNC_4KiB` show identical `p50_ms` (`0.121 ms` on `.NET 10.0.16`, `0.129 ms` on `.NET 11.0.1`) and virtually identical allocations (`194,650 B` on `.NET 10.0.16`; `194,655` vs `194,642 B` on `.NET 11.0.1`).
+
+#### `.NET 10.0.16`
+
+| Case | `payload_B` | `iters` | `MiB/s` | `ops/s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `RNG_4KiB` | 4,167 | 1,000 | 31.53 | 7,934.40 | 0.121 | 0.162 | 194,650 | 11 | 0 | 0 | 79.2 |
+| `RNC_4KiB` | 4,167 | 1,000 | 25.72 | 6,472.39 | 0.121 | 0.243 | 194,650 | 11 | 0 | 0 | 79.3 |
+| `MixedInterleave_4KiB` | 4,121 | 1,000 | 15.04 | 3,825.85 | 0.238 | 0.381 | 180,426 | 10 | 0 | 0 | 79.4 |
+| `NVDL_4KiB` | 4,167 | 942 | 9.60 | 2,415.93 | 0.388 | 0.559 | 245,944 | 13 | 0 | 0 | 80.8 |
+| `XSD_Baseline_4KiB` | 4,167 | 1,000 | 17.45 | 4,392.13 | 0.172 | 0.323 | 37,538 | 2 | 0 | 0 | 80.9 |
+| `RNG_256KiB` | 262,214 | 21 | 15.14 | 60.55 | 13.743 | 26.309 | 11,267,224 | 14 | 0 | 0 | 83.4 |
+| `RNC_256KiB` | 262,214 | 25 | 11.44 | 45.74 | 16.919 | 40.143 | 11,267,128 | 16 | 0 | 0 | 83.3 |
+| `MixedInterleave_256KiB` | 262,170 | 36 | 29.75 | 118.98 | 7.543 | 15.808 | 10,252,896 | 22 | 0 | 0 | 83.3 |
+| `NVDL_256KiB` | 262,214 | 40 | 18.22 | 72.85 | 12.099 | 21.586 | 14,084,570 | 33 | 0 | 0 | 83.7 |
+| `XSD_Baseline_256KiB` | 262,214 | 95 | 45.83 | 183.27 | 5.059 | 7.261 | 2,067,853 | 11 | 0 | 0 | 83.8 |
+| `RNG_10MiB` | 10,485,842 | 5 | 34.09 | 3.41 | 293.368 | 298.956 | 432,941,515 | 129 | 0 | 0 | 181.2 |
+| `RNC_10MiB` | 10,485,842 | 5 | 35.39 | 3.54 | 282.217 | 289.384 | 432,941,515 | 129 | 0 | 0 | 181.2 |
+| `MixedInterleave_10MiB` | 10,485,796 | 5 | 36.53 | 3.65 | 267.205 | 295.176 | 397,031,995 | 118 | 0 | 0 | 181.2 |
+| `NVDL_10MiB` | 10,485,842 | 5 | 22.86 | 2.29 | 438.433 | 439.175 | 541,537,411 | 161 | 0 | 0 | 218.1 |
+| `XSD_Baseline_10MiB` | 10,485,842 | 5 | 52.43 | 5.24 | 190.265 | 192.321 | 78,381,803 | 23 | 0 | 0 | 218.1 |
+
+#### `.NET 11.0.1`
+
+| Case | `payload_B` | `iters` | `MiB/s` | `ops/s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `RNG_4KiB` | 4,167 | 902 | 24.82 | 6,245.82 | 0.129 | 0.320 | 194,655 | 10 | 0 | 0 | 81.5 |
+| `RNC_4KiB` | 4,167 | 1,000 | 29.75 | 7,487.25 | 0.129 | 0.160 | 194,642 | 11 | 0 | 0 | 81.7 |
+| `MixedInterleave_4KiB` | 4,121 | 1,000 | 29.55 | 7,519.32 | 0.128 | 0.160 | 180,418 | 10 | 0 | 0 | 81.7 |
+| `NVDL_4KiB` | 4,167 | 1,000 | 14.14 | 3,557.92 | 0.222 | 0.433 | 245,938 | 14 | 0 | 0 | 83.0 |
+| `XSD_Baseline_4KiB` | 4,167 | 1,000 | 23.55 | 5,926.08 | 0.172 | 0.218 | 36,026 | 2 | 0 | 0 | 83.1 |
+| `RNG_256KiB` | 262,214 | 39 | 30.95 | 123.77 | 7.782 | 10.260 | 11,267,171 | 26 | 0 | 0 | 85.6 |
+| `RNC_256KiB` | 262,214 | 66 | 31.74 | 126.94 | 7.596 | 11.008 | 11,267,150 | 44 | 0 | 0 | 85.5 |
+| `MixedInterleave_256KiB` | 262,170 | 69 | 31.36 | 125.43 | 7.692 | 8.948 | 10,252,861 | 42 | 1 | 0 | 85.6 |
+| `NVDL_256KiB` | 262,214 | 40 | 19.90 | 79.58 | 12.351 | 13.666 | 14,084,562 | 33 | 0 | 0 | 86.0 |
+| `XSD_Baseline_256KiB` | 262,214 | 92 | 35.03 | 140.08 | 5.434 | 13.492 | 1,980,541 | 10 | 0 | 0 | 86.0 |
+| `RNG_10MiB` | 10,485,842 | 5 | 34.95 | 3.49 | 284.602 | 303.028 | 432,941,507 | 129 | 0 | 0 | 183.3 |
+| `RNC_10MiB` | 10,485,842 | 5 | 35.29 | 3.53 | 279.803 | 296.253 | 432,941,507 | 129 | 0 | 0 | 183.3 |
+| `MixedInterleave_10MiB` | 10,485,796 | 5 | 36.89 | 3.69 | 271.248 | 272.026 | 397,031,987 | 118 | 0 | 0 | 183.3 |
+| `NVDL_10MiB` | 10,485,842 | 5 | 22.27 | 2.23 | 446.784 | 457.170 | 541,537,403 | 161 | 0 | 0 | 222.3 |
+| `XSD_Baseline_10MiB` | 10,485,842 | 5 | 50.22 | 5.02 | 197.093 | 204.726 | 75,094,955 | 22 | 0 | 0 | 222.3 |
+
+### `System.Text.Xml.DtdInfoset.Benchmarks` (`--run`)
+
+Warmup: `>= 500 ms` and `>= 3` iterations per case (Tier-1 Dynamic PGO); GC reset before each measured case.
+
+#### `.NET 10.0.16`
+
+| Case | `PayloadBytes` | `ops/s` | `MiB/s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `StxDtdInfosetReader` | 4,110 | 664.1 | 2.60 | 1.506 | 2.986 | 305,518 | 13 | 3 | 0 | 77.8 |
+| `StxDtdInfosetParse` | 4,110 | 1,239.9 | 4.86 | 0.806 | 0.889 | 337,056 | 15 | 3 | 0 | 83.0 |
+| `LegacySystemXml` | 4,110 | 2,686.2 | 10.53 | 0.372 | 0.380 | 145,811 | 6 | 1 | 0 | 88.6 |
+| `CoreAllowDtdFalseControl` | 3,033 | 151,699.0 | 438.79 | 0.007 | 0.007 | 98 | 0 | 0 | 0 | 89.2 |
+| `StxDtdInfosetReader` | 262,170 | 48.0 | 12.00 | 20.843 | 21.391 | 8,563,591 | 28 | 6 | 0 | 93.4 |
+| `StxDtdInfosetParse` | 262,170 | 40.5 | 10.13 | 24.670 | 24.937 | 11,149,203 | 41 | 33 | 7 | 102.3 |
+| `LegacySystemXml` | 262,170 | 368.9 | 92.23 | 2.711 | 2.780 | 1,736,935 | 5 | 1 | 0 | 102.3 |
+| `CoreAllowDtdFalseControl` | 197,337 | 2,467.6 | 464.38 | 0.405 | 0.408 | 129 | 0 | 0 | 0 | 102.3 |
+| `StxDtdInfosetReader` | 5,242,915 | 2.4 | 12.08 | 413.944 | 417.848 | 167,947,771 | 70 | 1 | 0 | 141.8 |
+| `StxDtdInfosetParse` | 5,242,915 | 1.9 | 9.62 | 519.687 | 524.306 | 219,619,285 | 102 | 37 | 16 | 181.0 |
+| `LegacySystemXml` | 5,242,915 | 17.7 | 88.53 | 56.480 | 57.007 | 32,207,584 | 13 | 1 | 0 | 181.0 |
+| `CoreAllowDtdFalseControl` | 3,947,545 | 122.5 | 461.29 | 8.161 | 8.216 | 347 | 0 | 0 | 0 | 181.0 |
+
+#### `.NET 11.0.1`
+
+| Case | `PayloadBytes` | `ops/s` | `MiB/s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `StxDtdInfosetReader` | 4,110 | 936.2 | 3.67 | 1.068 | 2.600 | 305,486 | 13 | 3 | 0 | 71.6 |
+| `StxDtdInfosetParse` | 4,110 | 1,798.1 | 7.05 | 0.556 | 0.652 | 337,024 | 15 | 3 | 0 | 82.2 |
+| `LegacySystemXml` | 4,110 | 2,335.7 | 9.16 | 0.428 | 0.446 | 145,842 | 6 | 1 | 0 | 88.9 |
+| `CoreAllowDtdFalseControl` | 3,033 | 155,038.8 | 448.45 | 0.006 | 0.007 | 98 | 0 | 0 | 0 | 89.5 |
+| `StxDtdInfosetReader` | 262,170 | 70.8 | 17.69 | 14.132 | 14.574 | 8,563,559 | 28 | 6 | 0 | 89.5 |
+| `StxDtdInfosetParse` | 262,170 | 55.1 | 13.79 | 18.134 | 18.320 | 11,149,086 | 41 | 33 | 7 | 99.3 |
+| `LegacySystemXml` | 262,170 | 337.3 | 84.34 | 2.965 | 3.022 | 1,736,935 | 5 | 1 | 0 | 99.3 |
+| `CoreAllowDtdFalseControl` | 197,337 | 2,479.7 | 466.66 | 0.403 | 0.463 | 129 | 0 | 0 | 0 | 99.3 |
+| `StxDtdInfosetReader` | 5,242,915 | 3.6 | 17.96 | 278.360 | 283.791 | 167,947,739 | 70 | 1 | 0 | 136.8 |
+| `StxDtdInfosetParse` | 5,242,915 | 2.6 | 13.11 | 381.372 | 388.559 | 219,619,459 | 102 | 37 | 16 | 175.6 |
+| `LegacySystemXml` | 5,242,915 | 16.8 | 84.07 | 59.477 | 60.353 | 32,207,595 | 13 | 1 | 0 | 175.6 |
+| `CoreAllowDtdFalseControl` | 3,947,545 | 124.0 | 466.90 | 8.063 | 8.135 | 347 | 0 | 0 | 0 | 175.6 |

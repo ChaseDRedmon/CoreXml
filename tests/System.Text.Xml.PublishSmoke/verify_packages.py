@@ -1,4 +1,4 @@
-"""Pack and verify all 14 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
+"""Pack and verify all 27 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
 
 import argparse
 import hashlib
@@ -24,6 +24,19 @@ ALL_TFM_RUNTIME = (
     "System.Text.Xml.Schematron",
     "System.Text.Xml.Json",
     "System.Text.Xml.Json.AspNetCore",
+    "System.Text.Xml.Trivia",
+    "System.Text.Xml.Svg.Sanitizer",
+    "System.Text.Xml.Packaging.Zip",
+    "System.Text.Xml.Catalogs",
+    "System.Text.Xml.Linking",
+    "System.Text.Xml.Cryptography.XAdES",
+    "System.Text.Xml.Packaging.Asic",
+    "System.Text.Xml.Saml2",
+    "System.Text.Xml.As4",
+    "System.Text.Xml.Iso20022",
+    "System.Text.Xml.XPath2",
+    "System.Text.Xml.RelaxNg",
+    "System.Text.Xml.DtdInfoset",
 )
 NET11_ONLY_RUNTIME = ("System.Text.Xml.Compression",)
 GENERATOR = "System.Text.Xml.SourceGeneration"
@@ -180,6 +193,8 @@ def consume(feed, dependencies, configuration, hashes, tfm, sdk, runtime):
 </Project>
 """)
     shutil.copyfile(HERE / "Cases/aot-gate.cs", work / "Program.cs")
+    for extra in sorted((HERE / "Cases").glob("aot-gate-*.cs")):
+        shutil.copyfile(extra, work / extra.name)
     (work / "Binding.cs").write_text("""using System;
 using System.Runtime.CompilerServices;
 using System.Text.Xml.CoreWCF.Security;
