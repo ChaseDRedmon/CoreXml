@@ -181,7 +181,9 @@ public sealed class Xliff2Document
 
         if (segment.Target is not null)
         {
-            _patcher.InsertElementAfter(segment.Target.Element, newTarget);
+            string preservedAttrs = LocalizationXmlHelper.BuildReplacementOpenAttributes(segment.Target.Element, preserveWhitespace);
+            string updatedTarget = $"<{segment.Target.Element.Name}{preservedAttrs}>{targetInnerXml}</{segment.Target.Element.Name}>";
+            _patcher.InsertElementAfter(segment.Target.Element, updatedTarget);
             _patcher.RemoveElement(segment.Target.Element);
             return this;
         }

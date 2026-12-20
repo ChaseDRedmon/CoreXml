@@ -166,6 +166,9 @@ public sealed class SlnxDocument
                     _patcher.InsertElementAfter(lastInFolder, indent + entryXml);
                     return this;
                 }
+
+                BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, existingFolder, entryXml, _newline);
+                return this;
             }
 
             XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);

@@ -251,6 +251,104 @@ public sealed class LocalizationTests
         Assert.Throws<XmlProcessingException>(() => AndroidResourceXmlEditor.Parse("<!DOCTYPE resources []><resources/>"));
     }
 
+    [Theory]
+    [InlineData("application/x-microsoft.net.object.binary.base64", null)]
+    [InlineData("application/x-microsoft.net.object.soap.base64", null)]
+    [InlineData("application/x-microsoft.net.object.bytearray.base64", null)]
+    [InlineData(null, "System.Drawing.Bitmap, System.Drawing")]
+    public void ResxSafeReader_and_UpdateEntryMinimalDiff_reject_unsafe_metadata_elements(string? mimeType, string? unsafeType)
+    {
+        string attr = mimeType is not null ? $"mimetype=\"{mimeType}\"" : $"type=\"{unsafeType}\"";
+        string xml = $"<root><metadata name=\"Designer\" {attr}><value>AAEAAAD/////</value></metadata><data name=\"A\"><value>ok</value></data></root>";
+
+        ResxSecurityFailureKind expected = mimeType is not null ? ResxSecurityFailureKind.UnsafeMimeType : ResxSecurityFailureKind.UnsafeType;
+        Assert.Equal(expected, Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml)).FailureKind);
+        Assert.Equal(expected, Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(xml), "A", "new")).FailureKind);
+    }
+
+    [Fact]
+    public void ResxSafeWriter_validates_fileref_updates_semicolons_and_wraps_dtd()
+    {
+        string tempRoot = CreateTempDirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(tempRoot, "assets"));
+            File.WriteAllText(Path.Combine(tempRoot, "assets", "a.txt"), "ok");
+            File.WriteAllText(Path.Combine(tempRoot, "assets", "b.txt"), "ok2");
+
+            const string existing =
+                "<root><data name=\"Banner\" type=\"System.Resources.ResXFileRef, System.Windows.Forms\">" +
+                "<value>assets/a.txt;System.String, mscorlib;utf-8</value></data></root>";
+
+            var opts = new ResxReaderOptions { RepositoryRoot = tempRoot };
+            ResxSecurityException ex = Assert.Throws<ResxSecurityException>(
+                () => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(existing), "Banner", "../../etc/passwd;System.String, mscorlib;utf-8", options: opts));
+            Assert.Equal(ResxSecurityFailureKind.UnsafeFileRefPath, ex.FailureKind);
+
+            byte[] validUpdate = ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(existing), "Banner", "assets/b.txt;System.String, mscorlib;utf-8", options: opts);
+            Assert.Contains("assets/b.txt", Encoding.UTF8.GetString(validUpdate), StringComparison.Ordinal);
+
+            // Reject semicolon smuggling inside ResxFileRef.RelativePath
+            var smuggled = new ResxEntry("Bad", ResxEntryKind.FileRef, string.Empty, FileRef: new ResxFileRef("assets/a.txt;../../etc/passwd", "System.String, mscorlib", "utf-8"));
+            Assert.Equal(
+                ResxSecurityFailureKind.UnsafeFileRefPath,
+                Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.WriteToUtf8Bytes([smuggled], tempRoot)).FailureKind);
+
+            // Reject DEL control char in ResXFileRef path
+            var delPath = new ResxEntry("Del", ResxEntryKind.FileRef, "assets/a\u007Fb.txt;System.String, mscorlib;utf-8");
+            Assert.Equal(
+                ResxSecurityFailureKind.UnsafeFileRefPath,
+                Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.WriteToUtf8Bytes([delPath], tempRoot)).FailureKind);
+
+            // UpdateEntryMinimalDiff wraps DtdProhibited in ResxSecurityException
+            const string dtd = "<!DOCTYPE root []><root><data name=\"A\"><value>1</value></data></root>";
+            Assert.Equal(
+                ResxSecurityFailureKind.DtdProhibited,
+                Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(dtd), "A", "2")).FailureKind);
+        }
+        finally
+        {
+            DeleteTempDirectory(tempRoot);
+        }
+    }
+
+    [Fact]
+    public void Xliff_SetTargetRawXml_preserves_target_attributes_and_rejects_lone_x_or_i_bcp47()
+    {
+        const string xliff12 =
+            "<xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\">" +
+            "<file original=\"a\" source-language=\"x-custom\" target-language=\"i-klingon\"><body>" +
+            "<trans-unit id=\"u1\"><source>Hi</source><target state=\"needs-review-translation\" xml:lang=\"fr\" xml:space=\"preserve\">  Old  </target></trans-unit>" +
+            "</body></file></xliff>";
+        Xliff12Document d12 = Xliff12Document.Parse(xliff12);
+        d12.SetTargetRawXml("u1", "  <g id=\"1\">New</g>  ", preserveWhitespace: false);
+        string p12 = d12.ToXmlString();
+        Assert.Contains("state=\"needs-review-translation\"", p12, StringComparison.Ordinal);
+        Assert.Contains("xml:lang=\"fr\"", p12, StringComparison.Ordinal);
+        Assert.Contains("xml:space=\"preserve\"", p12, StringComparison.Ordinal);
+
+        const string xliff2 =
+            "<xliff version=\"2.1\" srcLang=\"en\" trgLang=\"de\" xmlns=\"urn:oasis:names:tc:xliff:document:2.0\">" +
+            "<file id=\"f1\"><unit id=\"u1\"><segment id=\"s1\"><source>Hi</source>" +
+            "<target xml:lang=\"de\" xml:space=\"preserve\" subState=\"custom\">  Alt  </target></segment></unit></file></xliff>";
+        Xliff2Document d2 = Xliff2Document.Parse(xliff2);
+        d2.SetTargetRawXml("u1", "s1", "  <ph id=\"1\"/>Neu  ", preserveWhitespace: false);
+        string p2 = d2.ToXmlString();
+        Assert.Contains("xml:lang=\"de\"", p2, StringComparison.Ordinal);
+        Assert.Contains("xml:space=\"preserve\"", p2, StringComparison.Ordinal);
+        Assert.Contains("subState=\"custom\"", p2, StringComparison.Ordinal);
+
+        Assert.Throws<FormatException>(() => Xliff12Document.Parse("<xliff version=\"1.2\"><file original=\"a\" source-language=\"x\"><body/></file></xliff>"));
+        Assert.Throws<FormatException>(() => Xliff2Document.Parse("<xliff version=\"2.1\" srcLang=\"i\" />"));
+    }
+
+    [Fact]
+    public void AndroidResourceXmlEditor_Parse_string_rejects_latin1_decoded_axml_header()
+    {
+        Assert.Throws<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0000\u0008\u0000rest"));
+        Assert.Throws<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0008rest"));
+    }
+
     private static string CreateTempDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "stx-localization-tests-" + Guid.NewGuid().ToString("N"));

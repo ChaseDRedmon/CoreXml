@@ -461,6 +461,105 @@ public sealed class BuildToolsTests
         }
     }
 
+    [Fact]
+    public void MsBuildProjectEditor_InsertItem_does_not_leak_unconditional_items_into_conditional_groups()
+    {
+        const string csproj = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+                <PackageReference Include="WinOnly" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """;
+
+        MsBuildProjectEditor editor = MsBuildProjectEditor.Parse(csproj);
+        editor.AddPackageReference("Shared", "2.0.0");
+
+        MsBuildProjectEditor reparsed = MsBuildProjectEditor.Parse(editor.ToXmlString());
+        MsBuildItemEntry shared = reparsed.GetPackageReferences().Single(static r => string.Equals(r.Include, "Shared", StringComparison.Ordinal));
+        Assert.Null(shared.ParentCondition);
+
+        MsBuildItemEntry winOnly = reparsed.GetPackageReferences().Single(static r => string.Equals(r.Include, "WinOnly", StringComparison.Ordinal));
+        Assert.Equal("'$(OS)' == 'Windows_NT'", winOnly.ParentCondition);
+
+        // Conditional insert targets matching conditional group
+        reparsed.AddPackageReference("WinExtra", "1.1.0", condition: "'$(OS)' == 'Windows_NT'");
+        MsBuildProjectEditor reparsed2 = MsBuildProjectEditor.Parse(reparsed.ToXmlString());
+        MsBuildItemEntry winExtra = reparsed2.GetPackageReferences().Single(static r => string.Equals(r.Include, "WinExtra", StringComparison.Ordinal));
+        Assert.Equal("'$(OS)' == 'Windows_NT'", winExtra.ParentCondition);
+    }
+
+    [Fact]
+    public void Empty_self_closing_containers_and_prefixed_inserts_do_not_duplicate()
+    {
+        MsBuildProjectEditor msbuild = MsBuildProjectEditor.Parse("<Project><PropertyGroup /><ItemGroup /></Project>");
+        msbuild.SetProperty("Nullable", "enable");
+        msbuild.AddPackageReference("Foo", "1.0.0");
+        var msXdoc = XDocument.Parse(msbuild.ToXmlString());
+        Assert.Single(msXdoc.Descendants("PropertyGroup"));
+        Assert.Single(msXdoc.Descendants("ItemGroup"));
+
+        SlnxDocument slnx = SlnxDocument.Parse("<Solution><Folder Name=\"/src/\" /></Solution>");
+        slnx.AddProject("src/App/App.csproj", folderName: "/src/");
+        var slnxXdoc = XDocument.Parse(slnx.ToXmlString());
+        Assert.Single(slnxXdoc.Descendants("Folder"));
+        Assert.Equal("/src/", slnxXdoc.Descendants("Folder").Single().Attribute("Name")?.Value);
+
+        NuspecDocument nuspec = NuspecDocument.Parse(
+            "<n:package xmlns:n=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><n:metadata><n:id>A</n:id><n:version>1.0</n:version></n:metadata><n:files /></n:package>");
+        nuspec.AddFile("lib/a.dll", "lib/net10.0");
+        string nuspecText = nuspec.ToXmlString();
+        var nuspecXdoc = XDocument.Parse(nuspecText);
+        Assert.Single(nuspecXdoc.Root!.Elements(), static e => string.Equals(e.Name.LocalName, "files", StringComparison.Ordinal));
+        Assert.Contains("<n:file ", nuspecText, StringComparison.Ordinal);
+
+        MavenPomEditor pom = MavenPomEditor.Parse(
+            "<m:project xmlns:m=\"http://maven.apache.org/POM/4.0.0\"><m:modelVersion>4.0.0</m:modelVersion><m:groupId>g</m:groupId><m:artifactId>a</m:artifactId><m:version>1.0</m:version><m:properties /><m:modules /><m:dependencies><m:dependency><m:groupId>og</m:groupId><m:artifactId>oa</m:artifactId></m:dependency></m:dependencies></m:project>");
+        pom.SetProperty("k", "v");
+        pom.AddModule("mod-a");
+        pom.SetDependencyVersion("og", "oa", "2.0");
+        string pomText = pom.ToXmlString();
+        var pomXdoc = XDocument.Parse(pomText);
+        Assert.Single(pomXdoc.Root!.Elements(), static e => string.Equals(e.Name.LocalName, "properties", StringComparison.Ordinal));
+        Assert.Single(pomXdoc.Root!.Elements(), static e => string.Equals(e.Name.LocalName, "modules", StringComparison.Ordinal));
+        Assert.Contains("<m:k>v</m:k>", pomText, StringComparison.Ordinal);
+        Assert.Contains("<m:module>mod-a</m:module>", pomText, StringComparison.Ordinal);
+        Assert.Contains("<m:version>2.0</m:version>", pomText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildPathContainmentPolicy_blocks_DEL_and_sibling_prefix_confusion()
+    {
+        Assert.Equal(BuildPathViolationKind.ControlCharacter, BuildPathContainmentPolicy.ValidateLexical("a\u007Fb.props").ViolationKind);
+
+        string baseParent = CreateTempDirectory();
+        string repo = Path.Combine(baseParent, "repo");
+        string repo2 = Path.Combine(baseParent, "repo2");
+        try
+        {
+            Directory.CreateDirectory(repo);
+            Directory.CreateDirectory(repo2);
+            File.WriteAllText(Path.Combine(repo2, "secret.props"), "<Project />");
+
+            var policy = new BuildPathContainmentPolicy(repo, checkFilesystemSymlinks: true);
+            BuildPathValidationResult escape = policy.Evaluate("../repo2/secret.props");
+            Assert.False(escape.IsAllowed);
+            Assert.Equal(BuildPathViolationKind.ParentTraversal, escape.ViolationKind);
+
+            string absoluteSibling = Path.Combine(repo2, "secret.props");
+            BuildPathValidationResult absCheck = policy.Evaluate(absoluteSibling);
+            Assert.False(absCheck.IsAllowed);
+            Assert.Equal(BuildPathViolationKind.AbsoluteOrRootedPath, absCheck.ViolationKind);
+        }
+        finally
+        {
+            DeleteTempDirectory(baseParent);
+        }
+    }
+
     private static string CreateTempDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "stx-buildtools-tests-" + Guid.NewGuid().ToString("N"));

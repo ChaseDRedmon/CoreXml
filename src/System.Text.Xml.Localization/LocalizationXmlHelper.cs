@@ -146,7 +146,14 @@ internal static class LocalizationXmlHelper
             if (subtagIndex == 0)
             {
                 bool isPrivateOrGrandfathered = part.Length == 1 && part[0] is 'x' or 'X' or 'i' or 'I';
-                if (!isPrivateOrGrandfathered && (part.Length < 2 || part.Length > 8))
+                if (isPrivateOrGrandfathered)
+                {
+                    if (dash < 0)
+                    {
+                        return false;
+                    }
+                }
+                else if (part.Length < 2 || part.Length > 8)
                 {
                     return false;
                 }
@@ -180,5 +187,62 @@ internal static class LocalizationXmlHelper
         }
 
         return false;
+    }
+
+    internal static string BuildReplacementOpenAttributes(XmlTriviaElement existingElement, bool preserveWhitespace)
+    {
+        var sb = new StringBuilder();
+        bool sawXmlSpace = false;
+        IReadOnlyList<XmlTriviaAttribute> attrs = existingElement.Attributes;
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            XmlTriviaAttribute attr = attrs[i];
+            if (string.Equals(attr.Name, "xml:space", StringComparison.Ordinal))
+            {
+                sawXmlSpace = true;
+                if (preserveWhitespace)
+                {
+                    sb.Append(" xml:space=\"preserve\"");
+                    continue;
+                }
+            }
+
+            sb.Append(' ');
+            sb.Append(attr.Name);
+            sb.Append('=');
+            sb.Append(attr.QuoteChar);
+            sb.Append(EscapeXmlAttributeForQuote(attr.DecodedValue, attr.QuoteChar));
+            sb.Append(attr.QuoteChar);
+        }
+
+        if (preserveWhitespace && !sawXmlSpace)
+        {
+            sb.Append(" xml:space=\"preserve\"");
+        }
+
+        return sb.ToString();
+    }
+
+    private static string EscapeXmlAttributeForQuote(string value, char quoteChar)
+    {
+        var sb = new StringBuilder(value.Length + 8);
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            switch (c)
+            {
+                case '&': sb.Append("&amp;"); break;
+                case '<': sb.Append("&lt;"); break;
+                case '>': sb.Append("&gt;"); break;
+                case '"' when quoteChar == '"': sb.Append("&quot;"); break;
+                case '\'' when quoteChar == '\'': sb.Append("&apos;"); break;
+                case '\r': sb.Append("&#xD;"); break;
+                case '\n': sb.Append("&#xA;"); break;
+                case '\t': sb.Append("&#x9;"); break;
+                default: sb.Append(c); break;
+            }
+        }
+
+        return sb.ToString();
     }
 }

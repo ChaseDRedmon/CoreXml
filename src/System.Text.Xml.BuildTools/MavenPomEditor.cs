@@ -213,6 +213,10 @@ public sealed class MavenPomEditor
         ArgumentNullException.ThrowIfNull(value);
 
         XmlTriviaElement? props = FindChild(Document.Root, "properties");
+        string prefix = props is not null
+            ? BuildToolsXmlHelper.PrefixOf(props)
+            : BuildToolsXmlHelper.PrefixOf(Document.Root);
+        string entryXml = $"<{prefix}{propertyName}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{prefix}{propertyName}>";
         if (props is not null)
         {
             XmlTriviaElement? existing = FindChild(props, propertyName);
@@ -226,9 +230,12 @@ public sealed class MavenPomEditor
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, $"{indent}<{propertyName}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{propertyName}>");
+                _patcher.InsertElementAfter(anchor, indent + entryXml);
                 return this;
             }
+
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, props, entryXml, _newline);
+            return this;
         }
 
         XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
@@ -239,7 +246,7 @@ public sealed class MavenPomEditor
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<properties>{childIndent}<{propertyName}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{propertyName}>{groupIndent}</properties>");
+        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<{prefix}properties>{childIndent}{entryXml}{groupIndent}</{prefix}properties>");
         return this;
     }
 
@@ -270,8 +277,9 @@ public sealed class MavenPomEditor
                     throw new InvalidOperationException("Cannot insert <version> into an empty <dependency> element.");
                 }
 
+                string depPrefix = BuildToolsXmlHelper.PrefixOf(dep.Element);
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(last, _newline, "      ");
-                _patcher.InsertElementAfter(last, $"{indent}<version>{BuildToolsXmlHelper.EscapeXmlText(version)}</version>");
+                _patcher.InsertElementAfter(last, $"{indent}<{depPrefix}version>{BuildToolsXmlHelper.EscapeXmlText(version)}</{depPrefix}version>");
                 return this;
             }
         }
@@ -288,8 +296,11 @@ public sealed class MavenPomEditor
             containment.ResolveAndEnsureContained(modulePath, pomRelativeDirectory);
         }
 
-        string entry = $"<module>{BuildToolsXmlHelper.EscapeXmlText(modulePath)}</module>";
         XmlTriviaElement? modules = FindChild(Document.Root, "modules");
+        string prefix = modules is not null
+            ? BuildToolsXmlHelper.PrefixOf(modules)
+            : BuildToolsXmlHelper.PrefixOf(Document.Root);
+        string entry = $"<{prefix}module>{BuildToolsXmlHelper.EscapeXmlText(modulePath)}</{prefix}module>";
         if (modules is not null)
         {
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(modules);
@@ -299,6 +310,9 @@ public sealed class MavenPomEditor
                 _patcher.InsertElementAfter(anchor, indent + entry);
                 return this;
             }
+
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, modules, entry, _newline);
+            return this;
         }
 
         XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
@@ -309,7 +323,7 @@ public sealed class MavenPomEditor
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<modules>{childIndent}{entry}{groupIndent}</modules>");
+        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<{prefix}modules>{childIndent}{entry}{groupIndent}</{prefix}modules>");
         return this;
     }
 

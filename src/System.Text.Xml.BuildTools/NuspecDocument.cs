@@ -177,9 +177,12 @@ public sealed class NuspecDocument
         }
 
         string excludeAttr = exclude is null ? string.Empty : $" exclude=\"{BuildToolsXmlHelper.EscapeXmlAttribute(exclude)}\"";
-        string entry = $"<file src=\"{BuildToolsXmlHelper.EscapeXmlAttribute(src)}\" target=\"{BuildToolsXmlHelper.EscapeXmlAttribute(target)}\"{excludeAttr} />";
-
         XmlTriviaElement? filesElement = FindChildByLocalName(Document.Root, "files");
+        string prefix = filesElement is not null
+            ? BuildToolsXmlHelper.PrefixOf(filesElement)
+            : BuildToolsXmlHelper.PrefixOf(Document.Root);
+        string entry = $"<{prefix}file src=\"{BuildToolsXmlHelper.EscapeXmlAttribute(src)}\" target=\"{BuildToolsXmlHelper.EscapeXmlAttribute(target)}\"{excludeAttr} />";
+
         if (filesElement is not null)
         {
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(filesElement);
@@ -189,6 +192,9 @@ public sealed class NuspecDocument
                 _patcher.InsertElementAfter(anchor, indent + entry);
                 return this;
             }
+
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, filesElement, entry, _newline);
+            return this;
         }
 
         XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
@@ -199,7 +205,7 @@ public sealed class NuspecDocument
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<files>{childIndent}{entry}{groupIndent}</files>");
+        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<{prefix}files>{childIndent}{entry}{groupIndent}</{prefix}files>");
         return this;
     }
 

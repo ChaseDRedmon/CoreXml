@@ -135,7 +135,7 @@ public sealed class BuildPathContainmentPolicy
 
         for (int i = 0; i < path.Length; i++)
         {
-            if (path[i] < 0x20)
+            if (path[i] < 0x20 || path[i] == 0x7F)
             {
                 return Fail(BuildPathViolationKind.ControlCharacter, "Path contains a NUL or control character.");
             }

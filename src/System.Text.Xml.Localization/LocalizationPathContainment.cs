@@ -66,7 +66,7 @@ internal static class LocalizationPathContainment
 
         for (int i = 0; i < path.Length; i++)
         {
-            if (path[i] < 0x20)
+            if (path[i] < 0x20 || path[i] == 0x7F)
             {
                 diagnostic = "ResXFileRef path contains a NUL or control character.";
                 return false;

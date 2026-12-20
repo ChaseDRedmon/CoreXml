@@ -139,7 +139,8 @@ public sealed class AndroidResourceXmlEditor
     public static AndroidResourceXmlEditor Parse(string xml, XmlTriviaOptions options = default)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        if (xml.Length >= 2 && xml[0] == '\u0003' && xml[1] == '\u0008')
+        if ((xml.Length >= 2 && xml[0] == '\u0003' && xml[1] == '\u0008')
+            || (xml.Length >= 4 && xml[0] == '\u0003' && xml[1] == '\u0000' && xml[2] == '\u0008' && xml[3] == '\u0000'))
         {
             throw new AndroidBinaryXmlException(AndroidBinaryXmlException.AxmlMagicHeader);
         }

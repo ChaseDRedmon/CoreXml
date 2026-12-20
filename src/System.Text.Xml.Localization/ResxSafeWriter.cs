@@ -111,8 +111,17 @@ public static class ResxSafeWriter
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(value);
 
-        XmlTriviaDocument doc = XmlTriviaDocument.Parse(existingUtf8Resx, options.XmlOptions);
-        // Validate the existing document fails closed on unsafe mimetypes/types/filerefs first.
+        XmlTriviaDocument doc;
+        try
+        {
+            doc = XmlTriviaDocument.Parse(existingUtf8Resx, options.XmlOptions);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new ResxSecurityException(ResxSecurityFailureKind.DtdProhibited, null, null, "DTD declarations are prohibited in .resx files.");
+        }
+
+        // Validate the existing document fails closed on unsafe mimetypes/types/metadata/filerefs first.
         _ = ResxSafeReader.ReadDocument(doc, options);
 
         var patcher = new XmlSpanPatcher(doc);
@@ -126,6 +135,12 @@ public static class ResxSafeWriter
             if (!string.Equals(child.GetAttribute("name")?.DecodedValue, name, StringComparison.Ordinal))
             {
                 continue;
+            }
+
+            string? existingType = child.GetAttribute("type")?.DecodedValue;
+            if (ResxSafeReader.ValidateTypeAttribute(name, existingType, options) == ResxEntryKind.FileRef)
+            {
+                _ = ResxSafeReader.ParseAndValidateFileRef(name, value, options.RepositoryRoot, options.CheckFilesystemSymlinks);
             }
 
             XmlTriviaElement valueElem = LocalizationXmlHelper.FindChildByLocalName(child, "value")
@@ -170,7 +185,7 @@ public static class ResxSafeWriter
         if (entry.Kind == ResxEntryKind.FileRef)
         {
             string raw = entry.FileRef is not null
-                ? FormatFileRef(entry.FileRef)
+                ? FormatFileRef(entry.Name, entry.FileRef)
                 : entry.Value;
             _ = ResxSafeReader.ParseAndValidateFileRef(entry.Name, raw, options.RepositoryRoot, options.CheckFilesystemSymlinks);
             valueToWrite = raw;
@@ -191,16 +206,43 @@ public static class ResxSafeWriter
         return entry.TypeName;
     }
 
-    private static string FormatFileRef(ResxFileRef fileRef)
+    private static string FormatFileRef(string entryName, ResxFileRef fileRef)
     {
+        if (string.IsNullOrEmpty(fileRef.RelativePath) || fileRef.RelativePath.Contains(';', StringComparison.Ordinal))
+        {
+            throw new ResxSecurityException(
+                ResxSecurityFailureKind.UnsafeFileRefPath,
+                entryName,
+                fileRef.RelativePath,
+                $"ResXFileRef RelativePath on entry '{entryName}' cannot be empty or contain ';'.");
+        }
+
         if (fileRef.TargetType is null)
         {
             return fileRef.RelativePath;
         }
 
+        if (fileRef.TargetType.Contains(';', StringComparison.Ordinal))
+        {
+            throw new ResxSecurityException(
+                ResxSecurityFailureKind.MalformedEntry,
+                entryName,
+                fileRef.TargetType,
+                $"ResXFileRef TargetType on entry '{entryName}' cannot contain ';'.");
+        }
+
         if (fileRef.EncodingName is null)
         {
             return $"{fileRef.RelativePath};{fileRef.TargetType}";
+        }
+
+        if (fileRef.EncodingName.Contains(';', StringComparison.Ordinal))
+        {
+            throw new ResxSecurityException(
+                ResxSecurityFailureKind.MalformedEntry,
+                entryName,
+                fileRef.EncodingName,
+                $"ResXFileRef EncodingName on entry '{entryName}' cannot contain ';'.");
         }
 
         return $"{fileRef.RelativePath};{fileRef.TargetType};{fileRef.EncodingName}";

@@ -179,4 +179,48 @@ internal static class BuildToolsXmlHelper
 
     internal static string? GetElementAttributeValue(XmlTriviaElement element, string name) =>
         element.GetAttribute(name)?.DecodedValue;
+
+    internal static string FormatPreservedAttributes(XmlTriviaElement element)
+    {
+        IReadOnlyList<XmlTriviaAttribute> attrs = element.Attributes;
+        if (attrs.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder();
+        for (int i = 0; i < attrs.Count; i++)
+        {
+            XmlTriviaAttribute attr = attrs[i];
+            sb.Append(' ');
+            sb.Append(attr.Name);
+            sb.Append('=');
+            sb.Append(attr.QuoteChar);
+            sb.Append(EscapeXmlAttribute(attr.DecodedValue, attr.QuoteChar));
+            sb.Append(attr.QuoteChar);
+        }
+
+        return sb.ToString();
+    }
+
+    internal static void ReplaceEmptyContainer(
+        XmlSpanPatcher patcher,
+        XmlTriviaElement container,
+        string entryXml,
+        string newline)
+    {
+        string groupIndent = DetectLeadingLineBreakAndIndent(container, newline, "  ");
+        string lineIndent = groupIndent.Length > newline.Length ? groupIndent[newline.Length..] : string.Empty;
+        string childIndent = newline + lineIndent + "  ";
+        string existingInner = !container.IsSelfClosing && !container.ContentSpan.IsEmpty
+            ? container.ContentSpan.DecodeUtf8(container.OwnerDocument.SourceUtf8.Span)
+            : string.Empty;
+        string attrs = FormatPreservedAttributes(container);
+        string replacement = $"<{container.Name}{attrs}>{existingInner}{childIndent}{entryXml}{newline}{lineIndent}</{container.Name}>";
+        patcher.InsertElementAfter(container, replacement);
+        patcher.RemoveElement(container);
+    }
+
+    internal static string PrefixOf(XmlTriviaElement element) =>
+        element.Prefix.Length > 0 ? element.Prefix + ":" : string.Empty;
 }

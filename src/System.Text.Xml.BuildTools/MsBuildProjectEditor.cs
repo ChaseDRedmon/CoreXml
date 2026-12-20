@@ -265,15 +265,25 @@ public sealed class MsBuildProjectEditor
         XmlTriviaElement? targetGroup = FindGroup("PropertyGroup", condition);
         if (targetGroup is not null)
         {
+            string condAttr = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
+            string entryXml = $"<{name}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{name}>";
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(targetGroup);
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                string condAttr = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
-                string fragment = $"{indent}<{name}{condAttr}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{name}>";
-                _patcher.InsertElementAfter(anchor, fragment);
+                _patcher.InsertElementAfter(anchor, indent + entryXml);
                 return this;
             }
+
+            if (condition is null || string.Equals(BuildToolsXmlHelper.GetElementAttributeValue(targetGroup, "Condition"), condition, StringComparison.Ordinal))
+            {
+                BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, entryXml, _newline);
+                return this;
+            }
+
+            string taggedEntry = $"<{name}{condAttr}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{name}>";
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, taggedEntry, _newline);
+            return this;
         }
 
         XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
@@ -439,14 +449,18 @@ public sealed class MsBuildProjectEditor
     private MsBuildProjectEditor InsertItem(string itemType, string rawAttributes, string? condition)
     {
         IReadOnlyList<MsBuildItemEntry> existing = GetItems(itemType);
-        if (existing.Count > 0)
+        for (int i = existing.Count - 1; i >= 0; i--)
         {
-            XmlTriviaElement anchor = existing[^1].Element;
-            string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-            _patcher.InsertElementAfter(anchor, $"{indent}<{itemType} {rawAttributes} />");
-            return this;
+            if (string.Equals(existing[i].ParentCondition, condition, StringComparison.Ordinal))
+            {
+                XmlTriviaElement anchor = existing[i].Element;
+                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                _patcher.InsertElementAfter(anchor, $"{indent}<{itemType} {rawAttributes} />");
+                return this;
+            }
         }
 
+        string entryXml = $"<{itemType} {rawAttributes} />";
         XmlTriviaElement? targetGroup = FindGroup("ItemGroup", condition);
         if (targetGroup is not null)
         {
@@ -454,9 +468,12 @@ public sealed class MsBuildProjectEditor
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, $"{indent}<{itemType} {rawAttributes} />");
+                _patcher.InsertElementAfter(anchor, indent + entryXml);
                 return this;
             }
+
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, entryXml, _newline);
+            return this;
         }
 
         XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
@@ -468,13 +485,12 @@ public sealed class MsBuildProjectEditor
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string groupCond = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<ItemGroup{groupCond}>{childIndent}<{itemType} {rawAttributes} />{groupIndent}</ItemGroup>");
+        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<ItemGroup{groupCond}>{childIndent}{entryXml}{groupIndent}</ItemGroup>");
         return this;
     }
 
     private XmlTriviaElement? FindGroup(string groupName, string? condition)
     {
-        XmlTriviaElement? fallback = null;
         foreach (XmlTriviaElement child in Document.Root.Elements())
         {
             if (!string.Equals(child.LocalName, groupName, StringComparison.Ordinal))
@@ -483,19 +499,12 @@ public sealed class MsBuildProjectEditor
             }
 
             string? groupCond = BuildToolsXmlHelper.GetElementAttributeValue(child, "Condition");
-            if (condition is null && groupCond is null)
+            if (string.Equals(groupCond, condition, StringComparison.Ordinal))
             {
                 return child;
             }
-
-            if (condition is not null && string.Equals(groupCond, condition, StringComparison.Ordinal))
-            {
-                return child;
-            }
-
-            fallback ??= condition is null ? child : null;
         }
 
-        return fallback;
+        return null;
     }
 }

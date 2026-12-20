@@ -153,6 +153,12 @@ public static class ResxSafeReader
                 continue;
             }
 
+            if (string.Equals(child.LocalName, "metadata", StringComparison.Ordinal))
+            {
+                ValidateMetadataElement(child, options);
+                continue;
+            }
+
             if (!string.Equals(child.LocalName, "data", StringComparison.Ordinal))
             {
                 continue;
@@ -162,6 +168,18 @@ public static class ResxSafeReader
         }
 
         return entries;
+    }
+
+    private static void ValidateMetadataElement(XmlTriviaElement metadata, ResxReaderOptions options)
+    {
+        string? name = metadata.GetAttribute("name")?.DecodedValue;
+        EnsureSafeMimeType(name, metadata.GetAttribute("mimetype")?.DecodedValue);
+        ResxEntryKind kind = ValidateTypeAttribute(name, metadata.GetAttribute("type")?.DecodedValue, options);
+        if (kind == ResxEntryKind.FileRef)
+        {
+            string value = LocalizationXmlHelper.FindChildByLocalName(metadata, "value")?.GetInnerText() ?? string.Empty;
+            _ = ParseAndValidateFileRef(name, value, options.RepositoryRoot, options.CheckFilesystemSymlinks);
+        }
     }
 
     /// <summary>Validates that a <c>mimetype</c> attribute value is absent or empty; permanently rejects all serialized-object mimetypes.</summary>
