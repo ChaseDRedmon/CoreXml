@@ -73,6 +73,9 @@ System.Text.Xml.Schema.XmlSchemaException.ErrorCode.get -> System.Text.Xml.Schem
 System.Text.Xml.Schema.XmlSchemaException.Line.get -> int
 System.Text.Xml.Schema.XmlSchemaException.SchemaUri.get -> string?
 System.Text.Xml.Schema.XmlSchemaException.XmlSchemaException(string! message, System.Text.Xml.Schema.XmlSchemaErrorCode errorCode = System.Text.Xml.Schema.XmlSchemaErrorCode.SchemaCompileError, string? schemaUri = null, int line = 0, int column = 0, System.Exception? innerException = null) -> void
+System.Text.Xml.Schema.XmlSchemaRegex
+static System.Text.Xml.Schema.XmlSchemaRegex.Compile(string! xsdPattern, int maxPatternLength = 4096, System.TimeSpan? matchTimeout = null) -> System.Text.RegularExpressions.Regex!
+static System.Text.Xml.Schema.XmlSchemaRegex.TranslateToDotNetPattern(string! xsdPattern) -> string!
 System.Text.Xml.Schema.XmlSchemaSet
 System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, System.IO.Stream! utf8Schema, string? schemaLocation = null) -> System.Text.Xml.Schema.XmlSchemaSet!
 System.Text.Xml.Schema.XmlSchemaSet.Add(string? targetNamespace, System.IO.Stream! utf8Schema, string? schemaLocation, long maxBytes) -> System.Text.Xml.Schema.XmlSchemaSet!
@@ -87,6 +90,11 @@ System.Text.Xml.Schema.XmlSchemaSet.XmlSchemaSet() -> void
 System.Text.Xml.Schema.XmlSchemaSeverity
 System.Text.Xml.Schema.XmlSchemaSeverity.Error = 0 -> System.Text.Xml.Schema.XmlSchemaSeverity
 System.Text.Xml.Schema.XmlSchemaSeverity.Warning = 1 -> System.Text.Xml.Schema.XmlSchemaSeverity
+System.Text.Xml.Schema.XmlSchemaTemporal
+static System.Text.Xml.Schema.XmlSchemaTemporal.DaysInProlepticMonth(int year, int month) -> int
+static System.Text.Xml.Schema.XmlSchemaTemporal.IsProlepticLeapYear(int year) -> bool
+static System.Text.Xml.Schema.XmlSchemaTemporal.TryParseDatePart(System.ReadOnlySpan<char> text, out int year, out int month, out int day, out int consumed) -> bool
+static System.Text.Xml.Schema.XmlSchemaTemporal.TryParseTimezone(System.ReadOnlySpan<char> text, out System.TimeSpan? offset) -> bool
 System.Text.Xml.Schema.XmlSchemaValidationDiagnostic
 System.Text.Xml.Schema.XmlSchemaValidationDiagnostic.ByteOffset.get -> long
 System.Text.Xml.Schema.XmlSchemaValidationDiagnostic.Column.get -> int

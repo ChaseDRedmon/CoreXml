@@ -609,7 +609,7 @@ internal sealed class XsdSchemaCompiler
             {
                 case "pattern":
                     currentPatterns ??= [];
-                    currentPatterns.Add(XsdRegexTranslator.Compile(f.Value, _options.MaxPatternLength, _options.RegexMatchTimeout));
+                    currentPatterns.Add(XmlSchemaRegex.Compile(f.Value, _options.MaxPatternLength, _options.RegexMatchTimeout));
                     break;
                 case "enumeration":
                     currentEnums ??= [];
