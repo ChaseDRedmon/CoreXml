@@ -28,8 +28,11 @@
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj" />
     <Project Path="src/System.Text.Xml.DtdInfoset/System.Text.Xml.DtdInfoset.csproj" />
+    <Project Path="src/System.Text.Xml.EInvoicing/System.Text.Xml.EInvoicing.csproj" />
     <Project Path="src/System.Text.Xml.Fpml/System.Text.Xml.Fpml.csproj" />
     <Project Path="src/System.Text.Xml.Iso20022/System.Text.Xml.Iso20022.csproj" />
+    <Project Path="src/System.Text.Xml.LegalDocML/System.Text.Xml.LegalDocML.csproj" />
+    <Project Path="src/System.Text.Xml.Niem/System.Text.Xml.Niem.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Asic/System.Text.Xml.Packaging.Asic.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
     <Project Path="src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
@@ -38,6 +41,7 @@
     <Project Path="src/System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
     <Project Path="src/System.Text.Xml.Svg.Sanitizer/System.Text.Xml.Svg.Sanitizer.csproj" />
+    <Project Path="src/System.Text.Xml.TaxFiling/System.Text.Xml.TaxFiling.csproj" />
     <Project Path="src/System.Text.Xml.Trivia/System.Text.Xml.Trivia.csproj" />
     <Project Path="src/System.Text.Xml.XPath/System.Text.Xml.XPath.csproj" />
     <Project Path="src/System.Text.Xml.XPath2/System.Text.Xml.XPath2.csproj" />
@@ -54,8 +58,11 @@
     <Project Path="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.DtdInfoset.Tests/System.Text.Xml.DtdInfoset.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.EInvoicing.Tests/System.Text.Xml.EInvoicing.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Fpml.Tests/System.Text.Xml.Fpml.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.LegalDocML.Tests/System.Text.Xml.LegalDocML.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Niem.Tests/System.Text.Xml.Niem.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj" />
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
@@ -68,6 +75,7 @@
     <Project Path="tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Svg.Sanitizer.Tests/System.Text.Xml.Svg.Sanitizer.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.TaxFiling.Tests/System.Text.Xml.TaxFiling.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Trivia.Tests/System.Text.Xml.Trivia.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj" />
@@ -82,6 +90,7 @@
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.DtdInfoset.Benchmarks/System.Text.Xml.DtdInfoset.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.GovLegalTax.Benchmarks/System.Text.Xml.GovLegalTax.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Iso20022.Benchmarks/System.Text.Xml.Iso20022.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Linking.Benchmarks/System.Text.Xml.Linking.Benchmarks.csproj" />
