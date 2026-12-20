@@ -119,6 +119,7 @@ internal static partial class AotGateProgram
             await VerifyJsonAndAspNetCoreBridgeAsync();
             await VerifyIso20022Async();
             VerifyS4_1XbrlAndFpml();
+            VerifyS4_2GovLegalTax();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
 #endif

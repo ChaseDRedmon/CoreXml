@@ -35,6 +35,10 @@
     <StxPackagingZipAssembly Condition="'$(StxPackagingZipAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Packaging.Zip/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Packaging.Zip.dll</StxPackagingZipAssembly>
     <StxXbrlAssembly Condition="'$(StxXbrlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Xbrl/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Xbrl.dll</StxXbrlAssembly>
     <StxFpmlAssembly Condition="'$(StxFpmlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Fpml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Fpml.dll</StxFpmlAssembly>
+    <StxEInvoicingAssembly Condition="'$(StxEInvoicingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.EInvoicing/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.EInvoicing.dll</StxEInvoicingAssembly>
+    <StxTaxFilingAssembly Condition="'$(StxTaxFilingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.TaxFiling/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.TaxFiling.dll</StxTaxFilingAssembly>
+    <StxLegalDocMLAssembly Condition="'$(StxLegalDocMLAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.LegalDocML/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.LegalDocML.dll</StxLegalDocMLAssembly>
+    <StxNiemAssembly Condition="'$(StxNiemAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Niem/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Niem.dll</StxNiemAssembly>
     <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Compression/bin/$(StxLibraryConfiguration)/net11.0/System.Text.Xml.Compression.dll</StxCompressionAssembly>
     <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -76,6 +80,10 @@
     <Reference Include="System.Text.Xml.Packaging.Zip" HintPath="$(StxPackagingZipAssembly)" />
     <Reference Include="System.Text.Xml.Xbrl" HintPath="$(StxXbrlAssembly)" />
     <Reference Include="System.Text.Xml.Fpml" HintPath="$(StxFpmlAssembly)" />
+    <Reference Include="System.Text.Xml.EInvoicing" HintPath="$(StxEInvoicingAssembly)" />
+    <Reference Include="System.Text.Xml.TaxFiling" HintPath="$(StxTaxFilingAssembly)" />
+    <Reference Include="System.Text.Xml.LegalDocML" HintPath="$(StxLegalDocMLAssembly)" />
+    <Reference Include="System.Text.Xml.Niem" HintPath="$(StxNiemAssembly)" />
     <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Analyzer Include="$(StxAnalyzerAssembly)" />
@@ -88,6 +96,7 @@
     <Compile Include="Cases/aot-gate-relaxng.cs" />
     <Compile Include="Cases/aot-gate-dtd-infoset.cs" />
     <Compile Include="Cases/aot-gate-s4-1.cs" />
+    <Compile Include="Cases/aot-gate-s4-2.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -116,6 +125,10 @@
     <Error Condition="!Exists('$(StxPackagingZipAssembly)')" Text="Selected System.Text.Xml.Packaging.Zip DLL is missing." />
     <Error Condition="!Exists('$(StxXbrlAssembly)')" Text="Selected System.Text.Xml.Xbrl DLL is missing." />
     <Error Condition="!Exists('$(StxFpmlAssembly)')" Text="Selected System.Text.Xml.Fpml DLL is missing." />
+    <Error Condition="!Exists('$(StxEInvoicingAssembly)')" Text="Selected System.Text.Xml.EInvoicing DLL is missing." />
+    <Error Condition="!Exists('$(StxTaxFilingAssembly)')" Text="Selected System.Text.Xml.TaxFiling DLL is missing." />
+    <Error Condition="!Exists('$(StxLegalDocMLAssembly)')" Text="Selected System.Text.Xml.LegalDocML DLL is missing." />
+    <Error Condition="!Exists('$(StxNiemAssembly)')" Text="Selected System.Text.Xml.Niem DLL is missing." />
     <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected System.Text.Xml.Compression DLL is missing." />
   </Target>
 </Project>

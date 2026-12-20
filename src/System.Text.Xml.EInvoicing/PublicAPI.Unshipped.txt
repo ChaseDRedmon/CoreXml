@@ -1,0 +1,112 @@
+#nullable enable
+System.Text.Xml.EInvoicing.EInvoicingConstants
+const System.Text.Xml.EInvoicing.EInvoicingConstants.CiiQdtNamespace = "urn:un:unece:uncefact:data:standard:QualifiedDataType:100" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.CiiRamNamespace = "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.CiiRsmNamespace = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.CiiUdtNamespace = "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.En16931CustomizationId = "urn:cen.eu:en16931:2017" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.FacturXEn16931GuidelineId = "urn:cen.eu:en16931:2017" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.FatturaPa12Namespace = "http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.PeppolBis3CustomizationId = "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.PeppolBis3ProfileId = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.UblCacNamespace = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.UblCbcNamespace = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.UblCreditNoteNamespace = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.UblInvoiceNamespace = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.XRechnung302CustomizationId = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0.2" -> string!
+const System.Text.Xml.EInvoicing.EInvoicingConstants.XRechnung30CustomizationId = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0" -> string!
+System.Text.Xml.EInvoicing.EInvoicingFinding
+System.Text.Xml.EInvoicing.EInvoicingFinding.<Clone>$() -> System.Text.Xml.EInvoicing.EInvoicingFinding!
+System.Text.Xml.EInvoicing.EInvoicingFinding.Deconstruct(out string! RuleId, out System.Text.Xml.EInvoicing.EInvoicingSeverity Severity, out string! Location, out string! Message) -> void
+System.Text.Xml.EInvoicing.EInvoicingFinding.EInvoicingFinding(string! RuleId, System.Text.Xml.EInvoicing.EInvoicingSeverity Severity, string! Location, string! Message) -> void
+System.Text.Xml.EInvoicing.EInvoicingFinding.Equals(System.Text.Xml.EInvoicing.EInvoicingFinding? other) -> bool
+System.Text.Xml.EInvoicing.EInvoicingFinding.Location.get -> string!
+System.Text.Xml.EInvoicing.EInvoicingFinding.Location.init -> void
+System.Text.Xml.EInvoicing.EInvoicingFinding.Message.get -> string!
+System.Text.Xml.EInvoicing.EInvoicingFinding.Message.init -> void
+System.Text.Xml.EInvoicing.EInvoicingFinding.RuleId.get -> string!
+System.Text.Xml.EInvoicing.EInvoicingFinding.RuleId.init -> void
+System.Text.Xml.EInvoicing.EInvoicingFinding.Severity.get -> System.Text.Xml.EInvoicing.EInvoicingSeverity
+System.Text.Xml.EInvoicing.EInvoicingFinding.Severity.init -> void
+override System.Text.Xml.EInvoicing.EInvoicingFinding.Equals(object? obj) -> bool
+override System.Text.Xml.EInvoicing.EInvoicingFinding.GetHashCode() -> int
+override System.Text.Xml.EInvoicing.EInvoicingFinding.ToString() -> string!
+static System.Text.Xml.EInvoicing.EInvoicingFinding.operator !=(System.Text.Xml.EInvoicing.EInvoicingFinding? left, System.Text.Xml.EInvoicing.EInvoicingFinding? right) -> bool
+static System.Text.Xml.EInvoicing.EInvoicingFinding.operator ==(System.Text.Xml.EInvoicing.EInvoicingFinding? left, System.Text.Xml.EInvoicing.EInvoicingFinding? right) -> bool
+System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingProfile.En16931 = 0 -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingProfile.FacturXCiiD22B = 4 -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingProfile.FatturaPa122 = 5 -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingProfile.PeppolBis3 = 1 -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingProfile.XRechnung30 = 2 -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingProfile.XRechnung302 = 3 -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingSeverity
+System.Text.Xml.EInvoicing.EInvoicingSeverity.Error = 0 -> System.Text.Xml.EInvoicing.EInvoicingSeverity
+System.Text.Xml.EInvoicing.EInvoicingSeverity.Information = 2 -> System.Text.Xml.EInvoicing.EInvoicingSeverity
+System.Text.Xml.EInvoicing.EInvoicingSeverity.Warning = 1 -> System.Text.Xml.EInvoicing.EInvoicingSeverity
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.AsicOptions.get -> System.Text.Xml.Packaging.Asic.AsicVerificationOptions?
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.AsicOptions.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.CancellationToken.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.DecimalTolerance.get -> decimal
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.DecimalTolerance.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.EInvoicingValidationOptions() -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxDepth.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxDepth.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxFindings.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxFindings.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxInputBytes.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxInputBytes.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxLines.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxLines.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxTaxSubtotals.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxTaxSubtotals.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxXPathSteps.get -> long
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.MaxXPathSteps.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.ValidateSchematron.get -> bool
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.ValidateSchematron.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.XPath2Options.get -> System.Text.Xml.XPath2.XmlXPath2Options?
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.XPath2Options.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.XadesOptions.get -> System.Text.Xml.Cryptography.XAdES.XadesVerificationOptions?
+System.Text.Xml.EInvoicing.EInvoicingValidationOptions.XadesOptions.set -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationResult
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.AsicResult.get -> System.Text.Xml.Packaging.Asic.AsicVerificationResult?
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.CurrencyCode.get -> string?
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.EInvoicingValidationResult(System.Text.Xml.EInvoicing.EInvoicingProfile profile, System.Collections.Generic.IReadOnlyList<System.Text.Xml.EInvoicing.EInvoicingFinding!>! findings, int lineCount = 0, int taxSubtotalCount = 0, string? currencyCode = null, decimal? taxExclusiveAmount = null, decimal? taxAmount = null, decimal? taxInclusiveAmount = null, decimal? payableAmount = null, System.Text.Xml.Cryptography.XAdES.XadesVerificationResult? xadesResult = null, System.Text.Xml.Packaging.Asic.AsicVerificationResult? asicResult = null, bool truncated = false) -> void
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.Findings.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.EInvoicing.EInvoicingFinding!>!
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.IsValid.get -> bool
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.LineCount.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.PayableAmount.get -> decimal?
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.Profile.get -> System.Text.Xml.EInvoicing.EInvoicingProfile
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.TaxAmount.get -> decimal?
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.TaxExclusiveAmount.get -> decimal?
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.TaxInclusiveAmount.get -> decimal?
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.TaxSubtotalCount.get -> int
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.Truncated.get -> bool
+System.Text.Xml.EInvoicing.EInvoicingValidationResult.XadesResult.get -> System.Text.Xml.Cryptography.XAdES.XadesVerificationResult?
+System.Text.Xml.EInvoicing.En16931Validator
+static System.Text.Xml.EInvoicing.En16931Validator.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.En16931Validator.Validate(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.En16931Validator.Validate(string! xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.En16931Validator.ValidateAsicContainer(System.IO.Stream! asicStream, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null, bool leaveOpen = false, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.En16931Validator.ValidateSignedXml(System.ReadOnlySpan<byte> signedUtf8Xml, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+System.Text.Xml.EInvoicing.FacturXXmlProfile
+static System.Text.Xml.EInvoicing.FacturXXmlProfile.GetSchematron() -> System.Text.Xml.Schematron.SchematronSchema!
+static System.Text.Xml.EInvoicing.FacturXXmlProfile.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.FacturXXmlProfile.Validate(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.FacturXXmlProfile.Validate(string! xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+System.Text.Xml.EInvoicing.FatturaPa122Validator
+static System.Text.Xml.EInvoicing.FatturaPa122Validator.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.FatturaPa122Validator.Validate(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.FatturaPa122Validator.Validate(string! xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+System.Text.Xml.EInvoicing.PeppolBis3Profile
+static System.Text.Xml.EInvoicing.PeppolBis3Profile.GetSchematron() -> System.Text.Xml.Schematron.SchematronSchema!
+static System.Text.Xml.EInvoicing.PeppolBis3Profile.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.PeppolBis3Profile.Validate(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.PeppolBis3Profile.Validate(string! xml, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+System.Text.Xml.EInvoicing.XRechnungProfile
+static System.Text.Xml.EInvoicing.XRechnungProfile.GetSchematron() -> System.Text.Xml.Schematron.SchematronSchema!
+static System.Text.Xml.EInvoicing.XRechnungProfile.Validate(System.ReadOnlySpan<byte> utf8Xml, bool require302 = false, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.XRechnungProfile.Validate(System.Text.Xml.Dom.XmlDocument! document, bool require302 = false, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
+static System.Text.Xml.EInvoicing.XRechnungProfile.Validate(string! xml, bool require302 = false, System.Text.Xml.EInvoicing.EInvoicingValidationOptions? options = null) -> System.Text.Xml.EInvoicing.EInvoicingValidationResult!
