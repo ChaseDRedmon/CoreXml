@@ -34,6 +34,7 @@ internal static class Program
 
             Console.WriteLine($"RUNTIME {Environment.Version} OS={Environment.OSVersion}");
             Console.WriteLine("# Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64. Streaming generators allocate zero >500 MiB arrays.");
+            Console.WriteLine("# Note: STEP-XML 10MiB/100MiB build disk-spilled id/ref index (stx_spill_idx/stx_zip_spill); 512MiB streams without full index (buildIndex=false, stx_stream/stx_zip_stream).");
             Console.WriteLine("workload,size_or_count,engine,throughput_mib_s,dms_per_s,p50_ms,p95_ms,alloc_B_per_op,B_per_dm,spill_bytes,gen0,gen1,gen2,peak_rss_mb");
 
             RunIpcBenchmarks();

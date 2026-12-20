@@ -701,8 +701,61 @@ public static class ApplicabilityEvaluator
 
         foreach (string part in parts)
         {
-            if (part.Contains('~', StringComparison.Ordinal))
-                continue; // Ranges are validated at match time without enumerating unbounded domains.
+            int tilde = part.AsSpan().IndexOf('~');
+            if (tilde >= 0)
+            {
+                if (part.AsSpan(tilde + 1).Contains('~'))
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_APPLIC_INVALID_RANGE",
+                        "Applicability range contains multiple tilde separators.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
+                string low = part[..tilde];
+                string high = part[(tilde + 1)..];
+                if (low.Length == 0 || high.Length == 0)
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_APPLIC_INVALID_RANGE",
+                        "Applicability range is missing a bound.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
+                if (IsNumericSyntax(low.AsSpan()) || IsNumericSyntax(high.AsSpan()))
+                {
+                    if (!TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
+                        !TryParseExactDecimal(high.AsSpan(), out decimal highDec))
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_APPLIC_RANGE_PRECISION",
+                            "Applicability numeric range exceeds exact decimal precision or is invalid.",
+                            opts.PrivacySafeDiagnostics);
+                    }
+
+                    if (lowDec > highDec)
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_APPLIC_RANGE_ORDER",
+                            "Applicability numeric range lower bound exceeds upper bound.",
+                            opts.PrivacySafeDiagnostics);
+                    }
+                }
+                else if (string.CompareOrdinal(low, high) > 0)
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_APPLIC_RANGE_ORDER",
+                        "Applicability range lower bound exceeds upper bound.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
+                continue;
+            }
 
             if (allowedSpecs.Count > 0)
             {
@@ -780,7 +833,7 @@ public static class ApplicabilityEvaluator
                     opts.PrivacySafeDiagnostics);
             }
 
-            if (TryCompareExactDecimalRange(actual, low, high, out bool numericMatch))
+            if (TryCompareExactDecimalRange(actual, low, high, opts.PrivacySafeDiagnostics, out bool numericMatch))
             {
                 if (numericMatch)
                     return true;
@@ -796,19 +849,67 @@ public static class ApplicabilityEvaluator
         return false;
     }
 
-    internal static bool TryCompareExactDecimalRange(string actual, string low, string high, out bool inRange)
+    internal static bool TryCompareExactDecimalRange(string actual, string low, string high, bool privacySafe, out bool inRange)
     {
         inRange = false;
-        if (!TryParseExactDecimal(low, out decimal lowDec) || !TryParseExactDecimal(high, out decimal highDec))
-            return false;
-        if (!TryParseExactDecimal(actual, out decimal actualDec))
-            return true; // Bounds are numeric, non-numeric actual is outside numeric range.
+        bool lowNumeric = IsNumericSyntax(low.AsSpan());
+        bool highNumeric = IsNumericSyntax(high.AsSpan());
+        if (lowNumeric || highNumeric)
+        {
+            if (!TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
+                !TryParseExactDecimal(high.AsSpan(), out decimal highDec))
+            {
+                throw S1000DDiagnostics.Create(
+                    S1000DFailureKind.InvalidApplicability,
+                    "S1000D_APPLIC_RANGE_PRECISION",
+                    "Applicability numeric range exceeds exact decimal precision or is invalid.",
+                    privacySafe);
+            }
 
-        if (lowDec > highDec)
+            if (!TryParseExactDecimal(actual.AsSpan(), out decimal actualDec))
+                return true; // Bounds are numeric, non-numeric actual is outside numeric range.
+
+            if (lowDec > highDec)
+                return true;
+
+            inRange = actualDec >= lowDec && actualDec <= highDec;
             return true;
+        }
 
-        inRange = actualDec >= lowDec && actualDec <= highDec;
-        return true;
+        return false;
+    }
+
+    internal static bool IsNumericSyntax(ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty)
+            return false;
+
+        int start = text[0] is '+' or '-' ? 1 : 0;
+        if (start >= text.Length)
+            return false;
+
+        bool seenDot = false;
+        bool seenDigit = false;
+        for (int i = start; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '.')
+            {
+                if (seenDot)
+                    return false;
+                seenDot = true;
+            }
+            else if (c is >= '0' and <= '9')
+            {
+                seenDigit = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return seenDigit;
     }
 
     internal static bool TryParseExactDecimal(ReadOnlySpan<char> text, out decimal value)

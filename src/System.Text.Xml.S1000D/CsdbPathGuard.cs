@@ -66,7 +66,9 @@ internal static class CsdbPathGuard
         }
 
         ReadOnlySpan<char> span = rawPath.AsSpan();
-        if (ContainsControlChars(span) || IsUncPath(span))
+        ReadOnlySpan<char> trimmedStart = span.TrimStart();
+        if (ContainsControlChars(span) || IsUncPath(span) || IsUncPath(trimmedStart) ||
+            span.Contains('%') || span.Contains('?') || span.Contains('#'))
         {
             throw S1000DDiagnostics.Create(
                 S1000DFailureKind.PathTraversalBlocked,
@@ -75,7 +77,7 @@ internal static class CsdbPathGuard
                 privacySafe);
         }
 
-        if (rawPath[0] is '/' or '\\' || Path.IsPathRooted(rawPath))
+        if (rawPath[0] is '/' or '\\' || trimmedStart.IsEmpty || trimmedStart[0] is '/' or '\\' || Path.IsPathRooted(rawPath))
         {
             throw S1000DDiagnostics.Create(
                 S1000DFailureKind.PathTraversalBlocked,
@@ -84,7 +86,7 @@ internal static class CsdbPathGuard
                 privacySafe);
         }
 
-        if (HasUriScheme(span))
+        if (HasUriScheme(trimmedStart))
         {
             throw S1000DDiagnostics.Create(
                 S1000DFailureKind.ExternalReferenceProhibited,

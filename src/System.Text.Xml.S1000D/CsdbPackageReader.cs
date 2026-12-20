@@ -160,7 +160,7 @@ public sealed class CsdbPackageReader : IDisposable
         ArgumentNullException.ThrowIfNull(stream);
         CsdbPackageOptions opts = options ?? new CsdbPackageOptions();
         opts.Validate();
-        opts.CatalogOptions.PrivacySafeDiagnostics = true;
+        XmlCatalogOptions catalogOpts = ClonePrivacySafeCatalogOptions(opts.CatalogOptions);
 
         XmlZipPackageReader zip;
         try
@@ -183,11 +183,11 @@ public sealed class CsdbPackageReader : IDisposable
             for (int i = 0; i < zip.Entries.Count; i++)
                 entries.Add(zip.Entries[i].NormalizedPath);
 
-            XmlCatalog catalog = LoadVirtualCatalog(zip, opts);
+            XmlCatalog catalog = LoadVirtualCatalog(zip, opts, catalogOpts);
             var resolver = new CatalogRestrictedResolver(
                 catalog,
-                key => TryReadZipEntryForCatalog(zip, key, opts),
-                opts.CatalogOptions);
+                key => TryReadZipEntryForCatalog(zip, key, opts, catalogOpts),
+                catalogOpts);
 
             return new CsdbPackageReader(opts, zip, null, catalog, resolver, entries);
         }
@@ -203,16 +203,27 @@ public sealed class CsdbPackageReader : IDisposable
     {
         CsdbPackageOptions opts = options ?? new CsdbPackageOptions();
         opts.Validate();
-        opts.CatalogOptions.PrivacySafeDiagnostics = true;
+        XmlCatalogOptions catalogOpts = ClonePrivacySafeCatalogOptions(opts.CatalogOptions);
 
         string canonicalRoot = CsdbPathGuard.CanonicalizeRootDirectory(rootDirectory, opts.PrivacySafeDiagnostics);
         var entries = new List<string>();
-        EnumerateContainedFiles(canonicalRoot, canonicalRoot.TrimEnd(Path.DirectorySeparatorChar), entries, opts);
+        EnumerateContainedFiles(canonicalRoot, canonicalRoot.TrimEnd(Path.DirectorySeparatorChar), entries, opts, depth: 0);
 
-        XmlCatalog catalog = LoadDirectoryCatalog(canonicalRoot, opts);
-        var resolver = new CatalogRestrictedResolver(catalog, canonicalRoot, opts.CatalogOptions);
+        XmlCatalog catalog = LoadDirectoryCatalog(canonicalRoot, opts, catalogOpts);
+        var resolver = new CatalogRestrictedResolver(catalog, canonicalRoot, catalogOpts);
         return new CsdbPackageReader(opts, null, canonicalRoot, catalog, resolver, entries);
     }
+
+    private static XmlCatalogOptions ClonePrivacySafeCatalogOptions(XmlCatalogOptions source) =>
+        new()
+        {
+            MaxCatalogBytes = source.MaxCatalogBytes,
+            MaxEntries = source.MaxEntries,
+            MaxDelegationDepth = source.MaxDelegationDepth,
+            MaxNextCatalogDepth = source.MaxNextCatalogDepth,
+            DefaultPrefer = source.DefaultPrefer,
+            PrivacySafeDiagnostics = true,
+        };
 
     /// <summary>Loads the raw UTF-8 bytes of a data module referenced by <paramref name="dmc"/> strictly within this CSDB.</summary>
     public ReadOnlyMemory<byte>? TryReadDataModuleBytes(DmcCode dmc)
@@ -396,7 +407,7 @@ public sealed class CsdbPackageReader : IDisposable
         {
             doc = DtdInfosetReader.Parse(raw, dtdOptions);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or XmlCatalogException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is XmlProcessingException or XmlCatalogException or XmlZipPackageException or IOException or InvalidOperationException or FormatException)
         {
             throw S1000DDiagnostics.WrapUnexpected(
                 S1000DFailureKind.DtdProhibited,
@@ -411,7 +422,7 @@ public sealed class CsdbPackageReader : IDisposable
         {
             XmlDtdUnparsedEntity ent = pair.Value;
             string sysId = ent.SystemId ?? string.Empty;
-            if (sysId.Length > 0 && (CsdbPathGuard.HasUriScheme(sysId.AsSpan()) || sysId[0] is '/' or '\\' || sysId.Contains("..", StringComparison.Ordinal)))
+            if (sysId.Length > 0 && (CsdbPathGuard.ContainsControlChars(sysId.AsSpan()) || CsdbPathGuard.HasUriScheme(sysId.AsSpan()) || sysId[0] is '/' or '\\' || sysId.Contains("..", StringComparison.Ordinal)))
             {
                 doc.Dispose();
                 throw S1000DDiagnostics.Create(
@@ -465,8 +476,11 @@ public sealed class CsdbPackageReader : IDisposable
             for (int i = 0; i < _entryPaths.Count; i++)
             {
                 string fileName = Path.GetFileName(_entryPaths[i]);
-                if (fileName.StartsWith(targetPrefix, StringComparison.Ordinal))
+                if (fileName.StartsWith(targetPrefix, StringComparison.Ordinal) &&
+                    (fileName.Length == targetPrefix.Length || fileName[targetPrefix.Length] == '.'))
+                {
                     return _entryPaths[i];
+                }
             }
 
             throw S1000DDiagnostics.Create(
@@ -619,7 +633,7 @@ public sealed class CsdbPackageReader : IDisposable
         return index;
     }
 
-    private static XmlCatalog LoadVirtualCatalog(XmlZipPackageReader zip, CsdbPackageOptions opts)
+    private static XmlCatalog LoadVirtualCatalog(XmlZipPackageReader zip, CsdbPackageOptions opts, XmlCatalogOptions catalogOpts)
     {
         string normalizedCat = CsdbPathGuard.ValidateAndNormalizeRelativePath(opts.CatalogRelativePath, opts.MaxPathLength, opts.PrivacySafeDiagnostics);
         if (!zip.EntryExists(normalizedCat))
@@ -628,8 +642,8 @@ public sealed class CsdbPackageReader : IDisposable
         try
         {
             using Stream stream = zip.OpenEntryStream(normalizedCat);
-            byte[] bytes = ReadStreamBounded(stream, opts.CatalogOptions.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
-            return XmlCatalog.Parse(bytes, opts.CatalogOptions, baseUri: null, key => TryReadZipEntryForCatalog(zip, key, opts));
+            byte[] bytes = ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
+            return XmlCatalog.Parse(bytes, catalogOpts, baseUri: null, key => TryReadZipEntryForCatalog(zip, key, opts, catalogOpts));
         }
         catch (Exception ex) when (ex is XmlCatalogException or XmlZipPackageException or IOException)
         {
@@ -642,17 +656,17 @@ public sealed class CsdbPackageReader : IDisposable
         }
     }
 
-    private static ReadOnlyMemory<byte>? TryReadZipEntryForCatalog(XmlZipPackageReader zip, string key, CsdbPackageOptions opts)
+    private static ReadOnlyMemory<byte>? TryReadZipEntryForCatalog(XmlZipPackageReader zip, string key, CsdbPackageOptions opts, XmlCatalogOptions catalogOpts)
     {
         string normalized = CsdbPathGuard.ValidateAndNormalizeRelativePath(key, opts.MaxPathLength, opts.PrivacySafeDiagnostics);
         if (!zip.EntryExists(normalized))
             return null;
 
         using Stream stream = zip.OpenEntryStream(normalized);
-        return ReadStreamBounded(stream, opts.CatalogOptions.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
+        return ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
     }
 
-    private static XmlCatalog LoadDirectoryCatalog(string canonicalRootWithSep, CsdbPackageOptions opts)
+    private static XmlCatalog LoadDirectoryCatalog(string canonicalRootWithSep, CsdbPackageOptions opts, XmlCatalogOptions catalogOpts)
     {
         string normalizedCat = CsdbPathGuard.ValidateAndNormalizeRelativePath(opts.CatalogRelativePath, opts.MaxPathLength, opts.PrivacySafeDiagnostics);
         string fullCat = CsdbPathGuard.ResolveContainedDirectoryFile(canonicalRootWithSep, normalizedCat, opts.MaxPathLength, opts.PrivacySafeDiagnostics);
@@ -661,7 +675,7 @@ public sealed class CsdbPackageReader : IDisposable
 
         try
         {
-            return XmlCatalog.LoadFromDirectory(canonicalRootWithSep.TrimEnd(Path.DirectorySeparatorChar), normalizedCat, opts.CatalogOptions);
+            return XmlCatalog.LoadFromDirectory(canonicalRootWithSep.TrimEnd(Path.DirectorySeparatorChar), normalizedCat, catalogOpts);
         }
         catch (Exception ex) when (ex is XmlCatalogException or IOException or UnauthorizedAccessException)
         {
@@ -674,31 +688,91 @@ public sealed class CsdbPackageReader : IDisposable
         }
     }
 
-    private static void EnumerateContainedFiles(string canonicalRootWithSep, string currentDir, List<string> entries, CsdbPackageOptions opts)
+    private const int MaxDirectoryDepth = 32;
+
+    private static void EnumerateContainedFiles(string canonicalRootWithSep, string currentDir, List<string> entries, CsdbPackageOptions opts, int depth)
     {
-        foreach (string entry in Directory.EnumerateFileSystemEntries(currentDir))
+        if (depth > MaxDirectoryDepth)
         {
-            FileSystemInfo info = Directory.Exists(entry) ? new DirectoryInfo(entry) : new FileInfo(entry);
-            if (info.LinkTarget is not null)
-                continue; // Never follow symlinks inside contained CSDB enumeration.
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.LimitExceeded,
+                "S1000D_CSDB_MAX_DIR_DEPTH",
+                "CSDB directory exceeded maximum allowed nesting depth.",
+                opts.PrivacySafeDiagnostics);
+        }
 
-            if (Directory.Exists(entry))
+        IEnumerable<string> children;
+        try
+        {
+            children = Directory.EnumerateFileSystemEntries(currentDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw S1000DDiagnostics.WrapUnexpected(
+                S1000DFailureKind.PathTraversalBlocked,
+                "S1000D_CSDB_ENUM_FAILED",
+                "Failed to enumerate contained CSDB directory.",
+                ex,
+                opts.PrivacySafeDiagnostics);
+        }
+
+        try
+        {
+            foreach (string entry in children)
             {
-                EnumerateContainedFiles(canonicalRootWithSep, entry, entries, opts);
-                continue;
-            }
+                bool isDir = Directory.Exists(entry);
+                FileSystemInfo info = isDir ? new DirectoryInfo(entry) : new FileInfo(entry);
+                if (info.LinkTarget is not null)
+                    continue; // Never follow symlinks inside contained CSDB enumeration.
 
-            if (entries.Count >= opts.ZipLimits.MaxEntries)
-            {
-                throw S1000DDiagnostics.Create(
-                    S1000DFailureKind.LimitExceeded,
-                    "S1000D_CSDB_MAX_ENTRIES",
-                    "CSDB directory exceeded maximum allowed entry count.",
-                    opts.PrivacySafeDiagnostics);
-            }
+                FileAttributes attrs;
+                try
+                {
+                    attrs = File.GetAttributes(entry);
+                }
+                catch (FileNotFoundException)
+                {
+                    continue;
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    continue;
+                }
 
-            string rel = Path.GetRelativePath(canonicalRootWithSep, entry).Replace('\\', '/');
-            entries.Add(rel);
+                if (attrs.HasFlag(FileAttributes.ReparsePoint))
+                    continue; // Never follow junctions or reparse points.
+
+                if (isDir)
+                {
+                    EnumerateContainedFiles(canonicalRootWithSep, entry, entries, opts, depth + 1);
+                    continue;
+                }
+
+                if (entries.Count >= opts.ZipLimits.MaxEntries)
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.LimitExceeded,
+                        "S1000D_CSDB_MAX_ENTRIES",
+                        "CSDB directory exceeded maximum allowed entry count.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
+                string rel = Path.GetRelativePath(canonicalRootWithSep, entry).Replace('\\', '/');
+                entries.Add(rel);
+            }
+        }
+        catch (S1000DException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw S1000DDiagnostics.WrapUnexpected(
+                S1000DFailureKind.PathTraversalBlocked,
+                "S1000D_CSDB_ENUM_FAILED",
+                "Failed to enumerate contained CSDB directory.",
+                ex,
+                opts.PrivacySafeDiagnostics);
         }
     }
 }

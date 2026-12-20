@@ -121,8 +121,8 @@ System.Text.Xml.S1000D.BrexValidationOptions.XPathVersion.get -> System.Text.Xml
 System.Text.Xml.S1000D.BrexValidationOptions.XPathVersion.set -> void
 System.Text.Xml.S1000D.BrexValidationResult
 System.Text.Xml.S1000D.BrexValidationResult.<Clone>$() -> System.Text.Xml.S1000D.BrexValidationResult!
-System.Text.Xml.S1000D.BrexValidationResult.BrexValidationResult(bool IsValid, int LayersEvaluated, int RulesEvaluated, long XPathStepsEvaluated, System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>! Diagnostics) -> void
-System.Text.Xml.S1000D.BrexValidationResult.Deconstruct(out bool IsValid, out int LayersEvaluated, out int RulesEvaluated, out long XPathStepsEvaluated, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>! Diagnostics) -> void
+System.Text.Xml.S1000D.BrexValidationResult.BrexValidationResult(bool IsValid, int LayersEvaluated, int RulesEvaluated, long XPathStepsEvaluated, System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>! Diagnostics, bool Truncated = false) -> void
+System.Text.Xml.S1000D.BrexValidationResult.Deconstruct(out bool IsValid, out int LayersEvaluated, out int RulesEvaluated, out long XPathStepsEvaluated, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>! Diagnostics, out bool Truncated) -> void
 System.Text.Xml.S1000D.BrexValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>!
 System.Text.Xml.S1000D.BrexValidationResult.Diagnostics.init -> void
 System.Text.Xml.S1000D.BrexValidationResult.Equals(System.Text.Xml.S1000D.BrexValidationResult? other) -> bool
@@ -132,6 +132,8 @@ System.Text.Xml.S1000D.BrexValidationResult.LayersEvaluated.get -> int
 System.Text.Xml.S1000D.BrexValidationResult.LayersEvaluated.init -> void
 System.Text.Xml.S1000D.BrexValidationResult.RulesEvaluated.get -> int
 System.Text.Xml.S1000D.BrexValidationResult.RulesEvaluated.init -> void
+System.Text.Xml.S1000D.BrexValidationResult.Truncated.get -> bool
+System.Text.Xml.S1000D.BrexValidationResult.Truncated.init -> void
 System.Text.Xml.S1000D.BrexValidationResult.XPathStepsEvaluated.get -> long
 System.Text.Xml.S1000D.BrexValidationResult.XPathStepsEvaluated.init -> void
 System.Text.Xml.S1000D.BrexValidator

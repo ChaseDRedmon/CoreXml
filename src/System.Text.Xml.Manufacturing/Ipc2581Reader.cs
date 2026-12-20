@@ -47,9 +47,6 @@ public sealed class Ipc2581ReaderOptions
     /// <summary>Gets or sets the maximum streaming buffer size in bytes. Defaults to 8 MiB.</summary>
     public int MaxBufferBytes { get; set; } = 8 * 1024 * 1024;
 
-    /// <summary>Gets or sets the maximum number of items retained in summary collections when callbacks are absent. Defaults to <c>1,024</c>.</summary>
-    public int MaxSampleItems { get; set; } = 1_024;
-
     /// <summary>Gets or sets an optional streaming callback for each BOM item.</summary>
     public Action<Ipc2581BomItem>? OnBomItem { get; set; }
 
@@ -71,8 +68,6 @@ public sealed class Ipc2581ReaderOptions
             throw new InvalidOperationException("MaxDepth must be positive.");
         if (MaxBufferBytes <= 0)
             throw new InvalidOperationException("MaxBufferBytes must be positive.");
-        if (MaxSampleItems < 0)
-            throw new InvalidOperationException("MaxSampleItems must be non-negative.");
     }
 }
 
@@ -200,6 +195,7 @@ public static class Ipc2581Reader
         private long _totalPinRefs;
         private long _dfxCount;
         private long _revCDfxCount;
+        private const int MaxDistinctSeverities = 64;
         private readonly Dictionary<string, long> _severityCounts = new(StringComparer.Ordinal);
 
         // Utf8XmlReader convention: StartElement depth is incremented (root=1, child=2); EndElement depth is decremented (root=0, child=1).
@@ -284,6 +280,15 @@ public static class Ipc2581Reader
 
             if (reader.LocalNameEquals("BomItem"u8))
             {
+                if (_inBomItem)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_IPC_NESTED_BOMITEM",
+                        "Nested <BomItem> elements are not allowed in IPC-2581.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inBomItem = true;
                 _bomItemDepth = depth;
                 _bomOemRef = null;
@@ -304,6 +309,15 @@ public static class Ipc2581Reader
 
             if (reader.LocalNameEquals("Layer"u8) && _inStackup && !_inLogicalNet && !_inBomItem)
             {
+                if (_inLayer)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_IPC_NESTED_LAYER",
+                        "Nested <Layer> elements are not allowed inside IPC-2581 <Stackup>.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inLayer = true;
                 _layerDepth = depth;
                 _layerName = null;
@@ -317,6 +331,15 @@ public static class Ipc2581Reader
 
             if (_inLayer && reader.LocalNameEquals("Spec"u8))
             {
+                if (_inLayerSpec)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_IPC_NESTED_SPEC",
+                        "Nested <Spec> elements are not allowed inside IPC-2581 <Layer>.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inLayerSpec = true;
                 _layerSpecDepth = depth;
                 _activeAttrTarget = "layerSpec";
@@ -325,6 +348,15 @@ public static class Ipc2581Reader
 
             if (reader.LocalNameEquals("LogicalNet"u8))
             {
+                if (_inLogicalNet)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_IPC_NESTED_NET",
+                        "Nested <LogicalNet> elements are not allowed in IPC-2581.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inLogicalNet = true;
                 _netDepth = depth;
                 _netName = null;
@@ -342,6 +374,15 @@ public static class Ipc2581Reader
 
             if (reader.LocalNameEquals("DfxMeasurement"u8))
             {
+                if (_inDfx)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_IPC_NESTED_DFX",
+                        "Nested <DfxMeasurement> elements are not allowed in IPC-2581.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inDfx = true;
                 _dfxDepth = depth;
                 _dfxId = null;
@@ -495,8 +536,21 @@ public static class Ipc2581Reader
                 "IPC-2581 BomItem quantity is invalid or exceeds exact decimal limits.",
                 opts.PrivacySafeDiagnostics);
 
+            try
+            {
+                _totalBomQty += qty;
+            }
+            catch (OverflowException ex)
+            {
+                throw ManufacturingDiagnostics.Create(
+                    ManufacturingFailureKind.NumericPrecisionExceeded,
+                    "MFG_IPC_BOM_QTY_OVERFLOW",
+                    "Aggregate IPC-2581 BomItem quantity overflowed exact decimal range.",
+                    opts.PrivacySafeDiagnostics,
+                    ex);
+            }
+
             _bomItemCount++;
-            _totalBomQty += qty;
             _totalRefDes += _bomRefDesCount;
             opts.OnBomItem?.Invoke(new Ipc2581BomItem(_bomOemRef, _bomDesc, qty, _bomCategory, _bomRefDesCount));
         }
@@ -547,10 +601,12 @@ public static class Ipc2581Reader
             }
 
             _dfxCount++;
-            if (_dfxRevC || _revision == Ipc2581Revision.RevC)
+            if (_dfxRevC)
                 _revCDfxCount++;
 
             string sev = string.IsNullOrEmpty(_dfxSeverity) ? "UNKNOWN" : _dfxSeverity;
+            if (!_severityCounts.ContainsKey(sev) && _severityCounts.Count >= MaxDistinctSeverities)
+                sev = "OTHER";
             _severityCounts.TryGetValue(sev, out long count);
             _severityCounts[sev] = count + 1;
             opts.OnDfxMeasurement?.Invoke(new Ipc2581DfxMeasurement(_dfxId, _dfxSeverity, _dfxCategory, _dfxMode, _dfxRevC));

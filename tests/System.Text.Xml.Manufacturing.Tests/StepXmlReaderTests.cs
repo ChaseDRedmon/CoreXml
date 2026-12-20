@@ -217,4 +217,89 @@ public sealed class StepXmlReaderTests
             Assert.Equal(ManufacturingFailureKind.DuplicateElement, multiEx.FailureKind);
         }
     }
+
+    [Fact]
+    public void ReadStpx_prefixed_uos_duplicate_data_header_empty_id_ref_cap_and_spill_dir_guards()
+    {
+        // Prefixed root <s:uos xmlns:s="..."> captures UosNamespaceUri
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<s:uos xmlns:s=\"urn:example:ap242\"><s:header><s:name>p</s:name></s:header><s:data><s:part id=\"x1\"/></s:data></s:uos>")))
+        using (StepXmlIndex idx = StepXmlReader.ReadStpx(ms))
+        {
+            Assert.Equal("urn:example:ap242", idx.UosNamespaceUri);
+            Assert.Equal(1, idx.EntityCount);
+        }
+
+        // Duplicate <data> rejected
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<uos><data><part id=\"a\"/></data><data><part id=\"b\"/></data></uos>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => StepXmlReader.ReadStpx(ms));
+            Assert.Equal(ManufacturingFailureKind.DuplicateElement, ex.FailureKind);
+        }
+
+        // Duplicate header field rejected
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<uos><header><name>a</name><name>b</name></header></uos>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => StepXmlReader.ReadStpx(ms));
+            Assert.Equal(ManufacturingFailureKind.DuplicateElement, ex.FailureKind);
+        }
+
+        // Empty id="" rejected
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<uos><part id=\"\"/></uos>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => StepXmlReader.ReadStpx(ms));
+            Assert.Equal(ManufacturingFailureKind.MissingRequiredContent, ex.FailureKind);
+        }
+
+        // Per-entity ref cap enforced
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<uos><part id=\"p\"><r ref=\"a\"/><r ref=\"b\"/><r ref=\"c\"/></part></uos>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => StepXmlReader.ReadStpx(ms, new StepXmlReaderOptions { MaxReferencesPerEntity = 2 }));
+            Assert.Equal(ManufacturingFailureKind.LimitExceeded, ex.FailureKind);
+        }
+
+        // Spill directory traversal (sym/../other) and symlink ancestor rejected BEFORE Path.GetFullPath
+        string tempRoot = Path.Combine(Path.GetTempPath(), "stx-spill-guard-" + Guid.NewGuid().ToString("N"));
+        string realDir = Path.Combine(tempRoot, "real");
+        string symDir = Path.Combine(tempRoot, "sym");
+        Directory.CreateDirectory(realDir);
+        try
+        {
+            string travSpill = Path.Combine(symDir, "..", "other");
+            using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<uos><p id=\"1\"/><p id=\"2\"/><p id=\"3\"/></uos>")))
+            {
+                ManufacturingException ex = Assert.Throws<ManufacturingException>(() =>
+                    StepXmlReader.ReadStpx(ms, new StepXmlReaderOptions { InMemoryRefThreshold = 1, SpillDirectory = travSpill }));
+                Assert.Equal(ManufacturingFailureKind.PathTraversalBlocked, ex.FailureKind);
+                Assert.DoesNotContain(tempRoot, ex.Message, StringComparison.Ordinal);
+                Assert.Null(ex.InnerException);
+            }
+
+            bool symCreated = false;
+            try
+            {
+                Directory.CreateSymbolicLink(symDir, realDir);
+                symCreated = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                // Skip symlink ancestor check on restricted OS configurations.
+            }
+
+            if (symCreated)
+            {
+                string childUnderSym = Path.Combine(symDir, "nested");
+                using var ms = new MemoryStream(Encoding.UTF8.GetBytes("<uos><p id=\"1\"/><p id=\"2\"/><p id=\"3\"/></uos>"));
+                ManufacturingException ex = Assert.Throws<ManufacturingException>(() =>
+                    StepXmlReader.ReadStpx(ms, new StepXmlReaderOptions { InMemoryRefThreshold = 1, SpillDirectory = childUnderSym }));
+                Assert.Equal(ManufacturingFailureKind.PathTraversalBlocked, ex.FailureKind);
+                Assert.DoesNotContain(tempRoot, ex.Message, StringComparison.Ordinal);
+                Assert.Null(ex.InnerException);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

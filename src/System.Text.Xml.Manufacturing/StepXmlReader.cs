@@ -21,6 +21,15 @@ public sealed class StepXmlReaderOptions
     /// <summary>Gets or sets the maximum number of entities permitted. Defaults to <c>5,000,000</c>.</summary>
     public long MaxEntities { get; set; } = 5_000_000;
 
+    /// <summary>Gets or sets the maximum bytes written to temporary spill files. Defaults to 1 GiB.</summary>
+    public long MaxSpillBytes { get; set; } = 1L * 1024 * 1024 * 1024;
+
+    /// <summary>Gets or sets the maximum number of <c>ref</c> edges recorded per entity. Defaults to <c>65,536</c>.</summary>
+    public int MaxReferencesPerEntity { get; set; } = 65_536;
+
+    /// <summary>Gets or sets the maximum length in UTF-16 code units for a header field value. Defaults to <c>65,536</c>.</summary>
+    public int MaxHeaderFieldLength { get; set; } = 65_536;
+
     /// <summary>Gets or sets the ZIP container limits used when reading <c>.stpxz</c> archives.</summary>
     public XmlZipPackageLimits ZipLimits { get; set; } = new()
     {
@@ -50,6 +59,12 @@ public sealed class StepXmlReaderOptions
             throw new InvalidOperationException("MaxBufferBytes must be positive.");
         if (MaxEntities <= 0)
             throw new InvalidOperationException("MaxEntities must be positive.");
+        if (MaxSpillBytes <= 0)
+            throw new InvalidOperationException("MaxSpillBytes must be positive.");
+        if (MaxReferencesPerEntity <= 0)
+            throw new InvalidOperationException("MaxReferencesPerEntity must be positive.");
+        if (MaxHeaderFieldLength <= 0)
+            throw new InvalidOperationException("MaxHeaderFieldLength must be positive.");
         ZipLimits.Validate();
     }
 }
@@ -67,7 +82,7 @@ public static class StepXmlReader
         StepXmlReaderOptions opts = options ?? new StepXmlReaderOptions();
         opts.Validate();
 
-        var index = new StepXmlIndex(opts.InMemoryRefThreshold, opts.SpillDirectory, opts.PrivacySafeDiagnostics);
+        var index = new StepXmlIndex(opts.InMemoryRefThreshold, opts.SpillDirectory, opts.PrivacySafeDiagnostics, opts.MaxSpillBytes);
         var readerOptions = new Utf8XmlReaderOptions { MaxDepth = opts.MaxDepth, SkipComments = true, SkipProcessingInstructions = true, SkipWhitespace = true };
         var state = new StepParseState(index, opts);
 
@@ -192,6 +207,7 @@ public static class StepXmlReader
     {
         private readonly StringBuilder _textBuf = new();
         private readonly List<string> _entityRefs = [];
+        private readonly HashSet<string> _seenHeaderFields = new(StringComparer.Ordinal);
 
         private bool _sawRoot;
         private bool _sawUosEnd;
@@ -207,16 +223,19 @@ public static class StepXmlReader
         private string? _hdrOrig;
         private string? _hdrAuth;
 
+        private bool _sawData;
         private bool _inData;
         private int _dataDepth;
         private bool _inEntity;
         private int _entityDepth;
         private string? _entityType;
         private string? _entityId;
+        private bool _sawEntityIdAttr;
 
         private int _skipDepth;
         private long _entityCount;
         private bool _pendingUosXmlns;
+        private string? _uosXmlnsAttrName;
 
         // Utf8XmlReader convention: StartElement depth is incremented (root=1, child=2); EndElement depth is decremented (root=0, child=1).
         internal void Consume(ref Utf8XmlReader reader)
@@ -241,7 +260,19 @@ public static class StepXmlReader
                 case XmlTokenType.Text:
                 case XmlTokenType.CData:
                     if (_inHeader && _headerField is not null)
-                        _textBuf.Append(reader.GetString());
+                    {
+                        string piece = reader.GetString();
+                        if (_textBuf.Length + piece.Length > opts.MaxHeaderFieldLength)
+                        {
+                            throw ManufacturingDiagnostics.Create(
+                                ManufacturingFailureKind.LimitExceeded,
+                                "MFG_STEP_HEADER_TOO_LONG",
+                                "STEP-XML header field exceeded maximum allowed length.",
+                                opts.PrivacySafeDiagnostics);
+                        }
+
+                        _textBuf.Append(piece);
+                    }
                     break;
                 case XmlTokenType.EndElement:
                     OnEndElement(ref reader);
@@ -267,6 +298,8 @@ public static class StepXmlReader
 
                 _sawRoot = true;
                 _pendingUosXmlns = true;
+                string prefix = reader.PrefixSpan.Length == 0 ? string.Empty : Encoding.UTF8.GetString(reader.PrefixSpan);
+                _uosXmlnsAttrName = prefix.Length == 0 ? "xmlns" : string.Concat("xmlns:", prefix);
                 return;
             }
 
@@ -291,6 +324,15 @@ public static class StepXmlReader
                 string local = reader.GetLocalName();
                 if (local is "name" or "time_stamp" or "author" or "organization" or "preprocessor_version" or "originating_system" or "authorization")
                 {
+                    if (!_seenHeaderFields.Add(local))
+                    {
+                        throw ManufacturingDiagnostics.Create(
+                            ManufacturingFailureKind.DuplicateElement,
+                            "MFG_STEP_DUPLICATE_HEADER_FIELD",
+                            "STEP-XML header contains duplicate singleton field elements.",
+                            opts.PrivacySafeDiagnostics);
+                    }
+
                     _headerField = local;
                     _headerFieldDepth = depth;
                     _textBuf.Clear();
@@ -305,6 +347,16 @@ public static class StepXmlReader
 
             if (depth == 2 && reader.LocalNameEquals("data"u8))
             {
+                if (_sawData)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.DuplicateElement,
+                        "MFG_STEP_DUPLICATE_DATA",
+                        "STEP-XML document contains duplicate <data> sections.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
+                _sawData = true;
                 _inData = true;
                 _dataDepth = depth;
                 return;
@@ -314,6 +366,7 @@ public static class StepXmlReader
             {
                 _entityType = reader.GetLocalName();
                 _entityId = null;
+                _sawEntityIdAttr = false;
                 _entityRefs.Clear();
                 _inEntity = true;
                 _entityDepth = depth;
@@ -328,7 +381,7 @@ public static class StepXmlReader
 
         private void OnAttribute(ref Utf8XmlReader reader)
         {
-            if (_pendingUosXmlns && reader.NameEquals("xmlns"u8))
+            if (_pendingUosXmlns && _uosXmlnsAttrName is not null && string.Equals(reader.GetName(), _uosXmlnsAttrName, StringComparison.Ordinal))
             {
                 index.UosNamespaceUri = reader.GetString();
                 return;
@@ -339,7 +392,7 @@ public static class StepXmlReader
 
             if (reader.CurrentDepth == _entityDepth && reader.LocalNameEquals("id"u8))
             {
-                if (_entityId is not null)
+                if (_sawEntityIdAttr)
                 {
                     throw ManufacturingDiagnostics.Create(
                         ManufacturingFailureKind.DuplicateElement,
@@ -348,13 +401,35 @@ public static class StepXmlReader
                         opts.PrivacySafeDiagnostics);
                 }
 
-                _entityId = reader.GetString();
+                _sawEntityIdAttr = true;
+                string idVal = reader.GetString();
+                if (idVal.Length == 0)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.MissingRequiredContent,
+                        "MFG_STEP_EMPTY_ID_ATTR",
+                        "STEP-XML entity id attribute must not be empty.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
+                _entityId = idVal;
             }
             else if (reader.LocalNameEquals("ref"u8))
             {
                 string val = reader.GetString();
                 if (val.Length > 0)
+                {
+                    if (_entityRefs.Count >= opts.MaxReferencesPerEntity)
+                    {
+                        throw ManufacturingDiagnostics.Create(
+                            ManufacturingFailureKind.LimitExceeded,
+                            "MFG_STEP_MAX_REFS_PER_ENTITY",
+                            "STEP-XML entity exceeded maximum allowed reference count.",
+                            opts.PrivacySafeDiagnostics);
+                    }
+
                     _entityRefs.Add(val);
+                }
             }
         }
 

@@ -267,16 +267,71 @@ public sealed class BrexAndApplicabilityTests
             ApplicabilityEvaluator.Evaluate(tree, pct.Products["tail-105"], new ApplicabilityEvaluationOptions { Act = act, Cct = cct, MaxDepth = 1 }));
         Assert.Equal(S1000DFailureKind.LimitExceeded, limitEx.FailureKind);
 
-        // Decimal range and >28-digit guard exercised through public API without silent rounding/overflow
+        // Decimal range and >28-digit guard exercised through public API without silent rounding/overflow or ordinal fallback!
         var decRange = new ApplicabilityAssert("serial", ApplicabilityPropertyType.ProductAttribute, "100~200");
         Assert.True(ApplicabilityEvaluator.Evaluate(decRange, new Dictionary<(ApplicabilityPropertyType, string), string>
         {
             [(ApplicabilityPropertyType.ProductAttribute, "serial")] = "100.5",
         }).IsApplicable);
         var hugeRange = new ApplicabilityAssert("serial", ApplicabilityPropertyType.ProductAttribute, "12345678901234567890123456789~99999999999999999999999999999");
-        Assert.False(ApplicabilityEvaluator.Evaluate(hugeRange, new Dictionary<(ApplicabilityPropertyType, string), string>
+        foreach (string probe in new[] { "1", "2" })
         {
-            [(ApplicabilityPropertyType.ProductAttribute, "serial")] = "1",
-        }).IsApplicable);
+            S1000DException rangeEx = Assert.Throws<S1000DException>(() =>
+                ApplicabilityEvaluator.Evaluate(hugeRange, new Dictionary<(ApplicabilityPropertyType, string), string>
+                {
+                    [(ApplicabilityPropertyType.ProductAttribute, "serial")] = probe,
+                }));
+            Assert.Equal(S1000DFailureKind.InvalidApplicability, rangeEx.FailureKind);
+        }
+
+        // ValidateSpecAgainstDomain rejects malformed/over-precision ranges in assertions checked against ACT/CCT
+        var badDomainAct = ActTable.Parse("""
+            <applicCrossRefTable>
+              <productAttributeList>
+                <productAttribute id="serial"><enumeration applicPropertyValues="1~1000"/></productAttribute>
+              </productAttributeList>
+            </applicCrossRefTable>
+            """u8);
+        var badRangeOpts = new ApplicabilityEvaluationOptions { Act = badDomainAct };
+        Assert.Throws<S1000DException>(() =>
+            ApplicabilityEvaluator.Evaluate(
+                new ApplicabilityAssert("serial", ApplicabilityPropertyType.ProductAttribute, "200~100"),
+                new Dictionary<(ApplicabilityPropertyType, string), string> { [(ApplicabilityPropertyType.ProductAttribute, "serial")] = "150" },
+                badRangeOpts));
+        Assert.Throws<S1000DException>(() =>
+            ApplicabilityEvaluator.Evaluate(
+                new ApplicabilityAssert("serial", ApplicabilityPropertyType.ProductAttribute, "12345678901234567890123456789~99999999999999999999999999999"),
+                new Dictionary<(ApplicabilityPropertyType, string), string> { [(ApplicabilityPropertyType.ProductAttribute, "serial")] = "2" },
+                badRangeOpts));
+
+        // Duplicate <dmRef> inside <brexDmRef> rejected
+        byte[] dupDmRef = Encoding.UTF8.GetBytes($"""
+            <dmodule>
+              <identAndStatusSection><dmStatus>
+                <brexDmRef>
+                  <dmRef><dmRefIdent>{MakeDmCodeXml(DmcParser.Parse(BaseBrexDmc))}</dmRefIdent></dmRef>
+                  <dmRef><dmRefIdent>{MakeDmCodeXml(DmcParser.Parse(ChildBrexDmc))}</dmRefIdent></dmRef>
+                </brexDmRef>
+              </dmStatus></identAndStatusSection>
+              <content/>
+            </dmodule>
+            """);
+        S1000DException dupDmRefEx = Assert.Throws<S1000DException>(() => BrexValidator.Validate(dupDmRef, _ => null));
+        Assert.Equal(S1000DFailureKind.DuplicateElement, dupDmRefEx.FailureKind);
+
+        // Unprefixed href checked even when xlink:href is also present
+        byte[] dualHref = Encoding.UTF8.GetBytes($"""
+            <dmodule xmlns:xlink="http://www.w3.org/1999/xlink">
+              <identAndStatusSection><dmStatus>
+                <brexDmRef>
+                  <dmRef xlink:href="local.xml" href="https://evil.example.invalid/x.xml"><dmRefIdent>{MakeDmCodeXml(DmcParser.Parse(BaseBrexDmc))}</dmRefIdent></dmRef>
+                </brexDmRef>
+              </dmStatus></identAndStatusSection>
+              <content/>
+            </dmodule>
+            """);
+        S1000DException dualHrefEx = Assert.Throws<S1000DException>(() => BrexValidator.Validate(dualHref, _ => null));
+        Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, dualHrefEx.FailureKind);
+        Assert.DoesNotContain("evil.example", dualHrefEx.Message, StringComparison.Ordinal);
     }
 }

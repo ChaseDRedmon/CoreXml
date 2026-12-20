@@ -97,10 +97,44 @@ public sealed class Ipc2581AndQifTests
         Assert.Equal(1, summary.LogicalNetCount);
         Assert.Equal(2, summary.PinRefCount);
         Assert.Equal(2, summary.DfxMeasurementCount);
-        Assert.Equal(2, summary.RevCDfxEnhancedCount);
         Assert.Equal(1, summary.DfxSeverityCounts["ERROR"]);
         Assert.Equal(1, summary.DfxSeverityCounts["WARNING"]);
         Assert.True(dfx[0].IsRevCEnhanced);
+        Assert.False(dfx[1].IsRevCEnhanced);
+        Assert.Equal(1, summary.RevCDfxEnhancedCount);
+    }
+
+    [Fact]
+    public void Ipc2581Reader_caps_severity_buckets_catches_bom_overflow_and_rejects_nesting()
+    {
+        // Aggregate decimal overflow reports NumericPrecisionExceeded (not InvalidXml)
+        const string maxDec = "79228162514264337593543950335";
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<IPC-2581 revision=\"B\"><Content><Bom><BomItem quantity=\"{maxDec}\"/><BomItem quantity=\"1\"/></Bom></Content></IPC-2581>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
+            Assert.Null(ex.InnerException);
+        }
+
+        // Nested <BomItem> rejected
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<IPC-2581 revision=\"B\"><Content><Bom><BomItem quantity=\"1\"><BomItem quantity=\"2\"/></BomItem></Bom></Content></IPC-2581>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            Assert.Equal(ManufacturingFailureKind.InvalidXml, ex.FailureKind);
+        }
+
+        // >64 distinct severities capped with OTHER bucket (bounded heap)
+        var sb = new StringBuilder("<IPC-2581 revision=\"C\"><Ecad><CadData><Step><DfxMeasurementList>");
+        for (int i = 0; i < 80; i++)
+            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"<DfxMeasurement id=\"d{i}\" severity=\"SEV_{i}\"/>");
+        sb.Append("</DfxMeasurementList></Step></CadData></Ecad></IPC-2581>");
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(sb.ToString())))
+        {
+            Ipc2581Summary sum = Ipc2581Reader.Read(ms);
+            Assert.Equal(80, sum.DfxMeasurementCount);
+            Assert.Equal(65, sum.DfxSeverityCounts.Count);
+            Assert.Equal(16, sum.DfxSeverityCounts["OTHER"]);
+        }
     }
 
     [Fact]
@@ -203,11 +237,30 @@ public sealed class Ipc2581AndQifTests
             Assert.Null(ex.InnerException);
         }
 
-        // Empty self-closing <TargetValue/> and <QPId/> rejected on EndElement!
+        // Empty self-closing <TargetValue/>, <Factor/>, and <QPId/> rejected on EndElement!
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><QPId/></QIFDocument>")))
         {
             ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
             Assert.Equal(ManufacturingFailureKind.InvalidValue, ex.FailureKind);
+        }
+
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><FileUnits><PrimaryUnits><UnitName>mm</UnitName><Factor/></PrimaryUnits></FileUnits></QIFDocument>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
+        }
+
+        // Nested characteristic rejected & nested <Value> inside <TargetValue> cannot bypass TargetValue validation
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominals><CharacteristicNominal id=\"c1\"><CharacteristicNominal id=\"c2\"/></CharacteristicNominal></CharacteristicNominals></Characteristics></QIFDocument>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            Assert.Equal(ManufacturingFailureKind.InvalidXml, ex.FailureKind);
+        }
+
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominals><CharacteristicNominal id=\"c1\"><TargetValue><Value>2</Value></TargetValue></CharacteristicNominal></CharacteristicNominals></Characteristics></QIFDocument>")))
+        {
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominal id=\"c1\"><TargetValue/></CharacteristicNominal></Characteristics></QIFDocument>")))

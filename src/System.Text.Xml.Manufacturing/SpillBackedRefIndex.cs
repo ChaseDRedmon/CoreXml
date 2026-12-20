@@ -28,6 +28,7 @@ public sealed class StepXmlIndex : IDisposable
     private const int BucketCount = 32;
 
     private readonly int _inMemoryThreshold;
+    private readonly long _maxSpillBytes;
     private readonly string? _configuredSpillDirectory;
     private readonly bool _privacySafe;
     private readonly Dictionary<string, StepEntityInfo> _inMemory;
@@ -46,9 +47,11 @@ public sealed class StepXmlIndex : IDisposable
     internal StepXmlIndex(
         int inMemoryThreshold,
         string? configuredSpillDirectory,
-        bool privacySafe)
+        bool privacySafe,
+        long maxSpillBytes = 1L * 1024 * 1024 * 1024)
     {
         _inMemoryThreshold = inMemoryThreshold;
+        _maxSpillBytes = maxSpillBytes;
         _configuredSpillDirectory = configuredSpillDirectory;
         _privacySafe = privacySafe;
         _inMemory = new Dictionary<string, StepEntityInfo>(Math.Min(inMemoryThreshold, 1024), StringComparer.Ordinal);
@@ -126,18 +129,34 @@ public sealed class StepXmlIndex : IDisposable
 
             seen.Clear();
             string path = GetBucketPath(b);
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
-            while (fs.Position < fs.Length)
+            try
             {
-                StepEntityInfo item = ReadRecord(fs, _privacySafe);
-                if (!seen.Add(item.Id))
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                while (fs.Position < fs.Length)
                 {
-                    throw ManufacturingDiagnostics.Create(
-                        ManufacturingFailureKind.DuplicateElement,
-                        "MFG_STEP_DUPLICATE_ID",
-                        "STEP-XML document contains a duplicate entity id.",
-                        _privacySafe);
+                    StepEntityInfo item = ReadRecord(fs, _privacySafe);
+                    if (!seen.Add(item.Id))
+                    {
+                        throw ManufacturingDiagnostics.Create(
+                            ManufacturingFailureKind.DuplicateElement,
+                            "MFG_STEP_DUPLICATE_ID",
+                            "STEP-XML document contains a duplicate entity id.",
+                            _privacySafe);
+                    }
                 }
+            }
+            catch (ManufacturingException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw ManufacturingDiagnostics.Create(
+                    ManufacturingFailureKind.SpillIoFailure,
+                    "MFG_STEP_SPILL_READ_IO",
+                    "Failed to read STEP-XML disk spill store.",
+                    _privacySafe,
+                    ex);
             }
         }
     }
@@ -162,15 +181,31 @@ public sealed class StepXmlIndex : IDisposable
         }
 
         string path = GetBucketPath(bucket);
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
-        while (fs.Position < fs.Length)
+        try
         {
-            StepEntityInfo candidate = ReadRecord(fs, _privacySafe);
-            if (string.Equals(candidate.Id, id, StringComparison.Ordinal))
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+            while (fs.Position < fs.Length)
             {
-                entity = candidate;
-                return true;
+                StepEntityInfo candidate = ReadRecord(fs, _privacySafe);
+                if (string.Equals(candidate.Id, id, StringComparison.Ordinal))
+                {
+                    entity = candidate;
+                    return true;
+                }
             }
+        }
+        catch (ManufacturingException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw ManufacturingDiagnostics.Create(
+                ManufacturingFailureKind.SpillIoFailure,
+                "MFG_STEP_SPILL_READ_IO",
+                "Failed to read STEP-XML disk spill store.",
+                _privacySafe,
+                ex);
         }
 
         entity = null;
@@ -258,7 +293,10 @@ public sealed class StepXmlIndex : IDisposable
         string runDir = Path.Combine(rootDir, "stx-step-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Directory.CreateDirectory(runDir);
+            if (OperatingSystem.IsWindows())
+                Directory.CreateDirectory(runDir);
+            else
+                Directory.CreateDirectory(runDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             _spillRunDirectory = runDir;
             _bucketWriters = new FileStream?[BucketCount];
             _spilled = true;
@@ -300,6 +338,15 @@ public sealed class StepXmlIndex : IDisposable
 
         long written = WriteRecord(writer, entity);
         _spillBytesWritten += written;
+        if (_spillBytesWritten > _maxSpillBytes)
+        {
+            throw ManufacturingDiagnostics.Create(
+                ManufacturingFailureKind.LimitExceeded,
+                "MFG_STEP_SPILL_LIMIT",
+                "STEP-XML disk spill store exceeded maximum allowed byte limit.",
+                _privacySafe);
+        }
+
         _bucketCounts[bucket]++;
     }
 

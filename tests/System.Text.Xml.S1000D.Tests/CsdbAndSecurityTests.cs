@@ -225,11 +225,38 @@ public sealed class CsdbAndSecurityTests
                 Assert.DoesNotContain("ITAR-SECRET", symEx.Message, StringComparison.Ordinal);
                 Assert.Null(symEx.InnerException);
             }
+
+            // Caller CatalogOptions is not mutated
+            var callerCatOpts = new System.Text.Xml.Catalogs.XmlCatalogOptions { PrivacySafeDiagnostics = false };
+            using (CsdbPackageReader csdb2 = CsdbPackageReader.OpenDirectory(csdbRoot, new CsdbPackageOptions { CatalogOptions = callerCatOpts }))
+            {
+                Assert.False(callerCatOpts.PrivacySafeDiagnostics);
+                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes(" //evil.example/a.svg", 1024));
+                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes("a%2e%2e/secret.svg", 1024));
+                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes("a.svg?x=1", 1024));
+                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes("a.svg#frag", 1024));
+            }
         }
         finally
         {
             if (Directory.Exists(tempBase))
                 Directory.Delete(tempBase, recursive: true);
         }
+    }
+
+    [Fact]
+    public void CsdbPackageReader_rejects_control_chars_in_dtd_unparsed_entity_system_id()
+    {
+        using var ms = new MemoryStream();
+        using (XmlZipPackageWriter w = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            w.AddEntry("bad_sysid.xml", Encoding.UTF8.GetBytes("<!DOCTYPE dmodule [<!NOTATION svg SYSTEM \"svg\"><!ENTITY fig1 SYSTEM \"foo\nbar.svg\" NDATA svg>]><dmodule/>"));
+        }
+
+        ms.Position = 0;
+        using CsdbPackageReader csdb = CsdbPackageReader.OpenZip(ms, new CsdbPackageOptions { EnableDtdInfosetForUnparsedEntities = true });
+        S1000DException ex = Assert.Throws<S1000DException>(() => csdb.ReadWithDtdInfoset("bad_sysid.xml"));
+        Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, ex.FailureKind);
+        Assert.Null(ex.InnerException);
     }
 }

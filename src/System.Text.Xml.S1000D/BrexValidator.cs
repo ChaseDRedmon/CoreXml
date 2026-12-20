@@ -290,7 +290,8 @@ public sealed record BrexValidationResult(
     int LayersEvaluated,
     int RulesEvaluated,
     long XPathStepsEvaluated,
-    IReadOnlyList<S1000DDiagnostic> Diagnostics);
+    IReadOnlyList<S1000DDiagnostic> Diagnostics,
+    bool Truncated = false);
 
 /// <summary>Validates S1000D data modules against layered <c>&lt;brexDmRef&gt;</c> chains using XPath 1.0 and XPath 2.0 (zero XSLT).</summary>
 public static class BrexValidator
@@ -358,25 +359,46 @@ public static class BrexValidator
 
                 EvaluateRule(brex.Rules[r], r, brex.DefaultXPathVersion, xpathDoc, ns, xpath1Options, xpath1Context, xpath2Options, xpath2Context, applicOpts, opts, diagnostics);
                 if (diagnostics.Count >= opts.MaxFindings)
-                    return new BrexValidationResult(false, chain.Count, totalRules, budget.StepsEvaluated, diagnostics);
+                    return new BrexValidationResult(false, chain.Count, totalRules, budget.StepsEvaluated, diagnostics, Truncated: true);
             }
         }
 
+        bool truncated = false;
         if (opts.CompanionSchematron is not null)
         {
-            SchematronReport report = opts.CompanionSchematron.Validate(
-                dataModuleDocument,
-                new SchematronValidationOptions
-                {
-                    MaxXPathSteps = Math.Max(1, opts.MaxXPathSteps - budget.StepsEvaluated),
-                    MaxFindings = Math.Max(1, opts.MaxFindings - diagnostics.Count),
-                    CancellationToken = opts.CancellationToken,
-                });
+            SchematronReport report;
+            try
+            {
+                report = opts.CompanionSchematron.Validate(
+                    dataModuleDocument,
+                    new SchematronValidationOptions
+                    {
+                        MaxXPathSteps = Math.Max(1, opts.MaxXPathSteps - budget.StepsEvaluated),
+                        MaxFindings = Math.Max(1, opts.MaxFindings - diagnostics.Count),
+                        CancellationToken = opts.CancellationToken,
+                    });
+            }
+            catch (Exception ex) when (ex is SchematronException or XmlXPathException or InvalidOperationException or FormatException)
+            {
+                throw S1000DDiagnostics.WrapUnexpected(
+                    S1000DFailureKind.InvalidXml,
+                    "S1000D_BREX_SCHEMATRON_ERROR",
+                    "Companion Schematron validation failed safely.",
+                    ex,
+                    opts.PrivacySafeDiagnostics);
+            }
 
+            truncated = report.Truncated;
             foreach (SchematronFinding finding in report.Findings)
             {
-                if (finding.Kind == SchematronFindingKind.FailedAssert && diagnostics.Count < opts.MaxFindings)
+                if (finding.Kind == SchematronFindingKind.FailedAssert)
                 {
+                    if (diagnostics.Count >= opts.MaxFindings)
+                    {
+                        truncated = true;
+                        break;
+                    }
+
                     diagnostics.Add(new S1000DDiagnostic(
                         S1000DFailureKind.InvalidXml,
                         "S1000D_BREX_SCHEMATRON_FAIL",
@@ -386,7 +408,7 @@ public static class BrexValidator
             }
         }
 
-        return new BrexValidationResult(diagnostics.Count == 0, chain.Count, totalRules, budget.StepsEvaluated, diagnostics);
+        return new BrexValidationResult(diagnostics.Count == 0, chain.Count, totalRules, budget.StepsEvaluated, diagnostics, truncated);
     }
 
     private static List<BrexDocument> ResolveBrexChain(
@@ -598,7 +620,24 @@ internal static class BrexXmlHelpers
                     privacySafe);
             }
 
-            XmlElementView? dmRef = FindDirectChild(brexRef, "dmRef");
+            XmlElementView? dmRef = null;
+            foreach (XmlElementView child in brexRef.Elements())
+            {
+                if (string.Equals(child.LocalName, "dmRef", StringComparison.Ordinal))
+                {
+                    if (dmRef is not null)
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.DuplicateElement,
+                            "S1000D_BREX_DUPLICATE_DMREF",
+                            "brexDmRef element contains duplicate dmRef children.",
+                            privacySafe);
+                    }
+
+                    dmRef = child;
+                }
+            }
+
             if (dmRef is not XmlElementView refEl)
             {
                 throw S1000DDiagnostics.Create(
@@ -608,20 +647,8 @@ internal static class BrexXmlHelpers
                     privacySafe);
             }
 
-            string? href = refEl.GetAttribute("href", XLinkNs) ?? refEl.GetAttribute("href");
-            if (!string.IsNullOrEmpty(href))
-            {
-                if (CsdbPathGuard.HasUriScheme(href.AsSpan()) ||
-                    href[0] is '/' or '\\' ||
-                    href.Contains("..", StringComparison.Ordinal))
-                {
-                    throw S1000DDiagnostics.Create(
-                        S1000DFailureKind.ExternalReferenceProhibited,
-                        "S1000D_BREX_EXTERNAL_REF",
-                        "External or traversing xlink:href is prohibited on brexDmRef.",
-                        privacySafe);
-                }
-            }
+            RejectExternalHrefIfPresent(refEl.GetAttribute("href", XLinkNs), privacySafe);
+            RejectExternalHrefIfPresent(refEl.GetAttribute("href"), privacySafe);
 
             XmlElementView? ident = FindDirectChild(refEl, "dmRefIdent");
             XmlElementView? codeEl = ident is XmlElementView idEl ? FindDirectChild(idEl, "dmCode") : null;
@@ -641,6 +668,26 @@ internal static class BrexXmlHelpers
         }
 
         return found;
+    }
+
+    private static void RejectExternalHrefIfPresent(string? href, bool privacySafe)
+    {
+        if (string.IsNullOrEmpty(href))
+            return;
+
+        ReadOnlySpan<char> trimmed = href.AsSpan().TrimStart();
+        if (CsdbPathGuard.ContainsControlChars(href.AsSpan()) ||
+            trimmed.IsEmpty ||
+            CsdbPathGuard.HasUriScheme(trimmed) ||
+            trimmed[0] is '/' or '\\' ||
+            href.Contains("..", StringComparison.Ordinal))
+        {
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.ExternalReferenceProhibited,
+                "S1000D_BREX_EXTERNAL_REF",
+                "External or traversing href is prohibited on brexDmRef.",
+                privacySafe);
+        }
     }
 
     private static XmlElementView? FindDirectChild(XmlElementView parent, string localName)

@@ -25,9 +25,10 @@ internal sealed class SlidingUtf8XmlReader : IDisposable
     {
         ArgumentNullException.ThrowIfNull(stream);
         _stream = stream;
-        _maxBufferSize = Math.Max(initialBufferSize, maxBufferSize);
+        _maxBufferSize = maxBufferSize > 0 ? maxBufferSize : initialBufferSize;
+        int actualInitial = Math.Min(initialBufferSize, _maxBufferSize);
         _privacySafe = privacySafe;
-        _buffer = ArrayPool<byte>.Shared.Rent(initialBufferSize);
+        _buffer = ArrayPool<byte>.Shared.Rent(actualInitial);
         _state = new Utf8XmlReaderState(options);
     }
 

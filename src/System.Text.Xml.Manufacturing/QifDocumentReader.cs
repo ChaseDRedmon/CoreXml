@@ -113,6 +113,8 @@ public static class QifDocumentReader
 
     private sealed class QifParseState(QifDocumentOptions opts)
     {
+        private const int MaxUnits = 64;
+        private const int MaxTextLength = 65_536;
         private readonly StringBuilder _text = new();
         private readonly List<QifUnitInfo> _units = [];
 
@@ -185,7 +187,19 @@ public static class QifDocumentReader
                 case XmlTokenType.Text:
                 case XmlTokenType.CData:
                     if (_inQpId || _headerField is not null || _unitField is not null || _charField is not null)
-                        _text.Append(reader.GetString());
+                    {
+                        string piece = reader.GetString();
+                        if (_text.Length + piece.Length > MaxTextLength)
+                        {
+                            throw ManufacturingDiagnostics.Create(
+                                ManufacturingFailureKind.LimitExceeded,
+                                "MFG_QIF_TEXT_TOO_LONG",
+                                "QIF element text exceeded maximum allowed length.",
+                                opts.PrivacySafeDiagnostics);
+                        }
+
+                        _text.Append(piece);
+                    }
                     break;
                 case XmlTokenType.EndElement:
                     OnEndElement(ref reader);
@@ -254,6 +268,15 @@ public static class QifDocumentReader
 
             if (depth == 3 && (reader.LocalNameEquals("PrimaryUnits"u8) || reader.LocalNameEquals("LinearUnit"u8) || reader.LocalNameEquals("AngularUnit"u8)))
             {
+                if (_inUnit)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_QIF_NESTED_UNIT",
+                        "Nested unit elements are not allowed in QIF FileUnits.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inUnit = true;
                 _unitDepth = depth;
                 _unitKind = reader.GetLocalName();
@@ -262,11 +285,17 @@ public static class QifDocumentReader
                 return;
             }
 
-            if (_inUnit && (reader.LocalNameEquals("UnitName"u8) || reader.LocalNameEquals("Factor"u8)))
+            if (_inUnit && depth == _unitDepth + 1 && (reader.LocalNameEquals("UnitName"u8) || reader.LocalNameEquals("Factor"u8)))
             {
                 _unitField = reader.GetLocalName();
                 _unitFieldDepth = depth;
                 _text.Clear();
+                return;
+            }
+
+            if (_inUnit)
+            {
+                _skipDepth = 1;
                 return;
             }
 
@@ -286,6 +315,15 @@ public static class QifDocumentReader
                 reader.LocalNameEquals("CharacteristicItem"u8) ||
                 reader.LocalNameEquals("CharacteristicMeasurement"u8))
             {
+                if (_inChar)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.InvalidXml,
+                        "MFG_QIF_NESTED_CHAR",
+                        "Nested characteristic elements are not allowed in QIF.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _inChar = true;
                 _charDepth = depth;
                 _charId = null;
@@ -302,18 +340,19 @@ public static class QifDocumentReader
 
             if (_inChar)
             {
-                string local = reader.GetLocalName();
-                if (local is "Name" or "TargetValue" or "Value" or "MaxValue" or "MinValue" or "PlusTolerance" or "MinusTolerance" or "Status")
+                if (depth == _charDepth + 1)
                 {
-                    _charField = local;
-                    _charFieldDepth = depth;
-                    _text.Clear();
-                }
-                else
-                {
-                    _skipDepth = 1;
+                    string local = reader.GetLocalName();
+                    if (local is "Name" or "TargetValue" or "Value" or "MaxValue" or "MinValue" or "PlusTolerance" or "MinusTolerance" or "Status")
+                    {
+                        _charField = local;
+                        _charFieldDepth = depth;
+                        _text.Clear();
+                        return;
+                    }
                 }
 
+                _skipDepth = 1;
                 return;
             }
 
@@ -438,7 +477,7 @@ public static class QifDocumentReader
             _text.Clear();
             if (string.Equals(_unitField, "UnitName", StringComparison.Ordinal))
                 _unitName = val;
-            else if (string.Equals(_unitField, "Factor", StringComparison.Ordinal) && val.Length > 0)
+            else if (string.Equals(_unitField, "Factor", StringComparison.Ordinal))
             {
                 _unitConv = ManufacturingDecimalParser.ParseExactDecimalOrThrow(
                     val,
@@ -454,7 +493,18 @@ public static class QifDocumentReader
         {
             _inUnit = false;
             if (!string.IsNullOrEmpty(_unitName))
+            {
+                if (_units.Count >= MaxUnits)
+                {
+                    throw ManufacturingDiagnostics.Create(
+                        ManufacturingFailureKind.LimitExceeded,
+                        "MFG_QIF_MAX_UNITS",
+                        "QIF document exceeded maximum allowed unit declarations.",
+                        opts.PrivacySafeDiagnostics);
+                }
+
                 _units.Add(new QifUnitInfo(_unitKind ?? "Unit", _unitName, _unitConv));
+            }
         }
 
         private void CommitCharField()

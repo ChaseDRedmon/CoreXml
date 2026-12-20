@@ -45,8 +45,6 @@ System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxBufferBytes.get -> int
 System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxBufferBytes.set -> void
 System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxDepth.get -> int
 System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxDepth.set -> void
-System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxSampleItems.get -> int
-System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxSampleItems.set -> void
 System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnBomItem.get -> System.Action<System.Text.Xml.Manufacturing.Ipc2581BomItem!>?
 System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnBomItem.set -> void
 System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnDfxMeasurement.get -> System.Action<System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement!>?
@@ -263,6 +261,12 @@ System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxDepth.get -> int
 System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxDepth.set -> void
 System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxEntities.get -> long
 System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxEntities.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxHeaderFieldLength.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxHeaderFieldLength.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxReferencesPerEntity.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxReferencesPerEntity.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxSpillBytes.get -> long
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxSpillBytes.set -> void
 System.Text.Xml.Manufacturing.StepXmlReaderOptions.OnEntity.get -> System.Action<System.Text.Xml.Manufacturing.StepEntityInfo!>?
 System.Text.Xml.Manufacturing.StepXmlReaderOptions.OnEntity.set -> void
 System.Text.Xml.Manufacturing.StepXmlReaderOptions.PrivacySafeDiagnostics.get -> bool
