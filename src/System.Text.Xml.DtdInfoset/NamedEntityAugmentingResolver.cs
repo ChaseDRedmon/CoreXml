@@ -98,7 +98,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
         if (resolver is CatalogExternalResourceResolver catalogResolver)
         {
-            if (CatalogJailedDtdResolver.TryResolveCatalogBytes(catalogResolver, request, out ReadOnlyMemory<byte> bytes, out string? resolvedUri))
+            if (CatalogJailedDtdResolver.ResolveCatalogBytes(catalogResolver, request, out ReadOnlyMemory<byte> bytes, out string? resolvedUri) == CatalogResolutionStatus.Resolved)
             {
                 resource = XmlExternalResource.FromStream(
                     CreateAppendedStream(bytes, table, _neRefPeName),

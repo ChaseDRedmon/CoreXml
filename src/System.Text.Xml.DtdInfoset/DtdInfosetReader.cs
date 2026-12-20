@@ -519,8 +519,9 @@ public static class DtdInfosetReader
                 break;
 
             case CoreXmlNodeType.Text:
+                string text = reader.Value;
                 inWriter = true;
-                writer.Text(reader.Value);
+                writer.Text(text);
                 inWriter = false;
                 break;
 
