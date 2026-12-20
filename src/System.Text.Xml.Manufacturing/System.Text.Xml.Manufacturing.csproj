@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Streaming, bounded-heap, NativeAOT-compatible Aerospace and Manufacturing XML companion library over System.Text.Xml supporting STEP-XML AP242 (.stpx/.stpxz) with spill-backed id/ref graph indexing, IPC-2581 Rev B/C (&gt;500 MiB streaming), QIF 3.0 with exact decimal guards, and privacy-safe diagnostics on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;manufacturing;stepxml;ap242;ipc2581;qif;cad;pcb;aot;streaming;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
