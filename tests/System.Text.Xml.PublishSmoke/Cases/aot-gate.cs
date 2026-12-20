@@ -110,6 +110,7 @@ internal static partial class AotGateProgram
             VerifyCatalogsOfflineSchema();
             VerifySvgSanitizer();
             VerifyTriviaRoundTripAndPatch();
+            VerifyS4_8BuildToolsAndLocalization();
             VerifyDtdInfoset();
             VerifyCryptographyRoundTrips();
             VerifyPackagingZipRoundTrips();
