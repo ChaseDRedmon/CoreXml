@@ -23,6 +23,8 @@ public static class Program
         string? csvPath = null;
         int port = 0;
         int warmupMs = 1000;
+        bool warmupExplicit = false;
+        int? mvcWarmupMsArg = null;
         int durationMs = 2000;
         int[] sweepConnections = [64, 128, 256, 512];
         int[] ladderConnections = [128];
@@ -60,6 +62,10 @@ public static class Program
                     break;
                 case "--warmup-ms" when i + 1 < args.Length:
                     warmupMs = int.Parse(args[++i], CultureInfo.InvariantCulture);
+                    warmupExplicit = true;
+                    break;
+                case "--mvc-warmup-ms" when i + 1 < args.Length:
+                    mvcWarmupMsArg = int.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
                 case "--duration-ms" when i + 1 < args.Length:
                     durationMs = int.Parse(args[++i], CultureInfo.InvariantCulture);
@@ -105,6 +111,17 @@ public static class Program
             return 0;
         }
 
+        bool runsHttp = string.Equals(suite, "all", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(suite, "http", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(suite, "mvc", StringComparison.OrdinalIgnoreCase);
+        bool childUsesServerGc = System.Runtime.GCSettings.IsServerGC ||
+            Environment.GetEnvironmentVariable("DOTNET_gcServer") is null;
+        if (runsHttp && Environment.Version.Major == 10 && childUsesServerGc &&
+            !string.Equals(Environment.GetEnvironmentVariable("DOTNET_GCDynamicAdaptationMode"), "0", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine("WARNING: .NET 10 Server GC with DATAS enabled (DOTNET_GCDynamicAdaptationMode!=0) can corrupt process-wide /__metrics allocation deltas due to dotnet/runtime#118826; set DOTNET_GCDynamicAdaptationMode=0 for HTTP/MVC suites.");
+        }
+
         var inProcRows = new List<InProcRow>();
         var httpRows = new List<HttpBenchRow>();
 
@@ -124,7 +141,8 @@ public static class Program
         if (string.Equals(suite, "all", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(suite, "mvc", StringComparison.OrdinalIgnoreCase))
         {
-            httpRows.AddRange(await RunMvcSuiteAsync(serverCpus, ladderConnections, warmupMs, durationMs).ConfigureAwait(false));
+            int mvcWarmupMs = mvcWarmupMsArg ?? (warmupExplicit ? warmupMs : 6000);
+            httpRows.AddRange(await RunMvcSuiteAsync(serverCpus, ladderConnections, mvcWarmupMs, durationMs).ConfigureAwait(false));
         }
 
         if (httpRows.Count > 0)
@@ -372,7 +390,7 @@ public static class Program
             {
                 foreach (int c in connectionsList)
                 {
-                    Console.WriteLine($"[http-mvc] Benchmarking mode '{mode}' at c={c}...");
+                    Console.WriteLine($"[http-mvc] Benchmarking mode '{mode}' at c={c} ({warmupMs} ms warmup, {durationMs} ms measure)...");
                     rows.Add(await HttpLoadGenerator.MeasureAsync(port, "http-mvc", "hello-32", 1, mode, "/mvc/hello", c, warmupMs, durationMs).ConfigureAwait(false));
                     rows.Add(await HttpLoadGenerator.MeasureAsync(port, "http-mvc", "camt053-10", 10, mode, "/mvc/camt053-10", c, warmupMs, durationMs).ConfigureAwait(false));
                 }
@@ -410,7 +428,10 @@ public static class Program
                 CreateNoWindow = true,
             };
         }
-        psi.Environment["DOTNET_gcServer"] = "1";
+        if (Environment.GetEnvironmentVariable("DOTNET_gcServer") is null)
+        {
+            psi.Environment["DOTNET_gcServer"] = "1";
+        }
         psi.ArgumentList.Add(dll);
         psi.ArgumentList.Add("--child-server");
         psi.ArgumentList.Add("--port");
@@ -471,11 +492,14 @@ public static class Program
         Console.WriteLine("SECTION | PAYLOAD | ENGINE | CONNS | WIRE_B | REQ/S | TX/S | MIB/S | P50/P95/P99_MS | SRV_B/REQ | SRV_G0/G1/G2 | RSS_MIB");
         foreach (HttpBenchRow r in rows)
         {
+            string srvBytes = double.IsNaN(r.ServerBytesPerReq)
+                ? "INVALID"
+                : r.ServerBytesPerReq.ToString("F0", CultureInfo.InvariantCulture);
             Console.WriteLine(string.Format(
                 CultureInfo.InvariantCulture,
-                "{0} | {1} | {2} | {3} | {4} | {5:N0} | {6:N0} | {7:F1} | {8:F2}/{9:F2}/{10:F2} | {11:F0} | {12}/{13}/{14} | {15:F1}",
+                "{0} | {1} | {2} | {3} | {4} | {5:N0} | {6:N0} | {7:F1} | {8:F2}/{9:F2}/{10:F2} | {11} | {12}/{13}/{14} | {15:F1}",
                 r.Section, r.Payload, r.Engine, r.Connections, r.WireBytes, r.ReqPerSec, r.TxPerSec, r.MiBPerSec,
-                r.P50Ms, r.P95Ms, r.P99Ms, r.ServerBytesPerReq, r.ServerGen0, r.ServerGen1, r.ServerGen2, r.ServerRssMiB));
+                r.P50Ms, r.P95Ms, r.P99Ms, srvBytes, r.ServerGen0, r.ServerGen1, r.ServerGen2, r.ServerRssMiB));
         }
         Console.WriteLine();
     }
@@ -494,11 +518,14 @@ public static class Program
         }
         foreach (HttpBenchRow r in httpRows)
         {
+            string srvBytes = double.IsNaN(r.ServerBytesPerReq)
+                ? string.Empty
+                : r.ServerBytesPerReq.ToString("F1", CultureInfo.InvariantCulture);
             sb.AppendLine(string.Format(
                 CultureInfo.InvariantCulture,
-                "{0},{1},{2},{3},{4},{5},{6},,{7:F1},{8:F1},{9:F2},{10:F1},{11:F3},{12:F3},{13:F3},{14},{15},{16},{17:F1}",
+                "{0},{1},{2},{3},{4},{5},{6},,{7:F1},{8:F1},{9:F2},{10},{11:F3},{12:F3},{13:F3},{14},{15},{16},{17:F1}",
                 Environment.Version, r.Section, r.Payload, r.TxCount, r.Engine, r.Connections, r.WireBytes,
-                r.ReqPerSec, r.TxPerSec, r.MiBPerSec, r.ServerBytesPerReq, r.P50Ms, r.P95Ms, r.P99Ms,
+                r.ReqPerSec, r.TxPerSec, r.MiBPerSec, srvBytes, r.P50Ms, r.P95Ms, r.P99Ms,
                 r.ServerGen0, r.ServerGen1, r.ServerGen2, r.ServerRssMiB));
         }
         File.WriteAllText(path, sb.ToString());

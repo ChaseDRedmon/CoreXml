@@ -242,7 +242,19 @@ internal static class HttpLoadGenerator
         double reqPerSec = totalRequests / elapsedSec;
         double txPerSec = reqPerSec * txCount;
         double mibPerSec = (totalBodyBytes / (1024.0 * 1024.0)) / elapsedSec;
-        double serverBytesPerReq = totalRequests > 0 ? Math.Max(0, after.AllocBytes - before.AllocBytes) / (double)totalRequests : 0;
+        long rawAllocDelta = after.AllocBytes - before.AllocBytes;
+        double serverBytesPerReq;
+        if (rawAllocDelta < 0)
+        {
+            serverBytesPerReq = double.NaN;
+            Console.Error.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"WARNING: Negative server allocation delta ({rawAllocDelta} B) for {section}/{payload}/{engine} at c={connections} ({path}); marking server bytes/req as INVALID. Known issue dotnet/runtime#118826 affects .NET 10 Server GC with DATAS enabled; set DOTNET_GCDynamicAdaptationMode=0."));
+        }
+        else
+        {
+            serverBytesPerReq = totalRequests > 0 ? rawAllocDelta / (double)totalRequests : 0;
+        }
 
         return new HttpBenchRow(
             section,

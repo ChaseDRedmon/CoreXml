@@ -387,7 +387,7 @@ internal static class InProcessSuite
             int g0 = GC.CollectionCount(0);
             int g1 = GC.CollectionCount(1);
             int g2 = GC.CollectionCount(2);
-            long allocBefore = GC.GetTotalAllocatedBytes(precise: true);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             long end = start + (long)(durationMs * (Stopwatch.Frequency / 1000.0));
             long ops = 0;
@@ -404,14 +404,14 @@ internal static class InProcessSuite
             while (Stopwatch.GetTimestamp() < end);
 
             double elapsedSec = Stopwatch.GetElapsedTime(start).TotalSeconds;
-            long allocDelta = GC.GetTotalAllocatedBytes(precise: true) - allocBefore;
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
             return BuildRow("inproc-ser", payload, txCount, engine, 1, wireBytes, ops, elapsedSec, allocDelta,
                 GC.CollectionCount(0) - g0, GC.CollectionCount(1) - g1, GC.CollectionCount(2) - g2);
         }
 
         // Multi-threaded aggregate throughput
         long opsTotal = 0;
-        long allocBeforeMt = 0;
+        long allocTotal = 0;
         int mg0 = 0, mg1 = 0, mg2 = 0;
         long mtStart = 0;
         double mtElapsedSec = 0;
@@ -437,6 +437,7 @@ internal static class InProcessSuite
                 ready.Signal();
                 go.Wait();
 
+                long localAllocBefore = GC.GetAllocatedBytesForCurrentThread();
                 long localOps = 0;
                 while (Volatile.Read(ref stopFlag) == 0)
                 {
@@ -447,6 +448,7 @@ internal static class InProcessSuite
                     }
                     localOps += 64;
                 }
+                Interlocked.Add(ref allocTotal, GC.GetAllocatedBytesForCurrentThread() - localAllocBefore);
                 Interlocked.Add(ref opsTotal, localOps);
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
@@ -459,13 +461,11 @@ internal static class InProcessSuite
             mg0 = GC.CollectionCount(0);
             mg1 = GC.CollectionCount(1);
             mg2 = GC.CollectionCount(2);
-            allocBeforeMt = GC.GetTotalAllocatedBytes(precise: false);
             mtStart = Stopwatch.GetTimestamp();
             go.Set();
         }, durationMs, () => Volatile.Write(ref stopFlag, 1), done, workers, out mtElapsedSec, mtStartRef: () => mtStart);
 
-        long mtAllocDelta = GC.GetTotalAllocatedBytes(precise: false) - allocBeforeMt;
-        return BuildRow("inproc-ser", payload, txCount, engine, threads, wireBytes, opsTotal, mtElapsedSec, mtAllocDelta,
+        return BuildRow("inproc-ser", payload, txCount, engine, threads, wireBytes, opsTotal, mtElapsedSec, allocTotal,
             GC.CollectionCount(0) - mg0, GC.CollectionCount(1) - mg1, GC.CollectionCount(2) - mg2);
     }
 
@@ -492,7 +492,7 @@ internal static class InProcessSuite
             int g0 = GC.CollectionCount(0);
             int g1 = GC.CollectionCount(1);
             int g2 = GC.CollectionCount(2);
-            long allocBefore = GC.GetTotalAllocatedBytes(precise: true);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
             long end = start + (long)(durationMs * (Stopwatch.Frequency / 1000.0));
             long ops = 0;
@@ -508,13 +508,13 @@ internal static class InProcessSuite
             while (Stopwatch.GetTimestamp() < end);
 
             double elapsedSec = Stopwatch.GetElapsedTime(start).TotalSeconds;
-            long allocDelta = GC.GetTotalAllocatedBytes(precise: true) - allocBefore;
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
             return BuildRow(section, payload, txCount, engine, 1, wireBytes, ops, elapsedSec, allocDelta,
                 GC.CollectionCount(0) - g0, GC.CollectionCount(1) - g1, GC.CollectionCount(2) - g2);
         }
 
         long opsTotal = 0;
-        long allocBeforeMt = 0;
+        long allocTotal = 0;
         int mg0 = 0, mg1 = 0, mg2 = 0;
         long mtStart = 0;
         using var ready = new CountdownEvent(threads);
@@ -533,6 +533,7 @@ internal static class InProcessSuite
                 ready.Signal();
                 go.Wait();
 
+                long localAllocBefore = GC.GetAllocatedBytesForCurrentThread();
                 long localOps = 0;
                 while (Volatile.Read(ref stopFlag) == 0)
                 {
@@ -542,6 +543,7 @@ internal static class InProcessSuite
                     }
                     localOps += 64;
                 }
+                Interlocked.Add(ref allocTotal, GC.GetAllocatedBytesForCurrentThread() - localAllocBefore);
                 Interlocked.Add(ref opsTotal, localOps);
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
@@ -554,13 +556,11 @@ internal static class InProcessSuite
             mg0 = GC.CollectionCount(0);
             mg1 = GC.CollectionCount(1);
             mg2 = GC.CollectionCount(2);
-            allocBeforeMt = GC.GetTotalAllocatedBytes(precise: false);
             mtStart = Stopwatch.GetTimestamp();
             go.Set();
         }, durationMs, () => Volatile.Write(ref stopFlag, 1), done, workers, out double mtElapsedSec, () => mtStart);
 
-        long mtAllocDelta = GC.GetTotalAllocatedBytes(precise: false) - allocBeforeMt;
-        return BuildRow(section, payload, txCount, engine, threads, wireBytes, opsTotal, mtElapsedSec, mtAllocDelta,
+        return BuildRow(section, payload, txCount, engine, threads, wireBytes, opsTotal, mtElapsedSec, allocTotal,
             GC.CollectionCount(0) - mg0, GC.CollectionCount(1) - mg1, GC.CollectionCount(2) - mg2);
     }
 

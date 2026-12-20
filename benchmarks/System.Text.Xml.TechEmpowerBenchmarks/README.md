@@ -13,6 +13,11 @@ Compares `System.Text.Xml` (`Utf8XmlWriter`, source-generated `XmlSerializer`, r
 
 - On dual-CCD Ryzen 9 5900X (`lscpu -e=CPU,CORE,SOCKET,CACHE`), pin the Kestrel server to **CCD 0** (`0-5,12-17`, 6 cores / 12 threads) and the load generator to **CCD 1** (`6-11,18-23`, 6 cores / 12 threads) so server and client never share SMT siblings or L3 cache.
 - Built-in suites: `--suite inproc`, `--suite http` (sweeps `64,128,256,512` connections on core `hello` endpoints + `128` on the payload ladder), `--suite mvc`, or `--suite all`.
+- **MVC warmup:** `--suite mvc` (and MVC inside `--suite all`) defaults to a `6000 ms` warmup via `--mvc-warmup-ms <ms>` (falling back to explicit `--warmup-ms` if provided, otherwise `6000 ms`).
+- **GC configuration & `.NET 10` telemetry notes:**
+  - Child Kestrel servers preserve the caller's `DOTNET_gcServer` value when already set and default to `DOTNET_gcServer=1` when unset.
+  - In-process benchmarks measure per-thread allocation deltas via `GC.GetAllocatedBytesForCurrentThread()` (summed across `LongRunning` workers when `threads > 1`).
+  - On `.NET 10.0.x` with Server GC and DATAS enabled (`DOTNET_GCDynamicAdaptationMode!=0`), known issue `dotnet/runtime#118826` can corrupt process-wide `/__metrics` allocation deltas. Pass `DOTNET_GCDynamicAdaptationMode=0` for HTTP/MVC runs on `.NET 10`; negative deltas are never silently clamped and are reported as `INVALID` in console tables (empty cell in CSV) with a stderr warning.
 
 ```bash
 dotnet build benchmarks/System.Text.Xml.TechEmpowerBenchmarks/System.Text.Xml.TechEmpowerBenchmarks.csproj -c Release
