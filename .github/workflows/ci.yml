@@ -32,7 +32,7 @@ jobs:
         run: dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
   companion-suites:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,7 +46,11 @@ jobs:
         run: |
           dotnet restore System.Text.Xml.slnx
           dotnet restore System.Text.Xml.CoreWCF.slnx
-      - name: Test all S1, S2, and S3 companion suites on net10.0 and net11.0
+      - name: Build solutions (Release)
+        run: |
+          dotnet build System.Text.Xml.slnx -c Release --no-restore
+          dotnet build System.Text.Xml.CoreWCF.slnx -c Release --no-restore
+      - name: Test all S1, S2, S3, and S4 companion suites on net10.0 and net11.0
         shell: bash
         run: |
           set -euo pipefail
@@ -66,16 +70,37 @@ jobs:
             tests/System.Text.Xml.XPath2.Tests/System.Text.Xml.XPath2.Tests.csproj
             tests/System.Text.Xml.RelaxNg.Tests/System.Text.Xml.RelaxNg.Tests.csproj
             tests/System.Text.Xml.DtdInfoset.Tests/System.Text.Xml.DtdInfoset.Tests.csproj
+            tests/System.Text.Xml.Xbrl.Tests/System.Text.Xml.Xbrl.Tests.csproj
+            tests/System.Text.Xml.Fpml.Tests/System.Text.Xml.Fpml.Tests.csproj
+            tests/System.Text.Xml.EInvoicing.Tests/System.Text.Xml.EInvoicing.Tests.csproj
+            tests/System.Text.Xml.TaxFiling.Tests/System.Text.Xml.TaxFiling.Tests.csproj
+            tests/System.Text.Xml.LegalDocML.Tests/System.Text.Xml.LegalDocML.Tests.csproj
+            tests/System.Text.Xml.Niem.Tests/System.Text.Xml.Niem.Tests.csproj
+            tests/System.Text.Xml.CodeLists.Tests/System.Text.Xml.CodeLists.Tests.csproj
+            tests/System.Text.Xml.Wsdl.Tests/System.Text.Xml.Wsdl.Tests.csproj
+            tests/System.Text.Xml.ReliableMessaging.Tests/System.Text.Xml.ReliableMessaging.Tests.csproj
+            tests/System.Text.Xml.Epub.Tests/System.Text.Xml.Epub.Tests.csproj
+            tests/System.Text.Xml.Publishing.Tests/System.Text.Xml.Publishing.Tests.csproj
+            tests/System.Text.Xml.S1000D.Tests/System.Text.Xml.S1000D.Tests.csproj
+            tests/System.Text.Xml.Manufacturing.Tests/System.Text.Xml.Manufacturing.Tests.csproj
+            tests/System.Text.Xml.Geospatial.Gpx.Tests/System.Text.Xml.Geospatial.Gpx.Tests.csproj
+            tests/System.Text.Xml.Geospatial.Kml.Tests/System.Text.Xml.Geospatial.Kml.Tests.csproj
+            tests/System.Text.Xml.Geospatial.Gml.Tests/System.Text.Xml.Geospatial.Gml.Tests.csproj
+            tests/System.Text.Xml.Geospatial.Metadata.Tests/System.Text.Xml.Geospatial.Metadata.Tests.csproj
+            tests/System.Text.Xml.Media.TimedText.Tests/System.Text.Xml.Media.TimedText.Tests.csproj
+            tests/System.Text.Xml.Media.Dash.Tests/System.Text.Xml.Media.Dash.Tests.csproj
+            tests/System.Text.Xml.Media.Imf.Tests/System.Text.Xml.Media.Imf.Tests.csproj
+            tests/System.Text.Xml.Media.Broadcast.Tests/System.Text.Xml.Media.Broadcast.Tests.csproj
+            tests/System.Text.Xml.BuildTools.Tests/System.Text.Xml.BuildTools.Tests.csproj
+            tests/System.Text.Xml.Localization.Tests/System.Text.Xml.Localization.Tests.csproj
           )
           for tfm in net10.0 net11.0; do
             for proj in "${suites[@]}"; do
               echo "::group::dotnet test $proj -c Release -f $tfm"
-              dotnet test "$proj" -c Release -f "$tfm" --no-restore
+              dotnet test "$proj" -c Release -f "$tfm" --no-build
               echo "::endgroup::"
             done
           done
-      - name: Build System.Text.Xml.slnx (Release) for AotGate references
-        run: dotnet build System.Text.Xml.slnx -c Release --no-restore
       - name: Publish and execute AotGate (jit trimmed & native aot on net10.0 and net11.0)
         shell: bash
         run: |

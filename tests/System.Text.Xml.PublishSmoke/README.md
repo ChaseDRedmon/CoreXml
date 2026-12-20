@@ -210,13 +210,14 @@ are separate evidence. Broader global reflection-disable and trim/AOT acceptance
 
 ## End-to-End Trim & NativeAOT Gate (`AotGate.csproj`)
 
-`AotGate.csproj` (`Cases/aot-gate.cs`) is a strict zero-warning (`TreatWarningsAsErrors=true`,
+`AotGate.csproj` (`Cases/aot-gate.cs` and `Cases/aot-gate-*.cs`) is a strict zero-warning (`TreatWarningsAsErrors=true`,
 `EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`, `ILLinkTreatWarningsAsErrors=true`,
 `IlcTreatWarningsAsErrors=true`) consumer exercising all AOT-compatible packages across `net10.0`
-and `net11.0` (`System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`,
-`System.Text.Xml.AspNetCore`, `System.Text.Xml.XPath`, `System.Text.Xml.Cryptography`,
-`System.Text.Xml.Schema`, `System.Text.Xml.Schematron`, `System.Text.Xml.Json`,
-`System.Text.Xml.Json.AspNetCore`, and on `net11.0`, `System.Text.Xml.Compression`):
+and `net11.0` (the core, HTTP, ASP.NET Core, JSON, Schema, Schematron, XPath, Cryptography, and
+S1–S4 companion packages — `45` runtime assemblies on `net10.0`, `46` including
+`System.Text.Xml.Compression` on `net11.0`, plus `System.Text.Xml.SourceGeneration` and
+`System.Text.Xml.Analyzers`; `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security` are
+verified separately):
 
 - Sync (`string`, `ReadOnlySpan<char>`, `UTF-8 byte[]`, `ReadOnlySpan<byte>`, `Stream`) and async
   (`PipeWriter`, `PipeReader`, `Stream`) round-trips covering wrapped and unwrapped collections
@@ -261,7 +262,7 @@ python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/r
 python3 -I -B tests/System.Text.Xml.PublishSmoke/verify_packages.py "$evidence/debug" "$HOME/.nuget/packages" -c Debug
 ```
 
-The script packs already built binaries for all 27 packable packages (`25` runtime packages, `System.Text.Xml.SourceGeneration`, and `System.Text.Xml.Analyzers`) into a local feed. It checks DLL paths, SHA-256 digests, symbol packages (`.snupkg`, on all 25 runtime packages), packed `README.md` metadata (including zero relative markdown links), `DevelopmentDependency=true` on `System.Text.Xml.SourceGeneration` and `System.Text.Xml.Analyzers`, `DOTNET-LICENSE.txt` on `System.Text.Xml` and `System.Text.Xml.CoreWCF`, and serviced dependency groups on `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security` before restoring a separate consumer per SDK (`25` packages on `net10.0`, `26` including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`, with standalone `System.Text.Xml.Analyzers` verified separately on both TFMs alongside bundled analyzer activation) with an empty package cache and a source map restricted to local files. The generator belongs only in the analyzer directory. Every runtime assembly in each output must match the selected framework assets. Each consumer compiles the shared `Cases/aot-gate.cs` and `Cases/aot-gate-*.cs` sources with package references, binds `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security`, and runs all cases under the expected JIT runtime. Use the separate CoreWCF solution for full transport tests.
+The script packs already built binaries for all 50 packable packages (`48` runtime packages, `System.Text.Xml.SourceGeneration`, and `System.Text.Xml.Analyzers`) into a local feed. It checks DLL paths, SHA-256 digests, symbol packages (`.snupkg`, on all 48 runtime packages), packed `README.md` metadata (including zero relative markdown links), `DevelopmentDependency=true` on `System.Text.Xml.SourceGeneration` and `System.Text.Xml.Analyzers`, `DOTNET-LICENSE.txt` on `System.Text.Xml` and `System.Text.Xml.CoreWCF`, and serviced dependency groups on `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security` before restoring a separate consumer per SDK (`48` packages on `net10.0`, `49` including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`, with standalone `System.Text.Xml.Analyzers` verified separately on both TFMs alongside bundled analyzer activation) with an empty package cache and a source map restricted to local files. The generator belongs only in the analyzer directory. Every runtime assembly in each output must match the selected framework assets. Each consumer compiles the shared `Cases/aot-gate.cs` and `Cases/aot-gate-*.cs` sources with package references, binds `System.Text.Xml.CoreWCF` and `System.Text.Xml.CoreWCF.Security`, and runs all cases under the expected JIT runtime. Use the separate CoreWCF solution for full transport tests.
 
 The verifier also checks the CoreWCF package dependency groups, then restores
 two additional consumers per SDK from empty caches. A plain SDK application
