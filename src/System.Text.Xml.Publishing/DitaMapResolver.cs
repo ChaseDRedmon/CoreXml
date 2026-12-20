@@ -242,6 +242,9 @@ public sealed class DitaMapOptions
     /// <summary>Gets or sets the maximum map/submap nesting and conref recursion depth. Defaults to <c>32</c>.</summary>
     public int MaxDepth { get; set; } = 32;
 
+    /// <summary>Gets or sets the maximum XML element nesting depth enforced when parsing DITA map and topic documents. Defaults to <c>64</c>.</summary>
+    public int MaxXmlDepth { get; set; } = 64;
+
     /// <summary>Gets or sets the maximum number of topic entries resolved from a map. Defaults to <c>10,000</c>.</summary>
     public int MaxTopics { get; set; } = 10_000;
 
@@ -278,6 +281,7 @@ public sealed class DitaMapOptions
     internal void Validate()
     {
         if (MaxDepth <= 0) throw new InvalidOperationException("MaxDepth must be positive.");
+        if (MaxXmlDepth <= 0) throw new InvalidOperationException("MaxXmlDepth must be positive.");
         if (MaxTopics <= 0) throw new InvalidOperationException("MaxTopics must be positive.");
         if (MaxConrefExpansions <= 0) throw new InvalidOperationException("MaxConrefExpansions must be positive.");
         if (MaxKeyscopeDepth <= 0) throw new InvalidOperationException("MaxKeyscopeDepth must be positive.");
@@ -572,7 +576,7 @@ public sealed class DitaMapResolver
                     AllowInternalSubset = _options.AllowInternalSubset,
                     IncludeDefaultAttributes = true,
                     NamedEntityTable = _options.NamedEntityTable,
-                    MaxDepth = _options.MaxDepth + 32,
+                    MaxDepth = _options.MaxXmlDepth,
                     MaxCharactersInDocument = _options.MaxDocumentBytes,
                     MaxCharactersFromEntities = _options.MaxCharactersFromEntities,
                     MaxOutputBytes = (int)Math.Min((long)_options.MaxDocumentBytes * 2, int.MaxValue),
@@ -611,7 +615,7 @@ public sealed class DitaMapResolver
 
             var xmlOpts = new Utf8XmlReaderOptions
             {
-                MaxDepth = _options.MaxDepth + 32,
+                MaxDepth = _options.MaxXmlDepth,
             };
 
             try

@@ -47,6 +47,8 @@ System.Text.Xml.Publishing.DitaMapOptions.MaxKeyscopeDepth.get -> int
 System.Text.Xml.Publishing.DitaMapOptions.MaxKeyscopeDepth.set -> void
 System.Text.Xml.Publishing.DitaMapOptions.MaxTopics.get -> int
 System.Text.Xml.Publishing.DitaMapOptions.MaxTopics.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxXmlDepth.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxXmlDepth.set -> void
 System.Text.Xml.Publishing.DitaMapOptions.NamedEntityTable.get -> System.Text.Xml.DtdInfoset.DtdNamedEntityTable?
 System.Text.Xml.Publishing.DitaMapOptions.NamedEntityTable.set -> void
 System.Text.Xml.Publishing.DitaMapResolver
